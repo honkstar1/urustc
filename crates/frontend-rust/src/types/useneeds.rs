@@ -680,7 +680,7 @@ impl Cx<'_> {
         let preds: Vec<super::Predicate> = self.out.generics_of(def).1.to_vec();
         let projected = |p: &super::Predicate| matches!(p.subject, super::Subject::Type(t) if types.has_projections(t));
         let items: Vec<TyId> = types.list(targs).to_vec();
-        if !preds.iter().any(projected) || items.iter().any(|&t| types.has_projections(t)) {
+        if !preds.iter().any(projected) {
             return (Vec::new(), Vec::new());
         }
         let count = self.out.generics_of(def).0.len() as u32;
@@ -705,9 +705,8 @@ impl Cx<'_> {
             }
             let t = self.out.types.subst(t, s);
             let normal = self.normalize_keeping(t, env);
-            // One still projected is the region check's (its node no
-            // scratch type).
-            if normal == t || self.out.types.has_projections(normal) {
+            // One in normal form is the region check's.
+            if normal == t {
                 continue;
             }
             let bound = match p.bound.as_bound() {
@@ -1089,11 +1088,18 @@ impl Body<'_, '_> {
     ) {
         let Kind::Qualified {
             trait_path: Some(path),
+            rest,
             ..
         } = self.ast.node(node).kind
         else {
             return;
         };
+        // (Of `<T as Make<'a>>::Out::new`, they are not `new`'s trait's.)
+        if let Kind::Path { segments, .. } = self.ast.node(rest).kind
+            && self.ast.list(segments).len() > 1
+        {
+            return;
+        }
         let written = self.cx.path_args(self.file, path);
         let text = &self.cx.k.files[self.file as usize].text;
         let owner_lifetimes = self.cx.out.generics_of(self.def).0;

@@ -748,11 +748,18 @@ impl Walk<'_, '_> {
     fn trait_lifetimes(&self, node: NodeId) -> Vec<Option<Rg>> {
         let Kind::Qualified {
             trait_path: Some(path),
+            rest,
             ..
         } = self.ast.node(node).kind
         else {
             return Vec::new();
         };
+        // (Of `<T as Make<'a>>::Out::new`, they are not `new`'s trait's.)
+        if let Kind::Path { segments, .. } = self.ast.node(rest).kind
+            && self.ast.list(segments).len() > 1
+        {
+            return Vec::new();
+        }
         let key = node_key(self.file, node.index()) | self.use_step;
         if self.rx.typed.use_sigs.contains_key(&key) {
             return Vec::new();

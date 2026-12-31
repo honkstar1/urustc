@@ -3491,9 +3491,11 @@ impl Body<'_, '_> {
             Kind::Applied { base: inner, .. } => (inner, Some(last)),
             _ => return Ok(None),
         };
+        let from = self.inf.projections.len() as u32;
         let t = self.projected_prefix(node, segment, |cx, lower| {
             cx.qualified_named(lower, node, first)
         })?;
+        self.record_prefix(segment, t, from);
         self.normalize_projections()?;
         self.prefix_wf(first, t);
         self.member_of_prefix(node, t, (last, name_node, generic), first)
@@ -3564,11 +3566,25 @@ impl Body<'_, '_> {
         segment: NodeId,
     ) -> TResult<T> {
         let name = self.projected_name(segment);
+        let from = self.inf.projections.len() as u32;
         let t = self.projected_prefix(node, segment, |cx, lower| {
             cx.shorthand_named(lower, node, base, name)
         })?;
+        // (A parameter's is the projection its bounds state.)
+        if self.cx.k.defs[base as usize].kind == DefKind::SelfType {
+            self.record_prefix(segment, t, from);
+        }
         self.normalize_projections()?;
         Ok(t)
+    }
+
+    /// Records `t`, whose lowering pushed the pending projections from
+    /// `from`, as the type that segment `segment` of a value path names
+    /// before a member: the lifetimes of `Self::Out::Some(x)` are those of
+    /// `Self::Out`.
+    fn record_prefix(&mut self, segment: NodeId, t: T, from: u32) {
+        self.nodes.push((segment.index(), t));
+        self.record_user_type(segment, t, from);
     }
 }
 

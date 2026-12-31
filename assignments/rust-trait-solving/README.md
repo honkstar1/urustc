@@ -196,6 +196,10 @@ using the caller's associated type equalities. If the last argument of
 `Row<S, D>` defaults to `S::Item` and the impl requires
 `S: Store<Item = A>`, `Self::create` sees `Row<S, D, A>`.
 The constructor still needs its own bounds on `S` and `D`.
+The member has [that type's lifetimes](../../validation/suite/rust-trait-solving/tests/spec/hosted-members-of-associated-types/main.rs).
+With `type Out = Split<'t>`, `Self::Out::Parts(name, value)` is a `Split<'t>`, whatever
+other lifetimes `Self` names. In `<T as Open<'i>>::File::read`, `'i` belongs to the
+trait that declares `File`, not to `read` or its trait.
 
 The expected type of a [method call](../../validation/suite/rust-trait-solving/tests/spec/projections/method-outputs/)
 can determine a trait argument. For example, suppose `View<A>` has a
@@ -240,7 +244,9 @@ An implementation can require `S::Item: 'static`. Where it is
 normalize the projection and apply the requirement to the result: a stream
 that borrows an array satisfies it if its items borrow nothing. If the items are
 [references into the array](../../validation/suite/rust-trait-solving/tests/spec/hosted-projected-lifetime-reject/main.rs),
-the use is an error.
+the use is an error. The normal form can be a projection of a
+parameter. If `Counted<B>` defines `Data = B::Data`, a call that requires
+`<Counted<B> as Body>::Data: 'static` is valid where `B::Data: 'static` is known.
 
 A default argument can be a projection in the impl's
 [receiver type](../../validation/suite/rust-trait-solving/tests/spec/projections/default-receivers/). For

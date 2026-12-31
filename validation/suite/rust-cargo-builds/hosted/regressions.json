@@ -1378,6 +1378,7 @@
     "pa20/tests/hosted-impls-by-bound-lifetimes.json",
     "pa20/tests/hosted-impls-for-borrowed-wrappers.json",
     "pa20/tests/hosted-lifetimes-of-declared-bounds.json",
+    "pa20/tests/hosted-members-of-associated-types.json",
     "pa20/tests/hosted-mutual-impls-reject.json",
     "pa21/tests/hosted-bounds-of-bounded-types.json",
     "pa21/tests/hosted-constraint-lifetime-bounds.json",

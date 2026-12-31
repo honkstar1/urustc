@@ -32,6 +32,7 @@ impl Walk<'_, '_> {
         targs: ty::List,
     ) {
         let user = match self.ast.node(node).kind {
+            _ if let Some(prefix) = self.projected_prefix(node) => Some(self.annotation(prefix, 0)),
             Kind::Qualified { ty, .. } if self.names_region(ty) => Some(self.annotation(ty, 0)),
             Kind::Qualified { .. } => None,
             _ if self.rooted_at_self(node) => self.impl_self(),
@@ -214,6 +215,7 @@ impl Walk<'_, '_> {
             .filter(|&ty| path != pat && matches!(typed.types.kind(ty), TyKind::Adt { .. }));
         let user = match self.rooted_at_self(path) {
             true if noted.is_some() => self.annotation(path, 0),
+            true if let Some(prefix) = self.projected_prefix(path) => self.annotation(prefix, 0),
             true => self.impl_self()?,
             false => {
                 let segment = self.aliased_segment(path)?;
@@ -276,6 +278,24 @@ impl Walk<'_, '_> {
     pub(super) fn written_type(&mut self, node: NodeId, item: RTy) -> RTy {
         let user = self.annotation(node, 0);
         self.rx.rt.fill(user, item)
+    }
+
+    /// The segment of value path `node` before the member it names, when
+    /// that segment is an associated type whose type is recorded there:
+    /// `Out` of `Self::Out::Some(x)` and of `<T as Make>::Out::new()`.
+    fn projected_prefix(&self, node: NodeId) -> Option<NodeId> {
+        let (path, before) = match self.ast.node(node).kind {
+            Kind::Qualified { rest, .. } => (rest, 0),
+            Kind::Path { .. } if self.rooted_at_self(node) => (node, 1),
+            _ => return None,
+        };
+        let Kind::Path { segments, .. } = self.ast.node(path).kind else {
+            return None;
+        };
+        let segments = self.ast.list(segments);
+        let at = segments.len().checked_sub(2).filter(|&at| at >= before)?;
+        let segment = NodeId::from_index(segments[at]);
+        super::super::node_type(self.rx.typed, self.file, segment).map(|_| segment)
     }
 
     /// Whether path `node` starts with the `Self` keyword.
@@ -365,6 +385,8 @@ impl Walk<'_, '_> {
             return;
         }
         let segment = match self.ast.node(node).kind {
+            // (Not the trait of `<T as Make<U>>::Out::new`'s prefix.)
+            Kind::Qualified { .. } if self.projected_prefix(node).is_some() => None,
             Kind::Qualified {
                 trait_path: Some(path),
                 ..
