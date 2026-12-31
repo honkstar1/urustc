@@ -1669,6 +1669,7 @@
     "pa25/tests/hosted-lengths-in-aliased-impls.json",
     "pa25/tests/hosted-lengths-of-generic-self.json",
     "pa25/tests/hosted-lengths-of-own-type.json",
+    "pa25/tests/hosted-lengths-that-headers-wait-for.json",
     "pa25/tests/hosted-lengths-the-machine-knows.json",
     "pa25/tests/hosted-lengths-within-read-constants.json",
     "pa25/tests/hosted-members-in-impl-headers.json",
