@@ -999,6 +999,11 @@ A call proves the clause for its own lifetimes. `where Self::Span: 'b` can come
 down to `<P as Parser<'a>>::Span: 'b`, and a
 [lifetime within the projection](../../validation/suite/rust-trait-solving/tests/spec/hosted-method-clauses-on-projections-with-lifetimes/main.rs)
 is then one of the calling function's.
+The clause may be about [`Self`](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-of-a-members-self/main.rs):
+with `where Self: Clone`, a trait's method can return a `Cow<'_, Self>`, and its
+default body can make one. Every member also assumes the trait itself of `Self`.
+In `trait Read<'a>`, a method's `where Self: Read<'static>` therefore meets a
+second clause that differs in its lifetime alone, and is an error.
 
 A clause without parameters, `where (): Named`, must hold where it is written.
 Decide this before you normalize. In `impl<T> Marked for Vec<T>`, whose `Mark` is
