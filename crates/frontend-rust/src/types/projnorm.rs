@@ -1889,8 +1889,11 @@ impl Body<'_, '_> {
         // Lowir keeps the goal's regions in the definition, as rustc's
         // normalization does: an erased `'static` would pin a later use's
         // instantiation (`id(s.out())`, `s.out().n()`) while the region
-        // check reads the call's signature normalized at the use.
+        // check reads the call's signature normalized at the use. (An impl
+        // without lifetimes leaves none to it: only a callable's own, which
+        // a closure's signature takes: `type F = Box<dyn Fn(&u8)>`.)
         let template = match self.cx.semantics {
+            false if !self.takes_goal_regions(p, imp) => template,
             false => match self.goal_regions(p, imp) {
                 Some(regions) => self.cx.out.types.subst(
                     template,

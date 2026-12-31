@@ -855,9 +855,16 @@ fn goal_pairs(
 /// A selected family definition's lifetimes at a use: the impl's from
 /// the goal, the family's own the projection's.
 impl super::body::Body<'_, '_> {
+    /// Whether the definition impl `imp` gives projection `p` may name
+    /// lifetimes: the impl's or the family's own.
+    pub(super) fn takes_goal_regions(&self, p: &Projection, imp: u32) -> bool {
+        let self_def = self.cx.out.traits.impls[imp as usize].self_def;
+        self.cx.impl_lifetime_count(self_def) > 0 || self.cx.out.types.family_counts(p.def).0 > 0
+    }
+
     /// The goal's regions for impl `imp`'s lifetimes selected for
     /// projection `p` ([`Typed::header_regions`](super::Typed)). `None`
-    /// without impl lifetimes or while the goal is incomplete. A lifetime
+    /// while the goal is incomplete. A lifetime
     /// the goal does not give (its aggregate typed without region
     /// arguments: `w.ix()` for `let w = W { r: &a }`) is an erased region
     /// the region check makes fresh, not `'static`: a later use's type
@@ -866,9 +873,6 @@ impl super::body::Body<'_, '_> {
         let self_def = self.cx.out.traits.impls[imp as usize].self_def;
         let count = self.cx.impl_lifetime_count(self_def);
         let (own, _) = self.cx.out.types.family_counts(p.def);
-        if count == 0 && own == 0 {
-            return None;
-        }
         let nt = self.trait_part(p);
         let goal: Vec<TyId> = match p.targs[..nt]
             .iter()

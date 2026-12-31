@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lifetimes-of-placeholders/main.rs",
+  "source_sha256": "62675c75448feadf94cd515e5e88539a556a2b8cd7e4d741b8cc7aeb5bd5fddf",
+  "opponents": [
+    {
+      "cfg": "borrow_of_local",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "annotated_static",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[Name(\"one\"), Name(\" three\")]\nSome(Name(\"no\")) [(2, Name(\" three\")), (0, Name(\"no\"))]\n three\n"
+}

@@ -2220,7 +2220,10 @@ impl<'a> Builder<'a> {
             .value_ref(self.file, node)
             .expect("type checking reached the path");
         let rvalue = match self.k.defs[def as usize].kind {
-            DefKind::Local | DefKind::Parameter => Rvalue::Read(self.local_place(def, node)),
+            DefKind::Local | DefKind::Parameter => {
+                let place = self.local_place(def, node);
+                return self.read_place(node, place);
+            }
             DefKind::Function => Rvalue::Function(def),
             // A const parameter reads as a constant of the parameter's
             // definition; an instance substitutes its value.

@@ -51,6 +51,7 @@ mod callvalue;
 mod callview;
 mod callwf;
 pub mod capture;
+mod capturearg;
 pub mod captureneeds;
 mod clauseclash;
 pub mod closure;

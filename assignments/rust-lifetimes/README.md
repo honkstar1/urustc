@@ -71,6 +71,10 @@ A local annotation creates requirements. It adds no assumptions. In
 [`let _: &mut T = x;`](../../validation/suite/rust-lifetimes/tests/spec/binders/invariant-shared.rs), a reborrow
 of `x` still requires the source lifetime to outlive the fresh borrow.
 Discarding the result leaves that constraint in the listing.
+An annotation may leave [a part open](../../validation/suite/rust-lifetimes/tests/spec/hosted-lifetimes-of-placeholders/main.rs).
+If the `_` of `let found: Vec<_>` becomes a `&'a Name<'e>`, give each of the two
+lifetimes a variable of its own. One variable for both would require `'a` to last
+as long as `'e`.
 
 Enforce nominal
 bounds at uses; a type alias's own declared bounds are not enforced by the pinned

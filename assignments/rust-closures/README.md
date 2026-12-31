@@ -31,6 +31,12 @@ LowIR instances.
   [go wherever that borrow may](../../validation/suite/rust-closures/tests/spec/hosted-captured-literal-borrows/main.rs),
   but not [into a thread](../../validation/suite/rust-closures/tests/spec/hosted-captured-literal-thread-reject/main.rs)
   that can outlive it.
+  A shared reference that is [passed on](../../validation/suite/rust-closures/tests/spec/hosted-captures-of-passed-references/main.rs)
+  is reborrowed: `|| store.put(key)` captures `*key`, so the closure may live as
+  long as the text and not only as long as the variable `key`. This needs a
+  lifetime that the call chooses, such as one of the signature's own, or of the
+  struct in `Entry { key }`. If the parameter has the very type of `key`, as in a
+  call of a `fn(&'s str)`, the variable is read.
 - Give each closure expression a distinct anonymous identity. Infer its inputs
   and result from annotations, calls and contextual callable requirements.
   A [match assigned back to a capture](../../validation/suite/rust-closures/tests/spec/match-write/write-back.rs)
@@ -998,6 +1004,11 @@ cannot do the same. A [nested callback](../../validation/suite/rust-closures/tes
 can supply a promoted constant as its result. A reference to a
 [local variable](../../validation/suite/rust-closures/tests/spec/reference-objects/callback-local.rs) must
 still meet the caller's lifetime requirement.
+
+The callback's type may be [an associated type](../../validation/suite/rust-closures/tests/spec/hosted-callbacks-of-associated-types/main.rs),
+as in `fn start(&self, handler: Self::Handler)`. Normalize it with its lifetimes:
+with `type Handler = Box<dyn FnMut(&Link) -> bool>`, the closure's input has a new
+lifetime in each call, although the impl names none.
 
 With [a mapping closure](../../validation/suite/rust-closures/tests/spec/opaque-callback-results/opaque-map.rs),
 use the producer's public associated equality to constrain the callback.

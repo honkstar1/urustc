@@ -818,8 +818,21 @@ impl Builder<'_> {
 
     pub fn read_place_end(&mut self, node: NodeId) {
         let place = self.pop_place();
-        let v = self.value(self.ty(node), Rvalue::Read(place), node);
+        let v = self.read_place(node, place);
         self.finish(node, v);
+    }
+
+    /// The value of `place`, that of expression `node`: a shared reference
+    /// whose referent alone the closure captured, for an operand that is
+    /// reborrowed ([`crate::types::capturearg`]), borrows it again.
+    pub(super) fn read_place(&mut self, node: NodeId, place: Place) -> u32 {
+        let ty = self.ty(node);
+        if !self.is_pending(place) {
+            return self.value(ty, Rvalue::Read(place), node);
+        }
+        let referent = self.project(ty, place, node);
+        let borrowed = self.value(ty, Rvalue::Borrow(Place::Projection(referent)), node);
+        self.value(ty, Rvalue::Constrain(borrowed), node)
     }
 
     pub fn borrow_end(&mut self, node: NodeId) {

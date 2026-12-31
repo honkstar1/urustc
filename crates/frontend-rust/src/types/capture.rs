@@ -346,10 +346,10 @@ impl Extent {
 }
 
 /// The walk of one closure body.
-struct Walk<'w, 'a> {
-    cx: &'w mut Cx<'a>,
+pub(super) struct Walk<'w, 'a> {
+    pub(super) cx: &'w mut Cx<'a>,
     file: u32,
-    ast: &'a Ast,
+    pub(super) ast: &'a Ast,
     extent: Extent,
     uses: Vec<Use>,
     fakes: Vec<Use>,
@@ -358,9 +358,9 @@ struct Walk<'w, 'a> {
     /// The patterns of constants that are not evaluated yet, sorted.
     constants: &'w [u32],
     budget: u32,
-    /// The call argument being consumed and its callee's declared
-    /// parameter type, or [`NONE`].
-    argument: (u32, TyId),
+    /// The operand being consumed if its call or struct expression takes it
+    /// with fresh lifetimes ([`super::capturearg`]), or [`NONE`].
+    pub(super) argument: u32,
 }
 
 /// The uses' paths as a trie, the indexed path representation capture
@@ -776,7 +776,7 @@ impl Cx<'_> {
             call_keys,
             constants,
             budget: 1 << 20,
-            argument: (NONE, NONE),
+            argument: NONE,
         };
         match ast.node(NodeId::from_index(body)).kind {
             // An async or `gen` block's own statements.
@@ -1151,14 +1151,14 @@ fn truncate_for_optimization(types: &super::ty::Types, u: &mut Use) {
 }
 
 impl Walk<'_, '_> {
-    fn ty(&self, node: NodeId) -> TyId {
+    pub(super) fn ty(&self, node: NodeId) -> TyId {
         self.cx.out.node_types[self.file as usize]
             .get(node.index() as usize)
             .copied()
             .unwrap_or(NONE)
     }
 
-    fn facts(&self, node: NodeId) -> &[(u64, Fact)] {
+    pub(super) fn facts(&self, node: NodeId) -> &[(u64, Fact)] {
         let key = node_key(self.file, node.index());
         let facts = &self.cx.out.facts;
         let lo = facts.partition_point(|&(k, _)| k < key);
@@ -1347,7 +1347,7 @@ impl Walk<'_, '_> {
 
     /// `node`'s value is consumed: a place is copied or moved (or
     /// reborrowed by its coercion), anything else walked.
-    fn consume(&mut self, node: NodeId) {
+    pub(super) fn consume(&mut self, node: NodeId) {
         if !self.step() {
             return;
         }
@@ -1592,73 +1592,6 @@ impl Walk<'_, '_> {
         }
     }
 
-    /// A call's arguments with its callee's declared parameter types
-    /// `formals`: a shared reference passed for a declared reference
-    /// parameter is reborrowed (the target, the callee's instantiated
-    /// parameter, has fresh regions in rustc's `coerce_borrowed_pointer`,
-    /// never the argument's own type: `|| take(x)` captures `*x`;
-    /// `inline-specialized/captured-late`), one for a type parameter
-    /// copied.
-    fn arguments(&mut self, items: crate::syntax::ListId, formals: &[TyId]) {
-        let ast = self.ast;
-        for (at, &raw) in ast.list(items).iter().enumerate() {
-            self.argument = (raw, formals.get(at).copied().unwrap_or(NONE));
-            self.consume(NodeId::from_index(raw));
-        }
-        self.argument = (NONE, NONE);
-    }
-
-    /// The declared parameter types of callee `callee`'s signature: a
-    /// function item's own (its definition's, before its arguments) or a
-    /// pointer's (empty for any other callee).
-    fn formals(&self, callee: NodeId) -> Vec<TyId> {
-        let types = &self.cx.out.types;
-        let ty = self.ty(callee);
-        let sig = match (ty != NONE).then(|| types.kind(ty)) {
-            Some(TyKind::FnItem { def, .. }) => {
-                match self
-                    .cx
-                    .out
-                    .def_ty
-                    .get(def as usize)
-                    .map(|&t| (t, t != NONE))
-                {
-                    Some((own, true)) => match types.kind(own) {
-                        TyKind::FnItem { sig, .. } => sig,
-                        _ => return Vec::new(),
-                    },
-                    _ => return Vec::new(),
-                }
-            }
-            Some(TyKind::Function { .. }) => ty,
-            _ => return Vec::new(),
-        };
-        match types.kind(sig) {
-            TyKind::Function { params, .. } => types.list(params).to_vec(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Whether argument `node` of place type `ty` is a shared reference
-    /// its callee declares a shared reference parameter for, of another
-    /// lifetime than `'static` (a `'static` one is the argument's own
-    /// type, rustc's no-op `&*x`).
-    fn reborrowed_argument(&self, node: NodeId, ty: TyId) -> bool {
-        let (argument, formal) = self.argument;
-        let types = &self.cx.out.types;
-        let shared = |t: TyId| match (t != NONE).then(|| types.kind(t)) {
-            Some(TyKind::Reference {
-                mutable: false,
-                region,
-                ..
-            }) => Some(region),
-            _ => None,
-        };
-        argument == node.index()
-            && shared(ty).is_some()
-            && shared(formal).is_some_and(|r| r != Region::STATIC)
-    }
-
     /// The uses inside `node`, whose own value is not a place use.
     fn walk(&mut self, node: NodeId) {
         if !self.step() {
@@ -1741,17 +1674,16 @@ impl Walk<'_, '_> {
             }
             Kind::Call { callee, args } => {
                 self.callee(node, callee);
-                let formals = self.formals(callee);
-                self.arguments(args, &formals);
+                self.call_arguments(node, callee, args);
             }
             Kind::MethodCall(id) => {
                 let m = *ast.method(id);
                 self.receiver(node, m.receiver);
-                self.list(m.args);
+                self.method_arguments(node, m.args, false);
             }
             Kind::GenericMethodCall { receiver, args, .. } => {
                 self.receiver(node, receiver);
-                self.list(args);
+                self.method_arguments(node, args, true);
             }
             Kind::Index { value, index } => {
                 // An overloaded one borrows its base as its method's
@@ -1778,17 +1710,18 @@ impl Walk<'_, '_> {
                 self.receiver(node, value)
             }
             Kind::Field { value, .. } => self.consume(value),
-            Kind::Struct { fields, base, .. } => {
+            Kind::Struct { path, fields, base } => {
                 let configured = &self.cx.k.files[self.file as usize].configured;
-                let mut written = Vec::new();
-                for (init, value) in crate::names::walk::field_inits(ast, configured, fields) {
-                    let field = |&(_, f): &(u64, Fact)| match f {
-                        Fact::Field(i) => Some(i),
-                        _ => None,
-                    };
-                    written.extend(self.facts(init).iter().find_map(field));
-                    self.consume(value);
-                }
+                let inits: Vec<_> =
+                    crate::names::walk::field_inits(ast, configured, fields).collect();
+                let field = |&(_, f): &(u64, Fact)| match f {
+                    Fact::Field(i) => Some(i),
+                    _ => None,
+                };
+                let written: Vec<u32> = (inits.iter())
+                    .filter_map(|&(init, _)| self.facts(init).iter().find_map(field))
+                    .collect();
+                self.field_values(path, &inits);
                 if let Some(b) = base {
                     self.update(b, &written);
                 }

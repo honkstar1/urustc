@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callbacks-of-associated-types/main.rs",
+  "source_sha256": "90798987189012dd1a416f6fb8a3fe7220b8877959d2fed42364643d1e0259ec",
+  "opponents": [
+    {
+      "cfg": "one_lifetime",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "kept_input",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[\"link1\", \"link2\", \"link3\"]\n3\nINK false\n"
+}

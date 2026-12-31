@@ -3454,7 +3454,6 @@ impl<'r, 'a> Walk<'r, 'a> {
             let annotated = &mut self.annotated;
             let g = &mut self.rx.g;
             let unwritten = &mut self.inferred;
-            let mut keys: FxMap<u32, Rg> = FxMap::default();
             // An inferred argument (`Option<_>`) can be a type type
             // checking names without its regions, a closure's or an
             // aggregate's.
@@ -3477,7 +3476,8 @@ impl<'r, 'a> Walk<'r, 'a> {
                         _ => None,
                     };
                     if let Some(key) = key {
-                        let rg = *keys.entry(key).or_insert_with(|| g.var());
+                        let _ = key;
+                        let rg = g.var();
                         unwritten.insert(rg, ());
                         return rty::region(rg);
                     }
