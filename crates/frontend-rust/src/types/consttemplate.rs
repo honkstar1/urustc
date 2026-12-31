@@ -375,7 +375,8 @@ impl Eval<'_, '_> {
                 let from = self.pointee_ty(self.under(a, a.t.values[o as usize].ty));
                 let to = self.pointee_ty(self.under(a, ty));
                 match (from, to) {
-                    (Some(from), Some(to)) => Ok(Value::Mut(self.retarget(p, from, to))),
+                    (Some(from), Some(to)) => (self.retarget(p, from, to).map(Value::Mut))
+                        .map_err(|error| self.layout_error(file, node, error, false)),
                     _ => Err(self.unsupported(a)),
                 }
             }

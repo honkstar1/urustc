@@ -2082,7 +2082,8 @@ impl Eval<'_, '_> {
                         let from = self.pointee_ty(self.here(self.node_ty(file, value)));
                         let to = self.pointee_ty(self.here(target));
                         match (from, to) {
-                            (Some(from), Some(to)) => Ok(Value::Mut(self.retarget(p, from, to))),
+                            (Some(from), Some(to)) => (self.retarget(p, from, to).map(Value::Mut))
+                                .map_err(|error| self.layout_error(file, node, error, false)),
                             _ => Err(self.error(file, node, NOT_CONSTANT)),
                         }
                     }

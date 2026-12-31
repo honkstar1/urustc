@@ -391,6 +391,12 @@ name looked for, which their items tell. With all headers of the type, this
 one would be needed for its own argument. That remains a cycle if no other
 impl has the member. A function that such a header calls may have no signature
 yet: elaborate it on demand.
+The [width of a pointer](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-pointer-widths-in-lengths/main.rs)
+still needs one field. `*const Bytes` is wide if the last field of `Bytes` is
+unsized, which may be known only under its arguments: `&Outer<u8>` is thin and
+`&Outer<str>` is wide. Lower the type of that field alone. The other fields may
+ask for the very length that you evaluate. Never take a field that is not known
+yet for a sized one, or the length is wrong without an error.
 
 The value of `needs_drop::<T>()` depends on impls that no path names. A
 [length in a struct or a static's type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-destructors-in-lengths/main.rs)

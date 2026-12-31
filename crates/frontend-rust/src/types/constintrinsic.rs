@@ -392,7 +392,10 @@ impl Eval<'_, '_> {
                 .ptr_metadata((file, node), targs[0], v)
                 .map_or_else(|| fault(NOT_CONSTANT), Ok),
             ("aggregate_raw_ptr", &[data, meta]) if targs.len() == 3 => {
-                if let Some(value) = self.aggregate_thin((targs[1], targs[0]), data) {
+                if let Some(value) = self
+                    .aggregate_thin((targs[1], targs[0]), data)
+                    .map_err(|error| self.layout_error(file, node, error, false))?
+                {
                     Ok(value)
                 } else if let Some(value) =
                     self.aggregate_storage((file, node), targs[0], data, meta)?
@@ -601,9 +604,7 @@ impl Eval<'_, '_> {
         let m = self.resolve(pointee)?;
         let types = &self.cx.out.types;
         if !matches!(types.kind(m.ty), super::ty::TyKind::Slice(_)) && m.ty != super::ty::STR {
-            return self
-                .is_thin(m)
-                .then(|| Value::Tuple(self.push(Value::Unit), 0));
+            return (self.is_thin(m).ok()?).then(|| Value::Tuple(self.push(Value::Unit), 0));
         }
         let referent = match value {
             Value::Ref(at) => self.get(at),
@@ -623,21 +624,23 @@ impl Eval<'_, '_> {
     /// the constant machine computes addresses, [`Value::Ptr`]) or the
     /// same referent for the same closed pointee. `None` for a wide
     /// pointer or another pointee.
-    fn aggregate_thin(&self, (src, dst): (MTy, MTy), data: Value) -> Option<Value> {
-        let m = self.resolve(dst)?;
+    fn aggregate_thin(&self, (src, dst): (MTy, MTy), data: Value) -> Result<Option<Value>, LErr> {
+        let Some(m) = self.resolve(dst) else {
+            return Ok(None);
+        };
         let super::ty::TyKind::Pointer { pointee, .. } = self.cx.out.types.kind(m.ty) else {
-            return None;
+            return Ok(None);
         };
         if !self.is_thin(MTy {
             ty: pointee,
             env: m.env,
-        }) {
-            return None;
+        })? {
+            return Ok(None);
         }
-        match data {
+        Ok(match data {
             Value::Ptr | Value::Address(_) => Some(data),
             _ => self.pointer_transmute((src, dst), data),
-        }
+        })
     }
 
     /// Preserves a `Value::Ref` pointer across a cast from `from` to `to`:
@@ -728,7 +731,7 @@ impl Eval<'_, '_> {
                         super::constframe::Slot::Arena(cell),
                     ))
                 };
-                return Ok(Some(Value::Mut(self.retarget(p, from_p, to_p))));
+                return Ok(Some(Value::Mut(self.retarget(p, from_p, to_p)?)));
             }
             return Ok(None);
         }
@@ -739,7 +742,7 @@ impl Eval<'_, '_> {
                     super::constframe::Slot::Arena(at),
                 ))
             };
-            return Ok(Some(Value::Mut(self.retarget(p, from_p, to_p))));
+            return Ok(Some(Value::Mut(self.retarget(p, from_p, to_p)?)));
         }
         Ok(None)
     }
@@ -1290,7 +1293,10 @@ impl Eval<'_, '_> {
         let (Some(from_p), Some(to_p)) = (shared_pointee(src), shared_pointee(dst)) else {
             return Ok(None);
         };
-        if self.same_ty(from_p, to_p, 0) || !self.is_thin(from_p) || !self.is_thin(to_p) {
+        let thin = |pointee: MTy| {
+            (self.is_thin(pointee)).map_err(|error| self.layout_error(file, node, error, false))
+        };
+        if self.same_ty(from_p, to_p, 0) || !thin(from_p)? || !thin(to_p)? {
             return Ok(None);
         }
         let (from_size, to_size) = match (self.layout(from_p, 0), self.layout(to_p, 0)) {

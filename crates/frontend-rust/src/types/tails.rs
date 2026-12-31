@@ -24,17 +24,19 @@
 use super::Cx;
 use super::adt::{Adts, CLONE, COPY, aggregates_named, last_unsized, tail_of};
 use super::body::Body;
+use super::elab::{Lower, Mode};
 use super::generics::SIZED_BOUND;
 use super::infer::{T, VarKind, View};
 use super::solve::Outcome;
 use super::ty::{self, LastField, List, Subst, TyId, TyKind, Types};
-use crate::names::FxMap;
+use crate::names::{FxMap, walk};
+use crate::syntax::{Ast, ItemKind, Kind, NodeId, TyFlavor};
 
 /// How many aggregate and tuple layers a tail query follows (a recursive
 /// instantiation is rejected by its owner): rustc's `struct_tail` follows
 /// up to its default recursion limit, 128 layers, before the type's own
 /// step (`0 as *const S` for `S` nested 64 deep is thin).
-const TAIL_DEPTH: u32 = 129;
+pub(super) const TAIL_DEPTH: u32 = 129;
 
 /// Below this many layers [`Cx::resolve_deep`] keeps what it resolves: a type
 /// that shares its parts has more of them with every layer.
@@ -161,6 +163,26 @@ fn tail_step(types: &mut Types, adts: &Adts, t: TyId) -> Step {
         },
         _ => Step::Done(Tail::Sized),
     }
+}
+
+/// Whether type `node` is written as a sized one: an array, a pointer of
+/// any kind, or a tuple that ends in one.
+fn sized_syntax(ast: &Ast, mut node: NodeId) -> bool {
+    while let Kind::Type { flavor, children } = ast.node(node).kind {
+        match flavor {
+            TyFlavor::Array
+            | TyFlavor::Ref
+            | TyFlavor::RefMut
+            | TyFlavor::PointerConst
+            | TyFlavor::PointerMut => return true,
+            TyFlavor::Tuple => match ast.list(children).last() {
+                Some(&last) => node = NodeId::from_index(last),
+                None => return true,
+            },
+            TyFlavor::Slice | TyFlavor::NotNull | TyFlavor::PatRange => return false,
+        }
+    }
+    false
 }
 
 /// Struct instance `ty`'s last field as stored: its instance record's
@@ -492,6 +514,47 @@ impl Cx<'_> {
                 }
             };
         }
+    }
+
+    /// Lowers the type of struct `def`'s last field alone, for a constant
+    /// layout that needs the struct's storage tail before its fields
+    /// ([`super::constlayout`]). What is written as a pointer or an array
+    /// is sized whatever it names, and stands for any sized type: rustc's
+    /// sized constraint evaluates no array length either. A type that does
+    /// not lower is taken for a sized one; the struct's turn reports it.
+    pub(super) fn ready_last_field(&mut self, def: u32) {
+        let (file, _, item) = self.item_of(def);
+        let ItemKind::Struct { fields, .. } = item.kind else {
+            self.ready.last_fields.insert(def, None);
+            return;
+        };
+        let k = self.k;
+        let source = &k.files[file as usize];
+        let written = (source.ast.list(fields).iter().rev())
+            .find_map(|&raw| walk::active(&source.ast, &source.configured, NodeId::from_index(raw)))
+            .and_then(|node| match source.ast.node(node).kind {
+                Kind::FieldDef(id) => Some(source.ast.field(id).ty),
+                _ => None,
+            });
+        let last = written.map(|node| match sized_syntax(&source.ast, node) {
+            true => ty::BOOL,
+            false => {
+                let mark = self.out.types.listing_mark();
+                let mut lowered = Vec::new();
+                let mut lower = Lower::new(file, Mode::Alias, None, &mut lowered);
+                let (params, _) = self.out.generics_of(def);
+                let frame: Vec<(u32, u32)> = params.iter().map(|p| p.def).zip(0..).collect();
+                if !frame.is_empty() {
+                    lower.declare(frame);
+                }
+                let t = self.lower(&mut lower, node).ok().and_then(|t| t.as_canon());
+                if self.semantics {
+                    self.out.types.unlist(mark);
+                }
+                t.unwrap_or(ty::BOOL)
+            }
+        });
+        self.ready.last_fields.insert(def, last);
     }
 
     /// Whether some sized bit may hide an unsized tail: a struct's last
