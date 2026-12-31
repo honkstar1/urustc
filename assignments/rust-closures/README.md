@@ -181,6 +181,10 @@ LowIR instances.
   prevents that selection. Apply the same check when determining
   the [associated result](../../validation/suite/rust-closures/tests/spec/hidden-callback/associated.rs)
   of a generic call.
+  An opaque type and a closure's type have lifetime arguments. Where you compare
+  types before their lifetimes are related,
+  [leave them out at every depth](../../validation/suite/rust-closures/tests/spec/hosted-hidden-types-at-two-lifetimes/main.rs):
+  two uses of `run(text)` then give one type, also inside of another hidden one.
 - Collect typed capture paths and the required shared, unique immutable,
   mutable or by-value permission. Merge overlapping prefixes using the
   strongest required permission. Respect explicit `move` and the difference

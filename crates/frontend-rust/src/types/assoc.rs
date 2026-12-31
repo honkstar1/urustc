@@ -2162,6 +2162,22 @@ fn same_erased_step(
             TyKind::Projection {
                 def: e, targs: y, ..
             },
+        )
+        | (
+            TyKind::Opaque {
+                id: d, targs: x, ..
+            },
+            TyKind::Opaque {
+                id: e, targs: y, ..
+            },
+        )
+        | (
+            TyKind::Closure {
+                id: d, targs: x, ..
+            },
+            TyKind::Closure {
+                id: e, targs: y, ..
+            },
         ) => d == e && push_lists(x, y, stack),
         // The rest are their interned identities.
         _ => false,
