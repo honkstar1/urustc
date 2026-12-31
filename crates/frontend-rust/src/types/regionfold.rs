@@ -7,7 +7,7 @@
 //! type checking type's regions in that order, so the n-th one it maps
 //! is the n-th one the checker's copy of the type has.
 
-use super::ty::{List, Region, TyId, TyKind, Types};
+use super::ty::{Binders, List, Region, TyId, TyKind, Types};
 
 /// What a fold makes of a type's regions.
 pub trait RegionFold {
@@ -19,6 +19,12 @@ pub trait RegionFold {
     fn named(&self, _types: &mut Types, _kind: TyKind, args: List) -> List {
         args
     }
+
+    /// A function type with `binders`, `depth` binders down, begins.
+    fn enter(&mut self, _types: &Types, _binders: Binders, _depth: u32) {}
+
+    /// The function type entered last ends.
+    fn leave(&mut self) {}
 
     /// An item's signature `sig`, `depth` binders down: its arguments
     /// state its regions, so a fold of a type's own leaves it.
@@ -74,13 +80,19 @@ pub fn fold_regions(
             c_abi,
             params,
             result,
-        } => TyKind::Function {
-            binders,
-            is_unsafe,
-            c_abi,
-            params: fold_list(types, params, depth + 1, f),
-            result: fold_regions(types, result, depth + 1, f),
-        },
+        } => {
+            f.enter(types, binders, depth);
+            let params = fold_list(types, params, depth + 1, f);
+            let result = fold_regions(types, result, depth + 1, f);
+            f.leave();
+            TyKind::Function {
+                binders,
+                is_unsafe,
+                c_abi,
+                params,
+                result,
+            }
+        }
         TyKind::FnItem {
             def,
             sig,

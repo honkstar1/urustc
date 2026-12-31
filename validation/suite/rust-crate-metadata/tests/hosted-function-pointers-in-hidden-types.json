@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-function-pointers-in-hidden-types/library.rs": "ffddde5c40b9ae9e1a73403a84e1327008f9c2bac79630be802e865e45dd3871",
+    "spec/hosted-function-pointers-in-hidden-types/main.rs": "f9dbf22b872826f149b8f544f72ed0dd0faa16a06e5a5d6c559c692eed788c94"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-function-pointers-in-hidden-types/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-function-pointers-in-hidden-types/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "words_dropped",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "1 one\n2 three\n3 seven\n2\nSome(\"one\")\n"
+}
