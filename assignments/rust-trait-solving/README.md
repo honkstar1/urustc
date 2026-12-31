@@ -95,6 +95,10 @@ all lifetimes (`for<'x> T: Read<'x>`) is no such goal, but it answers those of
 the others. Two of them are an error only at a use that both answer. `Sized`,
 and an auto trait that an associated type declares, are decided before any
 clause.
+A clause comes before [what an associated type declares](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-before-declared-bounds/main.rs)
+about itself, if they are apart in lifetimes alone. For `type Reader: Read<R>`
+and `L: Library<&'a str>`, the clause `L::Reader: Read<&'b str>` decides what
+`<L::Reader as Read<&'b str>>::Out` is.
 
 An [inferred collection](../../validation/suite/rust-trait-solving/tests/spec/projections/collection-inputs/empty.rs)
 can have a bound `C: Store<Self::Item>`. If the source already supplies

@@ -49,6 +49,13 @@ existing LowIR backend contract.
   [`dyn Iterator<Item = impl Debug>`](../../validation/suite/rust-trait-objects/tests/spec/hosted-opaque-object-items/main.rs).
   The opaque type is the function's, or its anonymous parameter. It cannot
   capture a lifetime that the object's `for` binds.
+- An object can be an argument within a projection whose lifetime a clause
+  bounds, as in `<S as Service<Request<Box<dyn Body>>>>::Answer: 'static`.
+  [Compare the clause's projection](../../validation/suite/rust-trait-objects/tests/spec/hosted-clauses-on-results-of-objects/main.rs)
+  with the one at hand part by part, and relate the lifetimes that the two have
+  in the same place. Those that an object type or a function pointer binds
+  itself have to be the same ones. Two object types with other lifetimes are
+  not equal as written, and the clause would seem to be missing.
 - A [conversion to `Holder<dyn View + 'a>`](../../validation/suite/rust-trait-objects/tests/spec/lifetimes/wrapped-result/)
   can select a producer of `Holder<dyn View + 'static>` when the
   wrapper is covariant. Determine the producer's type first and

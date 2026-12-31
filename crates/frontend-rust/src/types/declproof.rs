@@ -1413,7 +1413,9 @@ impl Cx<'_> {
             } else {
                 (goal, regions)
             };
-            if u.projection != NONE && self.ambiguous_assumptions(env, p.def, &goal) {
+            if u.projection != NONE
+                && self.ambiguous_assumptions((owner, u.member), env, p.def, &goal)
+            {
                 return Ok(false);
             }
             self.proofs.exact_families = u.projection != NONE && !self.proofs.use_site;
@@ -1431,17 +1433,27 @@ impl Cx<'_> {
             || self.family_use_holds(owner, env, file, node, u)?)
     }
 
-    /// Whether two assumptions of `env` apart only by lifetimes (in
-    /// normal form) match goal `def` over `goal` up to regions: the
+    /// Whether two of `owner`'s clauses among its assumptions `env` apart
+    /// only by lifetimes (in normal form) match goal `def` over `goal` up
+    /// to regions: the
     /// projection's selection is ambiguous, reported at the projection
     /// before the owner's predicates are compared (reference
     /// `alternative-mixed`: `<T as A<'x>>::Out` under `T: A<'x>` and
-    /// `for<'a> T: A<'a>`; also under `T: A<'x>, T: A<'y>`).
-    fn ambiguous_assumptions(&mut self, env: &[TraitRef], def: u32, goal: &[TyId]) -> bool {
+    /// `for<'a> T: A<'a>`; also under `T: A<'x>, T: A<'y>`). A clause comes
+    /// before what an associated type's declaration states of it (`T::V:
+    /// A<'x>` and `type V: A<R>` of `T: Tr<R>`), unless the latter alone
+    /// says what `member` is.
+    fn ambiguous_assumptions(
+        &mut self,
+        (owner, member): (u32, u32),
+        env: &[TraitRef],
+        def: u32,
+        goal: &[TyId],
+    ) -> bool {
         let mut memo = FxMap::default();
         let mut key: Option<TyId> = None;
         let mut first: Option<TraitRef> = None;
-        for &a in env {
+        for (at, &a) in env.iter().enumerate() {
             if a.def != def || self.out.types.list(a.targs).len() != goal.len() {
                 continue;
             }
@@ -1463,7 +1475,12 @@ impl Cx<'_> {
             let normal = self.alpha_normal(a);
             match first {
                 None => first = Some(normal),
-                Some(f) if f != normal => return true,
+                // (The declared ones follow the clauses.)
+                Some(f) if f != normal => {
+                    let clauses = self.direct_assumptions(owner).len();
+                    let stated = |e: &TraitRef| e.def == member;
+                    return at < clauses || env[clauses..].iter().any(stated);
+                }
                 Some(_) => {}
             }
         }

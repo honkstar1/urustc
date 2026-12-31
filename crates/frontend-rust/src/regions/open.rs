@@ -53,6 +53,8 @@ impl Match {
         };
         match self.own.iter().find(|own| own.0 == slot) {
             Some(&(_, before)) => self.same(before, r),
+            // (No lifetime of a binder that the type has inside.)
+            None if r.as_bound().is_some_and(|(at, _)| at < depth) => false,
             None => {
                 self.own.push((slot, r));
                 true
