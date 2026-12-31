@@ -664,6 +664,10 @@ An equality decides one application. With `T: IntoPage` and
 `<T::Page as Page>::Last: IntoPage<Page = End>`, `T::Page` stays a
 [type of its own](../../validation/suite/rust-trait-solving/tests/spec/hosted-rigid-result-premises/main.rs):
 a premise about it does not hold for a struct that contains it.
+Nor does the clause `I: Iterator` of a parameter hold for
+[`Rows<I, I::Item>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-of-other-types/main.rs),
+although its arguments have an associated type still to be normalized. If it
+seems to, the impl for all iterators competes with the one for `Rows`.
 
 A header may name an associated type of its own parameter, as
 `Clone for Grid<S, S::Elem>` does. The other arguments decide that type. It needs

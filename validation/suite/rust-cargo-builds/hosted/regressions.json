@@ -1562,6 +1562,7 @@
     "pa20/tests/hosted-auto-traits-refute-by-parts.json",
     "pa20/tests/hosted-clauses-apart-in-lifetimes.json",
     "pa20/tests/hosted-clauses-of-generic-impls.json",
+    "pa20/tests/hosted-clauses-of-other-types.json",
     "pa20/tests/hosted-clauses-on-borrowed-known-types.json",
     "pa20/tests/hosted-clauses-over-impls-in-definitions.json",
     "pa20/tests/hosted-clauses-prove-clauses.json",
