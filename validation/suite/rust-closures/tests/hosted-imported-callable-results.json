@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-imported-callable-results/editors.rs": "0e2e012c73abed1ccb58d8713dce15f62c03ad3644229e05445f3e6a22fcc039",
+    "spec/hosted-imported-callable-results/main.rs": "a2a42b1b266810d46ea07a7b2b80f32e2cea7e861c8bdb5999afcd4461ca119d"
+  },
+  "guests": [
+    {
+      "name": "editors",
+      "edition": "2024",
+      "source": "spec/hosted-imported-callable-results/editors.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-imported-callable-results/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "still_borrowed",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "longer",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[\"a!\", \"b!\", \"end\", \"3\"]\n1 call\na few words\n"
+}
