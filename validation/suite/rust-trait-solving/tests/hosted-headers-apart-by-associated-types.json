@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-headers-apart-by-associated-types/main.rs",
+  "source_sha256": "d129409234ad3616615900f42d1c42315ce1ba46f62d81a4f59b440ece9402bf",
+  "opponents": [
+    {
+      "cfg": "items_show",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    },
+    {
+      "cfg": "any_content",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "07 42\n[[01 23] []]\n'1 items'\n"
+}
