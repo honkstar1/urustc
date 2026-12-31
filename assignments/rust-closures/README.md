@@ -285,6 +285,10 @@ LowIR instances.
   A [returned `impl Fn`](../../validation/suite/rust-closures/tests/spec/hosted-returned-callable-lifetimes/main.rs)
   gives the closure its inputs too. A lifetime of the function in it stays
   the function's; only one that the bound binds is chosen by each call.
+  A type argument may bring [a lifetime that only the use decides](../../validation/suite/rust-closures/tests/spec/hosted-constant-values-in-parsers/main.rs):
+  `value(Status::Dead)(input)` with `value<I, O>(value: O) -> impl FnMut(I) -> (I,
+  O)` gives a `Status<'a>` for any `'a`. Take the call's result from the value's
+  own signature, where that lifetime is still open.
   A type parameter in the inputs of `&dyn Fn(&mut M)`, `Box<dyn Fn(M)>` or
   `fn(&mut M)` is decided by
   [another argument or by the type expected of the call](../../validation/suite/rust-closures/tests/spec/hosted-object-and-pointer-inputs/main.rs).
