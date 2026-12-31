@@ -938,6 +938,12 @@ implementation. Between two headers `T` stands for every type, so a `Repr = T`
 makes them overlap. The header's arguments may
 [name projections](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-on-projected-arguments/main.rs)
 as well. Compare their normal forms.
+The value may also [name the header's parameters](../../validation/suite/rust-trait-solving/tests/spec/hosted-headers-apart-by-associated-types/main.rs).
+With `type Plain = Items<T>` for every `List<T>`, a clause `T::Plain: Show`
+rules all lists out if nothing implements `Show` for an `Items<_>`. An
+implementation for some `Items<_>` is enough for an overlap, and so is a `Plain`
+that is the parameter itself.
+
 To find that value you may have to rule out another impl
 [by such a condition](../../validation/suite/rust-trait-solving/tests/spec/hosted-equalities-ask-equalities/main.rs)
 first. `impl<T: Feed<Source = T>> Feed for &mut T` matches `&mut &mut Shelf<T>`

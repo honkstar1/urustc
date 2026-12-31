@@ -744,10 +744,18 @@ impl Cx<'_> {
         (!inner.keys().any(|d| named.contains_key(d))).then_some(inner)
     }
 
-    /// Whether trait goal `p` cannot hold under `subst`.
+    /// Whether trait goal `p` cannot hold under `subst`. An argument that is
+    /// a projection is what the one impl that may match it says, also while
+    /// that names parameters (`T::Query: Runs<Db>` of an `Insert<V>` whose
+    /// query is `Returning<V>`).
     fn goal_refuted(&mut self, p: TraitRef, subst: &FxMap<u32, TyId>, depth: Depth<'_>) -> bool {
         let mut goal: Vec<TyId> = self.out.types.list(p.targs).to_vec();
         self.close_projections(&mut goal, subst);
+        for t in &mut goal {
+            if let TyKind::Projection { .. } = self.out.types.kind(self.resolve_param(*t, subst)) {
+                *t = self.open_normal(*t, subst, depth);
+            }
+        }
         if let Some(refuted) = self.declared_call_refuted(p.def, &goal, subst) {
             return refuted;
         }
