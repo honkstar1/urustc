@@ -500,7 +500,8 @@ impl Selector<'_> {
         let store = low.op == Opcode::Store;
         let bytes = storage_bytes(low.r#type);
         let floating = low.r#type.is_float();
-        if high.op != low.op
+        if self.pairs_later_
+            || high.op != low.op
             || high.r#type != low.r#type
             || (low.flags | high.flags) & IF_VOLATILE.0 != 0
             || !(low.r#type.is_integer() || low.r#type.is_pointer() || floating)

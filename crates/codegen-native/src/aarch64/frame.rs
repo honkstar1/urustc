@@ -60,6 +60,7 @@ impl<'a> Selector<'a> {
             free_x18_: !fixed_x18 && !is_darwin(program.target),
             general_regs_only_: general_regs_only,
             loaded_: loaded,
+            pairs_later_: false,
             movable_: movable,
             probed_: probed,
             normalized_params_: normalized_params,

@@ -113,6 +113,8 @@ pub mod loops_h;
 pub mod math_calls_cpp;
 #[path = "opt/memory_forwarding.rs"]
 pub mod memory_forwarding_cpp;
+#[path = "opt/neighbor_loads.rs"]
+mod neighbor_loads;
 #[path = "opt/null_edges.rs"]
 pub mod null_edges_cpp;
 #[path = "opt/object_aliases.rs"]

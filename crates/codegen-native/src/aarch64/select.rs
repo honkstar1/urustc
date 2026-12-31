@@ -678,6 +678,11 @@ impl Selector<'_> {
         self.plan()?;
         self.find_loose_values()?;
         self.find_chosen_increments()?;
+        self.pairs_later_ = self.level_ != 0
+            && !self.named_.darwin
+            && self.body_.code_labels.is_empty()
+            && self.assembly_unavailable_ == 0
+            && !orders_memory(self.body_);
         let slow_entry = if self.minimize_size_ || self.assembly_unavailable_ != 0 {
             kNoId
         } else {
@@ -859,7 +864,7 @@ impl Selector<'_> {
                 self.out_,
                 self.frame_code_.prologue_end,
                 &mut self.bit_tests_,
-                orders_memory(body),
+                !self.pairs_later_,
                 &homes,
             )?;
         }

@@ -1,0 +1,38 @@
+extern "C" {
+struct Ray {
+    float ox, oy, oz, dx, dy, dz;
+};
+float mixed(const Ray*);
+long words(const long*);
+float late(const Ray*);
+float written(const Ray*, float*);
+void stored(long*, long, long, long, long);
+float apart(const Ray*);
+
+// What a compiler may call for the objects below.
+void* memcpy(void* to, const void* from, unsigned long count) {
+    for (unsigned long i = 0; i < count; ++i)
+        ((volatile unsigned char*)to)[i] = ((const volatile unsigned char*)from)[i];
+    return to;
+}
+void* memset(void* to, int value, unsigned long count) {
+    for (unsigned long i = 0; i < count; ++i) ((volatile unsigned char*)to)[i] = value;
+    return to;
+}
+}
+
+int main() {
+    Ray r = {2, 3, 7, 5, 11, 4};
+    const long p[] = {2, 3, 7, 5, 11, 4};
+    if (mixed(&r) != 70) return 1;
+    if (words(p) != 70) return 2;
+    if (late(&r) != 55) return 3;
+    if (apart(&r) != -75) return 4;
+    if (written(&r, &r.oy) != 6 || r.oy != 3) return 5;
+    r.oy = 9;
+    if (written(&r, &r.dz) != 18 || r.dz != 3) return 6;
+    long to[5] = {0, 0, 0, 0, 9};
+    stored(to, 1, 2, 3, 4);
+    if (to[0] != 3 || to[1] != 1 || to[2] != 2 || to[3] != 4 || to[4] != 9) return 7;
+    return 37;
+}

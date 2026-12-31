@@ -428,6 +428,12 @@ sequence and register assignments to meet those budgets.
 - A copy of 24 bytes is a vector and a word. Two vectors that overlap take as many
   instructions, but a field that is read back out of both stores has to wait for
   them (`700-copies-without-overlap`).
+- Which fields go together in a pair shows only when all accesses are known. Six
+  loads are three pairs, whichever of them the source reads first: begin with the
+  lowest one. Registers decide as well. If the first value has been read before the
+  second one is loaded, both may get the same register, so put the loads next to
+  each other before you assign registers, but not across a write
+  (`700-fields-in-pairs`).
 - Two objects of the frame that are never needed at the same time can have the same
   place (`700-frame-sharing-and-tail-merging`). Find out first where the address of
   each one goes: a call writes its result into one while the other is still read.

@@ -1900,6 +1900,10 @@ pub fn orders_memory(body: &FunctionBody) -> bool {
     })
 }
 
+/// Marks a place where the unwinder is told what the instruction before did to
+/// the frame, so that one has to stay the last.
+const kFrameEvent: u8 = 2;
+
 /// The slots of the frame that hold spilled values. Only accesses at this base
 /// reach them.
 pub struct SpillHomes<'a> {
@@ -1916,20 +1920,53 @@ impl SpillHomes<'_> {
     }
 }
 
-/// Whether an access that will be joined with a neighbour of `x` must not pass
-/// `ins`, which touches memory as `e` tells.
-fn blocks(x: &Access, private: bool, ins: &Instruction, e: &Effects) -> bool {
+/// Whether an access that will be joined with the neighbour below `x`, or with
+/// the one above it, must not pass `ins`, which touches memory as `e` tells.
+fn blocks(x: &Access, private: bool, ins: &Instruction, e: &Effects) -> [bool; 2] {
     if !e.writes && (x.load || !e.reads) {
-        return false;
+        return [false; 2];
     }
     let (from, bytes) = match (single_access(ins), pair_halves(ins)) {
         (Some(other), _) if other.rn == x.rn => (other.offset, other.bytes),
         (_, Some((low, _))) if low.rn == x.rn => (low.offset, 2 * low.bytes),
-        (None, None) if e.gp_use & gp(x.rn, true) != 0 => return true,
-        _ => return !private,
+        (None, None) if e.gp_use & gp(x.rn, true) != 0 => return [true; 2],
+        _ => return [!private; 2],
     };
-    let reach = i64::from(x.bytes);
-    from < x.offset + 2 * reach && x.offset - reach < from + i64::from(bytes)
+    let one = i64::from(x.bytes);
+    [x.offset - one, x.offset].map(|low| from < low + 2 * one && low < from + i64::from(bytes))
+}
+
+/// The accesses that could make a pair with one at hand.
+#[derive(Default)]
+struct Partners<'pc> {
+    /// The one below it and the one above it, as a pair.
+    sides: [Option<(ValidIdx<'pc>, Instruction, bool)>; 2],
+    /// Which side no later access can be joined with.
+    closed: [bool; 2],
+    /// Which places below it are accessed as well; bit 0 is the nearest.
+    below: u32,
+}
+
+impl<'pc> Partners<'pc> {
+    fn see(&mut self, x: &Access, y: &Access) {
+        let alike = y.rn == x.rn && y.load == x.load && y.simd == x.simd && y.bytes == x.bytes;
+        let distance = x.offset - y.offset;
+        let bytes = i64::from(x.bytes);
+        if alike && distance > 0 && distance % bytes == 0 && distance <= 32 * bytes {
+            self.below |= 1 << (distance / bytes - 1);
+        }
+    }
+
+    /// Fields that lie in a row pair from the lowest one on, so that none in
+    /// the middle is left without a neighbor.
+    fn choose(self) -> Option<(ValidIdx<'pc>, Instruction, bool)> {
+        let [low, high] = self.sides;
+        if self.below.trailing_ones().is_multiple_of(2) {
+            high.or(low)
+        } else {
+            low.or(high)
+        }
+    }
 }
 
 pub fn pair_accesses(
@@ -1965,7 +2002,7 @@ pub fn pair_accesses(
     }
     if let Some(bnd) = boundary.get_mut(..n_usize + 2) {
         for event in &f.frame_events {
-            bnd[((event.pc / 4) as usize).min(n_usize + 1)] = 1;
+            bnd[((event.pc / 4) as usize).min(n_usize + 1)] = kFrameEvent;
         }
     }
     let mut gone = Vec::<u8>::new();
@@ -1997,6 +2034,7 @@ pub fn pair_accesses(
                     }
                     let private = homes.holds(&x);
                     let mut between = Effects::default();
+                    let mut partners = Partners::default();
                     for b in iter.take(kWindow as usize) {
                         if bnd0[b] != 0 {
                             break;
@@ -2004,34 +2042,48 @@ pub fn pair_accesses(
                         if gone_d[b] != 0 {
                             continue;
                         }
-                        if let Some(y) = single_access(&code_d[b])
-                            && bnd1[b] == 0
-                            && let Some((pair, at_second)) = join(&x, &y, &between)
-                            && !flights.keeps_single(
-                                pcs,
-                                code_d.as_slice(),
-                                labels,
-                                (a, b),
-                                (&x, &y),
-                            )?
-                        {
-                            let kept = if at_second { b } else { a };
-                            let dropped = if at_second { a } else { b };
-                            code_d[kept] = pair;
-                            gone_d[dropped] = 1;
-                            vector::push(&mut removed, dropped.raw())?;
-                            break;
+                        if let Some(y) = single_access(&code_d[b]) {
+                            partners.see(&x, &y);
+                            let side = usize::from(y.offset > x.offset);
+                            if bnd1[b] != kFrameEvent
+                                && !partners.closed[side]
+                                && let Some((pair, at_second)) = join(&x, &y, &between)
+                                && !flights.keeps_single(
+                                    pcs,
+                                    code_d.as_slice(),
+                                    labels,
+                                    (a, b),
+                                    (&x, &y),
+                                )?
+                            {
+                                partners.sides[side].get_or_insert((b, pair, at_second));
+                                if partners.sides.iter().all(Option::is_some) {
+                                    break;
+                                }
+                            }
                         }
                         let mut e = Effects::default();
                         if !effects(&code_d[b], &mut e) {
                             break;
                         }
                         between.add(&e);
-                        if between.gp_def & gp(x.rn, true) != 0
-                            || blocks(&x, private, &code_d[b], &e)
+                        for (closed, now) in partners
+                            .closed
+                            .iter_mut()
+                            .zip(blocks(&x, private, &code_d[b], &e))
                         {
+                            *closed |= now;
+                        }
+                        if between.gp_def & gp(x.rn, true) != 0 || partners.closed == [true; 2] {
                             break;
                         }
+                    }
+                    if let Some((b, pair, at_second)) = partners.choose() {
+                        let kept = if at_second { b } else { a };
+                        let dropped = if at_second { a } else { b };
+                        code_d[kept] = pair;
+                        gone_d[dropped] = 1;
+                        vector::push(&mut removed, dropped.raw())?;
                     }
                 }
                 index_accesses(

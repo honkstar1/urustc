@@ -1,0 +1,36 @@
+{
+  "source": true,
+  "units": [
+    "700-fields-in-pairs.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "functions": {
+      "mixed": {
+        "memory_ops": 3
+      },
+      "words": {
+        "memory_ops": 3
+      },
+      "late": {
+        "memory_ops": 2
+      },
+      "written": {
+        "memory_ops": 3
+      },
+      "stored": {
+        "memory_ops": 2
+      }
+    }
+  }
+}

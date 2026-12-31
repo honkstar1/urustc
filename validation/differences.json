@@ -2784,5 +2784,12 @@
     "before": "38e2de344b50a67e881a572e6e89d9ef64e132c9",
     "after": "387dd394cacd085d87e3fccc1ec3eefb8e9b192a",
     "reason": "The sum of two lanes is stored as the integer that it was computed as, without a copy to a float register."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/600-arm-shared-broadcast.t",
+    "path": "lowir-optimization/tests/regression/o3/600-arm-shared-broadcast.ref",
+    "before": "82b8f59ea92dca262429c97a3107688913fc2ce4",
+    "after": "06352453b1025ee86eb56db5cd51cb519033c168",
+    "reason": "The second of two neighboring vector loads moves up to the first, so that Arm64 loads both with one instruction. The broadcast stays where it was."
   }
 ]

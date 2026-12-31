@@ -1,6 +1,7 @@
 //! Passes that run once near the end, each with what it needs after it.
 use super::super::joined_compares::JOIN_COMPARES;
 use super::super::loop_passes_cpp::END_COUNTERS;
+use super::super::neighbor_loads::GATHER_NEIGHBOR_LOADS;
 use super::super::passed_positions::COUNT_FROM_NEXT_POSITION;
 use super::super::shared_latches::SHARE_LATCHES;
 use super::super::shared_literals::SHARE_LITERALS;
@@ -146,6 +147,8 @@ pub(super) fn fit_arm_registers(context: &mut FunctionContext) -> Result<bool, S
         return Ok(false);
     }
     let latches = run_pass(context, &SHARE_LATCHES, c"share_latches")?;
+    let loads =
+        context.level >= 2 && run_pass(context, &GATHER_NEIGHBOR_LOADS, c"gather_neighbor_loads")?;
     let literals = run_pass(context, &SHARE_LITERALS, c"share_literals")?;
-    Ok(run_pass(context, &JOIN_COMPARES, c"join_compares")? || latches || literals)
+    Ok(run_pass(context, &JOIN_COMPARES, c"join_compares")? || latches || literals || loads)
 }

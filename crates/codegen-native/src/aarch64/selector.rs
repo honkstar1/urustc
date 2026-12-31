@@ -68,6 +68,9 @@ pub struct Selector<'a> {
     pub(super) has_fused_multiply_add_: bool,
     pub(super) general_regs_only_: bool,
     pub(super) loaded_: bool,
+    /// All loads and stores are seen again once their registers are known, and
+    /// the best pairs are made of them then.
+    pub(super) pairs_later_: bool,
     pub(super) movable_: bool,
     /// Touch every page of a frame in turn while it is taken.
     pub(super) probed_: bool,
