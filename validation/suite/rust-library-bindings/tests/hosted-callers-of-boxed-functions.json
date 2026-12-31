@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callers-of-boxed-functions/main.rs",
+  "source_sha256": "3fb27d5845d4bbaaf0f312a0cd9fba49fdd93422fdac8bd789a0c6cdf0a36eb2",
+  "stdout": "line 26\nthe library or line 29\nthe library or line 31\nline 34\nline 35\ntrue\n[\"the library\", \"line 41\"]\n"
+}

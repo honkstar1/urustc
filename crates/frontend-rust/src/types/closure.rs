@@ -18,6 +18,7 @@
 //! after capture analysis.
 
 use super::body::{Body, Expect};
+use super::callee::CallForm;
 use super::diverges::Diverges;
 use super::extent::census;
 use super::infer::{CLOSURE, Shape, T, VarKind, View};
@@ -1701,24 +1702,38 @@ impl Body<'_, '_> {
     }
 
     /// The signature of a function item or pointer behind the references
-    /// of callee type `callee`, their count and the callee's resolved
-    /// type; `callee` itself one only when `stepped`, the referent of an
-    /// overloaded step.
-    pub(super) fn pointer_callee(&mut self, callee: T, stepped: bool) -> Option<(T, u8, T)> {
-        let mut t = callee;
-        for derefs in 0..8u8 {
-            match self.view(t) {
-                View::Reference(_, _, inner) => t = inner,
-                View::FnItem(_, sig, _) if stepped || derefs > 0 => {
-                    return Some((sig, derefs, self.resolve(t).map_or(t, T::canon)));
-                }
-                View::Function { .. } if stepped || derefs > 0 => {
-                    return Some((t, derefs, self.resolve(t).map_or(t, T::canon)));
-                }
-                _ => return None,
-            }
+    /// and `Box`es of callee type `callee`, and how it is called; `callee`
+    /// itself one only when `stepped`, the referent of an overloaded step.
+    /// A `Box` of a safe item is called by its `Fn`, which a tracked
+    /// function reports as its caller; anything else is dereferenced.
+    pub(super) fn pointer_callee(&mut self, callee: T, stepped: bool) -> Option<(T, CallForm)> {
+        let (t, derefs) = self.behind_callee(callee)?;
+        if derefs == 0 && !stepped {
+            return None;
         }
-        None
+        let mut kind = 2;
+        let sig = match self.view(t) {
+            View::FnItem(_, sig, _) => {
+                let mut outer = callee;
+                while let View::Reference(_, _, inner) = self.view(outer) {
+                    outer = inner;
+                }
+                if let (
+                    View::Adt(..),
+                    View::Function {
+                        is_unsafe: false, ..
+                    },
+                ) = (self.view(outer), self.view(sig))
+                {
+                    kind = 0;
+                }
+                sig
+            }
+            View::Function { .. } => t,
+            _ => return None,
+        };
+        let subject = self.resolve(t).map_or(t, T::canon);
+        Some((sig, (kind, derefs, subject)))
     }
 
     /// Closure `id` of type `from` as a function pointer of type `to` (rustc's

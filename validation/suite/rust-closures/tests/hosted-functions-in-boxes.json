@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-functions-in-boxes/main.rs",
+  "source_sha256": "dabb33181b48685fee2c58ccb7a43b96cf917717a9284d468511d8f6dd7ec4c2",
+  "opponents": [
+    {
+      "cfg": "shorter",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "unsafe_item",
+      "oracle": "call to unsafe function requires an unsafe context"
+    }
+  ],
+  "stdout": "8 9\none type\n10 18\n1 a\nlong\n3\n3\n3\n"
+}
