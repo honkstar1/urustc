@@ -36,6 +36,16 @@ pub(super) struct Entered {
     waits: (usize, u32),
 }
 
+/// Whether the components of a type of kind `kind` are what a declaration
+/// states over its own parameters: an aggregate's fields, a closure's
+/// environment and an opaque type's hidden one.
+fn states_parts(kind: TyKind) -> bool {
+    matches!(
+        kind,
+        TyKind::Adt { .. } | TyKind::Closure { .. } | TyKind::Opaque { .. }
+    )
+}
+
 impl Body<'_, '_> {
     /// Whether the committed condition being selected repeats one of its
     /// committed auto trait ancestors (`Some(true)`: a coinductive cycle
@@ -660,25 +670,13 @@ impl Body<'_, '_> {
                             .map(|f| f.ty)
                             .collect();
                         for f in fields {
-                            let mut f = self.cx.out.types.subst(
+                            let f = self.cx.out.types.subst(
                                 f,
                                 Subst {
                                     regions: None,
                                     types: &args,
                                 },
                             );
-                            if self.cx.out.types.has_projections(f) {
-                                let env = self.env();
-                                f = self.cx.normalize_assuming(f, &env);
-                                pure = false;
-                                // The result of a closure whose signature is
-                                // still open (`Peekable<Map<I, F>>`): a wait.
-                                let types = &self.cx.out.types;
-                                if super::projnorm::projects_unstated(types, f) {
-                                    self.cx.closure_owed.waits += 1;
-                                    continue;
-                                }
-                            }
                             kids.push(T::canon(f));
                         }
                     }
@@ -696,6 +694,9 @@ impl Body<'_, '_> {
                     return Ok(Outcome::Failed);
                 }
                 _ => {}
+            }
+            if states_parts(kind) && self.decide_parts(&mut kids) {
+                pure = false;
             }
             self.auto_push(&mut stack, &kids, global, room);
             if outcome == Outcome::Failed {
@@ -741,6 +742,30 @@ impl Body<'_, '_> {
                 .or_insert((frontier.into_boxed_slice(), height));
         }
         Ok(outcome)
+    }
+
+    /// Puts components `kids`, which a declaration states over its own
+    /// parameters, in their normal form under the body's assumptions, and
+    /// returns whether one named a projection. The result of a closure
+    /// whose signature is still open (`Peekable<Map<I, F>>`) is a wait.
+    fn decide_parts(&mut self, kids: &mut Vec<T>) -> bool {
+        let mut named = false;
+        kids.retain_mut(|kid| {
+            let Some(f) = kid.as_canon() else {
+                return true;
+            };
+            if !self.cx.out.types.has_projections(f) {
+                return true;
+            }
+            named = true;
+            let env = self.env();
+            let f = self.cx.normalize_assuming(f, &env);
+            *kid = T::canon(f);
+            let waits = super::projnorm::projects_unstated(&self.cx.out.types, f);
+            self.cx.closure_owed.waits += u32::from(waits);
+            !waits
+        });
+        named
     }
 
     /// The library implementation of builtin auto trait `trait_def` for
@@ -1003,12 +1028,6 @@ impl Cx<'_> {
                                 types: &targs,
                             },
                         );
-                        if self.out.types.has_projections(*f) {
-                            *f = match keep {
-                                true => self.normalize_keeping(*f, env),
-                                false => self.normalize_assuming(*f, env),
-                            };
-                        }
                     }
                 }
                 TyKind::Param { .. } | TyKind::Projection { .. } => return Ok(false),
@@ -1024,6 +1043,16 @@ impl Cx<'_> {
                     return Ok(false);
                 }
                 _ => {}
+            }
+            if states_parts(kind) {
+                for f in kids.iter_mut() {
+                    if self.out.types.has_projections(*f) {
+                        *f = match keep {
+                            true => self.normalize_keeping(*f, env),
+                            false => self.normalize_assuming(*f, env),
+                        };
+                    }
+                }
             }
             if self.records_parts(trait_def, &kids) {
                 continue;

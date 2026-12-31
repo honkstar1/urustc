@@ -485,6 +485,9 @@ with `+ Send`. Prove the missing bound for its hidden type, from
 [all that the implementation may assume](../../validation/suite/rust-generic-bounds/tests/spec/hosted-results-that-share-keys/main.rs).
 A result that holds a `&T::Key` is `Send` if `T::Key` is `Sync`. This can follow
 from `type Key: Key` in the trait of `T` and `trait Key: Sync`.
+If the hidden type is [an associated type of a parameter](../../validation/suite/rust-generic-bounds/tests/spec/hosted-auto-traits-of-hidden-members/main.rs),
+normalize it under what the caller assumes: with `S: Source<Item = T>`, a hidden
+`S::Item` is `Send` if `T` is.
 
 A bound of an opaque result can name [another opaque type](../../validation/suite/rust-generic-bounds/tests/spec/hosted-nested-opaque-results/main.rs),
 as in `impl Iterator<Item = impl Debug>`. The one body defines both, and each
