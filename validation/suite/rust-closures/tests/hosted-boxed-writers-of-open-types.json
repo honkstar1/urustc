@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-boxed-writers-of-open-types/main.rs",
+  "source_sha256": "76082a32137ab22c99100e85f9e031caa24bb9b2eb7a6b33db0bef3e3c9762d3",
+  "opponents": [
+    {
+      "cfg": "two_types",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "no_text",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "[<1><2><3>]\nOk(()) [<x><y>]\nlevel = None; level = Some(3)\n"
+}

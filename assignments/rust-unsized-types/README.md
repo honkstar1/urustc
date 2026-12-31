@@ -48,7 +48,9 @@ Support the following storage tails and conversions.
   read as sized, and report one that stores itself on its own. Judge the sizes in
   a signature or a field again once every impl's conditions are known. An impl's
   own parameters are sized too: `impl<T> Content for Box<T>` is none for
-  `Box<str>`.
+  `Box<str>`, nor for a box of
+  [a struct that ends in a `str`](../../validation/suite/rust-unsized-types/tests/spec/hosted-overlaps-with-unsized-structs/main.rs).
+  Ask the storage tail when you look for impls that overlap, too.
 - An impl for an unsized type may
   [leave out the members](../../validation/suite/rust-unsized-types/tests/spec/hosted-members-of-sized-types/main.rs)
   that ask `Self: Sized`, or a trait like `Copy` that implies it: nobody can use

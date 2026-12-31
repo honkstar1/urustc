@@ -245,11 +245,20 @@ impl Body<'_, '_> {
             .filter(|&c| matches!(self.cx.out.types.kind(c), TyKind::Dynamic { .. }))
     }
 
-    /// The one application of `trait_def` in the closure of local object
-    /// `t`, when nothing is quantified and some argument is still unknown:
-    /// its arguments after `Self`. An application that names a lifetime
-    /// waits for the arguments.
+    /// The arguments after `Self` of the application of `trait_def` that
+    /// object `t`, over pending arguments, meets by its closure, where that
+    /// alone decides a goal ([`Self::open_application`]).
     fn pending_application(&mut self, t: T, trait_def: u32) -> Option<Vec<T>> {
+        let (own, exact) = self.open_application(t, trait_def)?;
+        exact.then_some(own)
+    }
+
+    /// The arguments after `Self` of the one application of `trait_def` that
+    /// object `t`, over pending arguments, has in its closure, and whether
+    /// they are all of it: an application that names a lifetime, or one of
+    /// the object's own (`dyn for<'a> Fn(&'a mut ?F)`), meets a goal once the
+    /// arguments are known.
+    pub(super) fn open_application(&mut self, t: T, trait_def: u32) -> Option<(Vec<T>, bool)> {
         let t = self.inf.shallow(t);
         if t.as_canon().is_some() {
             return None;
@@ -257,12 +266,13 @@ impl Body<'_, '_> {
         let types = &self.cx.out.types;
         let (shape, mut children) = self.inf.object_targs(t, types)?;
         let s = types.dyn_shape(shape);
-        if s.binders > 0 || s.principal == NONE {
+        if s.principal == NONE {
             return None;
         }
+        let own = s.binders == 0;
         children.truncate(children.len() - s.assoc.len());
         if s.principal == trait_def {
-            return Some(children);
+            return Some((children, own));
         }
         let closure = self.cx.object_closure(s.principal);
         let mut found = closure.apps.iter().filter(|a| a.def == trait_def);
@@ -273,12 +283,11 @@ impl Body<'_, '_> {
         let plain =
             app.args == List::EMPTY && !(items.iter()).any(|&i| self.cx.out.types.has_regions(i));
         children.insert(0, t);
-        plain.then(|| {
-            let types = &mut self.cx.out.types;
-            (items.iter())
-                .map(|&item| self.inf.instantiate(types, item, &children))
-                .collect()
-        })
+        let types = &mut self.cx.out.types;
+        let items: Vec<T> = (items.iter())
+            .map(|&item| self.inf.instantiate(types, item, &children))
+            .collect();
+        Some((items, own && plain))
     }
 
     /// Whether object `targs[0]`, over pending arguments, meets goal

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-overlaps-with-unsized-structs/main.rs",
+  "source_sha256": "e78cb7f9ce5c19f71bd6235f1889cac473025f94cf071afb1a0f890f9e449e11",
+  "opponents": [
+    {
+      "cfg": "any_size",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    },
+    {
+      "cfg": "sized",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "two views\ntrue\na view and another\ntrue\n2 bytes\nrecord 7 of 3 bytes\n"
+}
