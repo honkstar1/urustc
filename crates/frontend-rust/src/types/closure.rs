@@ -801,7 +801,12 @@ impl Body<'_, '_> {
                             let sig = (n == arity).then(|| self.expected_body(sig, is_async));
                             (sig, Some(kind), NONE, None)
                         }
-                        None => (None, None, NONE, None),
+                        None => (
+                            self.open_supertrait_sig(e, arity, is_async),
+                            None,
+                            NONE,
+                            None,
+                        ),
                     };
                 };
                 if !matches!(self.cx.out.types.kind(ty), TyKind::Dynamic { .. }) {
@@ -871,6 +876,28 @@ impl Body<'_, '_> {
             None => self.inf.function(0, &params, output, false),
         };
         Some((sig, params.len()))
+    }
+
+    /// [`Body::supertrait_object_sig`] of a local object `e` whose
+    /// arguments are open: `dyn Update<_>` with `trait Update<V>: Fn(V) ->
+    /// Vec<V>`, for a closure of `arity` inputs.
+    fn open_supertrait_sig(&mut self, e: T, arity: usize, is_async: bool) -> Option<T> {
+        let e = self.inf.shallow(e);
+        let (args, _) = self.inf.object_regions(e)?;
+        let types = &self.cx.out.types;
+        let (shape, children) = self.inf.object_targs(e, types)?;
+        let s = types.dyn_shape(shape);
+        let (principal, own) = (s.principal, children.len().checked_sub(s.assoc.len())?);
+        if principal == NONE {
+            return None;
+        }
+        let mut targs = vec![e];
+        targs.extend_from_slice(&children[..own]);
+        let sig = self.supertrait_sig((principal, args), &targs, is_async)?;
+        let View::Function { params, .. } = self.view(sig) else {
+            return None;
+        };
+        (self.inf.child_count(params, &self.cx.out.types) == arity).then_some(sig)
     }
 
     /// The signature that goal `at`'s trait expects of a closure by its

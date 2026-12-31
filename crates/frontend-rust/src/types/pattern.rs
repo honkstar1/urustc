@@ -263,7 +263,7 @@ impl Body<'_, '_> {
         arms: ListId,
         expect: Expect,
     ) -> TResult<T> {
-        let expect = self.for_branches(expect);
+        let expect = self.for_branches(expect)?;
         let outer_div = std::mem::replace(&mut self.div, Diverges::MAYBE);
         let goals = self.inf.goal_serial;
         let mut input = self.expr(scrutinee, Expect::None)?;

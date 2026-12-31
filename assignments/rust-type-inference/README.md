@@ -108,7 +108,9 @@ blocks, branches, returns, assignments and call arguments; in particular,
 function-item loop results may require an explicit function-pointer expectation.
 Coerce [each branch](../../validation/suite/rust-type-inference/tests/spec/hosted-branches-meet-expectation/main.rs) to the
 expected type as soon as it is checked. What this decides is known in the next
-branch, and the branches need no common type.
+branch, and the branches need no common type. If the expected type is written as
+[an associated type](../../validation/suite/rust-type-inference/tests/spec/hosted-branches-meet-written-associated-types/main.rs),
+normalize it before you check the first branch.
 
 The type expected of a call's result says what the call expects of its
 arguments: under `Option<&dyn Display>`, `Some(&5)` coerces the `&5`. Ignore it

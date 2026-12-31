@@ -140,7 +140,7 @@ impl Body<'_, '_> {
 
     pub fn loop_expr(&mut self, node: NodeId, inner: NodeId, expect: Expect) -> TResult<T> {
         let target = self.break_target(expect);
-        let apart = self.for_branches(expect);
+        let apart = self.for_branches(expect)?;
         self.push_frame(node, FrameKind::Loop, target);
         let unit = T::canon(ty::UNIT);
         self.optional = inner.index();
@@ -299,7 +299,7 @@ impl Body<'_, '_> {
         expect: Expect,
     ) -> TResult<T> {
         let target = self.break_target(expect);
-        let apart = self.for_branches(expect);
+        let apart = self.for_branches(expect)?;
         self.pending_label = Some(label);
         self.push_frame(node, FrameKind::Block, target);
         let natural = self.block(stmts, tail, expect)?;
@@ -398,7 +398,7 @@ impl Body<'_, '_> {
 
     /// An `if` and its `else if` chain.
     pub fn if_chain(&mut self, node: NodeId, expect: Expect) -> TResult<T> {
-        let expect = self.for_branches(expect);
+        let expect = self.for_branches(expect)?;
         let mut steps: Vec<IfStep> = Vec::new();
         let mut current = node;
         // The value of the innermost `else` (none, or a non-`if` branch).
@@ -473,15 +473,20 @@ impl Body<'_, '_> {
 
     /// The expectation of `if` branches (rustc's `adjust_for_branches`):
     /// a coercion target unless it is an unresolved general variable, and
-    /// never a cast hint, so `(if c { 1 } else { 2 }) as char` casts i32.
-    pub(super) fn for_branches(&mut self, expect: Expect) -> Expect {
-        match expect {
-            Expect::Has(t) => match self.view(t) {
-                View::Var(var) if self.inf.var_kind(var) == VarKind::General => Expect::None,
-                _ => Expect::Has(t),
-            },
-            Expect::Cast(_) | Expect::None => Expect::None,
+    /// never a cast hint, so `(if c { 1 } else { 2 }) as char` casts i32. A
+    /// written associated type (`let x: <u8 as R>::G = if c { .. }`) is its
+    /// value.
+    pub(super) fn for_branches(&mut self, expect: Expect) -> TResult<Expect> {
+        let Expect::Has(t) = expect else {
+            return Ok(Expect::None);
+        };
+        if self.projected(t) && self.inf.has_projection_work() {
+            self.normalize_projections()?;
         }
+        Ok(match self.view(t) {
+            View::Var(var) if self.inf.var_kind(var) == VarKind::General => Expect::None,
+            _ => Expect::Has(t),
+        })
     }
 
     /// The common type of two `if` branches (or match arms) evaluated
