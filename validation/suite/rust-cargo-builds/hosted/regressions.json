@@ -107,6 +107,7 @@
     "pa23/tests/hosted-object-header-lifetimes-reject.json",
     "pa23/tests/hosted-object-header-lifetimes.json",
     "pa23/tests/hosted-object-send-lifetime-reject.json",
+    "pa23/tests/hosted-object-supertrait-lifetimes.json",
     "pa23/tests/hosted-objects-before-their-types.json",
     "pa23/tests/hosted-opaque-object-items.json",
     "pa23/tests/hosted-open-slices-and-objects.json",
