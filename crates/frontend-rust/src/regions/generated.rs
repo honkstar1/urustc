@@ -53,6 +53,28 @@ impl Rx<'_> {
         self.values.walked.insert((id, given), regions);
     }
 
+    /// Records the region of each mark of the body's own values.
+    pub(super) fn record_values(&mut self) {
+        let typed = self.typed;
+        let Some(rec) = self
+            .rec
+            .as_mut()
+            .filter(|_| !typed.value_regions.is_empty())
+        else {
+            return;
+        };
+        for (&(id, given), regions) in &self.values.walked {
+            for (at, &r) in regions.iter().enumerate() {
+                if let Some(mark) = typed.value_regions.marked(id, given, at as u32)
+                    && let Some(rg) = rty::rg(r)
+                {
+                    rec.values.push((mark.raw(), rg));
+                }
+            }
+        }
+        rec.values.sort_unstable();
+    }
+
     /// The region mark `r` names, if it is one; `slot` maps the other
     /// regions of the same signature or requirement, made at `node`.
     pub(super) fn value_region(

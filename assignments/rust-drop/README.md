@@ -97,6 +97,10 @@ A `Peekable<Map<I, F>>` owns [what the closure `F` returned](../../validation/su
 If that is a `Loud<'_>` with a destructor, the destruction needs its lifetime,
 though no part of the value's type names it. Otherwise the destructor of `louds`
 could read a string that is gone.
+Look at each part of what is owned for itself. A waiting
+[`Result<&'a str, Box<dyn Error>>`](../../validation/suite/rust-drop/tests/spec/hosted-destructors-by-associated-lifetimes/main.rs)
+drops only the error, whose object is `'static`, so what `'a` borrows may
+change before. A `Box<dyn Fn() + 'a>` in its place would need `'a`.
 
 A value in a generic function can
 [name a parameter and still hold known types](../../validation/suite/rust-drop/tests/spec/hosted-fields-that-name-parameters/main.rs).

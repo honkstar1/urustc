@@ -24,10 +24,10 @@ use super::Plan;
 use crate::bodies::{Bodies, Place, StmtKind, Term};
 use crate::names::{Crate, FxMap, NONE};
 use crate::regions::rty::{self, RTy, RTypes};
-use crate::types::Typed;
 use crate::types::adt::{BLIND_LIFETIME, Field};
 use crate::types::assume::Assumption;
 use crate::types::ty::{List, Region, TyId, TyKind, Types};
+use crate::types::{FieldNorm, Typed};
 use std::sync::OnceLock;
 
 /// What destroying a value of a nominal type requires, by its
@@ -69,6 +69,14 @@ pub struct Dropck {
 /// What a body assumes associated types to outlive
 /// ([`crate::regions::facts::BodyView::live_clauses`]).
 type Clause = (RTy, Region);
+
+/// What a body knows of its own regions.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    pub clauses: &'a [Clause],
+    /// [`crate::regions::facts::BodyView::values`].
+    pub values: &'a [(u32, u32)],
+}
 
 /// One requirement of a destruction.
 #[derive(Clone, Copy, Debug)]
@@ -316,15 +324,28 @@ impl Dropck {
 
     /// Calls `f` on each requirement of destroying a value of type
     /// checking type `pty`, whose region type is `ty`, in a body that
-    /// assumes `clauses` ([`RTypes::visit_live`]).
+    /// knows `known` of its regions ([`RTypes::visit_live`]).
     pub fn required(
         &self,
         rt: &mut RTypes,
-        (typed, clauses): (&Typed, &[Clause]),
+        (typed, known): (&Typed, Known<'_>),
         (pty, ty): (TyId, RTy),
         f: &mut dyn FnMut(Required),
     ) {
-        let types = &typed.types;
+        self.require(rt, (typed, known), (pty, ty), false, f);
+    }
+
+    /// [`Self::required`]; `within` the normal form of a projection, whose
+    /// regions may be marks ([`foreign`]).
+    fn require(
+        &self,
+        rt: &mut RTypes,
+        (typed, known): (&Typed, Known<'_>),
+        (pty, ty): (TyId, RTy),
+        within: bool,
+        f: &mut dyn FnMut(Required),
+    ) {
+        let (types, clauses) = (&typed.types, known.clauses);
         let mut stack = vec![(pty, ty)];
         let mut opened: FxMap<(TyId, Vec<u32>), ()> = FxMap::default();
         while let Some((pty, ty)) = stack.pop() {
@@ -363,12 +384,28 @@ impl Dropck {
                         }
                     }
                     if need.fields && opened.insert((pty, outline(rt, ty)), ()).is_none() {
-                        field_types(rt, typed, (pty, ty), &mut stack);
+                        for (pty, field, declared) in field_types(rt, typed, (pty, ty)) {
+                            let whole = declared.filter(|_| !within);
+                            let Some(whole) = whole else {
+                                stack.push((pty, field));
+                                continue;
+                            };
+                            // Where it requires a region that is not one of
+                            // the value's, it is any type of its projection's
+                            // regions.
+                            let mut found = Vec::new();
+                            let one = (pty, field);
+                            self.require(rt, (typed, known), one, true, &mut |r| found.push(r));
+                            match found.iter().any(|&r| foreign(typed, known, r)) {
+                                true => stack.push((pty, whole)),
+                                false => found.into_iter().for_each(&mut *f),
+                            }
+                        }
                     }
                 }
                 TyKind::Closure { id, args, .. } => {
-                    let known = rt.environments.get(&id).copied();
-                    match known.filter(|_| !self.interior.contains_key(&id)) {
+                    let own = rt.environments.get(&id).copied();
+                    match own.filter(|_| !self.interior.contains_key(&id)) {
                         Some((own, fields)) => {
                             let fields: Vec<RTy> = rt.list(fields).to_vec();
                             let at: FxMap<u32, u32> = match own == args {
@@ -378,7 +415,8 @@ impl Dropck {
                                     .collect(),
                             };
                             for (i, field) in fields.into_iter().enumerate() {
-                                self.required(rt, (typed, clauses), (part(i), field), &mut |r| {
+                                let one = (part(i), field);
+                                self.require(rt, (typed, known), one, within, &mut |r| {
                                     f(match r {
                                         Required::Region(r) => {
                                             let raw = at.get(&r.raw()).copied();
@@ -692,30 +730,109 @@ fn outline(rt: &RTypes, ty: RTy) -> Vec<u32> {
     out
 }
 
-/// Pushes the fields of a value of nominal type `ty` (type checking's
-/// `pty`, whose instance states its concrete field types) onto `out`.
-fn field_types(rt: &mut RTypes, typed: &Typed, (pty, ty): (TyId, RTy), out: &mut Vec<(TyId, RTy)>) {
+/// The fields that may need drop of a value of nominal type `ty` (type
+/// checking's `pty`, whose instance states its concrete field types). One
+/// whose normal form the body settled comes with its declared type if that
+/// form names regions other than the value's.
+fn field_types(
+    rt: &mut RTypes,
+    typed: &Typed,
+    (pty, ty): (TyId, RTy),
+) -> Vec<(TyId, RTy, Option<RTy>)> {
     let TyKind::Adt { def, args, targs } = rt.kind(ty) else {
-        return;
+        return Vec::new();
     };
     let adts = &typed.adts;
     let Some(&adt) = adts.of_def.get(&def) else {
-        return;
+        return Vec::new();
     };
     let known = instance_fields(typed, pty);
     let args: Vec<u32> = (rt.list(args).iter())
         .filter_map(|&raw| rty::rg(Region::from_raw(raw)))
         .collect();
-    for (at, field) in declared_fields(typed, adt).enumerate() {
+    let normal = settled(typed, pty).and_then(|s| typed.field_norm_sets.get(s.norm as usize));
+    let normal = normal.and_then(|norm| Some((norm, slots(rt, norm, &args, targs)?)));
+    let a = adts.adts[adt as usize];
+    let indices = (a.first..a.first + a.count).flat_map(|v| {
+        let v = adts.variants[v as usize];
+        v.first..v.first + v.count
+    });
+    let mut out = Vec::new();
+    for (at, (index, field)) in indices.zip(declared_fields(typed, adt)).enumerate() {
         let known = match &known {
             Some(known) => known.get(at).copied().unwrap_or(NONE),
             None => field.ty,
         };
-        if may_drop(typed, known) || typed.types.has_projections(known) {
-            let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
-            out.push((known, rt.substitute_all(template, &args, targs)));
+        if !may_drop(typed, known) && !typed.types.has_projections(known) {
+            continue;
         }
+        let declared = rt.import(&typed.types, field.ty, &mut |r, _| r);
+        let declared = rt.substitute_all(declared, &args, targs);
+        let normal = normal.as_ref().and_then(|(norm, slots)| {
+            let &(_, ty) = norm.fields.iter().find(|f| f.0 == index)?;
+            Some((ty, slots))
+        });
+        let Some((ty, slots)) = normal else {
+            out.push((known, declared, None));
+            continue;
+        };
+        let slot = |r: Region| (r.as_var()?.checked_sub(1)).and_then(|n| slots.get(n as usize));
+        let form = rt.import(&typed.types, ty, &mut |r, _| {
+            slot(r).map_or(r, |&rg| rty::region(rg))
+        });
+        let (mut budget, mut own) = (1u32 << 16, true);
+        rty::visit_free(&typed.types, ty, 0, &mut budget, &mut |r| {
+            own &= r == Region::STATIC || slot(r).is_some();
+        });
+        out.push((known, form, (!own || budget == 0).then_some(declared)));
     }
+    out
+}
+
+/// Whether requirement `r` of a projection's normal form is of a region
+/// that the body does not have: a lifetime of its owner's assumptions, or
+/// one of what a body it does not contain gives.
+fn foreign(typed: &Typed, known: Known<'_>, r: Required) -> bool {
+    match r {
+        Required::Region(r) => {
+            r.as_bound().is_some()
+                || typed.value_regions.of(r).is_some() && known.value(r).is_none()
+        }
+        Required::Signature(_) => false,
+    }
+}
+
+impl Known<'_> {
+    /// The graph number of the region that `r` marks.
+    pub fn value(self, r: Region) -> Option<u32> {
+        let at = self.values.binary_search_by_key(&r.raw(), |v| v.0).ok()?;
+        Some(self.values[at].1)
+    }
+}
+
+/// The regions that the slots of `norm` stand for in an aggregate of region
+/// arguments `args` and type arguments `targs` (as the region check's
+/// `field_norm`), if they are as many.
+fn slots(rt: &RTypes, norm: &FieldNorm, args: &[u32], targs: List) -> Option<Vec<u32>> {
+    let mut slots = args.to_vec();
+    for &t in rt.list(targs) {
+        rt.visit_labeled(t, 0, &mut |r, depth| match r.as_bound() {
+            Some((d, _)) if d < depth => {}
+            _ => slots.extend(rty::rg(r)),
+        });
+    }
+    let same = args.len() == norm.lifetimes as usize
+        && slots.len() == (norm.lifetimes + norm.slots) as usize;
+    same.then_some(slots)
+}
+
+/// What the entered body settled of the fields of aggregate type `ty`.
+fn settled(typed: &Typed, ty: TyId) -> Option<&SettledFields> {
+    if ty == NONE || typed.settled_fields.is_empty() {
+        return None;
+    }
+    let key = (typed.adts.member()?, typed.types.find_erased(ty)?);
+    typed.settled_fields.get(&key)
 }
 
 /// The fields of declaration (or instance record) `adt`, in variant and
@@ -735,8 +852,7 @@ fn instance_fields(typed: &Typed, ty: TyId) -> Option<Vec<TyId>> {
         return Some(Vec::new());
     }
     if types.has_params(ty) {
-        let key = (adts.member()?, types.find_erased(ty)?);
-        return typed.settled_fields.get(&key).cloned();
+        return settled(typed, ty).map(|s| s.fields.clone());
     }
     let record = match adts.inst_of.get(&ty) {
         Some(&record) => record,
