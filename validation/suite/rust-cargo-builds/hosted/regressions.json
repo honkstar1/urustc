@@ -1618,6 +1618,7 @@
     "pa20/tests/hosted-lifetime-clauses-in-headers.json",
     "pa20/tests/hosted-overlaps-the-language-decides.json",
     "pa20/tests/hosted-supertraits-keep-impls-apart.json",
+    "pa20/tests/hosted-supertraits-state-implied-bounds.json",
     "pa20/tests/hosted-trait-paths-through-modules.json",
     "pa20/tests/hosted-variants-of-associated-types.json",
     "pa21/tests/hosted-arguments-under-quantified-lifetimes.json",

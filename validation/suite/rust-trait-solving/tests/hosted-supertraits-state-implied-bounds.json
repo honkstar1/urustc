@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-supertraits-state-implied-bounds/main.rs",
+  "source_sha256": "3d1a8420e3678ac8d2791c481ce10e6dfd38243235f66fedff8145766886b72a",
+  "opponents": [
+    {
+      "cfg": "own_bound",
+      "oracle": "no applicable method for this receiver"
+    }
+  ],
+  "stdout": "8 -10\n[2, 4]\n[-6]\n"
+}
