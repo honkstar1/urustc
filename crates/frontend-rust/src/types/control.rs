@@ -1799,6 +1799,19 @@ impl Body<'_, '_> {
     ) -> TResult<T> {
         let hint = match expect {
             Expect::Has(t) => {
+                // What the pending goals say of the expected type counts, as
+                // in rustc (`resolve_vars_with_obligations`): for a set of
+                // `Key<E>`, `T: Borrow<?Q>` makes the operand of
+                // `set.contains(&Key::of(boxed))` a `Key<E>`. (The semantic
+                // view lists a goal where it is proved: not before the
+                // operand, unless that has no expected type otherwise.)
+                let open = match self.view(t) {
+                    View::Reference(_, _, r) if self.cx.semantics => self.inf.is_var(r),
+                    _ => self.has_vars(t),
+                };
+                if open {
+                    self.progress_goals_for(t)?;
+                }
                 let t = self.inf.shallow(t);
                 match self.view(t) {
                     // A struct whose tail is an object is no operand's

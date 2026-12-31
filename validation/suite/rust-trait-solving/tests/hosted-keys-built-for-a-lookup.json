@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-keys-built-for-a-lookup/main.rs",
+  "source_sha256": "fab98ce1150bee4b47f0b7d488e65091733fdbf9046a601b69a8d87660d8d78e",
+  "opponents": [
+    {
+      "cfg": "named_first",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "two_ways_to_borrow",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "true false\nfalse true\n7 0\n"
+}

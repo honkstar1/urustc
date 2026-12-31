@@ -251,6 +251,12 @@ For [a call through the trait](../../validation/suite/rust-trait-solving/tests/s
 bound can determine the trait's other inputs. Two applicable bounds
 with different inputs still require a choice from the caller.
 
+Before you check the operand of a borrow, let the pending goals say what it must
+be. A set of `Key<Word>` has only [one way to borrow its keys](../../validation/suite/rust-trait-solving/tests/spec/hosted-keys-built-for-a-lookup/main.rs),
+so in `set.contains(&Key::of(boxed))` the operand is a `Key<Word>`, and the
+`&Box<Word>` inside it coerces to `&Word`. A `String` can be borrowed in two
+ways and decides nothing.
+
 For [a function taking only `S::Item`](../../validation/suite/rust-trait-solving/tests/spec/projections/member-inference/semantics/),
 the item cannot determine `S`, even if only one type implements `Source`.
 If `receive<S: Source>(item: S::Item)` returns `S`, discarding its result
