@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-overridden-opaque-results/library.rs": "fe1cc82d9605e54f442542c802515166b8707fa650a81c1783315e543635f03f",
+    "spec/hosted-overridden-opaque-results/main.rs": "46b71bf612af3c8cc756f2c3ff1242932f208de5859570b3ad1a40380852dd3c"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-overridden-opaque-results/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-overridden-opaque-results/main.rs"
+    }
+  ],
+  "stdout": "400 m long\n8 ft long\n"
+}
