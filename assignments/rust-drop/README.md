@@ -139,6 +139,11 @@ If a function consumes the owner and drops it before returning, that
 branch can use the referent again. The other branch still needs the loan
 until cleanup. Moving the owner into a second local keeps the loan live
 until that local is destroyed.
+In `if ready && entry.finish()`, [the path is one through the condition](../../validation/suite/rust-drop/tests/spec/hosted-conditions-that-move-or-assign/main.rs).
+Branch to the two arms from each operand of `&&`, `||` and `!`. If both operands
+store a `bool` first and one test reads it, the first arm seems reachable with
+`entry` still alive, and a variable that the right operand initializes seems
+uninitialized there.
 A [mutable reference to a slot](../../validation/suite/rust-drop/tests/spec/loans/conditional-owner/cursor.rs)
 holding a copy of the borrow can expire before the write. Reject the
 write when the [copy is read afterward](../../validation/suite/rust-drop/tests/spec/loans/conditional-owner/alias.rs).

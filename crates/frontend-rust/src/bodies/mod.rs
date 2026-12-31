@@ -25,6 +25,7 @@ mod destructure;
 mod extended;
 mod generated;
 mod guard;
+mod lazy;
 mod matches;
 mod offsetof;
 mod owned;

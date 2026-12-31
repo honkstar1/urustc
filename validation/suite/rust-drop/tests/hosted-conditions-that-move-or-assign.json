@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-conditions-that-move-or-assign/main.rs",
+  "source_sha256": "e011eaf08130218e726a340f7c830549d081a0050bc84fa744f41359b4f4b092",
+  "opponents": [
+    {
+      "cfg": "looks",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "other_arm",
+      "oracle": "local may be uninitialized at this read"
+    }
+  ],
+  "stdout": "close 3\n[0, 4, 0, 0, 5, 0]\nclose 6\npushed\nguarded\nguarded\n[0, 4, 0, 0, 5, 0, 0, 1, 0, 0]\nSome(3) None None\nOk('7') Err(1) Err(2)\noperand\nthen late\ndrop late\noperand\nelse\ndrop late\nelse\ntrue false false\n"
+}
