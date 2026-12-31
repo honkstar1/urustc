@@ -116,6 +116,7 @@
     "pa24/tests/hosted-attributed-field-captures.json",
     "pa24/tests/hosted-binders-below-object-binders.json",
     "pa24/tests/hosted-borrows-decided-by-earlier-calls.json",
+    "pa24/tests/hosted-boxed-foreign-functions.json",
     "pa24/tests/hosted-boxed-writers-of-open-types.json",
     "pa24/tests/hosted-by-value-methods-through-deref.json",
     "pa24/tests/hosted-callable-object-arguments-inferred.json",

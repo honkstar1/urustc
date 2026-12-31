@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-boxed-foreign-functions/main.rs",
+  "source_sha256": "02dda0a7befa865ed08a0ae1792751b21eda8bc9f24abfb06f350206ca37f2eb",
+  "opponents": [
+    {
+      "cfg": "outlives_the_key",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "last 30\nown 7\nabove 3\n"
+}
