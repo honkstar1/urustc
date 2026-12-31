@@ -143,7 +143,7 @@ impl Body<'_, '_> {
     pub(super) fn struct_unsizing(
         &mut self,
         node: NodeId,
-        from: T,
+        mut from: T,
         to: T,
         (source, target): (View, View),
     ) -> TResult<bool> {
@@ -173,7 +173,10 @@ impl Body<'_, '_> {
             return Ok(false);
         };
         if let Some((x, y)) = self.pointee_pair(from, to) {
-            if let Some(xc) = self.known_object(x) {
+            if self.open_upcast(node, x, y)? {
+                from = self.resolve(from).map_or(from, T::canon);
+            } else if y.as_canon().is_some() {
+            } else if let Some(xc) = self.known_object(x) {
                 self.upcast_arguments(node, xc, y)?;
             } else if self.callable_output(node, x, y)? && self.resolve(y).is_none() {
                 self.quantified_goals(node, x, y);
@@ -356,8 +359,8 @@ impl Body<'_, '_> {
     }
 
     /// The pointees of struct values `x` and `y`, two applications of one
-    /// smart pointer ([`Body::unsized_leaf`]'s walk): a source and an
-    /// object over pending arguments.
+    /// smart pointer ([`Body::unsized_leaf`]'s walk): a source and another
+    /// object.
     fn pointee_pair(&mut self, mut x: T, mut y: T) -> Option<(T, T)> {
         while let (View::Adt(a, cx), View::Adt(b, cy)) = (self.view(x), self.view(y))
             && a == b
@@ -372,7 +375,7 @@ impl Body<'_, '_> {
         }
         let y = self.inf.shallow(y);
         let object = self.inf.object_targs(y, &self.cx.out.types).is_some();
-        (object && y.as_canon().is_none()).then_some((x, y))
+        object.then_some((x, y))
     }
 
     /// Unifies the arguments struct values `x` and `y` keep and proves

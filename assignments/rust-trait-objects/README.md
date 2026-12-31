@@ -290,6 +290,9 @@ binding even in a [struct tail](../../validation/suite/rust-trait-objects/tests/
 Prove the full implementation and lifetime requirements before emitting
 a vtable. Reject a [failed bound](../../validation/suite/rust-trait-objects/tests/spec/conversions/open-storage/bad-bound.rs)
 or an [ambiguous target](../../validation/suite/rust-trait-objects/tests/spec/conversions/open-storage/ambiguous.rs).
+The source of an upcast can be open as well. If a call returns a `Box<dyn
+Source<T> + Send>` and a `Box<dyn Source<u32>>` is expected,
+[the expected object decides `T`](../../validation/suite/rust-trait-objects/tests/spec/hosted-upcast-decides-open-objects/main.rs).
 
 Before unsizing a shared reference, a covariant field can use a
 [shorter borrow](../../validation/suite/rust-trait-objects/tests/spec/lifetimes/shorten-view-inline.rs). Check

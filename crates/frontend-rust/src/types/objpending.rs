@@ -406,6 +406,63 @@ impl Body<'_, '_> {
         Ok(self.resolve(y).is_some())
     }
 
+    /// Decides the pending arguments of local object `x` by object `y`,
+    /// which it upcasts to (`Box<dyn A<?T> + Send>` as `Box<dyn A<u8>>`):
+    /// whether it is such an object.
+    pub(super) fn open_upcast(&mut self, node: NodeId, x: T, y: T) -> TResult<bool> {
+        let x = self.inf.shallow(x);
+        if x.as_canon().is_some() {
+            return Ok(false);
+        }
+        let types = &self.cx.out.types;
+        let (Some((a, own)), Some((b, wanted))) = (
+            self.inf.object_targs(x, types),
+            self.inf.object_targs(y, types),
+        ) else {
+            return Ok(false);
+        };
+        let (a, b) = (types.dyn_shape(a), types.dyn_shape(b));
+        let (principal, assoc) = (b.principal, b.assoc.to_vec());
+        if principal == NONE {
+            return Ok(false);
+        }
+        let first = wanted.len() - assoc.len();
+        let mut pairs: Vec<(T, T)> = Vec::new();
+        if a.principal == principal && a.binders == b.binders {
+            let given = own.len() - a.assoc.len();
+            pairs.extend(
+                own[..given]
+                    .iter()
+                    .copied()
+                    .zip(wanted[..first].iter().copied()),
+            );
+            for (at, def) in assoc.iter().enumerate() {
+                if let Some(k) = a.assoc.iter().position(|d| d == def) {
+                    pairs.push((own[given + k], wanted[first + at]));
+                }
+            }
+        } else {
+            let mut targs = vec![x];
+            targs.extend_from_slice(&wanted[..first]);
+            if !self.pending_object_meets(principal, &targs, true) {
+                return Ok(false);
+            }
+            for (at, &def) in assoc.iter().enumerate() {
+                let traits = &self.cx.out.traits;
+                let owner = traits.decls[traits.assoc_of[&def] as usize].def;
+                if owner == principal
+                    && let Some(value) = self.pending_object_value((def, owner), &targs)
+                {
+                    pairs.push((value, wanted[first + at]));
+                }
+            }
+        }
+        for (a, b) in pairs {
+            self.unify(node, a, b)?;
+        }
+        Ok(true)
+    }
+
     /// Infers the pending arguments of local object `y` whose binder they
     /// name from its source `x` (`F: Fn(&T)` as `&dyn Fn(&?U)`): `x`'s goals
     /// under any lifetimes. The coercion to the then known object proves
