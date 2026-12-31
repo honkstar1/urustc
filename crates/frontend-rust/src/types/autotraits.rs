@@ -944,6 +944,15 @@ impl super::Typed {
         true
     }
 
+    /// Whether an impl of auto trait `def` names the head of `ty`, but none
+    /// that matches has conditions that may hold.
+    pub(super) fn auto_impl_fails(&mut self, def: u32, ty: TyId, depth: u32) -> bool {
+        let head = super::traits::head_key(&self.types, ty);
+        head.is_some()
+            && self.traits.relevant(def, head)
+            && !self.auto_impl_holds(def, ty, depth, &mut Vec::new())
+    }
+
     /// Whether the impl of auto trait `def` that matches `ty` has
     /// conditions that hold; those on auto traits join `goals`. An impl
     /// that names the type's head rules out its structural proof, so

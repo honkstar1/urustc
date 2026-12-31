@@ -562,9 +562,16 @@ impl super::Typed {
         // An auto trait is met by structure (coinductively across cycles),
         // which decides no candidate of a body's: coherence tells no
         // headers apart by it, and the goal is the selected
-        // implementation's requirement at the use.
+        // implementation's requirement at the use. An impl of the trait for
+        // the type does, which coherence reads (`impl Unpin for S where for<'a>
+        // [()]: Never {}` beside `impl<T: Unpin> Tr for T` and `impl Tr for
+        // S`).
         if self.traits.is_auto(def) {
-            return match env.is_some() || self.auto_holds(def, first, depth) {
+            let holds = match env {
+                Some(_) => !self.auto_impl_fails(def, first, depth),
+                None => self.auto_holds(def, first, depth),
+            };
+            return match holds {
                 true => MayVerdict::Possible,
                 false => MayVerdict::Impossible,
             };

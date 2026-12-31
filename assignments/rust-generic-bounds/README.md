@@ -85,6 +85,13 @@ Joins<'each, 'one>`, or the type `R` in `for<'each> Fn(&'each str) -> R`, cannot
 name `'each`. It can name the goal's lifetimes, so `T` in `F: Fn(&'text str) ->
 (usize, T)` may borrow for `'text`.
 
+A clause without parameters, `where [()]: Never`, must hold where it is written.
+[Below a binder](../../validation/suite/rust-generic-bounds/tests/spec/hosted-clauses-for-no-type/main.rs)
+it is for each use to prove, even if it names none of the binder's lifetimes. So
+`impl Unpin for DoorTemplate where for<'any> [()]: Never {}` is valid and states
+that the type is not `Unpin`. An implementation for every `T: Unpin` leaves it
+out then, and it may have one of its own.
+
 A constraint can name an associated type that [such a supertrait](../../validation/suite/rust-generic-bounds/tests/spec/hosted-quantified-supertrait-constraints/main.rs)
 declares. With `trait Owned: for<'a> Decode<'a>`, the bound `T: Owned<Error =
 Failed>` states the equality for every `'a`. The shorthand `T::Error` names no
