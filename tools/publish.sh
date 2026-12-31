@@ -8,7 +8,7 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 provenance=(--revision "$revision" --run-url "$url")
 case "$suite" in
   assignments)
-    python3 "$scripts/internal_test_badges.py" publish artifact/internal-tests.json badge-branch --revision "$revision"
+    python3 "$scripts/internal_test_badges.py" publish-all artifact badge-branch --revision "$revision"
     ;;
   public|self-build)
     python3 "$scripts/publish_benchmark_badges.py" artifact badge-branch --component "$suite" --platform github "${provenance[@]}" --legacy-epyc

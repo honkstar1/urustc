@@ -41,7 +41,7 @@ Inside an exported course directory, use the numbered folders (`make -C 02-rust-
 
 - **38 case manifests (~15,800 cases):** Verify exit status, diagnostics, canonical text/LowIR (with `--exact` for full LowIR text checks), pattern-coverage counters, and native execution.
 - **14 suite descriptors:** Exercise `core`/`alloc`/`std` bootstrap, build scripts, upstream crate graphs, proc-macro hosts, derives, Cargo workspaces, incremental builds, cross-targets (Arm64, WASI, macOS, Windows), and two-stage [reproducible self-hosting](rust-frontend-acceptance/README.md#reproducible-builds).
-- **1,100+ hosted programs (`tests/hosted-*.json`):** Compile and execute against the candidate's own standard library.
+- **1,800+ hosted programs (`tests/hosted-*.json`):** Compile and execute against the candidate's own standard library across Linux x86-64, Arm64, WASI, macOS, and Windows.
 - **Maintainer checks (excluded from student exports):** [Backend probes & reduction records](../validation/suite/rust-course/maintainer/), [LowIR round-trip replay](../doc/rust-integration.md#rust-lowir-round-trip), and `tools/rust_placement.py --hosted`.
 
 ## Original sources

@@ -46,6 +46,7 @@ jobs:
           python3 tools/compatibility.py
           python3 tools/rust_placement.py --hosted --fail-on-early
           python3 -m unittest discover -s tools
+          python3 validation/suite/scripts/tests/test_internal_test_badges.py
           python3 validation/suite/scripts/tests/test_public_benchmarks.py
           python3 validation/suite/scripts/tests/test_wasm_selfbuild_benchmarks.py
       - name: Check standalone and ordered student exports
@@ -77,10 +78,22 @@ jobs:
           test -f 51-rust-frontend-acceptance/tests/suite.json
       # Clippy and rustdoc work with rustc's metadata, so the steps above and
       # the documentation's examples use rustc.
-      - run: cargo test --workspace --locked --doc
+      - run: |
+          set -o pipefail
+          cargo test --workspace --locked --doc 2>&1 | tee "$RUNNER_TEMP/unit-doc.log"
       - uses: ./.github/actions/urustc
       - run: cargo test --workspace --locked --lib --bins --tests
-      - run: cargo test --workspace --locked --lib --bins --tests --release
+      - run: |
+          set -o pipefail
+          cargo test --workspace --locked --lib --bins --tests --release 2>&1 | tee "$RUNNER_TEMP/unit-lib.log"
+          python3 validation/suite/scripts/internal_test_badges.py record-unit \
+            "$RUNNER_TEMP/unit-doc.log" "$RUNNER_TEMP/unit-lib.log" "$RUNNER_TEMP/unit-tests.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-counts-unit-${{ github.sha }}
+          path: ${{ runner.temp }}/unit-tests.json
+          if-no-files-found: error
+          retention-days: 14
 
   rust-course:
     name: Rust course and self-hosting
@@ -105,9 +118,12 @@ jobs:
           python3 validation/suite/rust-course/graphs.py --fetch
           cargo build --release --locked --workspace --bins
       - name: Run every lesson
-        run: >-
-          perl validation/suite/rust-course/test.pl target/release/urustc --bin-dir target/release
-          --all-lessons --jobs "$(nproc)"
+        run: |
+          set -o pipefail
+          perl validation/suite/rust-course/test.pl target/release/urustc --bin-dir target/release \
+            --all-lessons --jobs "$(nproc)" 2>&1 | tee "$RUNNER_TEMP/rust-course.log"
+          python3 validation/suite/scripts/internal_test_badges.py record-rust \
+            "$RUNNER_TEMP/rust-course.log" "$RUNNER_TEMP/rust-tests.json"
       - name: Check language rules, and generated programs against rustc
         run: |
           python3 validation/suite/rust-course/maintainer/language/run.py target/release/urustc
@@ -123,6 +139,12 @@ jobs:
         run: >-
           make -C validation/suite/rust-frontend-acceptance test RUST_COMPILER="$PWD/target/release/urustc"
           BIN_DIR="$PWD/target/release" JOBS="$(nproc)"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-counts-rust-${{ github.sha }}
+          path: ${{ runner.temp }}/rust-tests.json
+          if-no-files-found: error
+          retention-days: 14
 
   macos:
     name: Rust on macOS / ${{ matrix.target }}
@@ -346,6 +368,20 @@ jobs:
         with:
           name: c-conformance
           path: ${{ runner.temp }}/c-conformance/*.json
+      - uses: actions/upload-artifact@v6
+        if: matrix.suite == 'C-and-i386'
+        with:
+          name: test-counts-c-i386-${{ github.sha }}
+          path: ${{ runner.temp }}/c-i386-tests.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: matrix.suite == 'AArch64'
+        with:
+          name: test-counts-aarch64-${{ github.sha }}
+          path: ${{ runner.temp }}/aarch64-tests.json
+          if-no-files-found: error
+          retention-days: 14
 
   upstream-language:
     needs: strict
@@ -358,7 +394,7 @@ jobs:
       full: ${{ inputs.full-boost || false }}
 
   assignment-badge:
-    needs: strict
+    needs: [rust, rust-course, strict, extended]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -378,5 +414,21 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: urc-linux-${{ github.sha }}
+          path: artifact
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-counts-rust-${{ github.sha }}
+          path: artifact
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-counts-unit-${{ github.sha }}
+          path: artifact
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-counts-c-i386-${{ github.sha }}
+          path: artifact
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-counts-aarch64-${{ github.sha }}
           path: artifact
       - run: bash tools/publish.sh assignments "$GITHUB_SHA"

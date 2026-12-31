@@ -26,9 +26,14 @@ esac
 
 case "$1" in
   C-and-i386)
-    make -C pa38 test
+    {
+      make -C pa38 test
+      make -C pa40 test CPPGM_I386_RUNNER=qemu-i386
+    } 2>&1 | tee "${RUNNER_TEMP:-/tmp}/c-i386.log"
+    if [ -n "${GITHUB_SHA:-}" ]; then
+      python3 scripts/internal_test_badges.py record-pa c-i386 "${RUNNER_TEMP:-/tmp}/c-i386.log" "${RUNNER_TEMP:-/tmp}/c-i386-tests.json"
+    fi
     make -C pa38 test-native-abi CPPGM_HOST_CC=gcc
-    make -C pa40 test CPPGM_I386_RUNNER=qemu-i386
     make -C pa38 test-wasm
     work="$RUNNER_TEMP/c-conformance"
     sysroot="$RUNNER_TEMP/wasm-tools/wasi-sdk/share/wasi-sysroot"
@@ -40,7 +45,10 @@ case "$1" in
       --bare-runtime "$work/bare" | tee -a "$GITHUB_STEP_SUMMARY"
     ;;
   AArch64)
-    make -C pa39 test
+    make -C pa39 test 2>&1 | tee "${RUNNER_TEMP:-/tmp}/aarch64.log"
+    if [ -n "${GITHUB_SHA:-}" ]; then
+      python3 scripts/internal_test_badges.py record-pa aarch64 "${RUNNER_TEMP:-/tmp}/aarch64.log" "${RUNNER_TEMP:-/tmp}/aarch64-tests.json"
+    fi
     python3 ../../tools/arm_cases.py
     python3 ../../tools/check_arm_boundary.py dev
     ;;

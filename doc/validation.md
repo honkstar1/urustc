@@ -48,7 +48,7 @@ make -C pa38 test
 
 ### CI coverage
 
-The strict test count badge in [README.md](../README.md) reflects the Ubuntu 26.04 GCC-host strict report alone. Across workflows, [Tests](../.github/workflows/tests.yml) runs:
+The test-count badges at the top of [README.md](../README.md) break down each published CI category separately (Rust manifests, Rust hosted & cross-target checks, C++ strict compliance, C / AArch64 / i386 suites, and workspace unit & doc tests)—click any badge for its per-suite report. Across workflows, [Tests](../.github/workflows/tests.yml) runs:
 
 | Lane | Coverage |
 | --- | --- |

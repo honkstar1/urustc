@@ -10,7 +10,12 @@
 <p align="center">
   <a href="https://github.com/urustc/urustc/actions/workflows/tests.yml"><img height="20" alt="Tests" src="https://github.com/urustc/urustc/actions/workflows/tests.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/urustc/urustc/actions/workflows/benchmark-queue.yml"><img height="20" alt="Benchmark queue" src="https://github.com/urustc/urustc/actions/workflows/benchmark-queue.yml/badge.svg"></a>
-  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/report.md"><img width="100" height="20" alt="Strict compiler tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/tests.svg"></a>
+  <br>
+  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/rust.md"><img height="20" alt="Rust compliance tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/rust.svg"></a>
+  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/rust-hosted.md"><img height="20" alt="Rust hosted and cross-target tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/rust-hosted.svg"></a>
+  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/cpp.md"><img height="20" alt="C++ compliance tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/cpp.svg"></a>
+  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/c-arch.md"><img height="20" alt="C, AArch64, and i386 tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/c-arch.svg"></a>
+  <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/unit.md"><img height="20" alt="Workspace unit and doc tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/unit.svg"></a>
 </p>
 
 urustc is a fast, self-hosting compiler for Rust, C, and C++ written in safe Rust.
