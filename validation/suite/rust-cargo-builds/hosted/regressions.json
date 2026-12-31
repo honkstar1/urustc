@@ -89,6 +89,7 @@
     "pa20/tests/hosted-projected-supertrait-arguments.json",
     "pa20/tests/hosted-projections-tell-candidates-apart.json",
     "pa20/tests/hosted-rigid-result-premises.json",
+    "pa20/tests/hosted-signatures-imply-static-bounds.json",
     "pa20/tests/hosted-signatures-that-wait-for-impls.json",
     "pa20/tests/hosted-struct-clauses-on-results.json",
     "pa20/tests/hosted-supertrait-item-before-declaration.json",

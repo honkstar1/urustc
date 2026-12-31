@@ -1181,7 +1181,7 @@ impl Cx<'_> {
         }
         for t in self.implied_types(owner) {
             self.wf_pairs(t, 0, &mut pairs);
-            self.projection_pairs(t, &mut pairs);
+            self.projection_pairs(owner, t, &mut pairs);
         }
         let mut env = RegionEnv::default();
         for (long, short) in pairs {
@@ -1190,14 +1190,22 @@ impl Cx<'_> {
         env
     }
 
-    /// Adds the outlives pairs that the projections in `ty` imply, which are
+    /// Adds the outlives pairs that the projections in type `ty` of
+    /// `owner`'s signature imply, which are
     /// well formed only where their trait's lifetime clauses hold: a result
     /// `I::Out` under `I: Pick<'a, T>` of `trait Pick<'a, T: 'a>` implies
-    /// `T: 'a`. One that an impl or a definition decides implies nothing.
-    fn projection_pairs(&mut self, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
-        let types = &self.out.types;
-        if !types.has_projections(ty) || !types.has_regions(ty) {
+    /// `T: 'a`, and one under `I: Keep<T>` of `trait Keep<T: 'static>` `T:
+    /// 'static`. One that an impl or an equality decides implies what its
+    /// value does (nothing under `I: Keep<T, Out = u8>`).
+    fn projection_pairs(&mut self, owner: u32, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
+        if !self.out.types.has_projections(ty) {
             return;
+        }
+        let mark = self.out.types.listing_mark();
+        let env = self.assumptions(owner);
+        let ty = self.normalize_keeping(ty, &env);
+        if self.semantics {
+            self.out.types.unlist(mark);
         }
         let mut stack = vec![(ty, 0)];
         while let Some((t, depth)) = stack.pop() {
@@ -1216,10 +1224,8 @@ impl Cx<'_> {
                     let items: Vec<TyId> = types.list(targs).to_vec();
                     stack.extend(items.iter().map(|&item| (item, depth)));
                     if let Some(of) = of
-                        && !regions.is_empty()
                         && let outlives = self.owner_outlives(of)
                         && !outlives.is_empty()
-                        && self.normalize_in(t, None) == t
                     {
                         self.predicate_pairs(&outlives, &regions, &items, depth, out);
                     }
@@ -1228,8 +1234,10 @@ impl Cx<'_> {
                     stack.extend(types.list(params).iter().map(|&p| (p, depth + 1)));
                     stack.push((result, depth + 1));
                 }
-                // (Its bounds are its binder's.)
-                TyKind::Dynamic { .. } => {}
+                TyKind::Dynamic { shape, targs, .. } => {
+                    let inner = depth + types.object_level(types.list(shape));
+                    stack.extend(types.list(targs).iter().map(|&t| (t, inner)));
+                }
                 _ => {
                     let mut parts = Vec::new();
                     types.push_parts(t, &mut parts);
@@ -1284,7 +1292,7 @@ impl Cx<'_> {
             if self.implies_of_projections(t) {
                 self.wf_pairs(t, 0, &mut pairs);
             }
-            self.projection_pairs(t, &mut of_traits);
+            self.projection_pairs(def, t, &mut of_traits);
         }
         for (long, short) in of_traits {
             let RNode::Region(bound) = short else {
