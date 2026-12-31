@@ -875,6 +875,27 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
             Ok(true)
         }
     }
+    fn slot_base(&self, mut v: Value) -> bool {
+        let body = self.body();
+        let mut step = 0;
+        while step < 8 && v.is(ValueKind::Temp) && v.index >= body.parameter_count {
+            let def = r!(body, temps, v.index).def;
+            if def == kNoId {
+                return false;
+            }
+            let d = r!(body, instructions, def);
+            if d.op == Opcode::Addr {
+                return d.ops[0].is(ValueKind::Slot);
+            }
+            if d.op != Opcode::Index && d.op != Opcode::Copy {
+                return false;
+            }
+            v = d.ops[0];
+            step += 1;
+        }
+        v.is(ValueKind::Slot)
+    }
+
     fn unroll_search_shape(
         &mut self,
         lp: u32,
@@ -944,25 +965,6 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
                 }
                 false
             };
-            let slot_base = move |mut v: Value| {
-                let mut step = 0;
-                while step < 8 && v.is(ValueKind::Temp) && v.index >= body.parameter_count {
-                    let def = r!(body, temps, v.index).def;
-                    if def == kNoId {
-                        return false;
-                    }
-                    let d = r!(body, instructions, def);
-                    if d.op == Opcode::Addr {
-                        return d.ops[0].is(ValueKind::Slot);
-                    }
-                    if d.op != Opcode::Index && d.op != Opcode::Copy {
-                        return false;
-                    }
-                    v = d.ops[0];
-                    step += 1;
-                }
-                v.is(ValueKind::Slot)
-            };
             let mut slots = false;
             let head_test = r!(body, blocks, l.header).last;
             let mut forks = 0;
@@ -972,7 +974,7 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
                     let inst = r!(body, instructions, i);
                     if nested
                         && if inst.op == Opcode::Store {
-                            !slot_base(inst.ops[1])
+                            !self.slot_base(inst.ops[1])
                         } else {
                             inst.op == Opcode::Call || may_write_memory(c.program(), &inst)
                         }
@@ -985,9 +987,23 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
                     {
                         return Ok(false);
                     }
+                    // Leave a full register of absolute byte differences for
+                    // the loop vectorizer before making scalar copies.
+                    if inst.op == Opcode::Select
+                        && trips >= 16
+                        && c.level >= 3
+                        && target_model_h::is_x86_64(c.program().target)
+                        && super::super::loop_vectorizer_cpp::byte_distance(
+                            body,
+                            Value::temp(inst.result),
+                        )
+                        .is_some()
+                    {
+                        return Ok(false);
+                    }
                     slots = slots
-                        || (inst.op == Opcode::Load && slot_base(inst.ops[0]))
-                        || (inst.op == Opcode::Store && slot_base(inst.ops[1]));
+                        || (inst.op == Opcode::Load && self.slot_base(inst.ops[0]))
+                        || (inst.op == Opcode::Store && self.slot_base(inst.ops[1]));
                     size = size.wrapping_add(if inst.op == Opcode::Phi || is_terminator(inst.op) {
                         0
                     } else {

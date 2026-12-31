@@ -1,0 +1,242 @@
+declare function @abs(%arg0 : i32) -> i32 [linkage=c, binding=strong]
+
+global @__constexpr_template__1 [storage=readonly, binding=internal] = {
+  u8 255
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 1
+  zero 8
+}
+global @__constexpr_template__2 [storage=readonly, binding=internal] = {
+  u8 0
+  u8 255
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 8
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 0
+  u8 3
+}
+global @__constexpr_template__3 [storage=readonly, binding=internal] = {
+  i8 -1
+  zero 15
+}
+global @__constexpr_template__4 [storage=readonly, binding=internal] = {
+  i8 1
+  zero 15
+}
+
+function @row(%a : ptr, %b : ptr) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = vector pzero
+    %t2 = load v128 %a
+    %t3 = load v128 %b
+    %t4 = vector psadbw %t2, %t3
+    %t5 = vector paddq %t1, %t4
+    %t6 = vector pshufd %t5, 78
+    %t7 = vector paddq %t5, %t6
+    %t8 = vector toi32 %t7
+    %t9 = copy u32 %t8
+    return u32 %t9
+}
+function @distance(%a : ptr, %b : ptr, %n : u32, %total : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^for_end_7
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge u32 %n, 16
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add u32 %n, 4294967280
+    %t3 = copy i32 %total
+    %t4 = vector fromi32 %t3
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t5 = phi v128 [^loop_preheader_2: %t4, ^wide_loop_3: %t12]
+    %t6 = phi u32 [^loop_preheader_2: 0, ^wide_loop_3: %t13]
+    %t7 = index inbounds u8 [projection=array_element] %a, %t6
+    %t8 = load v128 %t7
+    %t9 = index inbounds u8 [projection=array_element] %b, %t6
+    %t10 = load v128 %t9
+    %t11 = vector psadbw %t8, %t10
+    %t12 = vector paddq %t5, %t11
+    %t13 = binary add u32 %t6, 16
+    %t14 = cmp ule u32 %t13, %t2
+    branch %t14, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t15 = vector pshufd %t12, 78
+    %t16 = vector paddq %t12, %t15
+    %t17 = vector toi32 %t16
+    %t18 = copy u32 %t17
+    %t19 = cmp ult u32 %t13, %n
+    branch %t19, ^loop_preheader_5, ^for_end_7
+
+  block ^loop_preheader_5:
+    %t20 = phi u32 [^loop_preheader_1: %total, ^loop_exit_4: %t18]
+    %t21 = phi u32 [^loop_preheader_1: 0, ^loop_exit_4: %t13]
+    jump ^for_body_6
+
+  block ^for_body_6:
+    %t22 = phi u32 [^for_body_6: %t35, ^loop_preheader_5: %t20]
+    %t23 = phi u32 [^for_body_6: %t36, ^loop_preheader_5: %t21]
+    %t24 = index inbounds u8 [projection=array_element] %a, %t23
+    %t25 = load u8 %t24
+    %t26 = convert zext i32 u8 %t25
+    %t27 = index inbounds u8 [projection=array_element] %b, %t23
+    %t28 = load u8 %t27
+    %t29 = convert zext i32 u8 %t28
+    %t30 = binary sub nowrap i32 %t26, %t29
+    %t31 = unary neg i32 %t30
+    %t32 = cmp lt i32 %t30, 0
+    %t33 = select i32 %t32, %t31, %t30
+    %t34 = copy u32 %t33
+    %t35 = binary add u32 %t34, %t22
+    %t36 = binary add u32 %t23, 1
+    %t37 = cmp ult u32 %t36, %n
+    branch %t37, ^for_body_6, ^for_end_7
+
+  block ^for_end_7:
+    %t38 = phi u32 [^entry: %total, ^for_body_6: %t35, ^loop_exit_4: %t18]
+    return u32 %t38
+}
+function @signed_row(%a : ptr, %b : ptr, %n : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^for_end_7
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge u32 %n, 4
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add u32 %n, 4294967292
+    %t3 = vector pzero
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t26]
+    %t5 = phi u32 [^loop_preheader_2: 0, ^wide_loop_3: %t27]
+    %t6 = index inbounds i8 [projection=array_element] %a, %t5
+    %t7 = load i32 %t6
+    %t8 = vector fromi32 %t7
+    %t9 = vector punpcklbw %t8, %t8
+    %t10 = vector psrawi %t9, 8
+    %t11 = vector punpcklwd %t10, %t10
+    %t12 = vector psradi %t11, 16
+    %t13 = index inbounds i8 [projection=array_element] %b, %t5
+    %t14 = load i32 %t13
+    %t15 = vector fromi32 %t14
+    %t16 = vector punpcklbw %t15, %t15
+    %t17 = vector psrawi %t16, 8
+    %t18 = vector punpcklwd %t17, %t17
+    %t19 = vector psradi %t18, 16
+    %t20 = vector psubd %t12, %t19
+    %t21 = vector psubd %t3, %t20
+    %t22 = vector pcmpgtd %t3, %t20
+    %t23 = vector pand %t22, %t21
+    %t24 = vector pandn %t22, %t20
+    %t25 = vector por %t23, %t24
+    %t26 = vector paddd %t4, %t25
+    %t27 = binary add u32 %t5, 4
+    %t28 = cmp ule u32 %t27, %t2
+    branch %t28, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t29 = vector pshufd %t26, 78
+    %t30 = vector paddd %t26, %t29
+    %t31 = vector pshufd %t30, 177
+    %t32 = vector paddd %t30, %t31
+    %t33 = vector toi32 %t32
+    %t34 = copy u32 %t33
+    %t35 = cmp ult u32 %t27, %n
+    branch %t35, ^loop_preheader_5, ^for_end_7
+
+  block ^loop_preheader_5:
+    %t36 = phi i32 [^loop_preheader_1: 0, ^loop_exit_4: %t33]
+    %t37 = phi u32 [^loop_preheader_1: 0, ^loop_exit_4: %t27]
+    %t38 = copy u32 %t36
+    jump ^for_body_6
+
+  block ^for_body_6:
+    %t39 = phi u32 [^for_body_6: %t52, ^loop_preheader_5: %t38]
+    %t40 = phi u32 [^for_body_6: %t53, ^loop_preheader_5: %t37]
+    %t41 = index inbounds i8 [projection=array_element] %a, %t40
+    %t42 = load i8 %t41
+    %t43 = convert sext i32 i8 %t42
+    %t44 = index inbounds i8 [projection=array_element] %b, %t40
+    %t45 = load i8 %t44
+    %t46 = convert sext i32 i8 %t45
+    %t47 = binary sub nowrap i32 %t43, %t46
+    %t48 = unary neg i32 %t47
+    %t49 = cmp lt i32 %t47, 0
+    %t50 = select i32 %t49, %t48, %t47
+    %t51 = copy u32 %t50
+    %t52 = binary add u32 %t51, %t39
+    %t53 = binary add u32 %t40, 1
+    %t54 = cmp ult u32 %t53, %n
+    branch %t54, ^for_body_6, ^for_end_7
+
+  block ^for_end_7:
+    %t55 = phi u32 [^entry: 0, ^for_body_6: %t52, ^loop_exit_4: %t34]
+    return u32 %t55
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  slot $a : obj<17x1>
+  slot $b : obj<17x1>
+  slot $c : obj<16x1>
+  slot $d : obj<16x1>
+
+  block ^entry:
+    %t1 = addr $a
+    copyobj 17x1 @__constexpr_template__1, %t1
+    %t2 = addr $b
+    copyobj 17x1 @__constexpr_template__2, %t2
+    %t3 = addr $c
+    copyobj 16x1 @__constexpr_template__3, %t3
+    %t4 = addr $d
+    copyobj 16x1 @__constexpr_template__4, %t4
+    %t5 = call u32 @row(%t1, %t2)
+    %t6 = cmp ne u32 %t5, 517
+    branch %t6, ^lor_end_5, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t7 = call u32 @signed_row(%t3, %t4, 16)
+    %t8 = cmp ne u32 %t7, 2
+    branch %t8, ^lor_end_5, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t9 = call u32 @distance(%t1, %t2, 17, 4294967295)
+    %t10 = cmp ne u32 %t9, 519
+    branch %t10, ^lor_end_5, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t11 = call u32 @distance(%t1, %t2, 15, 2)
+    %t12 = cmp ne u32 %t11, 519
+    branch %t12, ^lor_end_5, ^lor_rhs_4
+
+  block ^lor_rhs_4:
+    %t13 = call u32 @distance(0, 0, 0, 9)
+    %t14 = cmp ne u32 %t13, 9
+    jump ^lor_end_5
+
+  block ^lor_end_5:
+    %t15 = phi i64 [^lor_rhs_4: %t14, ^lor_rhs_3: 1, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1]
+    %t16 = convert trunc i32 i64 %t15
+    return i32 %t16
+}

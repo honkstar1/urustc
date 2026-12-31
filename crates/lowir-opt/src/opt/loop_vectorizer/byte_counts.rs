@@ -1,4 +1,4 @@
-//! Counting the bytes that a test holds for.
+//! Sums of byte comparisons and absolute byte differences.
 //!
 //! A counter is four or eight bytes wide, and lanes of that width would take
 //! only four or two bytes of the text at once. The test itself needs lanes of
@@ -7,17 +7,69 @@
 //! the register. These are the lanes of the counter while the loop runs.
 use super::*;
 
-/// A sum that adds a small constant for each byte that passes a test.
+/// A sum of sixteen byte contributions per vector iteration.
 #[derive(Clone, Copy)]
-pub(super) struct ByteCount {
-    /// The comparison of a byte.
-    test: InstId,
-    /// The value between the comparison and the sum: the comparison as an
-    /// integer of the sum's type, or the sum with the constant added.
-    between: TempId,
-    /// What a byte adds, and whether it does so where the comparison holds.
-    by: i64,
-    holds: bool,
+pub(super) enum ByteCount {
+    /// Add a small constant for each byte that passes a test.
+    Matches {
+        /// The comparison of a byte.
+        test: InstId,
+        /// The value between the comparison and the sum: the comparison as an
+        /// integer of the sum's type, or the sum with the constant added.
+        between: TempId,
+        /// What a byte adds, and whether it does so where the comparison holds.
+        by: i64,
+        holds: bool,
+    },
+    /// Add the absolute distance between corresponding unsigned bytes.
+    Distance([Value; 2]),
+}
+
+// The signed difference of two zero-extended bytes fits in [-255, 255].
+// A signed byte or a subtraction narrowed before abs needs different lanes.
+pub(in super::super) fn byte_distance(p: &FunctionBody, value: Value) -> Option<[Value; 2]> {
+    let def = |v: Value| {
+        if !v.is(ValueKind::Temp) || v.index < p.parameter_count {
+            return None;
+        }
+        p.instructions.get(p.temps[v.index as usize].def as usize)
+    };
+    let mut select = def(value)?;
+    if select.op == Opcode::Copy && select.r#type.kind() == TypeKind::U32 {
+        select = def(select.ops[0])?;
+    }
+    if select.op != Opcode::Select || select.r#type.kind() != TypeKind::I32 {
+        return None;
+    }
+    let [condition, negative, difference] = select.ops;
+    let test = def(condition)?;
+    let neg = def(negative)?;
+    let sub = def(difference)?;
+    if test.op != Opcode::Compare
+        || ComparePredicate(test.sub) != ComparePredicate::Lt
+        || test.r#type != select.r#type
+        || test.ops[0] != difference
+        || !test.ops[1].is(ValueKind::Integer)
+        || p.literals[test.ops[1].index as usize].low != 0
+        || neg.op != Opcode::Unary
+        || UnaryOp(neg.sub) != UnaryOp::Neg
+        || neg.r#type != select.r#type
+        || neg.ops[0] != difference
+        || sub.op != Opcode::Binary
+        || BinaryOp(sub.sub) != BinaryOp::Sub
+        || sub.r#type != select.r#type
+    {
+        return None;
+    }
+    let byte = |v| {
+        let ext = def(v)?;
+        (ext.op == Opcode::Convert
+            && ConvertOp(ext.sub) == ConvertOp::ZExt
+            && ext.r#type == select.r#type
+            && convert_source_type(ext).kind() == TypeKind::U8)
+            .then_some(ext.ops[0])
+    };
+    Some([byte(sub.ops[0])?, byte(sub.ops[1])?])
 }
 
 impl LoopVectorizer<'_, '_> {
@@ -66,6 +118,21 @@ impl LoopVectorizer<'_, '_> {
             let tested = if converts { part.ops[0] } else { r.operand };
             (tested, r.operand, 1, true)
         };
+        if !r.conditional
+            && matches!(r.r#type.kind(), TypeKind::I32 | TypeKind::U32)
+            && let Some(inputs) = byte_distance(p, r.operand)
+        {
+            // Neither a partial sum nor the updated counter may be observed.
+            let reads_sum = |v: &Value| *v == Value::temp(r.phi) || *v == Value::temp(r.next);
+            return self
+                .code
+                .iter()
+                .all(|&id| {
+                    let inst = r!(p, instructions, id);
+                    inst.result == r.next || !inst.ops.iter().any(reads_sum)
+                })
+                .then_some(ByteCount::Distance(inputs));
+        }
         let id = made(tested)?;
         let test = r!(p, instructions, id);
         if test.op != Opcode::Compare
@@ -80,7 +147,7 @@ impl LoopVectorizer<'_, '_> {
         let step = |v: &Value| v.is(ValueKind::Temp) && steps.contains(&v.index);
         let own = |id: InstId| steps[1..].contains(&r!(p, instructions, id).result);
         let read = |&id: &InstId| !own(id) && r!(p, instructions, id).ops.iter().any(step);
-        (!self.code.iter().any(read)).then_some(ByteCount {
+        (!self.code.iter().any(read)).then_some(ByteCount::Matches {
             test: id,
             between: between.index,
             by,
@@ -88,19 +155,30 @@ impl LoopVectorizer<'_, '_> {
         })
     }
 
-    /// Marks what the step `inst` of a count needs. False if it is none.
+    /// Marks the operands used to form each packed contribution.
     pub(super) fn mark_byte_count(&mut self, id: InstId) -> bool {
         let made = r!(self.body(), instructions, id).result;
         for k in 0..self.counts.len() {
-            let count = self.counts[k];
-            if id == count.test {
-                let test = r!(self.body(), instructions, id);
-                self.mark(test.ops[0], true);
-                self.mark(test.ops[1], true);
-                return true;
-            }
-            if made == self.reductions[k].next || made == count.between {
-                return true;
+            let update = made == self.reductions[k].next;
+            match self.counts[k] {
+                ByteCount::Distance(inputs) if update => {
+                    for input in inputs {
+                        self.mark(input, true);
+                    }
+                    return true;
+                }
+                ByteCount::Matches { test, between, .. } => {
+                    if id == test {
+                        let test = r!(self.body(), instructions, test);
+                        self.mark(test.ops[0], true);
+                        self.mark(test.ops[1], true);
+                        return true;
+                    }
+                    if update || made == between {
+                        return true;
+                    }
+                }
+                _ => {}
             }
         }
         false
@@ -110,22 +188,30 @@ impl LoopVectorizer<'_, '_> {
         (0..self.counts.len()).find(|&k| self.reductions[k].next == sum)
     }
 
-    /// Adds the lanes that pass the test of count `k` to its two sums.
+    /// PSADBW produces one sum per eight pairs, each in a 64-bit lane.
     pub(super) fn widen_byte_count(&mut self, k: usize) -> Result<(), BadAlloc> {
-        let (count, r) = (self.counts[k], self.reductions[k]);
-        let test = r!(self.body(), instructions, count.test);
-        let mut swapped = false;
-        let mask = self.widen_mask(&test, &mut swapped)?;
-        let by = self.literal(count.by)?;
-        let by = self.broadcast(by, Type::scalar(TypeKind::U8))?;
-        let keep = match count.holds != swapped {
-            true => VectorOp::Pand,
-            false => VectorOp::Pandn,
+        let r = self.reductions[k];
+        let byte = Type::scalar(TypeKind::U8);
+        let (a, b) = match self.counts[k] {
+            ByteCount::Distance([a, b]) => (self.wide(a, byte)?, self.wide(b, byte)?),
+            ByteCount::Matches {
+                test, by, holds, ..
+            } => {
+                let test = r!(self.body(), instructions, test);
+                let mut swapped = false;
+                let mask = self.widen_mask(&test, &mut swapped)?;
+                let by = self.literal(by)?;
+                let by = self.broadcast(by, byte)?;
+                let keep = match holds != swapped {
+                    true => VectorOp::Pand,
+                    false => VectorOp::Pandn,
+                };
+                let kept = self.vector(keep, mask, by, -1)?;
+                let zero = self.literal(0)?;
+                (kept, self.broadcast(zero, Type::scalar(TypeKind::I32))?)
+            }
         };
-        let kept = self.vector(keep, mask, by, -1)?;
-        let zero = self.literal(0)?;
-        let zero = self.broadcast(zero, Type::scalar(TypeKind::I32))?;
-        let added = self.vector(VectorOp::Psadbw, kept, zero, -1)?;
+        let added = self.vector(VectorOp::Psadbw, a, b, -1)?;
         let sum = self.wides[r.phi as usize];
         self.wides[r.next as usize] = self.vector(VectorOp::Paddq, sum, added, -1)?;
         Ok(())

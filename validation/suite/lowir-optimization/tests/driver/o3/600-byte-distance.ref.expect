@@ -1,0 +1,5 @@
+# explicit-outcomes
+# Reduce a full row in one packed operation, without widening the bytes.
+count(/psadbw/) == 1 in @row
+count(/psadbw/) >= 1 in @distance
+none(/punpck/) in @row

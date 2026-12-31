@@ -901,6 +901,7 @@ pub static VECTORIZE_LOOPS: PassFunction = PassFunction {
 
 #[path = "loop_vectorizer/byte_counts.rs"]
 mod byte_counts;
+pub(super) use byte_counts::byte_distance;
 #[path = "loop_vectorizer/reductions.rs"]
 mod reductions;
 #[path = "loop_vectorizer/widening.rs"]

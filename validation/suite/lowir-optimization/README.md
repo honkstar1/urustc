@@ -1521,6 +1521,13 @@ instruction. Count them as one when you price a body for inlining, as you do for
 an address that is folded into a load. The shifts in `mix_apart` do not add up
 to the width of the word.
 
+In `600-byte-distance` under `tests/driver/o3`, subtract each pair of
+unsigned bytes after widening them. The signed difference fits in the
+range −255 through 255. Use `psadbw` to sum the absolute differences of
+sixteen pairs directly. Combine both halves, include the initial sum
+once and process a short tail without reading beyond either input.
+The signed bytes in `signed_row` have different values for the same bits.
+
 In `752-bytes-that-match`, a loop counts the bytes that pass a test. A lane of
 the counter's width would take four or eight vectors for sixteen bytes. Keep the
 marks in bytes, and add up those of each half with `psadbw` in every round, so
