@@ -239,12 +239,16 @@ impl super::Typed {
     /// IntoIterator>::IntoIter>` is no impl at `I = slice::Iter<'_,
     /// Vec<i32>>`, whose `Item` is `&Vec<i32>`, so alloc's
     /// `SpecFromIterNested` keeps its default for a flattened vector).
-    /// A nested selection the normalization makes skips the probe.
+    /// A nested selection the normalization makes skips the probe. A
+    /// parameter that `args` name is a type of its own under a body's
+    /// assumptions `env` (`Wrap<T>: Erase` whose `Repr` is `Wrap<T>` meets
+    /// no `Erase<Repr = Js>`), and may be anything without.
     pub(super) fn equality_may_hold(
         &mut self,
         imp: u32,
         p: super::traits::TraitRef,
         args: &[TyId],
+        env: Option<&[super::traits::TraitRef]>,
     ) -> bool {
         if self.equality_probe {
             return true;
@@ -274,7 +278,7 @@ impl super::Typed {
                 return true;
             }
             let t = self.types.subst(t, s);
-            if self.types.has_params(t) {
+            if env.is_none() && self.types.has_params(t) {
                 return true;
             }
             bound.push(t);
@@ -288,16 +292,17 @@ impl super::Typed {
         });
         self.equality_probe = true;
         let outer = std::mem::replace(&mut self.normalize_overflow, false);
-        let normal = self.normalize(projection);
+        let rigid = env.is_some();
+        let normal = self.normalize_given(projection, env);
         // A value naming a projection is its normal form under `args`
         // (`impl<A: It, B: It<Item = A::Item>> It for Chain<A, B>`).
         let stated = named.then(|| {
             let t = self.types.subst(value, s);
-            self.normalize(t)
+            self.normalize_given(t, env)
         });
         let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
         self.equality_probe = false;
-        let open = |t: TyId| self.types.has_projections(t) || self.types.has_params(t);
+        let open = |t: TyId| self.types.has_projections(t) || !rigid && self.types.has_params(t);
         if overflow || open(normal) || stated.is_some_and(open) {
             return true;
         }
@@ -313,7 +318,7 @@ impl super::Typed {
         // A bound argument naming parameters stays a wildcard.
         let mut out: Vec<TyId> = Vec::with_capacity(args.len());
         for &t in args {
-            out.push(match t != NONE && !self.types.has_params(t) {
+            out.push(match t != NONE && (rigid || !self.types.has_params(t)) {
                 true => self.types.erase_regions(t),
                 false => NONE,
             });

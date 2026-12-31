@@ -410,7 +410,7 @@ impl super::Typed {
         cx: &mut MayHold<'_>,
     ) -> MayVerdict {
         if self.traits.is_equality(clause.def) {
-            return match self.equality_may_hold(imp, clause, args) {
+            return match self.equality_may_hold(imp, clause, args, cx.env) {
                 true => MayVerdict::Possible,
                 false => MayVerdict::Impossible,
             };

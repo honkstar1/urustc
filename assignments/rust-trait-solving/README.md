@@ -880,6 +880,13 @@ That value is known too. When both
 subjects remain open, two different required values alone cannot establish
 disjointness (`tests/spec/coherence/member-conditions/`).
 
+The same condition chooses between implementations
+[inside a generic function](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-on-a-body-parameter/main.rs).
+There `T` is one fixed type of its own. If `<Tray<T> as Erase>::Repr` is
+`Option<T>`, it is not `Handle`, and `Tray<T>` can only mean its own
+implementation. Between two headers `T` stands for every type, so a `Repr = T`
+makes them overlap.
+
 Consider [two blanket implementations](../../validation/suite/rust-traits/tests/spec/impl-selection/recursive-literal.rs)
 that require one another. Replacing the argument with an unsuffixed
 integer can introduce fresh inference variables on each turn. The
