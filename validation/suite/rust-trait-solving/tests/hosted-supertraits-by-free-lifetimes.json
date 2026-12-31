@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-supertraits-by-free-lifetimes/main.rs",
+  "source_sha256": "9f1ef2c83c86a496ffd406c992bceb7410e5d61ef6e406f696178dd7ba15b10e",
+  "opponents": [
+    {
+      "cfg": "other_input",
+      "oracle": "trait implementation does not satisfy the trait's requirements"
+    }
+  ],
+  "stdout": "(\"mapped\", 5)\n"
+}

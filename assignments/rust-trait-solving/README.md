@@ -655,6 +655,13 @@ A header may name an associated type of its own parameter, as
 `Clone for Grid<S, S::Elem>` does. The other arguments decide that type. It needs
 [no bound that the implementation does not write](../../validation/suite/rust-trait-solving/tests/spec/hosted-projected-clone-header/main.rs).
 
+A lifetime that only an impl's clauses name is free: any that satisfies them will
+do. For `impl<'s, I: Input<'s>, F: Convert<I::Span>> Sealed for Mapped<I, F>` it
+can stand [inside a projection](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertraits-by-free-lifetimes/main.rs)
+alone. Match `<I as Input<'_>>::Span` with what the goal's environment has up to
+this lifetime, and relate the two afterwards. Otherwise
+`Stream<'s> for Mapped<I, F>` with the same clauses has no supertrait `Sealed`.
+
 Qualified local projections may contain inference holes in Self and the trait's
 type or const arguments. A unique header can refine those inputs while its own
 premises remain pending, and its associated result shape can supply later type
