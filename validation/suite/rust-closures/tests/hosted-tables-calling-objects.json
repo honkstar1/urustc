@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-tables-calling-objects/main.rs",
+  "source_sha256": "93886d684dbb03d6998a5c0067ef26a0ca49f0d5dfd23ff2ea601b5a6f5ecd80",
+  "opponents": [
+    {
+      "cfg": "unrelated",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "once 120\nonce 200 is too large\ntwice 120\ntwice 120\ntwice 200 is too large\ntwice 200 is too large\nnever 20 is too large\nnever 200 is too large\n"
+}
