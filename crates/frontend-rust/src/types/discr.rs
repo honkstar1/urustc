@@ -1176,6 +1176,10 @@ impl Cx<'_> {
                     stack.push(value);
                     continue;
                 }
+                // So are those of a type a typed body names: one met before,
+                // as the constant machine's copy of the crate has them, is
+                // not typed again with the body.
+                Kind::Type { .. } | Kind::Applied { .. } if typed.is_some() => continue,
                 // Configuration may have disabled it (zmij's `static
                 // STATIC_DATA` initializes an aarch64 field by a
                 // `transmute` call; the language profile audit scans
