@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-object-supertrait-lifetimes/main.rs",
+  "source_sha256": "bb84dd67f5b00bdf68ebe2a8e552eb0da24d4edbc23bdca52e81896165ed02a0",
+  "opponents": [
+    {
+      "cfg": "every_item",
+      "oracle": "object associated result lifetime is unconstrained by its parent inputs"
+    },
+    {
+      "cfg": "every_lifetime",
+      "oracle": "object associated result lifetime is unconstrained by its parent inputs"
+    }
+  ],
+  "stdout": "shortened to 5\nlongest Some(\"three\")\n"
+}

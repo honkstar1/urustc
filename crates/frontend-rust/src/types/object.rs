@@ -645,6 +645,22 @@ impl Cx<'_> {
         }
         bindings.sort_unstable_by_key(|&(d, _)| d);
         self.require_equalities(file, node, &apps, &bindings)?;
+        // So must the equalities that its supertraits state (`dyn for<'x>
+        // Refs<&'x u8>` with `trait Refs<T>: Iterator<Item = T>`).
+        if local.is_none() && lower.quantifier.as_ref().is_some_and(|q| !q.0.is_empty()) {
+            let closure = self.object_closure(def);
+            for &(_, owner, value) in &closure.fixed {
+                let given = ty::Subst {
+                    regions: Some(&regions),
+                    types: &targs,
+                };
+                let value = self.out.types.subst(value, given);
+                let owner = apps.get(owner as usize);
+                if owner.is_some_and(|&owner| !self.binding_constrained(value, owner)) {
+                    return Err(self.error(file, node, UNCONSTRAINED_BINDING));
+                }
+            }
+        }
         Ok((tref, bindings, apps, local))
     }
 

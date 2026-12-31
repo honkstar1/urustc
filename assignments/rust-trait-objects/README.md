@@ -29,6 +29,10 @@ existing LowIR backend contract.
   required where its type is written and implied by a signature that names it.
   The trait's own where-clauses are neither; see
   `tests/spec/lifetimes/supertrait-bindings/`.
+  A lifetime of the object's `for` may stand in such an equality only if the
+  arguments of the supertrait name it too. With `trait Items<T>: Iterator<Item =
+  T>`, reject [`dyn for<'x> Items<&'x str>`](../../validation/suite/rust-trait-objects/tests/spec/hosted-object-supertrait-lifetimes/main.rs)
+  as you would `dyn for<'x> Iterator<Item = &'x str>`.
   A value that names `Self`, as in `trait Plain: Gauge<Reading = <Self as Unit>::Of>`,
   isn't known of an object. Its type
   [has to state it](../../validation/suite/rust-trait-objects/tests/spec/hosted-supertrait-equalities/main.rs),
