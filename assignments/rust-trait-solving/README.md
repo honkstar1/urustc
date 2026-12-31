@@ -632,6 +632,9 @@ also bound a parameter [under another name](../../validation/suite/rust-trait-so
 an alias or `Self::Item`. A bound's
 supertrait may declare the name, wherever the
 [traits stand in the source](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertrait-item-before-declaration/main.rs).
+The clauses of an item [prove each other](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-prove-clauses/main.rs) too:
+`J: Hire<Copier>` asks whether `Copier: Worker<J>` holds, and a `J: Clone`
+beside it answers that, wherever `J` is declared.
 
 An equality decides one application. With `T: IntoPage` and
 `<T::Page as Page>::Last: IntoPage<Page = End>`, `T::Page` stays a

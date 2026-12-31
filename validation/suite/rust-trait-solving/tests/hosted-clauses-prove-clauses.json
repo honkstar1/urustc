@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-prove-clauses/main.rs",
+  "source_sha256": "066fb6b1965d1b650bbb786293c3d8c71c7de1f1d046074cf1cfb488dc5d2ab1",
+  "opponents": [
+    {
+      "cfg": "no_clause",
+      "oracle": "trait argument does not satisfy its declaration requirements"
+    },
+    {
+      "cfg": "weaker_clause",
+      "oracle": "trait argument does not satisfy its declaration requirements"
+    }
+  ],
+  "stdout": "[\"<\\\"a\\\" \\\"a\\\">\", \"<\\\"b\\\" \\\"b\\\">\"]\n[\"<1 1><1>\", \"<2 2><2>\"] <[1, 2] [1, 2]>\n<\"c\" \"c\">\n"
+}
