@@ -1770,6 +1770,7 @@
     "pa43/tests/hosted-anonymous-lifetimes-in-async-inputs.json",
     "pa20/tests/hosted-aliased-associated-signatures.json",
     "pa8/tests/hosted-attribute-values-across-files.json",
-    "pa22/tests/hosted-members-of-sized-types.json"
+    "pa22/tests/hosted-members-of-sized-types.json",
+    "pa24/tests/hosted-annotated-family-inputs.json"
   ]
 }
