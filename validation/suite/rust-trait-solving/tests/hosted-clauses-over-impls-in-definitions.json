@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-over-impls-in-definitions/main.rs",
+  "source_sha256": "6870aa1218f63362a39a86eb82186769e9548a9e6334add06b27b0172c382183",
+  "opponents": [
+    {
+      "cfg": "no_bound",
+      "oracle": "associated type definition does not satisfy its declared bounds"
+    }
+  ],
+  "stdout": "([3, 3], 3)\n([1099511627776, 1099511627776], 1099511627776)\n"
+}

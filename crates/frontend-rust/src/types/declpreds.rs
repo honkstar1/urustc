@@ -1986,12 +1986,15 @@ impl Cx<'_> {
     /// clauses size its parameters, and its bounds decide projections
     /// (`T: Tr<Out = u8>` makes `T::Out` sized and `Copy`).
     pub(super) fn meets_builtin_in(&mut self, owner: u32, ty: TyId, flags: u8) -> bool {
-        let ty = self.normalize_in(ty, None);
-        if self.normal_meets_builtin(owner, ty, flags) {
+        let direct = self.normalize_in(ty, None);
+        if self.normal_meets_builtin(owner, direct, flags) {
             return true;
         }
+        // The type as written: a bound that states `(A, B): Range` keeps
+        // `<(A, B) as Range>::Size`, which other bounds name, where the
+        // impl behind it would give a type that none of them does.
         let normal = self.normal_assuming(owner, ty);
-        normal != ty && self.normal_meets_builtin(owner, normal, flags)
+        normal != direct && self.normal_meets_builtin(owner, normal, flags)
     }
 
     /// [`Cx::meets_builtin_in`] of the normal form `ty`.
@@ -1999,7 +2002,7 @@ impl Cx<'_> {
         if flags & SIZED_BOUND != 0 && !self.sized_in(owner, ty) {
             return false;
         }
-        self.meets_builtin(ty, flags & !SIZED_BOUND)
+        self.meets_builtin_raw(ty, flags & !SIZED_BOUND)
     }
 
     /// Whether `ty` is sized under `owner` and `env`, normalizing any
