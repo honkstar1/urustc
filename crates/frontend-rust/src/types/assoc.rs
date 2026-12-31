@@ -2619,7 +2619,7 @@ impl super::Typed {
         if let Some(value) = self.assumed_projection_value(def, (args, targs), nx) {
             return Some(value);
         }
-        if let Some(decided) = self.application_output(def, owner, targs) {
+        if let Some(decided) = self.application_output(def, owner, (args, targs)) {
             return decided;
         }
         if super::pointee::is_pointee(&self.traits, owner) {

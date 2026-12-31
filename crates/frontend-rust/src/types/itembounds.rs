@@ -284,12 +284,14 @@ impl Typed {
     /// `def` of trait `owner` over `targs`: the value they give it
     /// (`<<F as Mut>::Fut<'a> as Tr>::Out` is `u8` for `type Fut<'a>:
     /// Tr<Out = u8>`), else `Some(None)` when they implement the trait,
-    /// whose outputs stay rigid.
+    /// whose outputs stay rigid. A quantified one's own regions are the
+    /// goal's: `<T::E<'q> as Reb<'x>>::Target` is `T::G<'x>` for `type
+    /// E<'q>: for<'a> Reb<'a, Target = Self::G<'a>>`.
     pub(super) fn application_output(
         &mut self,
         def: u32,
         owner: u32,
-        targs: List,
+        (args, targs): (List, List),
     ) -> Option<Option<TyId>> {
         let &s = self.types.list(targs).first()?;
         if !matches!(self.types.kind(s), TyKind::Projection { .. }) {
@@ -307,6 +309,12 @@ impl Typed {
                 continue;
             }
             if extra == 1 {
+                let mut r = *r;
+                if super::quantified::ref_has_local(&self.types, &r) {
+                    let goal = self.types.list(targs).to_vec();
+                    let regions = self.region_list(args);
+                    r = super::quantified::instantiate_in(&mut self.types, r, &goal, &regions);
+                }
                 return Some(self.types.list(r.targs).last().copied());
             }
             implemented = true;

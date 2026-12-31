@@ -1304,6 +1304,7 @@
     "pa21/tests/hosted-family-argument-bounds-reject.json",
     "pa21/tests/hosted-family-argument-bounds.json",
     "pa21/tests/hosted-family-arguments-of-stores.json",
+    "pa21/tests/hosted-family-bounds-keep-lifetimes.json",
     "pa21/tests/hosted-family-clauses-on-own-types.json",
     "pa21/tests/hosted-family-lifetimes-from-supertraits.json",
     "pa21/tests/hosted-family-results-by-clause-reject.json",
