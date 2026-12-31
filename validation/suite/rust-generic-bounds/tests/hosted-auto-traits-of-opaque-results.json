@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-auto-traits-of-opaque-results/main.rs",
+  "source_sha256": "6e01c404554773795778f22429db7015f4958f80b8b05e2cfb35eca633aa7b03",
+  "opponents": [
+    {
+      "cfg": "declared",
+      "oracle": "`opaque return of hours` cannot be sent between threads safely"
+    },
+    {
+      "cfg": "wrapped",
+      "oracle": "`Wrapped<opaque return of hours>` cannot be sent between threads safely"
+    },
+    {
+      "cfg": "hidden",
+      "oracle": "`opaque return of counter` cannot be sent between threads safely"
+    }
+  ],
+  "stdout": "send send\n[\"first by me\", \"second by me wrapped\", \"third by me\"]\n12\n2\n"
+}

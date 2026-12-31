@@ -375,6 +375,31 @@ impl Typed {
         out
     }
 
+    /// Whether opaque declaration `id` publishes auto trait `auto` for its
+    /// own type: as a bound of it, or as a supertrait of one (`impl
+    /// MaybeSend` with `trait MaybeSend: Send`). What it says of another
+    /// type is not its own (`impl Iterator<Item: Send>`).
+    pub fn publishes_auto(&self, id: u32, auto: u32) -> bool {
+        let decl = &self.opaques.decls[id as usize];
+        let mut open: Vec<u32> = (decl.refs.iter())
+            .filter(|r| self.types.list(r.targs).first() == Some(&decl.app))
+            .map(|r| r.def)
+            .collect();
+        let mut at = 0;
+        while let Some(&def) = open.get(at) {
+            if def == auto {
+                return true;
+            }
+            for up in self.traits.supers_of(def) {
+                if !open.contains(&up.tref.def) {
+                    open.push(up.tref.def);
+                }
+            }
+            at += 1;
+        }
+        false
+    }
+
     /// Erases the regions of each defining body's hidden type, which the
     /// semantic view keeps until its types are complete
     /// ([`Body::record_hidden`]).

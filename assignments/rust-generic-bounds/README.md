@@ -463,6 +463,11 @@ decides which of the captured lifetimes `Pinned` has, so the answer waits for th
 region check of that body, and the requirement goes to the region check of the
 caller. The rule also applies to a trait method declared with `-> impl Shown +
 Send`, whose implementation returns such a type.
+A caller that knows only the trait sees no hidden type. It has to rely on
+[what the bounds promise](../../validation/suite/rust-generic-bounds/tests/spec/hosted-auto-traits-of-opaque-results/main.rs)
+of the opaque type itself: `impl Job` is `Send` if `Send` is a supertrait of
+`Job`, at any distance. `impl Iterator<Item: Send>` promises nothing for the
+iterator, only for its items.
 
 An implementation may write `-> impl Shown` for a method that the trait declares
 with `+ Send`. Prove the missing bound for its hidden type, from
