@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-definitions-before-the-impl-they-need/main.rs",
+  "source_sha256": "07332155ac17ad3c4706be890142be385c7dd62b501002064bed774f2248f99e",
+  "opponents": [
+    {
+      "cfg": "left",
+      "oracle": "implementation method signature does not match its trait declaration"
+    },
+    {
+      "cfg": "missing",
+      "oracle": "associated type requires an unambiguous implementation"
+    }
+  ],
+  "stdout": "[\"10!\", \"8!\", \"6!\", \"4!\", \"2!\", \"0!\"]\n111\n[3, 2, 2, 2, 2, 2]\n"
+}

@@ -300,6 +300,10 @@ A signature can also name the impl it stands in at
 [other arguments](../../validation/suite/rust-trait-solving/tests/spec/hosted-signatures-that-wait-for-impls/main.rs), or a projection
 that more than one impl may still match. Compare it with the trait's once all
 impls are known.
+Until then, an impl that does not fit is no reason for an error. In `type Item =
+<<Self as Filter>::Parts as Parts>::Kept;`, [the impl of `Filter` for this type
+may follow](../../validation/suite/rust-trait-solving/tests/spec/hosted-definitions-before-the-impl-they-need/main.rs),
+and nothing can be said about its `Parts` before.
 
 Normalize projections through aliases, nominal fields, callable signatures,
 method contracts and demanded bodies. Preserve declaration-time formation and

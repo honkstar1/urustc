@@ -1578,7 +1578,8 @@ impl Cx<'_> {
         for u in uses {
             debug_assert_eq!(u.owner, self_def);
             let indexed = self.impls_settled(at, u.nominal.def)
-                && self.family_bounds_settled(at, u.nominal.member);
+                && self.family_bounds_settled(at, u.nominal.member)
+                && self.inputs_settled(at, &u.nominal.targs);
             let mark = self.out.types.mark();
             let node = NodeId::from_index(u.node);
             let regions = !u.nominal.regions.is_empty()
@@ -1678,6 +1679,26 @@ impl Cx<'_> {
                 .iter()
                 .all(|j| self.ready.impls.contains_key(j))
         })
+    }
+
+    /// Whether, while trait impl `at` is checked, every impl that could
+    /// decide a projection in `inputs` is indexed: `<<Self as Sep>::Feed as
+    /// Feed>::Item` stands for one of the type a later `impl Sep` gives.
+    fn inputs_settled(&self, at: u32, inputs: &[TyId]) -> bool {
+        let types = &self.out.types;
+        let mut stack = inputs.to_vec();
+        while let Some(t) = stack.pop() {
+            if !types.has_projections(t) {
+                continue;
+            }
+            if let TyKind::Projection { owner, .. } = types.kind(t)
+                && !self.impls_settled(at, owner)
+            {
+                return false;
+            }
+            types.push_parts(t, &mut stack);
+        }
+        true
     }
 
     /// Checks, once every predicate is recorded, each owner's queued
