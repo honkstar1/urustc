@@ -127,6 +127,9 @@ impl Body<'_, '_> {
             if let Some(sig) = self.object_binder_sig(node, subject, kind as u8, (args, result))? {
                 return Ok(Some((T::canon(sig), (kind as u8, derefs, subject))));
             }
+            if !is_async && let Some(subject) = subject.as_canon() {
+                self.state_callables(node, subject);
+            }
             let sig = self
                 .quantified_sig(&inputs, result)
                 .or_else(|| self.quantified_open_sig(&inputs, result))
@@ -134,6 +137,67 @@ impl Body<'_, '_> {
             return Ok(Some((sig, (kind as u8, derefs, subject))));
         }
         Ok(None)
+    }
+
+    /// States the signatures that the assumptions on type parameter or
+    /// associated type `subject` give call `node` of it, where one names
+    /// associated types: normalized with its lifetimes, which inference
+    /// leaves out of a normal form (`f()` for `F: Fn() -> <Vec<&'a u8> as
+    /// IntoIterator>::Item` is `&'a u8`). The call's is the one inference
+    /// found ([`Body::selected_callable`]).
+    fn state_callables(&mut self, node: NodeId, subject: TyId) {
+        let types = &self.cx.out.types;
+        if self.cx.semantics
+            || !matches!(
+                types.kind(subject),
+                TyKind::Param { .. } | TyKind::Projection { .. }
+            )
+        {
+            return;
+        }
+        let env = self.env();
+        let (types, traits) = (&self.cx.out.types, &self.cx.out.traits);
+        let Some(output) = traits.lang_trait(Lang::FnOnce) else {
+            return;
+        };
+        let of_output = |def: u32| {
+            let at = traits.assoc_of.get(&def);
+            at.is_some_and(|&at| traits.decls[at as usize].def == output)
+        };
+        let named: Vec<(TyId, TyId)> = (env.iter())
+            .filter(|r| traits.is_equality(r.def) && of_output(r.def))
+            .filter_map(|r| match *types.list(r.targs) {
+                [on, inputs, value] if super::assoc::same_erased(types, on, subject) => {
+                    Some((inputs, value))
+                }
+                _ => None,
+            })
+            .filter(|&(inputs, value)| {
+                types.has_projections(inputs) || types.has_projections(value)
+            })
+            .collect();
+        let mut stated = Vec::new();
+        for (inputs, value) in named {
+            let TyKind::Tuple(inputs) = self.cx.out.types.kind(inputs) else {
+                continue;
+            };
+            // (Before the signature's binder puts them a level deeper.)
+            let inputs: Vec<TyId> = self.cx.out.types.list(inputs).to_vec();
+            let inputs: Vec<T> = (inputs.into_iter())
+                .map(|t| T::canon(self.cx.normalize_keeping(t, &env)))
+                .collect();
+            let value = T::canon(self.cx.normalize_keeping(value, &env));
+            let sig = match self.quantified_sig(&inputs, value) {
+                Some(sig) => sig,
+                None => self.outer_sig(&inputs, value),
+            };
+            if let Some(sig) = self.resolve(sig) {
+                stated.push(sig);
+            }
+        }
+        if !stated.is_empty() {
+            self.ambiguous_calls.insert(node.index(), stated);
+        }
     }
 
     /// What `callee` is behind its references, their count, and its kind and

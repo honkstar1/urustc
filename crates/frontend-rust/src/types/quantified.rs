@@ -703,11 +703,33 @@ pub(super) fn instantiate_in(
     instantiate_after(types, 0, a, goal, regions)
 }
 
+/// [`instantiate_in`] for a goal `levels` binders below the assumption,
+/// whose other lifetimes are that much deeper there.
+pub(super) fn instantiate_below(
+    types: &mut Types,
+    levels: u32,
+    a: TraitRef,
+    goal: &[TyId],
+    regions: &[Region],
+) -> TraitRef {
+    instantiate_at(types, (0, levels), a, goal, regions)
+}
+
 /// [`instantiate_in`] of a predicate whose own regions come after `given`
 /// others, which stay ([`Types::slots_given`]).
 pub(super) fn instantiate_after(
-    types_mut: &mut Types,
+    types: &mut Types,
     given: u32,
+    a: TraitRef,
+    goal: &[TyId],
+    regions: &[Region],
+) -> TraitRef {
+    instantiate_at(types, (given, 0), a, goal, regions)
+}
+
+fn instantiate_at(
+    types_mut: &mut Types,
+    (given, levels): (u32, u32),
     a: TraitRef,
     goal: &[TyId],
     regions: &[Region],
@@ -737,6 +759,10 @@ pub(super) fn instantiate_after(
                 None => g,
             }
         }
+        None if levels > 0 => match r.as_bound() {
+            Some((d, k)) if d >= depth => Region::bound(d + levels, k),
+            _ => r,
+        },
         _ => r,
     };
     let raws: Vec<u32> = raws

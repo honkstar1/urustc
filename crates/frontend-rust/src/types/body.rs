@@ -624,7 +624,7 @@ pub fn check_function(cx: &mut Cx<'_>, scratch: &mut Scratch, def: u32) -> TResu
     // on a parameter stays rigid.
     let body_signature = if cx.out.types.has_projections(signature) {
         let env = cx.assumptions(def);
-        cx.normalize_keeping(signature, &env)
+        cx.normalize_own_signature(signature, &env)
     } else {
         signature
     };
