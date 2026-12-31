@@ -652,6 +652,10 @@ LowIR instances.
   `Output = u8` equation. Infer that element even if the producer's
   error argument still depends on the enclosing call. Check the same
   equation in a [nested tuple](../../validation/suite/rust-closures/tests/spec/opaque-primitive-results/composed.rs).
+  A function that returns an `impl Fn(u32) -> u32` can [call itself](../../validation/suite/rust-closures/tests/spec/hosted-calls-of-the-function-itself/main.rs)
+  and use the result: `sum(n - 1)(n)`. The body has not decided its hidden type
+  there, and the call's own type arguments may be open too. Take what the value
+  can do, and its outputs, from the bounds that the signature promises.
   A closure can take a function pointer with an elided object
   lifetime. In `|f: fn(&dyn Query, &Ask) -> u32| ...`, the pointer
   binds two lifetimes. The `dyn Query` object inherits its reference's

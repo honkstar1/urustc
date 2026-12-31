@@ -2932,6 +2932,11 @@ impl Body<'_, '_> {
         if (open || matches!(self.view(behind), View::Var(_))) && self.has_pending_work() {
             self.progress_pending()?;
         }
+        // A call of the body's own item is its opaque type, whose bounds say
+        // how it is called (`go(n - 1)(t)` in `go<T>(n: u8) -> impl Fn(T)`).
+        if matches!(self.view(behind), View::Var(_)) {
+            self.defining_receiver(behind);
+        }
         // A callee whose projection is still pending, even one a
         // coercion bound, has no known signature.
         if self.inf.is_var(callee) && self.pending_projection(callee) {

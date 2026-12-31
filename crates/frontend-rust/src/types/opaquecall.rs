@@ -227,6 +227,40 @@ impl Body<'_, '_> {
         out
     }
 
+    /// The application that variable `t` stands for as a call in its defining
+    /// body whose type arguments are still open: whether it is the body's own
+    /// hidden type is not known yet, but its bounds hold either way (`need::<I,
+    /// _>(f(n - 1))` in `f<I>(n: u8) -> impl Parser<I>` calls `f::<I>`).
+    pub(super) fn undecided_use(&mut self, t: T) -> Option<(u32, List, Vec<T>)> {
+        if self.pending_uses.is_empty() {
+            return None;
+        }
+        let at = self.inf.shallow(t);
+        let uses: Vec<T> = self.pending_uses.iter().map(|u| u.0).collect();
+        let var = (uses.into_iter()).find(|&var| self.inf.shallow(var) == at)?;
+        let (_, id, args, targs, _) = self.inf.opaque_entry(var)?;
+        Some((*id, *args, targs.clone()))
+    }
+
+    /// The opaque type that variable `t` stands for as a call of the body's
+    /// own item, `decided` also one that is known to be the body's hidden
+    /// type: what its bounds say of it, and the blanket implementations for
+    /// them, holds before the body has decided the type behind it (`for x in
+    /// f(n - 1)`, or `out::<I, _>(f(n - 1))` as the `u8` of `f<I>(n: u8) ->
+    /// impl Parser<I, Output = u8>`).
+    pub(super) fn own_application(&mut self, t: T, decided: bool) -> Option<T> {
+        if let Some((id, args, targs)) = self.undecided_use(t) {
+            return Some(self.inf.opaque(id, args, &targs));
+        }
+        if !decided || self.defining_uses.is_empty() {
+            return None;
+        }
+        let at = self.inf.shallow(t);
+        let uses: Vec<(T, T)> = self.defining_uses.iter().map(|u| (u.0, u.3)).collect();
+        let found = (uses.into_iter()).find(|u| self.inf.shallow(u.0) == at);
+        found.map(|u| u.1)
+    }
+
     /// Whether `own` and `goal` unify, kept if `keep`.
     pub(super) fn meets_open(&mut self, own: &[T], goal: &[T], keep: bool) -> bool {
         let mut pairs = own.iter().zip(goal);
