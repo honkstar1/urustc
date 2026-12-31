@@ -958,6 +958,9 @@ LowIR instances.
   enough, although it says nothing of `K` or `'k`. The same goes for an
   [`impl Trait + 'b`](../../validation/suite/rust-closures/tests/spec/hosted-captured-opaque-values/main.rs),
   whatever its arguments borrow, and for a closure that another one captures.
+  When you give the type of a closure lifetimes of its own, keep each in its
+  place: a captured [`&dyn Print<&'text str>`](../../validation/suite/rust-closures/tests/spec/hosted-closures-that-capture-objects/main.rs)
+  names one for the object's bound and another for its argument.
   A [scoped callback](../../validation/suite/rust-closures/tests/spec/scoped-callables/) can receive
   `&'scope Scope<'scope, 'env>` for any `'scope` that `'env` outlives.
   If the callback uses a generic value or produces a generic result
