@@ -1641,6 +1641,7 @@
     "pa21/tests/hosted-clauses-on-generic-associated-types.json",
     "pa21/tests/hosted-constraints-of-supertraits.json",
     "pa21/tests/hosted-families-by-implied-bounds.json",
+    "pa21/tests/hosted-families-decide-bounds.json",
     "pa21/tests/hosted-families-of-borrowed-collections.json",
     "pa21/tests/hosted-implied-bounds-without-end.json",
     "pa21/tests/hosted-inferred-family-arguments.json",

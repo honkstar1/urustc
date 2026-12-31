@@ -249,6 +249,12 @@ the family's own `X: Slot<Out = u8>` determines the first element.
 Use the resulting pair both when checking `Copy` at the definition
 and when a caller uses the selected type.
 
+A family's equality also decides [the trait's other bounds](../../validation/suite/rust-generic-bounds/tests/spec/hosted-families-decide-bounds/main.rs).
+With `type Row<'a>: Keyed<Key = Self::Key>`, an index that
+`for<'a> Finds<<Self::Row<'a> as Keyed>::Key>` is for a caller one that
+`Finds<T::Key>`. Normalize the arguments of a declared bound before you compare
+them with a goal.
+
 Each written use of a family must also meet the bounds on the family's own
 parameters. For `type Buffer<T: Clone>`, prove them where the use stands, with
 the clauses of that item. In a generic impl,

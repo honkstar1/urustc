@@ -462,12 +462,18 @@ impl Cx<'_> {
         false
     }
 
+    /// Whether a family's bounds may decide a projection
+    /// ([`Cx::names_family_member`]).
+    fn has_families(&self) -> bool {
+        !(self.semantics || self.out.traits.families.is_empty() && self.family_params.is_empty())
+    }
+
     /// Whether `ty` names a member of a family's application, `<U::Mul<'a> as
     /// Mul<'a>>::Form`: what the family's bounds state of each application
     /// decides it (`type Mul<'a>: Mul<'a, Form = Self>`), which no assumption
     /// lists. The semantic view prints it as written.
     fn names_family_member(&self, ty: TyId) -> bool {
-        if self.semantics || self.out.traits.families.is_empty() && self.family_params.is_empty() {
+        if !self.has_families() {
             return false;
         }
         let types = &self.out.types;
@@ -975,8 +981,9 @@ impl Cx<'_> {
     /// result contract of `out` from `first` on that name a projection an
     /// equality of `out` decides: `T: S<I = u8>` with `trait S { type I;
     /// type F: Fn(Self::I); }` assumes `T::F: Fn(u8)` (rustc normalizes
-    /// the item bounds it selects). Returns the equalities from `first`
-    /// on, if any.
+    /// the item bounds it selects); so does one that a family's bounds
+    /// decide ([`Cx::names_family_member`]). Returns the equalities from
+    /// `first` on, if any.
     fn decide_results(
         &mut self,
         out: &mut [TraitRef],
@@ -984,7 +991,7 @@ impl Cx<'_> {
         own: Option<TraitRef>,
     ) -> Option<Vec<TraitRef>> {
         let equalities = self.decided(out);
-        if equalities.is_empty() {
+        if equalities.is_empty() && !self.has_families() {
             return None;
         }
         let mut decisions = Decisions::new(&mut self.out.types, equalities.iter());
@@ -993,14 +1000,16 @@ impl Cx<'_> {
         for at in first..out.len() {
             let r = out[at];
             let items = self.out.types.list(r.targs);
-            if !(items.iter().skip(1)).any(|&t| decisions.names(&self.out.types, t)) {
+            let mut decided =
+                |cx: &Self, t: TyId| decisions.names(&cx.out.types, t) || cx.names_family_member(t);
+            if !(items.iter().skip(1)).any(|&t| decided(self, t)) {
                 continue;
             }
             let mut items: Vec<TyId> = items.to_vec();
             let inputs = items.len() - usize::from(self.out.traits.is_equality(r.def));
             let mut changed = false;
             for t in items[..inputs].iter_mut().skip(1) {
-                if decisions.names(&self.out.types, *t) {
+                if decided(self, *t) {
                     let normal = match normals.get(t) {
                         Some(&normal) => normal,
                         None => {
