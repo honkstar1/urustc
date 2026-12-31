@@ -187,7 +187,11 @@ LowIR instances.
   follow the rules of `match` and `let`: only the parts that the pattern
   tests or binds are captured. This includes
   [a pattern in parentheses](../../validation/suite/rust-closures/tests/spec/hosted-parenthesized-patterns/main.rs),
-  which `let (A(x) | B(x)) = value` cannot do without.
+  which `let (A(x) | B(x)) = value` cannot do without. A name alone, as in
+  `None => 0`, is parsed as a new variable. If it
+  [names a unit variant or a constant](../../validation/suite/rust-closures/tests/spec/hosted-single-name-patterns/main.rs),
+  the pattern tests the value and binds nothing. Do not capture the value by
+  move then, or the closure can be called only once.
   A closure may be stored in the struct
   [whose other field it captures](../../validation/suite/rust-closures/tests/spec/hosted-closures-in-what-they-capture/main.rs).
   One that captures a value whose type names the closure itself, directly or

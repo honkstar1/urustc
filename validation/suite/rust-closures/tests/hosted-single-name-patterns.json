@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-single-name-patterns/main.rs",
+  "source_sha256": "c1b3778847dc39ecf8bcdb9080d3a5b0fab9fd9cdaaffba2d1f5f6f75d737beb",
+  "opponents": [
+    {
+      "cfg": "again",
+      "oracle": "local may be uninitialized or moved at this read"
+    }
+  ],
+  "stdout": "3 9\n[2, 2] [4]\n2 0\n[4, 5, 0, 7]\n[6, 2, 7]\ntrue\n"
+}

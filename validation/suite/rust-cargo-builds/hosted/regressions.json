@@ -1519,6 +1519,7 @@
     "pa24/tests/hosted-kinds-without-signatures.json",
     "pa24/tests/hosted-lifetimes-leave-closures.json",
     "pa24/tests/hosted-parenthesized-patterns.json",
+    "pa24/tests/hosted-single-name-patterns.json",
     "pa24/tests/hosted-types-that-implement-fn.json",
     "pa25/tests/hosted-addresses-without-data.json",
     "pa25/tests/hosted-allocations-of-constants.json",

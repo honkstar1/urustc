@@ -1885,6 +1885,12 @@ impl Walk<'_, '_> {
             // The coercion of a discarded value still reborrows it.
             Kind::Wildcard if self.is_reborrowed(value) => self.consume(value),
             Kind::Wildcard => self.inspect(value),
+            // The name of a variant or constant (`None`) binds nothing.
+            Kind::Binding { sub: None, .. }
+                if self.cx.reference(self.file, pat, Ns::Value).is_some() =>
+            {
+                self.structured(whole, value)
+            }
             Kind::Binding {
                 by_ref: false,
                 sub: None,
