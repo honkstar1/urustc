@@ -3300,13 +3300,20 @@ impl Cx<'_> {
 
     /// Whether `ty` implements the built-in traits `flag`. What a use needs
     /// is recorded before a closure's captures are known: its `Copy` and
-    /// `Clone` hold for now ([`super::captureneeds`]).
-    fn meets_builtin_yet(&self, ty: TyId, flag: u8) -> bool {
+    /// `Clone` hold for now ([`super::captureneeds`]), and a goal proved
+    /// again after its body waits for them ([`Cx::check_leaking`]).
+    fn meets_builtin_yet(&mut self, ty: TyId, flag: u8) -> bool {
         let types = &self.out.types;
-        let waits = self.proofs.use_site
-            && self.proofs.needs.is_some()
-            && flag & !(super::adt::COPY | super::adt::CLONE) == 0;
-        self.out.records.implements_erased(types, ty, flag) || waits && types.unstated_closure(ty)
+        if self.out.records.implements_erased(types, ty, flag) {
+            return true;
+        }
+        let holds = self.proofs.use_site
+            && flag & !(super::adt::COPY | super::adt::CLONE) == 0
+            && types.unstated_closure(ty);
+        if holds && self.proofs.needs.is_none() {
+            self.closure_owed.waits += 1;
+        }
+        holds
     }
 
     /// Whether impl parameter `param` has to be sized, as each does without
