@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-hidden-types-at-two-lifetimes/main.rs",
+  "source_sha256": "2301734051bad3f9966668745f67141a570e40b769eb70d95cae3c03b6bc481f",
+  "opponents": [
+    {
+      "cfg": "escaping",
+      "oracle": "hidden lifetime has no unique permitted choice"
+    }
+  ],
+  "stdout": "Ok(307)\nErr(\"no number\")\n"
+}
