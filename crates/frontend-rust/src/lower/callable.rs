@@ -32,8 +32,8 @@ impl Lower<'_> {
     ) -> LResult<Sym> {
         let types = &self.typed.types;
         let slot = self.mono.layouts.get(&object).and_then(|l| l.get(at));
-        let signature = slot.and_then(|s| Some((*types.list(s.args).first()?, s.output)));
-        let Some((sig, output)) = signature else {
+        let signature = slot.and_then(|s| Some((*types.list(s.args).first()?, s.output, s.method)));
+        let Some((sig, output, method)) = signature else {
             return Err(super::LowerError::new(0, 0, UNSUPPORTED));
         };
         let (mut inner, mut borrows) = (concrete, 0u32);
@@ -46,7 +46,14 @@ impl Lower<'_> {
         {
             return Ok(self.callable_virtual(inner, borrows + 1, (sig, output, inner_kind)));
         }
-        if let Some(&sym) = self.objects.targets.get(&concrete) {
+        // One that tracks its caller is told the method called.
+        let member = match self.tracked_item(inner) {
+            true => (self.borrowed_as(concrete))
+                .and_then(|lang| self.callable_trait_member(lang))
+                .unwrap_or(method),
+            false => NONE,
+        };
+        if let Some(&sym) = self.objects.targets.get(&(concrete, member)) {
             return Ok(sym);
         }
         let n = self.p.symbols.virtuals.len() as u32;
@@ -60,8 +67,8 @@ impl Lower<'_> {
         // tuple's, its result the slot's.
         self.objects.signatures.push((sig, output));
         self.objects.depths.push(NONE);
-        self.objects.targets.insert(concrete, sym);
-        self.objects.target_of.insert(n, concrete);
+        self.objects.targets.insert((concrete, member), sym);
+        self.objects.target_of.insert(n, (concrete, member));
         self.demand.queue.push_back(sym);
         Ok(sym)
     }
@@ -146,9 +153,45 @@ impl Lower<'_> {
         0
     }
 
+    /// The item that function item type `concrete` selects: a trait
+    /// member's in its impl.
+    fn selected_item(&self, concrete: TyId) -> TyId {
+        let selected = self.mono.selected_items.get(&concrete);
+        selected.copied().unwrap_or(concrete)
+    }
+
+    /// Whether callable type `concrete` is a function item that tracks
+    /// its caller.
+    fn tracked_item(&self, concrete: TyId) -> bool {
+        let item = self.selected_item(concrete);
+        let def = match (
+            self.mono.object_items.get(&item),
+            self.typed.types.kind(item),
+        ) {
+            (Some(&(object, slot)), _) => self.mono.layouts[&object][slot as usize].method,
+            (None, TyKind::FnItem { def, .. }) => def,
+            _ => return false,
+        };
+        self.typed.callers.tracked.contains_key(&def)
+    }
+
     /// The direct callee of concrete callable `concrete`'s target: its
-    /// item's or closure body's procedure, demanded.
+    /// item's or closure body's procedure, demanded, or an object's
+    /// method's shim.
     fn target_callee(&mut self, concrete: TyId) -> Option<Sym> {
+        let item = self.selected_item(concrete);
+        match (
+            self.mono.object_items.get(&item).copied(),
+            self.typed.types.kind(item),
+        ) {
+            (Some(slot), TyKind::FnItem { sig, .. }) => Some(self.virtual_shim(slot, sig)),
+            _ => self.target_procedure(item),
+        }
+    }
+
+    /// The procedure of function item or closure type `concrete`,
+    /// demanded.
+    fn target_procedure(&mut self, concrete: TyId) -> Option<Sym> {
         let instance = self.mono.of_type.get(&concrete).copied();
         let sym = match self.typed.types.kind(concrete) {
             // One the walk made an instance of is that one: of an imported
@@ -180,8 +223,14 @@ impl Lower<'_> {
         Some(sym)
     }
 
-    /// Emits callable target shim `n` of concrete callable `concrete`.
-    pub(super) fn callable_target(&mut self, n: u32, concrete: TyId) -> LResult<()> {
+    /// Emits callable target shim `n` of concrete callable `concrete`,
+    /// which passes the location of callable trait method `member` if the
+    /// callable tracks its caller.
+    pub(super) fn callable_target(
+        &mut self,
+        n: u32,
+        (concrete, member): (TyId, u32),
+    ) -> LResult<()> {
         let unsupported = || super::LowerError::new(0, 0, UNSUPPORTED);
         let (signature, output) = self.objects.signatures[n as usize];
         let (params, result) = match self.typed.types.kind(signature) {
@@ -196,6 +245,7 @@ impl Lower<'_> {
             kinds.push(self.repr(p).ok_or_else(unsupported)?.abi());
         }
         let (conv, own) = self.called_conv(signature, concrete);
+        let (concrete, borrows) = self.callable_item(concrete);
         let pointer = matches!(self.typed.types.kind(concrete), TyKind::Function { .. });
         let direct = match pointer {
             true => None,
@@ -214,13 +264,14 @@ impl Lower<'_> {
         let callee = match direct {
             Some(sym) => Operand::Sym(sym),
             None => {
-                let dst = self.temp();
-                self.emit(Inst::LoadPtr {
-                    dst,
-                    ty: Ty::Ptr,
-                    ptr: Operand::Param(env),
-                });
-                Operand::Temp(dst)
+                let mut ptr = Operand::Param(env);
+                for _ in 0..=borrows {
+                    let dst = self.temp();
+                    let ty = Ty::Ptr;
+                    self.emit(Inst::LoadPtr { dst, ty, ptr });
+                    ptr = Operand::Temp(dst);
+                }
+                ptr
             }
         };
         if conv.is_c() {
@@ -248,6 +299,10 @@ impl Lower<'_> {
                 let ty = self.p.types[(first + at) as usize];
                 self.p.types.push(ty);
             }
+        }
+        if member != NONE {
+            let location = self.definition_location(member)?;
+            self.p.args.push(location);
         }
         let passed = (self.p.args.len() - start) as u32;
         let call = self.call_site(callee, passed, sig, false);

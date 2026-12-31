@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-constants-that-name-methods/main.rs",
+  "source_sha256": "9e27e71633b365dfd623012778c381a32751870b265e89f12a4045cfd47486ec",
+  "stdout": "area 6 Some(9)\nsides 3 None\ntrue false\n4 3\n"
+}

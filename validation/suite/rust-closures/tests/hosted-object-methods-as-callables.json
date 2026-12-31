@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-object-methods-as-callables/main.rs",
+  "source_sha256": "d1cb5a841b2cdc871ef1e8ea90f5f0cb4fc139160cddc21a4c72c3e59b63d3ff",
+  "stdout": "true Some(1)\n[3, 7, 7]\n[true, false, true]\n6 5\n102 101\n[\"closed 5\", \"closed name\", \"closed id\"]\n[Some(1), Some(4)]\nscoring true false\nsilent false true\nwide true false\n12\nclosed 12\n3\ntrue false\n7\n"
+}

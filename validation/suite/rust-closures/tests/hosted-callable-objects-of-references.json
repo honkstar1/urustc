@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callable-objects-of-references/main.rs",
+  "source_sha256": "d717da35f726afde51a027d31d6d4ac8707925bad147280337019ad65fd78588",
+  "stdout": "name text 3\nname text 3\nname text 2\nname text 4\nsum 3\nsum 6\nsum 9\nname text 3\nname text 3\ndrop name\nowned 3\nowned 3\ndrop owned\n"
+}

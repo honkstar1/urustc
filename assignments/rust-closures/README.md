@@ -309,6 +309,16 @@ LowIR instances.
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of
   these traits, and calls through the inner object with them.
+  A [reference to a closure](../../validation/suite/rust-closures/tests/spec/hosted-callable-objects-of-references/main.rs)
+  becomes one as well. The object's data pointer then leads to the reference, not
+  to the captures, also in a `Box<dyn FnOnce>`: its by-value call is a call of
+  `Fn` or `FnMut` on what the reference points to. Follow every reference in
+  front of [a function or a pointer to one](../../validation/suite/rust-closures/tests/spec/hosted-callable-objects-of-borrowed-functions/main.rs)
+  in the same way.
+  In `columns.any(Column::scoring)` over `&dyn Column`, and in
+  `Box::new(Column::scoring)`, the function is a method of
+  [the object type itself](../../validation/suite/rust-closures/tests/spec/hosted-object-methods-as-callables/main.rs).
+  No impl has a body for it. Call the entry in the vtable of the first argument.
   A closure passed where a [bound by such a trait](../../validation/suite/rust-closures/tests/spec/hosted-callable-supertrait-bounds/main.rs)
   is expected takes its parameter types, result and kind from the supertrait.
   In `trait Key<T, K>: Fn(&T) -> K`,
