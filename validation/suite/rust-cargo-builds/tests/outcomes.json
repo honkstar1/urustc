@@ -2184,6 +2184,75 @@
       ]
     },
     {
+      "name": "deprecated-derives",
+      "files": [
+        "deprecated_derive.rs",
+        "deprecated_derive_user.rs"
+      ],
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=proc-macro",
+            "deprecated_derive.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "deprecated_derive_user.rs",
+            "--extern",
+            "deprecated_derive=libdeprecated_derive.so"
+          ],
+          "status": 0
+        }
+      ],
+      "run": {
+        "program": "deprecated_derive_user",
+        "status": 0
+      }
+    },
+    {
+      "name": "deprecated-derives-refused",
+      "files": [
+        "deprecated_derive.rs",
+        "deprecated_derive_user.rs"
+      ],
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=proc-macro",
+            "deprecated_derive.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "deprecated_derive_user.rs",
+            "--extern",
+            "deprecated_derive=libdeprecated_derive.so",
+            "--cfg",
+            "of_input"
+          ],
+          "status": 1
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "deprecated_derive_user.rs",
+            "--extern",
+            "deprecated_derive=libdeprecated_derive.so",
+            "--cfg",
+            "written"
+          ],
+          "status": 1
+        }
+      ]
+    },
+    {
       "name": "checked-constants",
       "base": "diagnostics",
       "files": [

@@ -721,6 +721,15 @@ impl Cx<'_> {
                 continue;
             }
             let next = match tail_step(&mut self.out.types, &self.out.records, t) {
+                Step::Done(Tail::Open(tail)) if self.selects_by_head(tail) => {
+                    let signature = std::mem::replace(&mut self.ready.signature, true);
+                    let normal = self.normalize_in(tail, None);
+                    self.ready.signature = signature;
+                    if normal == tail {
+                        return Tail::Open(tail);
+                    }
+                    normal
+                }
                 Step::Done(tail) => return self.normal_tail(tail),
                 Step::Next(next) => next,
                 // Before the impls are indexed, the impls its projections
@@ -745,6 +754,17 @@ impl Cx<'_> {
         }
         // Too deep, or a struct that stores itself, an error of its own.
         Tail::Open(ty)
+    }
+
+    /// Whether `tail` is a projection of a type that is no parameter or
+    /// projection itself, so that an impl defines it whatever its parameters
+    /// are (`<Array<N> as Storage>::Buffer<T>`).
+    fn selects_by_head(&self, tail: TyId) -> bool {
+        let types = &self.out.types;
+        let TyKind::Projection { targs, .. } = types.kind(tail) else {
+            return false;
+        };
+        (types.list(targs).first()).is_some_and(|&t| super::traits::head_key(types, t).is_some())
     }
 
     /// `tail` with what a closed slice or object of it names in normal form:

@@ -2806,6 +2806,17 @@ impl Body<'_, '_> {
         }
         let fresh = self.cx.out.traits.is_auto(p.def)
             && super::autotraits::names_impl_lifetime(&self.cx.out.types, p, count);
+        // An argument whose projection is still a variable meets every
+        // impl: typenum's `(): PrivateDivIf<.., Compare<R, D>>` went into
+        // the impls for `Less`, `Equal` and `Greater` at each digit. Its
+        // normal form, where nothing it names is open, decides at once.
+        let open = (goal.iter().skip(1)).any(|&t| matches!(self.view(t), View::Var(_)));
+        if open && self.inf.projections.len() > pending {
+            let outcome = self.closed_outcome(p, vars, depth, fresh)?;
+            if let Some(outcome) = outcome {
+                return Ok(outcome);
+            }
+        }
         self.autos.fresh = fresh;
         let outcome = self.select_goal(p.def, &goal, depth, None)?;
         if outcome != Outcome::Ambiguous {
@@ -2820,17 +2831,38 @@ impl Body<'_, '_> {
         // else open ones settled in a scratch probe (`Vec<{integer}>:
         // TryRng` through `Deref::Target = [{integer}]`). The semantic
         // view lists no type for that.
+        if let Some(outcome) = self.closed_outcome(p, vars, depth, fresh)? {
+            return Ok(outcome);
+        }
+        if self.inf.projections.len() == pending {
+            return Ok(outcome);
+        }
+        let mark = self.cx.semantics.then(|| self.cx.out.types.mark());
+        let outcome = self.open_condition(p.def, &goal, pending, depth, fresh);
+        if let Some(mark) = mark {
+            self.cx.out.types.rollback_grown(mark);
+        }
+        outcome
+    }
+
+    /// The outcome of condition `p` under `vars` over its projections'
+    /// normal forms, when nothing they name is open
+    /// ([`Body::closed_condition`]). The semantic view lists no type for it.
+    fn closed_outcome(
+        &mut self,
+        p: TraitRef,
+        vars: &[T],
+        depth: u32,
+        fresh: bool,
+    ) -> TResult<Option<Outcome>> {
         let env = self.env();
         let mark = self.cx.semantics.then(|| self.cx.out.types.mark());
         let outcome = match self.closed_condition(p, vars, &env) {
             Some(goal) => {
                 self.autos.fresh = fresh;
-                self.select_goal(p.def, &goal, depth, None)
+                self.select_goal(p.def, &goal, depth, None).map(Some)
             }
-            None if self.inf.projections.len() > pending => {
-                self.open_condition(p.def, &goal, pending, depth, fresh)
-            }
-            None => Ok(outcome),
+            None => Ok(None),
         };
         if let Some(mark) = mark {
             self.cx.out.types.rollback_grown(mark);

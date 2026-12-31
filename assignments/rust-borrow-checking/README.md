@@ -58,6 +58,14 @@ reached through a reference it held. In the loop
 binds `next` again, so its `**next` does not conflict with the previous visit's
 reborrow of the old `**next`.
 
+One branch of a loop can [replace a reference](../../validation/suite/rust-borrow-checking/tests/spec/hosted-targets-replaced-in-a-loop/main.rs)
+that another branch uses, as `current = &mut second` does. A region holds the
+points where a live value or variable names it. Do not add the point of the
+borrow itself. `current` is dead just before it is overwritten, so the loan of
+the last round has ended there. With that point in the region, the borrow would
+conflict with itself. Only the `live-region` records of the listing below
+contain it.
+
 A [loop pattern](../../validation/suite/rust-borrow-checking/tests/spec/loans/row-loans/view.rs) can bind a new
 mutable reference on each visit and pass it through another call.
 Track the value used by the reborrow, including through a temporary

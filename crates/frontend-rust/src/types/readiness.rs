@@ -166,6 +166,9 @@ pub struct Readiness {
     /// definition), by trait with lifetimes, interned at the trait's
     /// first contract instantiation ([`Cx::member_bound_views`]).
     pub deferred_members: FxMap<u32, Vec<(u32, u32, u32)>>,
+    /// The impl methods `(trait member, own, the impl's trait)` compared
+    /// once every impl is indexed ([`Cx::check_late_signatures`]).
+    pub late_signatures: Vec<(u32, u32, super::traits::TraitRef)>,
     /// The semantic view's table extent before the method contracts of an
     /// impl, by its definitions listed there once checked
     /// ([`Cx::definition_equalities`]).
@@ -236,7 +239,7 @@ pub struct Readiness {
 census!(Readiness {
     guarded: prefix_owner indexed copies signature by_trait traits partial impls order order_under header_stack
         declaring inherent owners fields_open definitions_open functions_open initializers counted
-        reads early_fields deferred_members bound_extents storage storage_deferred fields_deferred
+        reads early_fields deferred_members late_signatures bound_extents storage storage_deferred fields_deferred
         storage_dry structure_done structure_args_done declared_log elaborated_log
         lazy_definitions by_head lazy_impls lazy_probe probe_lazy;
 });

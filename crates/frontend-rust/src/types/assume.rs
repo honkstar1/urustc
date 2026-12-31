@@ -1361,10 +1361,11 @@ impl Cx<'_> {
         if member { def } else { NONE }
     }
 
-    /// Assumes sized the projections a predicate of `def` gives a trait
-    /// whose `Self` is sized (`where X::T: Q` with `trait Q: Sized`, or a
-    /// source core's `Sized` itself). A use owes the predicate, which
-    /// implies it, so it is no obligation.
+    /// Assumes sized the projections, and the types that are not, a
+    /// predicate of `def` gives a trait whose `Self` is sized (`where X::T:
+    /// Q` or `where [T]: Q` with `trait Q: Sized`, or a source core's
+    /// `Sized` itself). A use owes the predicate, which implies it, so it
+    /// is no obligation.
     pub(super) fn assume_sized_wheres(&mut self, def: u32) {
         let mut subjects: Vec<TyId> = Vec::new();
         for p in self.out.traits.preds_of(def) {
@@ -1372,7 +1373,12 @@ impl Cx<'_> {
             let Some(&subject) = types.list(p.tref.targs).first() else {
                 continue;
             };
-            if matches!(types.kind(subject), TyKind::Projection { .. })
+            let open = match types.kind(subject) {
+                TyKind::Projection { .. } => true,
+                TyKind::Param { .. } => false,
+                _ => !types.is_sized(subject),
+            };
+            if open
                 && types.has_params(subject)
                 && !subjects.contains(&subject)
                 && !self.out.traits.is_equality(p.tref.def)

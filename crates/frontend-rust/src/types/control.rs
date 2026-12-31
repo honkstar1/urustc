@@ -226,8 +226,7 @@ impl Body<'_, '_> {
                 }
             }
         };
-        // A `const fn` the signature-time machine evaluates.
-        if protocol.is_some() && self.cx.leaks.early.contains_key(&self.def) {
+        if protocol.is_some() && self.evaluated_early() {
             return Err(self.error(node, super::forsource::EARLY));
         }
         // A source core's loop calls its members as rustc's desugaring

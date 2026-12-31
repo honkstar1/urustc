@@ -1275,24 +1275,6 @@ impl State {
         outputs.get(at)?.contains(&offset).then_some(at)
     }
 
-    /// Whether a derive, expansion's or a procedural macro's, wrote the
-    /// token at `offset` of unit `file`.
-    pub(crate) fn in_derive(&self, file: u32, offset: u32) -> bool {
-        let context = syntax_context(&self.files, file, offset);
-        let Some(inv) = (context as usize)
-            .checked_sub(1)
-            .and_then(|at| self.invocations.get(at))
-        else {
-            return false;
-        };
-        let kind = self.macros[inv.mac as usize].kind;
-        matches!(kind, MacroKind::Procedural { kind, .. } if kind == procedural::interface::EntryKind::Derive)
-            || matches!(
-                self.declared.get(&inv.mac),
-                Some((declared::Declared::Derivable(_), _))
-            )
-    }
-
     /// The macro crate and expansion context of the token at `offset` of
     /// unit `file`, when a procedural macro spelled it with a def-site
     /// span.

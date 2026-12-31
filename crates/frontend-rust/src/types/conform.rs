@@ -142,6 +142,15 @@ impl Cx<'_> {
         if binders.is_some() {
             return Err(self.error(file, node, super::body::BINDER_IDENTITY));
         }
+        // Impls still to be indexed may decide a projection.
+        if !same
+            && projected
+            && !self.out.traits.all_indexed
+            && self.awaits_impls(declared, own, tref)
+        {
+            self.ready.late_signatures.push((declared, own, tref));
+            return Ok(());
+        }
         // A difference a rigid projection leaves (the trait's `T::Out`
         // under `impl<T: A>`, not normalizable) is the signature's own
         // mismatch (rustc E0053; `overrides/invalid-unused-signature`).
@@ -155,6 +164,55 @@ impl Cx<'_> {
         self.promised_trait_projections(declared, own, tref);
         self.intern_conformance_views(declared, own, tref, &args);
         self.record_trait_results(declared, own, tref);
+        Ok(())
+    }
+
+    /// Whether the normal form of either method's signature keeps a
+    /// projection of a type with a head, which the impls decide once all
+    /// are indexed: only then are the conditions of a candidate's
+    /// conditions known (`<[P; 2] as Index<Id>>::Output` beside core's
+    /// `impl<T, I, const N: usize> Index<I> for [T; N] where [T]:
+    /// Index<I>`), and this impl's own definitions under other arguments
+    /// (`<Conn as Request>::Buf` in `impl<S> Request for Conn<S>`).
+    fn awaits_impls(&mut self, declared: u32, own: u32, tref: TraitRef) -> bool {
+        let mark = self.out.types.mark();
+        let imp = self.out.traits.impl_member.get(&own).copied();
+        let args = self.trait_to_impl(own, tref);
+        let mut awaits = false;
+        for (def, types) in [(declared, &args[..]), (own, &[][..])] {
+            let TyKind::FnItem { sig, .. } = self.out.types.kind(self.out.def_ty[def as usize])
+            else {
+                continue;
+            };
+            let sig = match types.is_empty() {
+                true => sig,
+                false => self.out.types.subst(
+                    sig,
+                    Subst {
+                        regions: None,
+                        types,
+                    },
+                ),
+            };
+            let normal = self.normalize_in(sig, imp);
+            let kept = self.plain_projections(normal);
+            let types = &self.out.types;
+            awaits |= kept.into_iter().any(|p| match types.kind(p) {
+                TyKind::Projection { targs, .. } => (types.list(targs).first())
+                    .is_some_and(|&s| super::traits::head_key(types, s).is_some()),
+                _ => false,
+            });
+        }
+        self.out.types.rollback(mark);
+        awaits
+    }
+
+    /// Compares the signatures that waited for every impl
+    /// ([`Cx::awaits_impls`]), in definition order.
+    pub(super) fn check_late_signatures(&mut self) -> TResult<()> {
+        for (declared, own, tref) in std::mem::take(&mut self.ready.late_signatures) {
+            self.conform_signature(declared, own, tref)?;
+        }
         Ok(())
     }
 

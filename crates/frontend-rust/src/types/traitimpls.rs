@@ -91,6 +91,7 @@ impl Cx<'_> {
         self.settle_headers()?;
         self.out.traits.all_indexed = true;
         self.note_copy_impls();
+        self.check_late_signatures()?;
         for &at in &sourced {
             self.check_library_orphan(at)?;
         }

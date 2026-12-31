@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-requirements-of-quantified-bounds/main.rs",
+  "source_sha256": "45b3416b92acaa0ca18e0384447ae48c3b0ceb9f07fd81779d4556a54b550f55",
+  "opponents": [
+    {
+      "cfg": "outer_lifetime",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "no_binder",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "borrowed_self",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "<5> <(1, 'a')>\n<1> <2>\n<[true]>\n"
+}

@@ -26,12 +26,54 @@ use super::wire::{Delimiter, Message, Writer};
 use crate::attr::{AttrInput, AttrItem, AttrKind};
 use crate::configuration::{AttrEffect, Effect};
 use crate::expand::attrs::{AttrWork, peek_name};
+use crate::expand::declared::Declared;
 use crate::expand::derive::{unwrapped, unwrapped_entry};
-use crate::expand::{ExpandError, MacroKind, Session};
+use crate::expand::{ExpandError, INHERIT, MacroKind, Session, State, find_origin};
 use crate::lexer::{Punct, Span};
 use crate::names::{NONE, NameError};
 use crate::syntax::{Ast, AttrCapture, ItemKind, Kind, NodeId};
 use crate::tree::Style;
+
+impl State {
+    /// Whether a derive, expansion's or a procedural macro's, wrote the
+    /// token at `offset` of unit `file` (rustc's
+    /// `Span::in_derive_expansion`): with a span of its own sites, the call
+    /// site's too, wherever that is located. A token with a span of the
+    /// input is the input's.
+    pub(crate) fn in_derive(&self, mut file: u32, mut offset: u32) -> bool {
+        loop {
+            let info = &self.files[file as usize];
+            if offset < info.src_len {
+                return false;
+            }
+            if info.made_edition(offset).is_some() && self.derived_output_at(file, offset).is_some()
+            {
+                return true;
+            }
+            let Some(origin) = find_origin(info, offset) else {
+                return false;
+            };
+            if origin.context != INHERIT {
+                return origin.context != 0 && self.is_derive(origin.context);
+            }
+            file = origin.file;
+            offset = origin.src_lo + (offset - origin.lo).min(origin.src_hi - origin.src_lo);
+        }
+    }
+
+    /// Whether the expansion that mark `context` stands for is a derive's.
+    fn is_derive(&self, context: u32) -> bool {
+        let Some(call) = self.invocations.get(context as usize - 1) else {
+            return false;
+        };
+        let kind = self.macros[call.mac as usize].kind;
+        matches!(kind, MacroKind::Procedural { kind, .. } if kind == EntryKind::Derive)
+            || matches!(
+                self.declared.get(&call.mac),
+                Some((Declared::Derivable(_), _))
+            )
+    }
+}
 
 /// A change the configured view of a derive's item makes to its tokens.
 struct Edit {

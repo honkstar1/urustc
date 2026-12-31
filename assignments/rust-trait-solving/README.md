@@ -260,6 +260,10 @@ The order of impls has no meaning, so an associated type can
 With `type Output = Vec<<Names as Table>::Key>;`, comparing the signature of
 `index` needs the impl of `Table`, even if it is not checked yet. Prepare the
 impls that a normal form still names, and normalize again until none is left.
+A signature can also name the impl it stands in at
+[other arguments](../../validation/suite/rust-trait-solving/tests/spec/hosted-signatures-that-wait-for-impls/main.rs), or a projection
+that more than one impl may still match. Compare it with the trait's once all
+impls are known.
 
 Normalize projections through aliases, nominal fields, callable signatures,
 method contracts and demanded bodies. Preserve declaration-time formation and
@@ -799,6 +803,13 @@ Deep<Deep<T>> where Deep<T>: Measured, Deep<T>: Measured`, a goal
 has two conditions like itself, each of those has two more, and 128 levels are
 never reached. Count the conditions below one use as well, and report an error
 past a limit that no real program comes near.
+
+Programs that compute with types stay below such a limit only if each step is
+decided. In `Rest: Emit<Left::Bit, Left::Left>`, an associated type
+[chooses the implementation](../../validation/suite/rust-trait-solving/tests/spec/hosted-choices-by-projected-arguments/main.rs).
+Normalize the arguments of a condition before you try the candidates. An
+argument that is still unknown matches all of them. If two of them lead to the
+next condition of this kind, `n` steps try `2^n` combinations.
 
 The depth limit is the crate's `recursion_limit`, 128 unless it says otherwise.
 [The same number](../../validation/suite/rust-trait-solving/tests/spec/hosted-levels-of-a-recursion-limit/main.rs)

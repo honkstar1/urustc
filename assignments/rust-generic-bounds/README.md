@@ -151,6 +151,11 @@ projection's input `&'a L` does not require `L: 'a`; each application that
 instantiates the clause forms its own inputs. A lifetime from outside the
 binder keeps its requirement, so `<&'b L as Reader>::Item` there still needs
 `L: 'b` (`tests/spec/binders/projection-formation/`).
+Treat what a trait requires of its own parameters in the same way. With
+`trait Show<'a, T: 'a>`, the declaration
+[`type Way: for<'a> Show<'a, Self>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-requirements-of-quantified-bounds/main.rs)
+asks for no proof of `Self: 'a`. An implementation has to meet the bound for
+every `'a`, so `Self` cannot borrow there.
 
 The same rule covers a [generic view](../../validation/suite/rust-generic-bounds/tests/spec/binders/projected-views/)
 such as `View<&'a mut T>` in a higher-ranked bound. If an associated

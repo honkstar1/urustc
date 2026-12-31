@@ -99,6 +99,11 @@ jointness across host token conversions.
   output after it, in list order. The derive sees the item configured: a field
   or variant whose `cfg` fails is gone with its comma, and nested `cfg_attr`s
   are expanded. An attribute macro sees nested attributes as written.
+  A deprecated item can have derives: `deprecated` is quiet
+  [where a derive names it](../../validation/suite/rust-cargo-builds/tests/direct/deprecated_derive_user.rs).
+  The span of the name decides. One that the derive made is the derive's, even if
+  it is located at the input. A token taken over from the item is a use in the
+  source.
 - **Packed structs.** No reference to a field of one may exist, so
   [the derived `clone`](../../validation/suite/rust-derive-and-attributes/tests/spec/hosted-clones-of-packed/main.rs)
   copies each field out and clones the copy, and the parameters get a `Copy`

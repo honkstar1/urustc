@@ -1885,7 +1885,16 @@ impl Cx<'_> {
             outlives.extend(own.supers.iter().chain(&own.results).copied());
         }
         let mut pairs = Vec::new();
-        self.predicate_pairs(&outlives, regions, args, 0, &mut pairs);
+        // What names a quantified bound's own lifetime is no requirement
+        // (`S: for<'a> As<'a, U>` of `trait As<'a, T: 'a>` asks nothing of
+        // `U`, as in rustc); `nonlocal_predicate_pairs` skips it.
+        let types = &self.out.types;
+        let quantified = regions.iter().any(|&r| super::quantified::is_local(r))
+            || (args.iter()).any(|&t| super::quantified::has_local(types, t));
+        match quantified {
+            true => self.nonlocal_predicate_pairs(&outlives, regions, args, 0, &mut pairs),
+            false => self.predicate_pairs(&outlives, regions, args, 0, &mut pairs),
+        }
         let local = super::declregions::local_node;
         let formed = |&(long, short): &(RNode, RNode)| !local(long) && !local(short);
         if !supers && !own.supers.is_empty() {

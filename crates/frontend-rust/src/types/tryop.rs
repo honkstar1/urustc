@@ -131,10 +131,18 @@ impl Cx<'_> {
 }
 
 impl Body<'_, '_> {
+    /// Whether this is the body of a `const fn` the signature-time machine
+    /// evaluates. (A body is typed ahead of its turn for its opaque result
+    /// too: `need_send(self.run())` before `async fn run`.)
+    pub(super) fn evaluated_early(&self) -> bool {
+        self.cx.leaks.early.contains_key(&self.def)
+            && super::constfn::is_const_fn(self.cx.k, &self.cx.out, self.def)
+    }
+
     /// `operand?` at `node` once its operand is typed `t` (a chain step,
     /// [`Body::chain`]).
     pub(super) fn try_step(&mut self, node: NodeId, t: T) -> TResult<T> {
-        if self.cx.leaks.early.contains_key(&self.def) {
+        if self.evaluated_early() {
             return Err(self.error(node, EARLY));
         }
         let Some(protocol) = self.cx.try_protocol() else {

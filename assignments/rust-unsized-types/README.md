@@ -36,6 +36,11 @@ Support the following storage tails and conversions.
   [can give its size](../../validation/suite/rust-unsized-types/tests/spec/hosted-members-sized-by-bounds/main.rs) as well.
   When an impl decides [a projected last field](../../validation/suite/rust-unsized-types/tests/spec/hosted-tails-decided-by-impls/main.rs),
   the struct has the size, the metadata and the casts of the selected type.
+  The impl can be generic. If the one for `Owned<N>` gives an array, a signature
+  can take and return [`Ring<T, Owned<N>>`](../../validation/suite/rust-unsized-types/tests/spec/hosted-sizes-from-families-and-clauses/main.rs)
+  by value for every `N`. A clause about a slice sizes it too if its trait
+  requires `Sized`: `where [T]: Collected` allows a result of type `[T]`, although
+  no call can meet the clause.
   Which impl that is can depend
   [on the struct itself](../../validation/suite/rust-unsized-types/tests/spec/hosted-tails-that-ask-for-themselves/main.rs):
   `Box<<[Tree] as Children>::Kept>` in `struct Tree` asks whether `[Tree]` is

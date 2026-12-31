@@ -8,9 +8,11 @@
 //! defines nor uses the local). Liveness is traced backward over real
 //! and imaginary edges one entity at a time, from its uses to its
 //! definitions, for only the values and locals whose types have regions.
-//! A region holds the points where a live value or local's type names it
-//! and the point of a borrow for it; `'static`, universals and
-//! placeholders hold every point. Region values are point intervals, so
+//! A region holds the points where a live value or local's type names it;
+//! `'static`, universals and placeholders hold every point. The view and
+//! the handout's bounds add the point of a borrow for it, which the loan
+//! flow must not see: a loop returns to `cur = &mut g` with `cur` dead,
+//! and the loan of the round before has ended there. Region values are point intervals, so
 //! their storage follows the live ranges rather than regions × points.
 //! Requirements `long: short` then propagate `short`'s points into
 //! `long` along a worklist; the local region is a contract sentinel and
@@ -760,7 +762,37 @@ impl super::flow::Body<'_> {
                 }
             }
         }
-        // A borrow's type names its regions at the borrow's point.
+        // A destruction requires its required regions where the value
+        // is drop-live.
+        self.destruction_rows(rt, &mut |r, runs| {
+            if !rigid[r as usize] {
+                rows[r as usize].extend_from_slice(runs);
+            }
+        });
+        let mut shown = rows.clone();
+        self.borrow_points(rt, &mut shown);
+        for row in rows.iter_mut().chain(&mut shown) {
+            normalize(row);
+        }
+        if self.seeded(&shown, |r| !rigid[r]) > self.room(SEED_POINTS) {
+            return self.region_limit(SEED_LIMIT);
+        }
+        let mut regions = Intervals { rows };
+        let mut shown = Intervals { rows: shown };
+        let edges: Cow<'_, [(u32, u32)]> = match self.facts.raised().is_empty() {
+            true => Cow::Borrowed(self.facts.edges()),
+            false => Cow::Owned([self.facts.edges(), self.facts.raised()].concat()),
+        };
+        for values in [&mut shown, &mut regions] {
+            if let Err(message) = propagate(values, (count, self.hosted), &edges, true) {
+                return self.region_limit(message);
+            }
+        }
+        (self.regions, self.shown) = (regions, shown);
+    }
+
+    /// Adds each borrow's point to the rows of the regions its type names.
+    fn borrow_points(&self, rt: &mut RTypes, rows: &mut [Vec<(u32, u32)>]) {
         let mut named = Vec::new();
         for b in 0..self.cfg.first.len() {
             let block = self.b.blocks[self.blocks + b];
@@ -778,28 +810,6 @@ impl super::flow::Body<'_> {
                 }
             }
         }
-        // A destruction requires its required regions where the value
-        // is drop-live.
-        self.destruction_rows(rt, &mut |r, runs| {
-            if !rigid[r as usize] {
-                rows[r as usize].extend_from_slice(runs);
-            }
-        });
-        for row in &mut rows {
-            normalize(row);
-        }
-        if self.seeded(&rows, |r| !rigid[r]) > self.room(SEED_POINTS) {
-            return self.region_limit(SEED_LIMIT);
-        }
-        let mut regions = Intervals { rows };
-        let edges: Cow<'_, [(u32, u32)]> = match self.facts.raised().is_empty() {
-            true => Cow::Borrowed(self.facts.edges()),
-            false => Cow::Owned([self.facts.edges(), self.facts.raised()].concat()),
-        };
-        if let Err(message) = propagate(&mut regions, (count, self.hosted), &edges, true) {
-            return self.region_limit(message);
-        }
-        self.regions = regions;
     }
 
     /// Calls `row` with each region destroying a drop-live value requires
@@ -917,25 +927,6 @@ impl super::flow::Body<'_> {
                 for &r in &arena[lo as usize..hi as usize] {
                     if let Some(i) = local(r) {
                         rows[i as usize].extend_from_slice(&runs);
-                    }
-                }
-            }
-        }
-        let mut named = Vec::new();
-        for b in 0..self.cfg.first.len() {
-            let block = self.b.blocks[self.blocks + b];
-            for at in block.first..block.end {
-                if let StmtKind::Value(v) = self.b.stmts[at as usize].kind
-                    && self.t.borrow_region[v as usize] != NONE
-                {
-                    let point = self.cfg.first[b] + (at - block.first);
-                    named.clear();
-                    self.facts
-                        .regions_of(rt, self.t.values[v as usize], &mut named);
-                    for &r in &named {
-                        if let Some(i) = index.get(r) {
-                            rows[i as usize].push((point, point));
-                        }
                     }
                 }
             }

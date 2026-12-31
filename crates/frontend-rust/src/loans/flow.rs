@@ -278,6 +278,8 @@ pub struct Body<'a> {
     pub loan_of: Vec<u32>,
     /// Per graph region, the points it holds.
     pub regions: Intervals,
+    /// `regions` with the borrows' own points, as the view prints them.
+    pub shown: Intervals,
     /// Recorded states: point, word, live and activated bits. Only an
     /// inspection records them (`trace`); an executable runs the same
     /// proof without them.

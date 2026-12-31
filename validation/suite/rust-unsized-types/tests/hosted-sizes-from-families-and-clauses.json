@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-sizes-from-families-and-clauses/main.rs",
+  "source_sha256": "e37611df667abb27c3bda35e6770c80ee3597f48bb195fb95d53db3773e0dcac",
+  "opponents": [
+    {
+      "cfg": "viewed_result",
+      "oracle": "function parameters and result must be sized"
+    },
+    {
+      "cfg": "undecided",
+      "oracle": "function parameters and result must be sized"
+    },
+    {
+      "cfg": "unsized_clause",
+      "oracle": "function parameters and result must be sized"
+    }
+  ],
+  "stdout": "- ['a', '-', '-']\n. ['b', '.', '.']\n1 ['a', '-', '-']\n[1, 2]\n"
+}

@@ -222,6 +222,7 @@ impl<'a> Context<'a> {
             loans: Vec::new(),
             loan_of: Vec::new(),
             regions: live::Intervals::default(),
+            shown: live::Intervals::default(),
             states: Vec::new(),
             trace: render,
             ends: Default::default(),
@@ -346,7 +347,7 @@ impl Loans {
                 if r == 1 {
                     continue;
                 }
-                b.regions.words(r, &mut words);
+                b.shown.words(r, &mut words);
                 for &(w, bits) in &words {
                     let _ = writeln!(text, "  live-region g{r} word={w} bits={bits:016x}");
                     self.region_words += 1;

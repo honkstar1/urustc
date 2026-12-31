@@ -289,6 +289,11 @@ Lower a `for` loop through separately selected `IntoIterator::into_iter` and
 move, and destruction rules as for explicit calls, including break and
 normal exhaustion.
 
+A body can be needed before its turn. `send(self.longest())` asks whether the
+[opaque result of a later function](../../validation/suite/rust-language-hooks/tests/spec/hosted-opaque-results-used-first/main.rs)
+is `Send`, and only its body tells. Type it then as you would later, with its
+loops and its `?`.
+
 In `for mut item in items`, the [binding](../../validation/suite/rust-language-hooks/tests/spec/iteration/loop-binding/scalar.rs)
 can hold a reference to a local created in the current iteration.
 The next iteration takes its item from the iterator again. The local

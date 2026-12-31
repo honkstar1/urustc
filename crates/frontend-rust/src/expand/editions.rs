@@ -410,7 +410,7 @@ impl Session<'_> {
 impl FileInfo {
     /// The edition of the procedural macro that made the image token at
     /// `offset`, if one did.
-    fn made_edition(&self, offset: u32) -> Option<Edition> {
+    pub(super) fn made_edition(&self, offset: u32) -> Option<Edition> {
         let at = self.made.partition_point(|e| e.0.end <= offset);
         let (range, edition) = self.made.get(at)?;
         range.contains(&offset).then_some(*edition)
