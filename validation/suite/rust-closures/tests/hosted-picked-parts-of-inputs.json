@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-picked-parts-of-inputs/main.rs",
+  "source_sha256": "1713ea36fa5f5e81045884c770aad328d2bd3fb799f41bb7a2a912d0aafbd2e9",
+  "opponents": [
+    {
+      "cfg": "other_part",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "changed_while_used",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "2\n[(\"a\", 2), (\"b\", 1)]\nbc\n"
+}

@@ -2153,6 +2153,50 @@ impl Graph {
         raised
     }
 
+    /// What the owners of closure bodies require for their late-bound
+    /// regions: each region `(long, short)` from outside a body that has to
+    /// outlive one of its late-bound regions there, with each of the nearest
+    /// regions above that one ([`Graph::raised`]). One that the inputs'
+    /// implied bounds have outlive it requires no more: of `|p| p.0`, whose
+    /// input is `&'x (&'a u8, &'b u8)`, `'a: 'x` is known, and `'a` need not
+    /// outlive `'b`.
+    pub fn raised_requirements(&self) -> Vec<(u32, u32)> {
+        let mut found = Vec::new();
+        let first_hidden = 2 + self.universals + self.vars;
+        for (late, above) in self.raised() {
+            let Some(Scope::Placeholder { of, .. }) = self.scope_of(late) else {
+                continue;
+            };
+            let node = self.scope_node(of);
+            let Some(body) = self.bodies.iter().find(|b| Some(b.node) == node) else {
+                found.extend(above.iter().map(|&long| (late, long)));
+                continue;
+            };
+            let inside = |number: u32| match number.checked_sub(first_hidden) {
+                Some(at) => at >= body.hidden.0,
+                None => number >= 2 + self.universals + body.vars,
+            };
+            // The requirements by shorter region: those the body makes, and
+            // those known.
+            let mut longer: FxMap<u32, Vec<u32>> = FxMap::default();
+            for e in &self.edges[body.edges.0 as usize..body.edges.1 as usize] {
+                (longer.entry(self.number(e.short)).or_default()).push(self.number(e.long));
+            }
+            let mut known: FxMap<u32, Vec<u32>> = FxMap::default();
+            for &(long, short) in self.orders.iter().chain(&self.assumptions) {
+                (known.entry(self.number(short)).or_default()).push(self.number(long));
+            }
+            let known = above_of(late, &known);
+            for &long in above_of(late, &longer).keys() {
+                if !inside(long) && long > 1 && !known.contains_key(&long) {
+                    found.extend(above.iter().map(|&short| (long, short)));
+                }
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
     /// Leaves of each region's bounds `raised` those that are not known to
     /// outlive another of them.
     fn keep_nearest(&self, raised: &mut FxMap<u32, Vec<u32>>) {
@@ -2489,6 +2533,19 @@ pub fn variable_index(rg: Rg) -> Option<u32> {
 /// Whether `rg` is one of a body's semantic variables.
 pub fn is_variable(rg: Rg) -> bool {
     rg >> TAG == VARIABLE
+}
+
+/// The regions that outlive `short` by the relations `longer`, those by
+/// shorter region, itself among them.
+fn above_of(short: u32, longer: &FxMap<u32, Vec<u32>>) -> FxMap<u32, ()> {
+    let mut seen = FxMap::default();
+    let mut stack = vec![short];
+    while let Some(short) = stack.pop() {
+        if seen.insert(short, ()).is_none() {
+            stack.extend(longer.get(&short).into_iter().flatten());
+        }
+    }
+    seen
 }
 
 /// The propagation work one body's check may spend (edge visits of its

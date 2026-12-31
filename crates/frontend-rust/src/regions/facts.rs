@@ -541,9 +541,10 @@ pub static EMPTY_ARENAS: FactsArenas = FactsArenas::new();
 /// Rarely populated per-body tables boxed out of [`BodyFacts`] so common
 /// bodies stay small and allocation-free.
 pub struct RareFacts {
-    /// Each late-bound region of a closure body with each region outside
-    /// the body that what outlives it from there must outlive too
-    /// ([`Graph::raised`]): a loan so required lives on with that region.
+    /// Each region outside a closure body that has to outlive one of its
+    /// late-bound regions with each that it must outlive for that
+    /// ([`Graph::raised_requirements`]): a loan so required lives on with
+    /// that region.
     pub raised: Vec<(u32, u32)>,
     /// Pairs `(a, r)` by graph number of an overloaded operator's type
     /// argument region `a` and its operand's region `r`.
@@ -607,11 +608,7 @@ impl BodyFacts {
         let raised = if g.assumptions.is_empty() || g.hidden.is_empty() {
             Vec::new()
         } else {
-            let mut raised: Vec<(u32, u32)> = (g.raised().into_iter())
-                .flat_map(|(late, above)| above.into_iter().map(move |long| (late, long)))
-                .collect();
-            raised.sort_unstable();
-            raised
+            g.raised_requirements()
         };
         let has_rare = !raised.is_empty()
             || !rec.operands.is_empty()

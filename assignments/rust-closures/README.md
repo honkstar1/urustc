@@ -856,6 +856,11 @@ LowIR instances.
   local that dies first, a result of an unrelated lifetime and an annotated
   input stored in a capture stay rejected
   (`tests/spec/contextual-closure-requirements/`).
+  Ask the creator only for what the input's type does not tell. `|pair| pair.0`
+  for `&'x (&'a str, &'b u32)` needs `'a: 'x`, which holds for any such
+  reference. If you turn it into a requirement between `'a` and `'b`, the
+  [other parts of the input](../../validation/suite/rust-closures/tests/spec/hosted-picked-parts-of-inputs/main.rs)
+  can't be used longer than the one that the closure picks.
   An [object cast in a callback](../../validation/suite/rust-closures/tests/spec/mapped-object-borrows/)
   requires its concrete type to outlive the object. If that type
   contains an input borrow, check the borrow against the returned
