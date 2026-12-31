@@ -383,7 +383,11 @@ impl Cx<'_> {
         walk.saved.clear();
         walk.declared.clear();
         walk.tasks.push(Task::Expr(value, EXTENDING));
-        self.initializer_drops(layouts, walk)?;
+        // Under its own clauses, by what it settled of its values' fields.
+        self.out.records.enter_body(walk.def.unwrap_or(NONE));
+        let walked = self.initializer_drops(layouts, walk);
+        self.out.records.enter_body(NONE);
+        walked?;
         Ok(walk.pop())
     }
 
@@ -468,10 +472,12 @@ impl Cx<'_> {
     fn destructs(&self, ty: TyId, strict: bool) -> bool {
         let out = &self.out;
         let inert = |t: TyId| out.records.is_copy(&out.types, t);
+        let held = |t: TyId| out.held_fields(t).map(|s| &s.fields[..]);
         super::constdestroy::Destruct {
             types: &out.types,
             adts: &out.records,
             traits: &out.traits,
+            held: &held,
             bounded: Vec::new(),
             strict,
             inert: &inert,

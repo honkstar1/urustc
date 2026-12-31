@@ -1629,6 +1629,7 @@
     "pa24/tests/hosted-updates-in-closures.json",
     "pa25/tests/hosted-addresses-without-data.json",
     "pa25/tests/hosted-allocations-of-constants.json",
+    "pa25/tests/hosted-associated-fields-without-drop.json",
     "pa25/tests/hosted-async-in-constants.json",
     "pa25/tests/hosted-cells-in-read-only-memory.json",
     "pa25/tests/hosted-compared-bytes.json",

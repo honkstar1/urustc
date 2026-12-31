@@ -96,6 +96,7 @@ pub fn check_const_fn_drops(
     }
     let krate = k.crate_of_file(b.bodies[at].source.0);
     let inert = |t: TyId| !typed.layouts.get(t).needs_drop() || copy.is_copy(typed, t);
+    let held = |t: TyId| typed.held_fields(t).map(|s| &s.fields[..]);
     let mut q = Qualif {
         k,
         typed,
@@ -105,6 +106,7 @@ pub fn check_const_fn_drops(
             types: &typed.types,
             adts: &typed.adts,
             traits: &typed.traits,
+            held: &held,
             bounded: crate::types::const_destruct_params(k, typed, b.bodies[at].def),
             strict: !drops.destructs(krate),
             inert: &inert,
