@@ -181,6 +181,9 @@ Read the trait's lifetime clauses with the impl's types too. Where the trait
 requires `Self::Value: 'static` and the impl defines `type Value = T`, its
 method may [write `T: 'static`](../../validation/suite/rust-trait-solving/tests/spec/hosted-method-outlives-clauses/main.rs).
 If it defines `type Value = Vec<T>`, the promise says nothing of `T` alone.
+Treat [`Copy` and `Clone`](../../validation/suite/rust-trait-solving/tests/spec/hosted-clone-clauses-on-members/main.rs)
+like your own traits there: `T: Copy` is the trait's `Self::Elem: Copy` if
+`type Elem = T`. A struct's clause `L::Word: Clone` proves what its fields need.
 
 An associated constructor can name a projection with a freshly inferred
 trait lifetime. Once that lifetime and the caller's lifetime must outlive
