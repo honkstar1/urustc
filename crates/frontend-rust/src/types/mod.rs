@@ -1272,9 +1272,10 @@ pub struct Typed {
     /// and, by [`crate::names::NONE`], whether the tail is unsized
     /// ([`Self::tail_unsized`]).
     open_questions: Vec<(u32, TyId)>,
-    /// Set while [`Typed::equality_may_hold`] normalizes a where-clause
-    /// equality's projection: nested selections skip the probe.
-    equality_probe: bool,
+    /// How many where-clause equalities [`Typed::equality_may_hold`] is
+    /// normalizing the projections of, one asked by the other: a selection
+    /// that [`specialize::EQUALITY_DEPTH`] of them make skips the probe.
+    equality_probe: u8,
     /// While `Some`, the trait impls canonical normalization selects
     /// (early header readiness).
     pub(crate) selections: Option<Vec<u32>>,
@@ -2364,7 +2365,7 @@ impl Typed {
             inhabited_memo: Memo::default(),
             normalize_overflow: false,
             open_questions: Vec::new(),
-            equality_probe: false,
+            equality_probe: 0,
             selections: None,
             semantic_values: false,
             constants: None,

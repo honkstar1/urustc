@@ -1609,6 +1609,7 @@
     "pa20/tests/hosted-definitions-before-the-impl-they-need.json",
     "pa20/tests/hosted-definitions-name-later-impls.json",
     "pa20/tests/hosted-definitions-outlive-by-projection.json",
+    "pa20/tests/hosted-equalities-ask-equalities.json",
     "pa20/tests/hosted-headers-name-later-impls.json",
     "pa20/tests/hosted-headers-that-meet-in-a-projection.json",
     "pa20/tests/hosted-headers-that-project-themselves.json",

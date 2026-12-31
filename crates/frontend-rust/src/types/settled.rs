@@ -14,6 +14,7 @@
 //! table: a rollback forgets those that name something it forgets.
 
 use super::Typed;
+use super::specialize::EQUALITY_DEPTH;
 use super::traits::TraitRef;
 use super::ty::{List, TyId, Types};
 use crate::names::FxMap;
@@ -38,11 +39,11 @@ enum Answer {
     Holds(Lifetimes),
     /// The normal form of an associated type.
     Is(TyId),
-    /// Whether the goal may hold ([`Typed::goal_may_hold`]), asked anywhere
-    /// and asked while an equality is judged: 0 if it was not asked, `n + 1`
+    /// Whether the goal may hold ([`Typed::goal_may_hold`]), asked while so
+    /// many equalities are judged: 0 if it was not asked, `n + 1`
     /// if it may as far as a search of `n` more levels sees, and `-n - 1` if
     /// such a search refutes it.
-    May([i8; 2]),
+    May([i8; EQUALITY_DEPTH as usize + 1]),
 }
 
 /// Whose question an answer is to, beside its trait or associated type and
@@ -198,10 +199,10 @@ impl Types {
 
     /// Whether the goal that trait `def` applies to the steady `items` may
     /// hold, if a search says so that went `levels` deep or whose answer is
-    /// that one's: a deeper search only refutes more. `judging` is whether an
-    /// equality is judged.
-    pub fn known_may(&self, def: u32, items: &[TyId], levels: u32, judging: bool) -> Option<bool> {
-        self.known_may_raw(def, items, levels, judging)
+    /// that one's: a deeper search only refutes more. `probes` is how many
+    /// equalities are being judged, one through the other.
+    pub fn known_may(&self, def: u32, items: &[TyId], levels: u32, probes: u8) -> Option<bool> {
+        self.known_may_raw(def, items, levels, probes)
             .map(|a| a > 0)
     }
 
@@ -213,12 +214,12 @@ impl Types {
         def: u32,
         items: &[TyId],
         levels: u32,
-        judging: bool,
+        probes: u8,
     ) -> Option<i8> {
         let items = self.find_list(items)?;
         match self.settled.known.get(&self.may_key(def, items)) {
             Some(&Answer::May(answers)) => {
-                let (answer, levels) = (answers[usize::from(judging)], levels as i8);
+                let (answer, levels) = (answers[usize::from(probes)], levels as i8);
                 match answer {
                     1.. if levels < answer => Some(answer),
                     ..=-1 if levels >= -answer - 1 => Some(answer),
@@ -230,15 +231,15 @@ impl Types {
     }
 
     /// Records the answer of [`Types::known_may`].
-    pub fn set_may(&mut self, def: u32, items: &[TyId], levels: u32, judging: bool, may: bool) {
+    pub fn set_may(&mut self, def: u32, items: &[TyId], levels: u32, probes: u8, may: bool) {
         let items = self.intern_list(items);
         let key = self.may_key(def, items);
         let mut answers = match self.settled.known.get(&key) {
             Some(&Answer::May(answers)) => answers,
-            _ => [0; 2],
+            _ => [0; EQUALITY_DEPTH as usize + 1],
         };
         let far = levels as i8 + 1;
-        answers[usize::from(judging)] = if may { far } else { -far };
+        answers[usize::from(probes)] = if may { far } else { -far };
         self.settled.add(key, Answer::May(answers));
     }
 
@@ -297,18 +298,18 @@ mod tests {
     #[test]
     fn a_search_answers_what_it_went_deep_enough_for() {
         let mut types = Types::new();
-        let ask = |types: &Types, levels, judging| types.known_may(7, &[U8], levels, judging);
-        types.set_may(7, &[U8], 3, false, true);
-        assert_eq!(ask(&types, 3, false), Some(true));
-        assert_eq!(ask(&types, 0, false), Some(true));
-        assert_eq!(ask(&types, 4, false), None);
-        assert_eq!(ask(&types, 3, true), None);
-        types.set_may(7, &[U8], 4, false, false);
-        assert_eq!(ask(&types, 4, false), Some(false));
-        assert_eq!(ask(&types, 8, false), Some(false));
-        assert_eq!(ask(&types, 3, false), None);
+        let ask = |types: &Types, levels, probes| types.known_may(7, &[U8], levels, probes);
+        types.set_may(7, &[U8], 3, 0, true);
+        assert_eq!(ask(&types, 3, 0), Some(true));
+        assert_eq!(ask(&types, 0, 0), Some(true));
+        assert_eq!(ask(&types, 4, 0), None);
+        assert_eq!(ask(&types, 3, 1), None);
+        types.set_may(7, &[U8], 4, 0, false);
+        assert_eq!(ask(&types, 4, 0), Some(false));
+        assert_eq!(ask(&types, 8, 0), Some(false));
+        assert_eq!(ask(&types, 3, 0), None);
         types.settled.instances = true;
-        assert_eq!(ask(&types, 4, false), None);
+        assert_eq!(ask(&types, 4, 0), None);
     }
 
     #[test]

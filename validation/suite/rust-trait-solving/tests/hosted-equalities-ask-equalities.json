@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-equalities-ask-equalities/main.rs",
+  "source_sha256": "704b76a25ed8cc72f5838b438f309e54cf3af9f8d172f76d383efd80efb61e41",
+  "opponents": [
+    {
+      "cfg": "runs_itself",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "first Some(4)\nothers 6\none 1\ntwo 320\nrest 4000\n"
+}

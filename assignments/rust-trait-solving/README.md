@@ -923,6 +923,12 @@ implementation. Between two headers `T` stands for every type, so a `Repr = T`
 makes them overlap. The header's arguments may
 [name projections](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-on-projected-arguments/main.rs)
 as well. Compare their normal forms.
+To find that value you may have to rule out another impl
+[by such a condition](../../validation/suite/rust-trait-solving/tests/spec/hosted-equalities-ask-equalities/main.rs)
+first. `impl<T: Feed<Source = T>> Feed for &mut T` matches `&mut &mut Shelf<T>`
+only if `&mut Shelf<T>` is its own source, and the same impl answers that only
+if `Shelf<T>` is. Follow a few levels of this, and count a condition below them
+as possible.
 
 Consider [two blanket implementations](../../validation/suite/rust-traits/tests/spec/impl-selection/recursive-literal.rs)
 that require one another. Replacing the argument with an unsuffixed
