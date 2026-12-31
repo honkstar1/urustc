@@ -1260,6 +1260,10 @@ impl Body<'_, '_> {
         self.cx.out.marks_values = self.cx.records_uses();
         self.cx.out.use_callables = self.cx.callable_env(self.def);
         self.cx.proofs.undecided = None;
+        let consts = match self.cx.out.marks_values {
+            true => self.used_consts(),
+            false => Vec::new(),
+        };
         let recorded = self.record_needs().and_then(|()| {
             let undecided = self.cx.proofs.undecided.take();
             undecided.map_or(Ok(()), |node| Err(self.error(node, super::solve::UNPROVED)))
@@ -1269,10 +1273,22 @@ impl Body<'_, '_> {
         }
         if self.cx.out.marks_values {
             self.settle_drops();
+            self.settle_clauses(&consts);
         }
         self.cx.out.marks_values = false;
         self.cx.out.use_callables.clear();
         recorded
+    }
+
+    /// The associated constants that the body uses, with their arguments.
+    fn used_consts(&mut self) -> Vec<(u32, List)> {
+        let uses = (self.region_uses.iter())
+            .filter(|(_, item)| matches!(item, RegionUse::Const { .. }))
+            .map(|&(_, item)| item);
+        let uses: Vec<RegionUse> = uses.collect();
+        (uses.into_iter())
+            .filter_map(|item| self.use_item(item).map(|(def, targs, _)| (def, targs)))
+            .collect()
     }
 
     /// Records what value type `x` unsizing to object `y` at `node`
@@ -1497,7 +1513,7 @@ impl Cx<'_> {
     ) -> Vec<(RNode, RNode, u8)> {
         let mark = self.out.types.mark();
         let mut needs = self.use_site_needs(env, def, targs, file, node);
-        if self.is_function(def) {
+        if self.is_function(def) || self.k.defs[def as usize].kind == DefKind::Const {
             let (done, more) = self.use_outlives(env, def, targs);
             needs.extend(more);
             if !done.is_empty() {
