@@ -996,6 +996,39 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             && self.finite(def.ops[1])
     }
 
+    /// A float whose bits are stored as an integer, or the other way round, is
+    /// stored as what it is: the two live in different registers. What a load
+    /// gave stays the part of a copy that it is.
+    fn store_as_computed(&mut self, id: InstId) -> Result<(), BadAlloc> {
+        let store = Self::inst_in(&self.c.body, id);
+        let (value, to) = (store.ops[0], store.r#type);
+        let Some(bits) = self.producer_view(value) else {
+            return Ok(());
+        };
+        if bits.op != Opcode::Copy || store.flags & IF_VOLATILE.0 != 0 {
+            return Ok(());
+        }
+        let source = bits.ops[0];
+        let Some(from) = self.producer_view(source) else {
+            return Ok(());
+        };
+        let ty = from.r#type;
+        let crosses = ty.is_float() && to.is_integer() || ty.is_integer() && to.is_float();
+        if !crosses || from.op == Opcode::Load || ty.bytes() != to.bytes() {
+            return Ok(());
+        }
+        let store = self.c.body.instructions.get_mut(id as usize).must();
+        store.r#type = ty;
+        store.ops[0] = source;
+        store.flags &= !IF_TYPED.0;
+        // The copy still reads it as well.
+        if let Some(uses) = self.uses.get_mut(source.index as usize) {
+            *uses = kManyReaders;
+        }
+        self.changed = true;
+        self.readers.edited(id)
+    }
+
     fn process_block(
         &mut self,
         block: BlockId,
@@ -1086,6 +1119,10 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
                     inst.ops[if op == Opcode::Load { 0 } else { 1 }],
                 );
                 Self::mark_object_in(&self.c.body, &mut self.nonzero, &mut self.nonzero_undo, ptr)?;
+                if op == Opcode::Store {
+                    self.store_as_computed(id)?;
+                    inst = Self::inst_in(&self.c.body, id);
+                }
             } else if op == Opcode::Binary
                 && matches!(BinaryOp(inst.sub), BinaryOp::Mod | BinaryOp::UMod)
                 && inst.r#type.kind() != TypeKind::I128

@@ -1,0 +1,9 @@
+# explicit-outcomes
+count(/store (typed )?f32 %/) == 1 in @stored_sum
+none(/copy/) in @stored_sum
+count(/store (typed )?i64 %/) == 1 in @stored_mix
+none(/copy/) in @stored_mix
+# The bits are wanted as well, but not for the store.
+count(/store (typed )?f32 %/) == 1 in @stored_and_read
+count(/copy/) == 1 in @stored_and_read
+count(/store volatile i32 %/) == 1 in @volatile_store

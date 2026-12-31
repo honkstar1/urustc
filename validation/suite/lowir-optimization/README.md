@@ -1272,6 +1272,12 @@ it would cost after the join, and the first path packs nothing (`number`, `both`
 Do it for one such path only (`calls`), and not if the whole word is read as well
 (`whole`).
 
+In `850-bits-stored-as-they-are` (`tests/regression/o3`), the bits of a float are
+stored as an integer, or the other way round. In memory the two are the same, but a
+copy between them moves the value to another kind of register. Store what was
+computed as what it is (`stored_sum`, `stored_mix`), even if something else reads
+the bits (`stored_and_read`). A volatile store stays as it is written.
+
 A mask can make one half of a number that was put together needless. In
 `846-the-sign-under-a-mask` (`tests/regression/o3`) the halves are joined without
 a sign and then read as a signed number. If the mask keeps the top bit, do not

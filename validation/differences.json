@@ -2777,5 +2777,12 @@
     "before": "80352be5cfac79e9aefc9ad215739edc12d0677a",
     "after": "c2c3fd25e7edec915fea1397142159557f5112f9",
     "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/500-vectorize-floats.t",
+    "path": "lowir-optimization/tests/regression/o3/500-vectorize-floats.ref",
+    "before": "38e2de344b50a67e881a572e6e89d9ef64e132c9",
+    "after": "387dd394cacd085d87e3fccc1ec3eefb8e9b192a",
+    "reason": "The sum of two lanes is stored as the integer that it was computed as, without a copy to a float register."
   }
 ]
