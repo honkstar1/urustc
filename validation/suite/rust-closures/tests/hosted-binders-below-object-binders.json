@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-binders-below-object-binders/main.rs",
+  "source_sha256": "a7fc1aaf69eae71e83ccea794e57d6c248a8d728b818aefe6aa76f7f0a540659",
+  "opponents": [
+    {
+      "cfg": "exchanged",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "lum\nme\n[\"plum\", \"melon\", \"none\"]\n"
+}

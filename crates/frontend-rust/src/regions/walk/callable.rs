@@ -334,18 +334,26 @@ impl Walk<'_, '_> {
             return None;
         }
         let (kind, sig) = self.callable_supertrait(principal)?;
-        if binders > 0 {
-            return None;
-        }
-        let regions = self.rx.region_args(args);
-        if regions.len() != self.rx.rt.list(args).len() {
-            return None;
-        }
-        let items = self.rx.rt.list(targs).to_vec();
+        let rt = &mut self.rx.rt;
+        let regions = rt.list(args).iter().map(|&raw| Region::from_raw(raw));
+        let regions: Vec<Region> = regions.collect();
+        let items = rt.list(targs);
         let mut all = vec![this];
         all.extend_from_slice(&items[..items.len().saturating_sub(assoc)]);
-        let all = self.rx.rt.t.intern_list(&all);
-        Some((kind, self.rx.rt.substitute_all(sig, &regions, all)))
+        let given = ty::Subst {
+            regions: Some(&regions),
+            types: &all,
+        };
+        let sig = rt.t.subst(sig, given);
+        // (The object's own lifetimes are the signature's then: `dyn
+        // for<'x> Up<'x>` with `trait Up<'x>: Fn(&'x u8) -> &'x u8`.)
+        Some((
+            kind,
+            match binders {
+                0 => sig,
+                _ => rt.merge_binder(sig, binders),
+            },
+        ))
     }
 
     /// A closure subject's signature `actual` over the universals'
