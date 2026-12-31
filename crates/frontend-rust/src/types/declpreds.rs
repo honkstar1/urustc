@@ -1117,7 +1117,10 @@ impl Cx<'_> {
             let goal: Vec<TyId> = self.out.types.list(p.tref.targs).to_vec();
             if goal.iter().skip(1).any(|&t| {
                 let types = &self.out.types;
-                !types.is_well_formed(t) && !super::quantified::has_local(types, t)
+                // (`F: FnOnce(Self, u8)` where the clauses size `Self`.)
+                !types.is_well_formed(t)
+                    && !super::quantified::has_local(types, t)
+                    && !types.well_formed_given(t, &self.sized_params(owner))
             }) {
                 return Err(self.error(p.file, node, ARGUMENT_WF));
             }

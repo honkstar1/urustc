@@ -1181,12 +1181,62 @@ impl Cx<'_> {
         }
         for t in self.implied_types(owner) {
             self.wf_pairs(t, 0, &mut pairs);
+            self.projection_pairs(t, &mut pairs);
         }
         let mut env = RegionEnv::default();
         for (long, short) in pairs {
             env.add(long, short);
         }
         env
+    }
+
+    /// Adds the outlives pairs that the projections in `ty` imply, which are
+    /// well formed only where their trait's lifetime clauses hold: a result
+    /// `I::Out` under `I: Pick<'a, T>` of `trait Pick<'a, T: 'a>` implies
+    /// `T: 'a`. One that an impl or a definition decides implies nothing.
+    fn projection_pairs(&mut self, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
+        let types = &self.out.types;
+        if !types.has_projections(ty) || !types.has_regions(ty) {
+            return;
+        }
+        let mut stack = vec![(ty, 0)];
+        while let Some((t, depth)) = stack.pop() {
+            let types = &self.out.types;
+            if !types.has_projections(t) {
+                continue;
+            }
+            match types.kind(t) {
+                TyKind::Projection {
+                    def, args, targs, ..
+                } => {
+                    let of = self.out.traits.assoc_of.get(&def);
+                    let of = of.map(|&of| self.out.traits.decls[of as usize].def);
+                    let regions = types.list(args).iter().map(|&raw| Region::from_raw(raw));
+                    let regions: Vec<Region> = regions.collect();
+                    let items: Vec<TyId> = types.list(targs).to_vec();
+                    stack.extend(items.iter().map(|&item| (item, depth)));
+                    if let Some(of) = of
+                        && !regions.is_empty()
+                        && let outlives = self.owner_outlives(of)
+                        && !outlives.is_empty()
+                        && self.normalize_in(t, None) == t
+                    {
+                        self.predicate_pairs(&outlives, &regions, &items, depth, out);
+                    }
+                }
+                TyKind::Function { params, result, .. } => {
+                    stack.extend(types.list(params).iter().map(|&p| (p, depth + 1)));
+                    stack.push((result, depth + 1));
+                }
+                // (Its bounds are its binder's.)
+                TyKind::Dynamic { .. } => {}
+                _ => {
+                    let mut parts = Vec::new();
+                    types.push_parts(t, &mut parts);
+                    stack.extend(parts.into_iter().map(|part| (part, depth)));
+                }
+            }
+        }
     }
 
     /// The types that `owner` implies are well formed: its signature's and
@@ -1231,9 +1281,25 @@ impl Cx<'_> {
     /// those of a clause's subject.
     pub(super) fn normal_implied_bounds(&mut self, def: u32, out: &mut Vec<Predicate>) {
         let mut pairs = Vec::new();
+        let mut of_traits = Vec::new();
         for t in self.implied_types(def) {
             if self.implies_of_projections(t) {
                 self.wf_pairs(t, 0, &mut pairs);
+            }
+            self.projection_pairs(t, &mut of_traits);
+        }
+        for (long, short) in of_traits {
+            let RNode::Region(bound) = short else {
+                continue;
+            };
+            let subject = match long {
+                RNode::Param(t) => Subject::Type(t),
+                RNode::Region(r) => Subject::Region(r),
+                RNode::Held(_) | RNode::Meets(_) => continue,
+            };
+            let p = Predicate { subject, bound };
+            if !out.contains(&p) {
+                out.push(p);
             }
         }
         let types = &self.out.types;
@@ -1624,7 +1690,8 @@ impl Cx<'_> {
         let mut owners = vec![def];
         let mut roots: Vec<(TyId, u32, Vec<Option<Region>>)> = Vec::new();
         let mut bounds: Vec<TraitRef> = Vec::new();
-        if let Some(&t) = traits.member_of.get(&def) {
+        // (An associated type's bounds hold where its trait's do.)
+        if let Some(&t) = (traits.member_of.get(&def)).or_else(|| traits.assoc_of.get(&def)) {
             let decl = &traits.decls[t as usize];
             owners.push(decl.def);
             let (def, count) = (decl.def, decl.lifetimes);

@@ -120,6 +120,9 @@ Unit>` needs `T: Unit`. An argument of the clause that
 is not checked there. The inputs of `Fn` are one argument, a tuple, so `F:
 Fn(&u8, Batch<T>)` is accepted without `T: Unit`. The inputs of a closure and the
 arguments of a call through `F` are checked instead.
+A tuple needs sized parts. In a trait, `F: FnOnce(Self, T)` is therefore an error
+unless [the method's clauses make `Self` sized](../../validation/suite/rust-generic-bounds/tests/spec/hosted-sized-self-in-clauses/main.rs),
+as `Self: Sized` or `Self: Copy` does. It may stand after the clause that needs it.
 
 A [supertrait](../../validation/suite/rust-generic-bounds/tests/spec/contracts/projected-supertrait-inputs/) can
 supply `for<'a> Accept<&'a Self::Input>`. When an inherited equality
@@ -286,6 +289,14 @@ until nothing is added. It never ends for
 for `T::Below` next to a `&'a T`, which requires `T::Below: 'a`, then
 `<T::Below as Layer>::Below: 'a` and so on. Report an error after a fixed number
 of rounds.
+
+An associated type in a signature implies what its trait requires. With `trait
+Pick<'a, T: 'a>`, a function that
+[returns an `I::Out` of `I: Pick<'a, T>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-bounds-implied-by-projections/main.rs)
+may assume `T: 'a`. The clause `I: Pick<'a, T>` alone implies nothing: without
+such an input or result, the function must state `T: 'a` itself. The bounds of an
+associated type hold in the trait's own context. `type Line<'l>: Iterator<Item =
+&'l C>` in `trait Lines<C: Content>` is well formed if `Content` is `'static`.
 
 A declaration can need a bound that
 [another clause of it supplies](../../validation/suite/rust-generic-bounds/tests/spec/hosted-bounds-of-bounded-types/main.rs). If `Accumulator`
