@@ -381,23 +381,23 @@ impl State {
         let text = |c: crate::syntax::CaptureId| {
             let capture = source.ast.capture(c);
             match capture.span.hi <= written {
-                true => Ok(source.text[capture.span.range()].to_owned()),
+                true => source.text[capture.span.range()].to_owned(),
                 false => crate::metadata::macros::spell(&capture.forest, &source.text),
             }
         };
         let body = match source.ast.item(id).kind {
-            crate::syntax::ItemKind::MacroRules(capture) => text(capture)?,
+            crate::syntax::ItemKind::MacroRules(capture) => text(capture),
             // A `macro` item travels as the equivalent rules:
             // `{(MATCHER)=>{BODY}}`, or its rules with their separating
             // commas as semicolons.
             crate::syntax::ItemKind::MacroDef {
                 params: Some(params),
                 body,
-            } => format!("{{{}=>{}}}", text(params)?, text(body)?),
+            } => format!("{{{}=>{}}}", text(params), text(body)),
             crate::syntax::ItemKind::MacroDef { params: None, body } => {
                 let capture = source.ast.capture(body);
                 let written = capture.span.hi <= written;
-                crate::metadata::macros::spell_rules(&capture.forest, &source.text, written)?
+                crate::metadata::macros::spell_rules(&capture.forest, &source.text, written)
             }
             _ => return Err(LOCAL),
         };

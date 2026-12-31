@@ -34,6 +34,11 @@ consume the original `core` crate.
   as private. No path and no `#[macro_use(square)]` finds them. Their use is the lint
   `private_macro_use`, denied by default. Published crates rely on it all the same,
   since Cargo caps the lints of dependencies.
+- An exported macro can come from another macro, so its rules stand nowhere in
+  the source as a whole. If you store their text for the client, write
+  [the documentation comments](../../validation/suite/rust-crate-metadata/tests/spec/hosted-documented-macros-of-macros/main.rs)
+  in them too, and end the line behind a `///` or `//!`. Otherwise the code that
+  follows becomes part of the comment.
 - Resolve visible declarations through the provider's published namespace.
   Keep public bindings independent of their targets' defining paths. A private
   layout can be required by a public signature without making the private

@@ -20,14 +20,16 @@
 //! A macro's body is its definition's delimited rules as the source
 //! writes them, or, for a definition an expansion wrote, spelled from its
 //! tokens: each token as written, one space wherever the source separated
-//! two tokens. A client compiles it in a unit of its own when it first
-//! expands, the text starting at the opening delimiter. A macro's
-//! definition is a client definition after its crate's declarations; the
-//! private `macro_rules!` of a source core are not declarations.
+//! two tokens, and a line's end after a documentation comment of a line. A
+//! client compiles it in a unit of its own when it first expands, the text
+//! starting at the opening delimiter. A macro's definition is a client
+//! definition after its crate's declarations; the private `macro_rules!` of a
+//! source core are not declarations.
 
 use super::wire::{Malformed, Reader, WResult, Writer};
 use crate::edition::Edition;
 use crate::expand::procedural::interface::EntryKind;
+use crate::lexer::TokenKind;
 use crate::sysroot::stability::Unstable;
 use crate::tree::{Forest, NodeKind};
 
@@ -110,20 +112,17 @@ pub struct MacroBinding {
 const AMBIGUOUS: u32 = 1 << 31;
 const PRIVATE: u32 = 1 << 30;
 
-/// Why a definition's body cannot travel.
-pub const DOC_BODY: &str = "doc comments in exported macro bodies";
-
 /// The spelling of the delimited token forest `forest` over `src`: each
-/// token's text, one space where the source has a gap between two tokens.
-/// A documentation comment cannot be respelled as a token.
-pub fn spell(forest: &Forest, src: &str) -> Result<String, &'static str> {
+/// token's text, one space where the source has a gap between two tokens,
+/// and the end of its line after a documentation comment that needs one.
+pub fn spell(forest: &Forest, src: &str) -> String {
     spelled(forest, src, false)
 }
 
 /// A `macro` item's rules as a `macro_rules!` body (`decl_macro`): its
 /// separating commas as semicolons, in the source's text when it is
 /// `written` there.
-pub fn spell_rules(body: &Forest, src: &str, written: bool) -> Result<String, &'static str> {
+pub fn spell_rules(body: &Forest, src: &str, written: bool) -> String {
     if !written || body.len() == 0 {
         return spelled(body, src, true);
     }
@@ -140,11 +139,11 @@ pub fn spell_rules(body: &Forest, src: &str, written: bool) -> Result<String, &'
             NodeKind::Token(_) => id + 1,
         };
     }
-    String::from_utf8(text).map_err(|_| DOC_BODY)
+    String::from_utf8(text).expect("ASCII characters replaced")
 }
 
 /// [`spell`], with the root group's commas as semicolons when `commas`.
-fn spelled(forest: &Forest, src: &str, commas: bool) -> Result<String, &'static str> {
+fn spelled(forest: &Forest, src: &str, commas: bool) -> String {
     let mut out = String::with_capacity(src.len().min(1 << 16));
     let mut prev: Option<u32> = None;
     let mut emit = |lo: u32, hi: u32, text: &str, out: &mut String| {
@@ -176,9 +175,6 @@ fn spelled(forest: &Forest, src: &str, commas: bool) -> Result<String, &'static 
                 closes.push((node.after, node.span.hi - 1));
             }
             NodeKind::Token(kind) => {
-                if crate::tree::doc_comment(kind, node.span).is_some() {
-                    return Err(DOC_BODY);
-                }
                 let text = match commas
                     && closes.len() == 1
                     && node.is_punct(crate::lexer::Punct::Comma)
@@ -187,13 +183,16 @@ fn spelled(forest: &Forest, src: &str, commas: bool) -> Result<String, &'static 
                     false => at(node.span.lo, node.span.hi),
                 };
                 emit(node.span.lo, node.span.hi, text, &mut out);
+                if let TokenKind::OuterLineDoc | TokenKind::InnerLineDoc = kind {
+                    out.push('\n');
+                }
             }
         }
     }
     while let Some((_, lo)) = closes.pop() {
         emit(lo, lo + 1, at(lo, lo + 1), &mut out);
     }
-    Ok(out)
+    out
 }
 
 fn write_note(w: &mut Writer, note: &Option<String>) {
@@ -359,7 +358,7 @@ mod tests {
     use super::*;
 
     fn respelled(src: &str) -> String {
-        spell(&Forest::build(src).expect("tokens"), src).expect("spelled")
+        spell(&Forest::build(src).expect("tokens"), src)
     }
 
     #[test]
@@ -374,12 +373,9 @@ mod tests {
             respelled("[ () => { r\"a b\" } ]"),
             "[ () => { r\"a b\" } ]"
         );
-        assert!(
-            spell(
-                &Forest::build("{ () => { /// d\n 1 } }").expect("tokens"),
-                "{ () => { /// d\n 1 } }"
-            )
-            .is_err()
+        assert_eq!(
+            respelled("{ () => {\n  /// d\n  /** e */\n  1\n} }"),
+            "{ () => { /// d\n /** e */ 1 } }"
         );
     }
 
