@@ -145,7 +145,10 @@ impl Body<'_, '_> {
                 let aggregate =
                     matches!(k.defs[base as usize].kind, DefKind::Struct | DefKind::Enum);
                 if aggregate {
-                    self.cx.ready.prefix_owner = Some(base);
+                    let text = &k.files[self.file as usize].text[self.ast.node(name).span.range()];
+                    let text = text.strip_prefix("r#").unwrap_or(text);
+                    let member = k.names.find(text).map(|name| name.0);
+                    self.cx.ready.prefix_owner = member.map(|member| (base, member));
                 }
                 let prefix =
                     match aggregate && self.cx.semantics && !self.cx.params_of(base).is_empty() {
@@ -338,7 +341,7 @@ impl Body<'_, '_> {
         // A slice prefix meets the published slice members (`<[T]>::len`).
         let found: Vec<(u32, u32)> = match self.inf.view(t, &self.cx.out.types) {
             View::Adt(adt_def, _) => {
-                self.cx.ready_inherent(adt_def)?;
+                self.cx.ready_inherent(adt_def, text)?;
                 self.cx.inherent_members(adt_def, text).to_vec()
             }
             // A primitive's own members before the published ones.
@@ -366,7 +369,7 @@ impl Body<'_, '_> {
             View::Rigid => match self.object_shape(t) {
                 Some(shape) => {
                     let principal = self.cx.out.types.dyn_shape(shape).principal;
-                    self.cx.ready_inherent(principal)?;
+                    self.cx.ready_inherent(principal, text)?;
                     self.cx.inherent_members(principal, text).to_vec()
                 }
                 None => return Ok(None),

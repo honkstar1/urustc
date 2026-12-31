@@ -140,10 +140,12 @@ pub struct Readiness {
     inherent: Option<InherentOwners>,
     /// The owners whose inherent impls are declared.
     owners: FxMap<u32, ()>,
-    /// The aggregate an early inherent member path's prefix names: its
-    /// inherent impls are declared once the prefix's arguments are
-    /// lowered ([`Cx::alias_prefix`]).
-    pub prefix_owner: Option<u32>,
+    /// The others by the member names whose impls are.
+    owner_names: FxMap<(u32, u32), ()>,
+    /// The aggregate an early inherent member path's prefix names, and the
+    /// member's name: its inherent impls that have one are declared once the
+    /// prefix's arguments are lowered ([`Cx::alias_prefix`]).
+    pub prefix_owner: Option<(u32, u32)>,
     /// Aggregates whose fields are being elaborated on demand.
     fields_open: FxMap<u32, ()>,
     /// Impl associated type definitions being elaborated.
@@ -238,7 +240,7 @@ pub struct Readiness {
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Readiness {
     guarded: prefix_owner indexed copies signature by_trait traits partial impls order order_under header_stack
-        declaring inherent owners fields_open definitions_open functions_open initializers counted
+        declaring inherent owners owner_names fields_open definitions_open functions_open initializers counted
         reads early_fields deferred_members late_signatures bound_extents storage storage_deferred fields_deferred
         storage_dry structure_done structure_args_done declared_log elaborated_log
         lazy_definitions by_head lazy_impls lazy_probe probe_lazy;
@@ -332,10 +334,28 @@ impl Cx<'_> {
 
     /// Declares the inherent impls of `owner` (an aggregate, an object's
     /// principal or a [`super::inherent::primitive_owner`]), and those
-    /// whose target does not name an aggregate itself, for a member
-    /// lookup of an early evaluation, in definition order.
-    pub(super) fn ready_inherent(&mut self, owner: u32) -> TResult<()> {
+    /// whose target does not name an aggregate itself, that have a member
+    /// `name`, for a lookup of an early evaluation, in definition order.
+    /// The header of another may need this very lookup: `impl Uint<{
+    /// U128::LIMBS / 2 }>` beside the `impl<const N: usize> Uint<N>` that
+    /// has `LIMBS`. (The semantic views, which list types in the order of
+    /// their declaration, declare the others too, unless they are open.)
+    pub(super) fn ready_inherent(&mut self, owner: u32, name: &str) -> TResult<()> {
         if !self.early_lookup() || self.ready.owners.contains_key(&owner) {
+            return Ok(());
+        }
+        match self.k.names.find(name) {
+            Some(name) => self.ready_inherent_named(owner, name.0),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Cx::ready_inherent`] of an interned name.
+    pub(super) fn ready_inherent_named(&mut self, owner: u32, name: u32) -> TResult<()> {
+        if !self.early_lookup()
+            || self.ready.owners.contains_key(&owner)
+            || self.ready.owner_names.contains_key(&(owner, name))
+        {
             return Ok(());
         }
         if self.ready.inherent.is_none() {
@@ -347,9 +367,15 @@ impl Cx<'_> {
             todo.extend(&index.other);
             todo.sort_unstable();
         }
+        let mut left = false;
         for at in todo {
             let self_def = self.out.inherent.impls[at as usize];
             if self.early_bounds.contains_key(&self_def) {
+                continue;
+            }
+            let open = self.ready.declaring.contains_key(&self_def);
+            if (open || !self.semantics) && !self.has_inherent_member(self_def, name) {
+                left = true;
                 continue;
             }
             self.declare_inherent_header(self_def)?;
@@ -363,11 +389,27 @@ impl Cx<'_> {
             }
             self.early_bounds.insert(self_def, ());
         }
+        if left {
+            self.ready.owner_names.insert((owner, name), ());
+            return Ok(());
+        }
         self.ready.owners.insert(owner, ());
         if let Some(index) = &mut self.ready.inherent {
             index.other_done = true;
         }
         Ok(())
+    }
+
+    /// Whether inherent impl `self_def` has a member or a type alias named
+    /// `name`, which its items tell before its header is declared.
+    fn has_inherent_member(&self, self_def: u32, name: u32) -> bool {
+        let inherent = &self.out.inherent;
+        let of = |items: &FxMap<u32, Vec<u32>>| {
+            (items.get(&self_def)).is_some_and(|items| {
+                (items.iter()).any(|&item| self.k.defs[item as usize].name.0 == name)
+            })
+        };
+        of(&inherent.of_impl) || of(&inherent.types_of)
     }
 
     /// The crate's inherent impls by the owner their targets name.
