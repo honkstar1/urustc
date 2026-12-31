@@ -1,0 +1,23 @@
+# explicit-outcomes
+
+# budget from 771-copies-of-a-known-size.ref: the course solution's count, widened by 10% and rounded up, plus one, and at least three more than the count
+instructions <= 87
+blocks <= 11
+count(call) <= 9
+count(load) <= 11
+count(store) <= 7
+count(phi) <= 5
+instructions <= 6 in @word
+instructions <= 6 in @half
+instructions <= 5 in @copy_128
+instructions <= 5 in @clear_120
+instructions <= 5 in @copy_129
+instructions <= 74 in @main
+
+none(/call .*@memcpy/) in @word
+count(/load i64/) == 1 in @word
+none(/call .*@memcpy/) in @half
+count(/load u32/) == 1 in @half
+none(/call .*@memcpy/) in @copy_128
+none(/call .*@memset/) in @clear_120
+count(/call .*@memcpy/) == 1 in @copy_129

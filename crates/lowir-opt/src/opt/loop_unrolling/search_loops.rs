@@ -22,7 +22,10 @@ impl ShortLoopUnrolling<'_, '_> {
             let hb = r!(body, instructions, r!(body, blocks, h).last);
             if phi.op != Opcode::Phi
                 || phi.extra_count != 4
-                || super::super::lowir_types_h::integer_bits(phi.r#type.kind()) != 32
+                || !matches!(
+                    super::super::lowir_types_h::integer_bits(phi.r#type.kind()),
+                    32 | 64
+                )
                 || hb.op != Opcode::Branch
                 || hb.ops[2].index != latch
             {
@@ -50,6 +53,7 @@ impl ShortLoopUnrolling<'_, '_> {
                 || step.ops[0] != Value::temp(phi.result)
                 || !step.ops[1].is(ValueKind::Integer)
                 || r!(body, literals, step.ops[1].index).low != 1
+                || r!(body, literals, step.ops[1].index).high != 0
                 || step.next == kNoId
             {
                 return None;
@@ -285,24 +289,63 @@ impl ShortLoopUnrolling<'_, '_> {
                 first_pred
             };
             let mut before = previous_in_block(body, pre, r!(body, blocks, pre).last);
-            let bound = crate::compat::cpp_try!(self.emit(
-                pre,
-                &mut before,
-                convert(cmp.ops[1]),
-                word,
-                false
-            ));
-            let mut sub = make_instruction(Opcode::Binary, word);
-            sub.sub = BinaryOp::Sub.0;
-            sub.ops[0] = bound;
-            sub.ops[1] = crate::compat::cpp_try!(integer_value(
-                self.body_mut(),
-                integer_literal(
-                    lanes as i64
-                        + i64::from(pred == ComparePredicate::Lt || pred == ComparePredicate::Ult)
-                )
-            ));
-            let limit = crate::compat::cpp_try!(self.emit(pre, &mut before, sub, word, false));
+            let is_64 = phi.r#type == word;
+            let signed = pred == ComparePredicate::Le || pred == ComparePredicate::Lt;
+            let limit = if is_64 {
+                let span = lanes as i64
+                    - i64::from(pred == ComparePredicate::Le || pred == ComparePredicate::Ule);
+                let min_bound = if signed { i64::MIN + span } else { span };
+                let empty_limit = if signed { i64::MIN } else { 0 };
+                let raw_bound = cmp.ops[1];
+                let min_val = crate::compat::cpp_try!(integer_value(
+                    self.body_mut(),
+                    integer_literal(min_bound),
+                ));
+                let mut room = make_instruction(Opcode::Compare, word);
+                room.sub = if signed {
+                    ComparePredicate::Ge.0
+                } else {
+                    ComparePredicate::Uge.0
+                };
+                room.ops[0] = raw_bound;
+                room.ops[1] = min_val;
+                let has_room =
+                    crate::compat::cpp_try!(self.emit(pre, &mut before, room, word, false));
+                let mut sub = make_instruction(Opcode::Binary, word);
+                sub.sub = BinaryOp::Sub.0;
+                sub.ops[0] = raw_bound;
+                sub.ops[1] =
+                    crate::compat::cpp_try!(integer_value(self.body_mut(), integer_literal(span),));
+                let diff = crate::compat::cpp_try!(self.emit(pre, &mut before, sub, word, false));
+                let empty_val = crate::compat::cpp_try!(integer_value(
+                    self.body_mut(),
+                    integer_literal(empty_limit),
+                ));
+                let mut sel = make_instruction(Opcode::Select, word);
+                sel.ops = [has_room, diff, empty_val];
+                crate::compat::cpp_try!(self.emit(pre, &mut before, sel, word, false))
+            } else {
+                let bound = crate::compat::cpp_try!(self.emit(
+                    pre,
+                    &mut before,
+                    convert(cmp.ops[1]),
+                    word,
+                    false
+                ));
+                let mut sub = make_instruction(Opcode::Binary, word);
+                sub.sub = BinaryOp::Sub.0;
+                sub.ops[0] = bound;
+                sub.ops[1] = crate::compat::cpp_try!(integer_value(
+                    self.body_mut(),
+                    integer_literal(
+                        lanes as i64
+                            + i64::from(
+                                pred == ComparePredicate::Lt || pred == ComparePredicate::Ult
+                            )
+                    )
+                ));
+                crate::compat::cpp_try!(self.emit(pre, &mut before, sub, word, false))
+            };
             let body = self.body_mut();
             let scalar = crate::compat::cpp_try!(append_block(body, BlockKind::UnrolledGroup));
             w!(body, blocks, scalar).first = phi.next;
@@ -315,15 +358,27 @@ impl ShortLoopUnrolling<'_, '_> {
                 crate::compat::cpp_try!(vector::push(&mut blocks, b));
             }
             let mut end = hp;
-            let wide = crate::compat::cpp_try!(self.emit(
-                h,
-                &mut end,
-                convert(Value::temp(phi.result)),
-                word,
-                false
-            ));
+            let wide = if is_64 {
+                Value::temp(phi.result)
+            } else {
+                crate::compat::cpp_try!(self.emit(
+                    h,
+                    &mut end,
+                    convert(Value::temp(phi.result)),
+                    word,
+                    false
+                ))
+            };
             let mut check = make_instruction(Opcode::Compare, word);
-            check.sub = ComparePredicate::Le.0;
+            check.sub = if is_64 {
+                if signed {
+                    ComparePredicate::Lt.0
+                } else {
+                    ComparePredicate::Ult.0
+                }
+            } else {
+                ComparePredicate::Le.0
+            };
             check.ops[0] = wide;
             check.ops[1] = limit;
             let full = crate::compat::cpp_try!(self.emit(h, &mut end, check, word, false));

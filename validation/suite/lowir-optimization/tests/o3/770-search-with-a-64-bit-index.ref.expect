@@ -1,0 +1,19 @@
+# explicit-outcomes
+
+# budget from 770-search-with-a-64-bit-index.ref: the course solution's count, widened by 10% and rounded up, plus one, and at least three more than the count
+instructions <= 208
+blocks <= 55
+count(call) <= 17
+count(load) <= 34
+count(store) <= 3
+count(phi) <= 6
+instructions <= 60 in @below
+instructions <= 59 in @signed
+instructions <= 59 in @up_to
+instructions <= 36 in @main
+
+# Four copies of both loads, and the loop that was there.
+count(/load u32/) >= 8 in @below
+count(/load u32/) >= 8 in @signed
+count(/load u32/) >= 8 in @up_to
+none(/convert [sz]ext/) in @below

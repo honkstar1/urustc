@@ -2361,8 +2361,9 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         replaced.flags = 0;
         Ok(true)
     }
-    /// Lower small constant-length `memmove(to, from, bytes)` calls at O3 into
-    /// overlap-safe load-all-then-store-all scalar moves.
+    /// Lower small constant-length `memmove(to, from, bytes)` calls and
+    /// scalar-width `{1, 2, 4, 8}` non-slot `memcpy(to, from, bytes)` calls
+    /// at O3 into overlap-safe load-all-then-store-all scalar moves.
     pub(super) fn small_memmove(
         &mut self,
         block: BlockId,
@@ -2374,8 +2375,12 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             || call.op != Opcode::Call
             || !call.ops[0].is(ValueKind::Symbol)
             || call.extra_count != 3
-            || !self.c.program().memmove_function(call.ops[0].index)
         {
+            return Ok(false);
+        }
+        let program = self.c.program();
+        let is_memcpy = program.memcpy_function(call.ops[0].index);
+        if !is_memcpy && !program.memmove_function(call.ops[0].index) {
             return Ok(false);
         }
         let first = call.extra_first as usize;
@@ -2403,6 +2408,13 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             return Ok(false);
         }
         let bytes = n.bits.low;
+        if is_memcpy
+            && (!(matches!(bytes, 1 | 2 | 4) || (is_64 && bytes == 8))
+                || self.in_slot(to, bytes as i64)
+                || self.in_slot(from, bytes as i64))
+        {
+            return Ok(false);
+        }
         let mut chunks = [(0u64, TypeKind::U8); 4];
         let count: usize = match bytes {
             1 => {

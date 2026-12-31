@@ -1464,6 +1464,17 @@ In `763-known-lanes-of-any-size`, all lanes are known, and they have one to eigh
 bytes. More than four of them are not worth a join, but a constant is, whatever
 the lanes are (`from_all`, `sizes`). Each byte of the vector has to be known.
 
+In `770-search-with-a-64-bit-index`, a search with two tests for each element takes
+four elements at a time, and tests its bound once for them. Compare the index with
+the bound less four. For an index of 32 bits you can compute that in 64 bits. One
+of 64 bits has no wider register, so a bound that is smaller must not wrap around
+to a large one. Mind the least and the greatest bound there are (`signed`), and the
+bound that is part of the search (`up_to`).
+
+In `771-copies-of-a-known-size`, a call of `memcpy` for as many bytes as a register
+has is a load and a store. A later load of the same bytes then has its value
+already (`word`, `half`).
+
 In `764-lanes-of-a-stored-vector`, straight-line code shifts the eight numbers of a
 stored vector one at a time. Once `758-eight-lanes` turns this into one shift, it
 loads what was just stored whole. Forward memory again after that pass, and the
