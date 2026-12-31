@@ -540,26 +540,25 @@ impl Names<'_> {
         }
     }
 
-    /// The module's path from its crate's name.
+    /// The module's path from its crate's name, through the function whose
+    /// block declares it or one around it.
     fn module(&mut self, module: u32) {
-        let mut names = Vec::new();
-        let mut at = module;
-        loop {
-            let m = &self.k.modules[at as usize];
-            if m.parent == NONE {
-                let krate = match m.krate {
-                    0 if self.brief => break,
-                    0 => &self.k.root_name,
-                    _ => self.k.name(m.name),
-                };
-                names.push(krate);
-                break;
-            }
-            names.push(self.k.name(m.name));
-            at = m.parent;
+        let k = self.k;
+        let m = &k.modules[module as usize];
+        if m.parent == NONE {
+            self.out.push_str(match m.krate {
+                0 if self.brief => "",
+                0 => &k.root_name,
+                _ => k.name(m.name),
+            });
+            return;
         }
-        names.reverse();
-        self.out.push_str(&names.join("::"));
+        let from = self.out.len();
+        self.place(self.parent(k.defs[m.def as usize].scope));
+        if self.out.len() > from {
+            self.out.push_str("::");
+        }
+        self.out.push_str(k.name(m.name));
     }
 
     /// The trait or impl (written in `around`) member `def`'s path begins with,
