@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-hidden-types-keep-binders/main.rs",
+  "source_sha256": "d89213bdc1202641f7a1be4790c18f184a38e8bae95c4c9e252666ea3eefd9f2",
+  "stdout": "one two three: 13\none two three: 3\nname: 4\n1. four five: 9\n2. four five: 2\n"
+}

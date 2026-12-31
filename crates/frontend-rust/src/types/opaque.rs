@@ -448,8 +448,17 @@ impl Typed {
     /// Reveals each declaration's hidden type in turn, those it names
     /// first (an explicit walk), so that no hidden type names an opaque
     /// type; the declaration on a cycle, if any (a recursive hidden type).
+    /// Each has the binders of its callable types from here on, which tell
+    /// two types apart in an instance (`Once<fn(&u8)>` for `impl
+    /// Iterator<Item = fn(&u8)>`: [`super::ty::Types::keep_erased`]).
     pub fn finish_hidden(&mut self) -> Result<(), u32> {
         let n = self.opaques.decls.len();
+        for at in 0..n {
+            let bound = self.opaques.decls[at].bound_hidden;
+            if bound != NONE {
+                self.opaques.decls[at].hidden = bound;
+            }
+        }
         let mut state = vec![0u8; n];
         for root in 0..n {
             if state[root] != 0 {
