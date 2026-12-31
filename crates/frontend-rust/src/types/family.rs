@@ -1032,7 +1032,7 @@ impl super::body::Body<'_, '_> {
 
     /// Whether an assumption of trait `owner` meets `parent`: its
     /// associated types stay rigid.
-    fn assumed_parent(&mut self, owner: u32, parent: &[TyId]) -> bool {
+    pub(super) fn assumed_parent(&mut self, owner: u32, parent: &[TyId]) -> bool {
         let env = self.env();
         let types = &self.cx.out.types;
         env.iter().any(|a| {

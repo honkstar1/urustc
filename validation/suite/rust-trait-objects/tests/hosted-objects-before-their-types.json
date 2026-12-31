@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-objects-before-their-types/main.rs",
+  "source_sha256": "07d63fc477f1f3e13eb00720f559483f7edfb13cd3cb1bfebeaad250cce8726f",
+  "opponents": [
+    {
+      "cfg": "no_impl",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "never_known",
+      "oracle": "associated projection inputs remain unresolved"
+    }
+  ],
+  "stdout": "(8080, 4)\ninvalid digit found in string\n[1, 2] invalid digit found in string\nwrapped Some(Error): an error occurred when formatting an argument\n42\n7 false\n"
+}

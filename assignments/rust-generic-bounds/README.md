@@ -316,6 +316,13 @@ its value is [a projection of a parameter](../../validation/suite/rust-generic-b
 In `type Error = I::Error;`, the bounds come from the trait's declaration of
 `Error`. The impl of the trait must hold first.
 
+A clause on one application of a family can bring supertraits that name a member
+of it. Take `type Reader<'a>: Reader<'a, Codec = Self>` and `trait Reader<'a>:
+From<&'a <Self::Codec as Codec>::Input>`. Where `C::Reader<'a>: Skip<'a>` is the
+only clause, [the family's declaration](../../validation/suite/rust-generic-bounds/tests/spec/hosted-members-of-family-applications/main.rs)
+gives `Codec` its value, `C`. Normalize the premises with it, else
+`C::Reader::from(input)` does not accept a `&'a C::Input`.
+
 A projection outlives a lifetime when every input of its application does, even
 when no bound states it. Apply this in impl headers and associated definitions
 as well as in bodies, including a family application whose Self is itself a

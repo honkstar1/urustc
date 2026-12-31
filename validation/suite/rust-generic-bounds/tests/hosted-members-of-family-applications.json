@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-members-of-family-applications/main.rs",
+  "source_sha256": "7f8620fed8cbba5256f24de293e0ffe40a68370f0534171b751e7c4f6beea58a",
+  "opponents": [
+    {
+      "cfg": "other_input",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "Some(4) Some(6)\n"
+}

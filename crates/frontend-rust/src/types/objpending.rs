@@ -205,7 +205,10 @@ impl Body<'_, '_> {
         }
         // (A local object source unifies.)
         let pending = match (self.view(x), x.as_canon()) {
-            (View::Var(var), _) => self.inf.var_kind(var) != VarKind::General,
+            // (One of a sized type is no object, whatever it is.)
+            (View::Var(var), _) => {
+                self.inf.var_kind(var) != VarKind::General || self.inf.is_sized_var(x)
+            }
             (_, None) => self.inf.object_targs(x, &self.cx.out.types).is_none(),
             (_, Some(c)) => {
                 self.cx.out.types.is_sized(c)

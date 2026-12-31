@@ -125,6 +125,10 @@ existing LowIR backend contract.
   later use or a default decides the type. A type that has to be sized, as those
   of locals, tuple elements and `T` in `fn f<T>()` are, can't become `dyn Debug`
   itself. Mark its variable, so that every reference to it converts.
+  The type may also be [an associated type with open inputs](../../validation/suite/rust-trait-objects/tests/spec/hosted-objects-before-their-types/main.rs),
+  as that of `error` in `text.parse().map_err(|error| Failure(Box::new(error)))?`.
+  Treat it like any other sized type that is not known. In `error as &_`, the
+  pointee is what the code around the cast expects, and may be an object.
 - The source can also be [an associated type](../../validation/suite/rust-trait-objects/tests/spec/hosted-pinned-associated-objects/main.rs)
   behind a smart pointer. `p.as_mut()` with `p: Pin<Box<dyn Source + Send>>`
   is a `Pin<&mut <P as Deref>::Target>`. Normalize the target before you compare

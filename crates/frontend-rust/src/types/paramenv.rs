@@ -419,6 +419,30 @@ impl Cx<'_> {
         false
     }
 
+    /// Whether `ty` names a member of a family's application, `<U::Mul<'a> as
+    /// Mul<'a>>::Form`: what the family's bounds state of each application
+    /// decides it (`type Mul<'a>: Mul<'a, Form = Self>`), which no assumption
+    /// lists. The semantic view prints it as written.
+    fn names_family_member(&self, ty: TyId) -> bool {
+        if self.semantics || self.out.traits.families.is_empty() && self.family_params.is_empty() {
+            return false;
+        }
+        let types = &self.out.types;
+        let mut stack = vec![ty];
+        while let Some(t) = stack.pop() {
+            if !types.has_projections(t) {
+                continue;
+            }
+            if let TyKind::Projection { targs, .. } = types.kind(t)
+                && (types.list(targs).first()).is_some_and(|&on| self.is_family_projection(on))
+            {
+                return true;
+            }
+            types.parts(t, &mut stack);
+        }
+        false
+    }
+
     /// `out` with each projection of its applications from `first` on that
     /// names no type parameter or that an equality of `out` decides (`I:
     /// Int<T = J>` makes `<I as Int>::T:
@@ -463,6 +487,7 @@ impl Cx<'_> {
             types.has_projections(t)
                 && (!types.has_params(t)
                     || cx.names_selected(t, env, own)
+                    || cx.names_family_member(t)
                     || !equalities.is_empty() && cx.names_decided(t, &equalities))
         };
         let types = &self.out.types;

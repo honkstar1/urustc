@@ -153,6 +153,14 @@ impl Body<'_, '_> {
         if a != b {
             return Ok(false);
         }
+        // A pointee standing for a projection takes its normal form first; one
+        // whose inputs are open is as any type not known yet (`s.parse()
+        // .map_err(|e| Failed(Box::new(e)))?` for `Failed(Box<dyn Error>)`).
+        if self.inf.has_projection_work()
+            && self.inf.holds_pending_projection(from, &self.cx.out.types)
+        {
+            self.normalize_projections()?;
+        }
         let open = self.open_pointee(source, target);
         if !open && self.referents_unify(from, to) {
             self.demand_same_shape_coerce_unsized(from, to);
@@ -342,7 +350,6 @@ impl Body<'_, '_> {
     /// Whether `x` is of an unknown sized type and `y` an object.
     fn open_object_pair(&mut self, x: T, y: T) -> bool {
         self.inf.is_sized_var(x)
-            && !self.inf.pending_projection_var(x)
             && (self.inf.object_targs(y, &self.cx.out.types).is_some()
                 || self.known_object(y).is_some())
     }

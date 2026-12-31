@@ -16,12 +16,22 @@ impl Body<'_, '_> {
     /// Whether pending projection `at` stays as it is whatever the open
     /// arguments of its `Self` become: that is an opaque type, or another
     /// such projection, whose bounds name the trait and give the item no
-    /// value.
+    /// value. So does an application of a family that an assumption's
+    /// parameter has (`R::Sender<_>` where `R: Runtime`).
     pub(super) fn is_open_application(&mut self, at: usize) -> bool {
         let p = &self.inf.projections[at];
         let Some(&subject) = p.targs.first().filter(|_| !p.done) else {
             return false;
         };
+        let (_, own) = self.cx.out.types.family_counts(p.def);
+        if own != 0 {
+            let p = self.inf.projections[at].clone();
+            let parent: Option<Vec<TyId>> = (p.targs[..p.targs.len() - own].iter())
+                .map(|&t| self.complete(t))
+                .collect();
+            return parent.is_some_and(|parent| self.assumed_parent(p.owner, &parent))
+                && !self.env().iter().any(|e| e.def == p.def);
+        }
         let opaque = self.inf.is_local_opaque(subject);
         if !opaque && !self.is_general(subject) {
             return false;
@@ -30,7 +40,13 @@ impl Body<'_, '_> {
         if self.trait_part(&p) != p.targs.len() {
             return false;
         }
-        self.keeps_application(&p, &p.targs)
+        if self.asked_applications.contains(&at) {
+            return false;
+        }
+        self.asked_applications.push(at);
+        let kept = self.keeps_application(&p, &p.targs);
+        self.asked_applications.pop();
+        kept
     }
 
     /// Whether the bounds of `p`'s `Self`, an opaque type of open arguments or

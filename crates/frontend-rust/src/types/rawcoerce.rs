@@ -197,7 +197,8 @@ impl Body<'_, '_> {
 
     /// Whether the cast of a `from` value to `to` waits for later typing:
     /// a fn item, pointer or struct as `_` (`let f: fn(u8) -> u8 = id as
-    /// _`, `let b: Box<dyn Tr> = Box::new(x) as _`), an operand of unknown
+    /// _`, `let b: Box<dyn Tr> = Box::new(x) as _`), a reference as `&_`
+    /// (`.map(|e| e as &_)` for an `Option<&dyn Error>`), an operand of unknown
     /// type as one a coercion may reach (`|key| key as &str`), a raw
     /// pointer whose pointee an inner cast leaves open as one to an object
     /// (`&v as *const _ as *const dyn Tr`), a pointer to a closure whose
@@ -209,6 +210,7 @@ impl Body<'_, '_> {
                 View::FnItem(..) | View::Reference(..) | View::Pointer(..) | View::Adt(..),
                 View::Var(_),
             ) => true,
+            (View::Reference(..), View::Reference(_, _, y)) if self.is_general(y) => true,
             (
                 View::Var(var),
                 View::Reference(..)
