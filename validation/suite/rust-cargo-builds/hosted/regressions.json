@@ -1611,6 +1611,7 @@
     "pa18/tests/hosted-names-of-bound-lifetimes.json",
     "pa19/tests/hosted-bodiless-mut-parameters.json",
     "pa19/tests/hosted-by-value-methods-under-several-bounds.json",
+    "pa19/tests/hosted-clauses-over-lifetimes-only.json",
     "pa19/tests/hosted-methods-on-raw-pointers.json",
     "pa19/tests/hosted-variant-or-associated-type.json",
     "pa20/tests/hosted-auto-traits-refute-by-parts.json",

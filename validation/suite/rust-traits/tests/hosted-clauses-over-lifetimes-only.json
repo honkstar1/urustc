@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-over-lifetimes-only/main.rs",
+  "source_sha256": "e2397647f343c243952f3a9fbf2237466ba9d60dd1e32a1409a547e737d95d31",
+  "opponents": [
+    {
+      "cfg": "freed",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "variant",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "named",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[\"second\", \"first\"] 29\nmain at level 1, end\n"
+}

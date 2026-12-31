@@ -697,7 +697,7 @@ pub(super) fn applications(types: &Types, roots: &[TyId], binders: u32) -> Vec<N
         };
         match types.kind(t) {
             TyKind::Adt { def, args, targs } => {
-                if targs != List::EMPTY {
+                if targs != List::EMPTY || args != List::EMPTY {
                     let regions = types.list(args).iter();
                     found.push(NominalUse {
                         def,
@@ -1419,7 +1419,10 @@ impl Cx<'_> {
                 if !lower.container_fixups.is_empty() {
                     self.fill_container_defaults(lower, &mut targs, &args);
                 }
-                if args.is_empty() && targs.is_empty() {
+                // (Only the few that state clauses prove any.)
+                let proves =
+                    lower.nominal.is_some() && (!targs.is_empty() || self.states_clauses(def));
+                if args.is_empty() && targs.is_empty() && !proves {
                     return Ok(T::canon(self.out.def_ty[def as usize]));
                 }
                 // A signature's aggregate arguments meet the aggregate's
@@ -1431,7 +1434,7 @@ impl Cx<'_> {
                     && (!self.out.traits.preds_of(def).is_empty()
                         || self.callables.contains_key(&def));
                 if let Some(pending) = &mut lower.nominal
-                    && !targs.is_empty()
+                    && proves
                     && known
                 {
                     pending.push(NominalUse {
@@ -1443,6 +1446,9 @@ impl Cx<'_> {
                         member: NONE,
                         node: node.index(),
                     });
+                }
+                if args.is_empty() && targs.is_empty() {
+                    return Ok(T::canon(self.out.def_ty[def as usize]));
                 }
                 let raws: Vec<u32> = args.iter().map(|r| r.raw()).collect();
                 let args = self.out.types.intern_list(&raws);
