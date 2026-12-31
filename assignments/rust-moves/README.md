@@ -147,11 +147,12 @@ later executable code omits an imaginary path. Do not reparse this view as IR.
 Use flat worklists and compact intervals. Retain only demanded field/index/rest
 paths; do not enumerate an array from its declared length. Reuse cached Copy
 queries and retain negative results without poisoning independent queries.
-Initialization uses must-initialized/may-written bitsets and queues only changed
-successors. Charge actual visited words, statements and joins. The current
-profile permits at most 4,000,000 state words (64 MB of must/may state) and
-32,000,000 charged work units per body; exceeding a bound diagnoses failure.
-Selected array partitions also cap retained boundaries at 1,000,000.
+Initialization uses must-initialized/may-written bitsets and queues only
+changed successors. Visit the queued blocks in reverse postorder, so that only
+a loop brings a block back. Charge actual visited words, statements and joins.
+The current profile permits at most 4,000,000 state words (64 MB of must/may
+state) and 32,000,000 charged work units per body; exceeding a bound diagnoses
+failure. Selected array partitions also cap retained boundaries at 1,000,000.
 Internal guard liveness has its own bounded proof. Deep traversal and arena
 cleanup must not recurse on source depth.
 

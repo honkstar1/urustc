@@ -110,8 +110,10 @@ struct Scratch {
     init: Vec<u64>,
     written: Vec<u64>,
     reached: Vec<bool>,
+    /// The blocks whose entry state changed since their last visit, and
+    /// how many there are.
     queued: Vec<bool>,
-    queue: std::collections::VecDeque<u32>,
+    waiting: usize,
     cur_init: Vec<u64>,
     cur_written: Vec<u64>,
     /// The locals whose uninitialized read is already a candidate.
@@ -471,7 +473,6 @@ impl<'a> Analysis<'a> {
         s.reached.resize(self.block_count, false);
         s.queued.clear();
         s.queued.resize(self.block_count, false);
-        s.queue.clear();
         s.cur_init.clear();
         s.cur_init.resize(self.words, 0);
         s.cur_written.clear();
@@ -484,7 +485,9 @@ impl<'a> Analysis<'a> {
         // The entry block starts with nothing initialized or written.
         s.reached[0] = true;
         s.queued[0] = true;
-        s.queue.push_back(0);
+        s.waiting = 1;
+        let blocks = &self.b.blocks[self.blocks..self.blocks + self.block_count];
+        crate::bodies::reverse_postorder_all(blocks, &mut s.visited, &mut s.stack, &mut s.order);
     }
 
     fn charge(&mut self, steps: usize) -> LResult<()> {
@@ -496,10 +499,26 @@ impl<'a> Analysis<'a> {
         Ok(())
     }
 
-    /// Propagates entry states along the CFG until nothing changes.
+    /// Propagates entry states along the CFG until nothing changes, in
+    /// sweeps of reverse postorder: a block is visited once those before it
+    /// have been, so only a loop needs another sweep. (Visited as they
+    /// change, the blocks of a cleanup chain are visited once for each value
+    /// that is dropped in it, every time.)
     fn converge(&mut self) -> LResult<()> {
-        while let Some(block) = self.s.queue.pop_front() {
-            self.s.queued[block as usize] = false;
+        let order = std::mem::take(&mut self.s.order);
+        let mut done = Ok(());
+        while done.is_ok() && self.s.waiting > 0 {
+            done = order.iter().try_for_each(|&block| self.visit(block));
+        }
+        self.s.order = order;
+        done
+    }
+
+    /// Propagates the entry state of `block` to its successors, if it
+    /// changed.
+    fn visit(&mut self, block: u32) -> LResult<()> {
+        if std::mem::replace(&mut self.s.queued[block as usize], false) {
+            self.s.waiting -= 1;
             self.load(block);
             let record = self.b.blocks[self.blocks + block as usize];
             self.charge(self.words + self.s.moves.words + (record.end - record.first) as usize)?;
@@ -583,7 +602,7 @@ impl<'a> Analysis<'a> {
         };
         if (changed || moves_changed) && !s.queued[target as usize] {
             s.queued[target as usize] = true;
-            s.queue.push_back(target);
+            s.waiting += 1;
         }
         Ok(())
     }
@@ -591,9 +610,6 @@ impl<'a> Analysis<'a> {
     /// Replays the reachable blocks from their converged states, in
     /// reverse postorder, and reports the earliest candidate violation.
     fn diagnose(&mut self) -> LResult<()> {
-        let blocks = &self.b.blocks[self.blocks..self.blocks + self.block_count];
-        let s = &mut *self.s;
-        crate::bodies::reverse_postorder_all(blocks, &mut s.visited, &mut s.stack, &mut s.order);
         let order = std::mem::take(&mut self.s.order);
         let mut replayed = Ok(());
         for &block in &order {

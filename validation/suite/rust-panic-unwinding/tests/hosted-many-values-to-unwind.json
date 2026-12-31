@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-many-values-to-unwind/main.rs",
+  "source_sha256": "36053e17cc6a6a380ebf07f60bbff695e56112e21848fe2203d5ea42b1986c7f",
+  "stdout": "3000 0\n2500 0\n"
+}
