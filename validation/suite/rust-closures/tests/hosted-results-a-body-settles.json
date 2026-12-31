@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-results-a-body-settles/main.rs",
+  "source_sha256": "9d0189fe8868e9512e9350cd027b5d71cc54172a11bb6b03b020d37da6909180",
+  "opponents": [
+    {
+      "cfg": "not_stored",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "5 (\"title\", \"second\")\ntitle\n2 3\n[\"text\", \" other \"]\n"
+}

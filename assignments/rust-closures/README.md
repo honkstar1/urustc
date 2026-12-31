@@ -943,6 +943,11 @@ LowIR instances.
   reference. If you turn it into a requirement between `'a` and `'b`, the
   [other parts of the input](../../validation/suite/rust-closures/tests/spec/hosted-picked-parts-of-inputs/main.rs)
   can't be used longer than the one that the closure picks.
+  The body can settle a requirement itself. With an input
+  `&'r mut (&'a str, &'b str)`, both `'a` and `'b` outlive `'r`. A closure that
+  [stores `title` in the first line and returns it](../../validation/suite/rust-closures/tests/spec/hosted-results-a-body-settles/main.rs)
+  has `title` outlive `'a`, and by that `'r`. If it only returns `title`, its
+  creator, which cannot name `'r`, has to show that `title` outlives both.
   An [object cast in a callback](../../validation/suite/rust-closures/tests/spec/mapped-object-borrows/)
   requires its concrete type to outlive the object. If that type
   contains an input borrow, check the borrow against the returned
