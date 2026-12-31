@@ -300,6 +300,21 @@ impl super::Typed {
             let t = self.types.subst(value, s);
             self.normalize_given(t, env)
         });
+        // A bound argument naming parameters stays a wildcard, and one that
+        // names a projection is its normal form (`Forward<St, Si, <St as
+        // TryStream>::Ok>` for `impl<St: Stream<Item = Result<I, E>>, Si, I,
+        // E> Future for Forward<St, Si, I>`).
+        let mut out: Vec<TyId> = Vec::with_capacity(args.len());
+        for &t in args.iter().filter(|_| stated.is_none()) {
+            let t = match t != NONE && (rigid || !self.types.has_params(t)) {
+                true => self.normalize_given(t, env),
+                false => NONE,
+            };
+            out.push(match t != NONE && !self.types.has_projections(t) {
+                true => self.types.erase_regions(t),
+                false => NONE,
+            });
+        }
         let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
         self.equality_probe = false;
         let open = |t: TyId| self.types.has_projections(t) || !rigid && self.types.has_params(t);
@@ -315,14 +330,6 @@ impl super::Typed {
             .iter()
             .map(|p| p.def)
             .collect();
-        // A bound argument naming parameters stays a wildcard.
-        let mut out: Vec<TyId> = Vec::with_capacity(args.len());
-        for &t in args {
-            out.push(match t != NONE && (rigid || !self.types.has_params(t)) {
-                true => self.types.erase_regions(t),
-                false => NONE,
-            });
-        }
         match_concrete(&mut self.types, value, normal, &params, &mut out)
     }
 
