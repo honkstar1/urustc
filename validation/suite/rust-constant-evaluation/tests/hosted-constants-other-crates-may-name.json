@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-constants-other-crates-may-name/guest.rs": "0d4cb9c4dea36e77a9e1ea294ffacde1bcd9422d67a34d81af2160281037fb22",
+    "spec/hosted-constants-other-crates-may-name/main.rs": "a476730405659e3337953c558d32f137b8668b8963303714831e90ebd0dff78f"
+  },
+  "guests": [
+    {
+      "name": "guest",
+      "edition": "2024",
+      "source": "spec/hosted-constants-other-crates-may-name/guest.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-constants-other-crates-may-name/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "cycle",
+      "oracle": "cycle in enum discriminant or constant dependencies"
+    }
+  ],
+  "stdout": "class Point.\nfrom Point to itself\n32\n"
+}

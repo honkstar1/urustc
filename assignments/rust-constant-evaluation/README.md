@@ -210,6 +210,11 @@ For an inherent member such as `Limb::BITS`, only the impls of `Limb` count. Fol
 [the alias in `impl U128`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-in-aliased-impls/main.rs)
 to the struct that it names, and leave the arguments unread: with
 `type U128 = Uint<{ 128 / Limb::BITS }>`, they need the value. A fault of the
+The code of another crate may also name the constants of your impls of its traits.
+Add these last, and [pass over one that can't be known yet](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-constants-other-crates-may-name/main.rs).
+It is often the constant that the length is a part of, as in
+`const DOC: &str = { const LEN: usize = total(..); .. }`. If the machine does
+come to such a constant, report the cycle there. A fault of the
 machine is the program's; only what the machine does not know either leaves the
 first error. An expression that names a parameter of the function around it has
 no value, so it never goes there.
