@@ -344,6 +344,12 @@ impl super::Cx<'_> {
             args = super::quantified::fill_static(&mut self.out, args);
             holds = same_inputs(&mut self.out.types, written, args, true);
         }
+        // Once hidden types are final, a closure's signature shows them and
+        // the goal's arguments may not.
+        if !holds && self.out.opaques.revealing {
+            (written, args) = (self.out.reveal(written), self.out.reveal(args));
+            holds = same_inputs(&mut self.out.types, written, args, use_site);
+        }
         let types = &self.out.types;
         let named =
             |types: &Types, list: List| types.list(list).iter().any(|&t| types.has_regions(t));
