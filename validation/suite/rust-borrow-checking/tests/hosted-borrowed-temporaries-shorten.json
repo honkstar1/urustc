@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-borrowed-temporaries-shorten/main.rs",
+  "source_sha256": "56bae126a786ecab31cf73d47a02c2229c3c0569417fc5ff7375dcb100500454",
+  "opponents": [
+    {
+      "cfg": "through_reference",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "used_later",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "1\nnotes: [\"local text\", \"constant\"]\nnotes: [\"local text\"]\nnotes: [\"local text\"]\nnotes: [\"local text\"]\n[\"local text\"]\n1\n"
+}

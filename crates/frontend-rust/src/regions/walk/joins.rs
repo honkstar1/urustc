@@ -803,17 +803,6 @@ impl Walk<'_, '_> {
         (hint, expected): (Option<RTy>, Option<RTy>),
     ) -> Val {
         let site = self.site;
-        let s = self.eval(scrutinee, None);
-        let matched = self.matched(scrutinee, s.place);
-        let own = Own {
-            expected: None,
-            first: self.rx.g.vars,
-            chain: &[],
-        };
-        let saved = self.wait_for(target);
-        let flow = self.flow();
-        let mut ends = Flow::NONE;
-        let mut branches: Vec<(NodeId, RTy)> = Vec::new();
         // An attributed arm is its owned arm when configured (alloc's
         // `#[cfg(not(no_global_oom_handling))]` arms borrow too).
         let arms: Vec<NodeId> = self
@@ -824,6 +813,20 @@ impl Walk<'_, '_> {
                 crate::names::walk::active(self.ast, self.configured, NodeId::from_index(raw))
             })
             .collect();
+        let mutable = arms.iter().any(|&arm| {
+            matches!(self.ast.node(arm).kind, Kind::Arm { pat, .. } if self.borrows_mutably(pat))
+        });
+        let s = self.eval_borrowed(scrutinee, None, mutable);
+        let matched = self.matched(scrutinee, s.place);
+        let own = Own {
+            expected: None,
+            first: self.rx.g.vars,
+            chain: &[],
+        };
+        let saved = self.wait_for(target);
+        let flow = self.flow();
+        let mut ends = Flow::NONE;
+        let mut branches: Vec<(NodeId, RTy)> = Vec::new();
         let joined = match target {
             Some(t) if self.is_reference(t) => Some(self.own_join(node, t)),
             _ => None,

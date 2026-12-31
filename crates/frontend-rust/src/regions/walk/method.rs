@@ -221,7 +221,8 @@ impl Walk<'_, '_> {
             }
             _ => None,
         };
-        let mut v = self.eval(receiver, None);
+        let kept = borrow == 2 && !(derefs != 0 && self.evaluates_reference(receiver));
+        let mut v = self.eval_borrowed(receiver, None, kept);
         if v.ty == NEVER {
             self.reachable = false;
         }

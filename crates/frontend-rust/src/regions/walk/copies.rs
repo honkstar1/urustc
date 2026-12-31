@@ -829,7 +829,8 @@ impl Walk<'_, '_> {
     /// variables so `--emit-regions` listings stay unchanged while keeping
     /// the region and loan checks exact.
     pub(super) fn fresh_binding(&mut self, ty: RTy, node: u32) -> RTy {
-        if !self.rx.rt.t.has_regions(ty) {
+        // (`'static` ones count: `for mut x in lists` of `Vec<&'static u8>`s.)
+        if !self.rx.rt.t.mentions_region(ty) {
             return ty;
         }
         let fresh = self.copied_part(ty);

@@ -1594,6 +1594,7 @@
     "pa15/tests/hosted-variables-that-patterns-declare.json",
     "pa16/tests/hosted-arrays-reborrow-their-elements.json",
     "pa16/tests/hosted-block-values-outlive-their-locals.json",
+    "pa16/tests/hosted-borrowed-temporaries-shorten.json",
     "pa16/tests/hosted-branches-reborrow-in-place.json",
     "pa16/tests/hosted-elements-from-both-ends.json",
     "pa17/tests/hosted-array-map-drop-recipes.json",

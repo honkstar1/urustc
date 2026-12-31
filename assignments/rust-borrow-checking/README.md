@@ -119,6 +119,14 @@ The results are temporaries that end one after the other, and a bound such as
 the lifetime of its receiver's loan, it would still be live when that result
 ends, because the first result is dropped later.
 
+A mutable borrow of a value that is no place, as in `add(&text, &mut empty())`,
+keeps the value in a temporary. Give [the temporary](../../validation/suite/rust-borrow-checking/tests/spec/hosted-borrowed-temporaries-shorten/main.rs)
+lifetimes of its own, as you do for a `let mut`, which those of the value
+outlive. Then a `Notes<'static>` from `empty()` can take a borrow of `text`. The
+same holds for the receiver of a `&mut self` method, for a field of the value
+and for a `ref mut` pattern. `&mut *notes` of a reference makes no temporary, so
+the lifetimes stay what they are.
+
 [Branches with an expected type](../../validation/suite/rust-borrow-checking/tests/spec/hosted-branches-reborrow-in-place/main.rs)
 coerce to it one by one, where each value stands. In `let s: &[_] = { if c { a }
 else { b } }`, `a` and `b` are reborrowed inside the inner blocks, so both are

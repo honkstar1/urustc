@@ -255,6 +255,8 @@ pub struct Walk<'r, 'a> {
     /// reborrow of it is a copy of the reference (rustc's
     /// `validate_rvalue` simplifies `&*r` to `r`), so constant.
     const_deref: u32,
+    /// The value expression whose temporary is borrowed mutably.
+    temporary: u32,
     /// The type of the last zero-length repeat evaluated without a
     /// target: an empty aggregate whose element is a fresh copy of the
     /// operand's, related to nothing, which an unannotated binding adopts.
@@ -370,6 +372,7 @@ impl<'r, 'a> Walk<'r, 'a> {
             moving: None,
             ascribed: false,
             const_deref: u32::MAX,
+            temporary: NONE,
             fresh_empty: NONE,
             fresh_node: NONE,
             const_pat: NONE,
@@ -641,7 +644,11 @@ impl<'r, 'a> Walk<'r, 'a> {
         {
             return v;
         }
-        let v = self.eval_node(node, target);
+        let mut v = self.eval_node(node, target);
+        if self.temporary == node.index() {
+            v.ty = self.fresh_binding(v.ty, node.index());
+            self.keep_temporary(node, v.ty);
+        }
         if let Some(n) = self.note(node)
             && n.value == NONE
         {
@@ -2198,7 +2205,8 @@ impl<'r, 'a> Walk<'r, 'a> {
             // as a match arm does (`pattern-loans/cases-001`: each
             // borrowed capture has a pattern-borrow region).
             Kind::LetCondition { pat, value } => {
-                let v = self.eval(value, None);
+                let mutable = self.borrows_mutably(pat);
+                let v = self.eval_borrowed(value, None, mutable);
                 let place = self.matched(value, v.place);
                 self.bind_fresh(pat, v.ty, place);
                 local(self.node_type(node))
@@ -2227,7 +2235,7 @@ impl<'r, 'a> Walk<'r, 'a> {
         let mutable = op == UnOp::BorrowMut;
         self.extending = ext;
         self.ext_place = ext;
-        let v = self.eval(operand, hint);
+        let v = self.eval_borrowed(operand, hint, mutable);
         if v.ty == NEVER {
             self.reachable = false;
         }
@@ -2278,6 +2286,75 @@ impl<'r, 'a> Walk<'r, 'a> {
         Val {
             ty,
             place: constant(copy || !mutable && self.constant_use(v.place)),
+        }
+    }
+
+    /// Evaluates `operand` to borrow it. The temporary that a mutable borrow
+    /// keeps a value in has lifetimes of its own, as a `let mut` does (`push(&s,
+    /// &mut empty())` of an `empty() -> List<'static>`), also one whose field
+    /// or boxed value is borrowed, but not one of a reference that the borrow
+    /// goes through; a shared borrow's type can shorten them later.
+    fn eval_borrowed(
+        &mut self,
+        operand: NodeId,
+        hint: Option<RTy>,
+        mutable: bool,
+    ) -> Val {
+        let (mut base, mut through) = (operand, false);
+        while let Kind::Group(inner)
+        | Kind::Field { value: inner, .. }
+        | Kind::Index { value: inner, .. }
+        | Kind::Unary {
+            op: UnOp::Deref,
+            operand: inner,
+        } = self.ast.node(base).kind
+        {
+            through |= matches!(self.ast.node(base).kind, Kind::Unary { .. });
+            base = inner;
+        }
+        let own = match mutable
+            && !self.is_place_expr(base)
+            && !(through && self.evaluates_reference(base))
+        {
+            true => base.index(),
+            false => NONE,
+        };
+        let outer = std::mem::replace(&mut self.temporary, own);
+        let v = self.eval(operand, hint);
+        self.temporary = outer;
+        v
+    }
+
+    /// Whether the value of `node` is a reference.
+    pub(super) fn evaluates_reference(&self, node: NodeId) -> bool {
+        let typed = self.rx.typed;
+        super::node_type(typed, self.file, node)
+            .is_some_and(|ty| matches!(typed.types.kind(ty), TyKind::Reference { .. }))
+    }
+
+    /// Records type `ty` of the temporary that keeps the value of `node`, at
+    /// each expression whose value it is: destroying it uses what was borrowed
+    /// into it.
+    fn keep_temporary(&mut self, mut node: NodeId, ty: RTy) {
+        loop {
+            if let Some(n) = self.note(node) {
+                n.keep(ty);
+            }
+            node = match self.ast.node(node).kind {
+                Kind::Group(inner)
+                | Kind::Attributed { owned: inner, .. }
+                | Kind::Label { body: inner, .. }
+                | Kind::Block {
+                    tail: Some(inner), ..
+                } => inner,
+                // (A cast to the value's own type makes no other.)
+                Kind::Cast { value: inner, .. }
+                    if self.node_type(inner) == self.node_type(node) =>
+                {
+                    inner
+                }
+                _ => return,
+            };
         }
     }
 
