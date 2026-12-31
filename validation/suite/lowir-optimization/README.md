@@ -1521,6 +1521,13 @@ instruction. Count them as one when you price a body for inlining, as you do for
 an address that is folded into a load. The shifts in `mix_apart` do not add up
 to the width of the word.
 
+In `600-field-projection` under `tests/driver/o3`, shift a read's mask
+back to find the bits it needs. In `decode`, writing the check bits leaves
+the count and flags intact. In `replace`, all three writes together
+overwrite every bit of the input, so the result need not depend on the
+old word. In `overlap`, the read spans a field boundary and needs bits
+from both the old word and the new value.
+
 In `600-popped-record` under `tests/driver/o3`, each push writes
 individual 32-bit fields. The next pop can read those fields immediately.
 Keep the reads separate when splitting the record and when combining

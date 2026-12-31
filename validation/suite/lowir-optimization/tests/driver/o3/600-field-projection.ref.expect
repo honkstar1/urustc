@@ -1,0 +1,4 @@
+# explicit-outcomes
+none(binary or) in @decode
+count(binary ushr) <= 2 in @decode
+none(/binary and i64/) in @replace

@@ -2375,6 +2375,18 @@ pub fn projected_or_input(
             value = def.ops[0];
             continue;
         }
+        // Having discarded an inserted field, look through the mask
+        // clearing its old bits only if it preserves every requested bit.
+        if source != input
+            && def.op == Opcode::Binary
+            && BinaryOp(def.sub) == BinaryOp::And
+            && def.ops[1].is(ValueKind::Integer)
+            && kept & !body.literals[def.ops[1].index as usize].low == 0
+        {
+            value = def.ops[0];
+            source = value;
+            continue;
+        }
         if def.op != Opcode::Binary || BinaryOp(def.sub) != BinaryOp::Or {
             break;
         }

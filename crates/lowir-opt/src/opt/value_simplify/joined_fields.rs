@@ -42,6 +42,124 @@ fn moved(bits: u64, up: i32) -> u64 {
 }
 
 impl Simplifier<'_, '_> {
+    /// For (packed >> n) & mask, only mask << n matters in the packed
+    /// value. A field inserted above or below those bits need not be built.
+    pub(super) fn read_shifted_field(
+        &mut self,
+        block: BlockId,
+        prev: &mut InstId,
+        id: InstId,
+    ) -> Result<bool, BadAlloc> {
+        let root = self.inst(id);
+        if BinaryOp(root.sub) != BinaryOp::And
+            || !root.ops[1].is(ValueKind::Integer)
+            || self.c.level < 2
+        {
+            return Ok(false);
+        }
+        let (ty, [old, mask, _]) = (root.r#type, root.ops);
+        let Some(shift) = self.checked_producer(old) else {
+            return Ok(false);
+        };
+        if shift.op != Opcode::Binary
+            || BinaryOp(shift.sub) != BinaryOp::UShr
+            || shift.r#type != ty
+            || !shift.ops[1].is(ValueKind::Integer)
+        {
+            return Ok(false);
+        }
+        let Some(join) = self.checked_producer(shift.ops[0]) else {
+            return Ok(false);
+        };
+        if join.op != Opcode::Binary
+            || BinaryOp(join.sub) != BinaryOp::Or
+            || self.is_live_rotate(&join)
+        {
+            return Ok(false);
+        }
+        let Some(most) = most_of(ty) else {
+            return Ok(false);
+        };
+        let by = self.body().literals[shift.ops[1].index as usize].low;
+        if by == 0 || by >= u64::from(width(ty.kind())) {
+            return Ok(false);
+        }
+        let kept = (self.body().literals[mask.index as usize].low << by) & most;
+        let (ir, _, mut facts) = self.pattern_parts();
+        let source = projected_or_input(ir, &mut facts, shift.ops[0], ty, kept);
+        if source == shift.ops[0] {
+            return Ok(false);
+        }
+        // Other readers of the shift can still need the omitted bits.
+        let next = self.binary_before(block, prev, id, BinaryOp::UShr, [source, shift.ops[1]])?;
+        self.inst_mut(id).ops[0] = next;
+        self.count_reader(old, next);
+        Ok(true)
+    }
+
+    /// Successive field writes can clear every bit of an old word.
+    /// Walk back through (old & clear) | part, checking that no later
+    /// clear removes bits of part. Stop before sharing would duplicate work.
+    pub(super) fn fully_written_fields(
+        &mut self,
+        block: BlockId,
+        prev: &mut InstId,
+        id: InstId,
+    ) -> Result<bool, BadAlloc> {
+        let root = self.inst(id);
+        let (ty, [old, mask, _]) = (root.r#type, root.ops);
+        if BinaryOp(root.sub) != BinaryOp::And || !mask.is(ValueKind::Integer) || self.c.level < 2 {
+            return Ok(false);
+        }
+        let Some(most) = most_of(ty) else {
+            return Ok(false);
+        };
+        let mut kept = self.body().literals[mask.index as usize].low & most;
+        let mut value = old;
+        let mut parts = [Value::none(); DEPTH as usize];
+        for i in 0..parts.len() {
+            let step = |v: Value, op| {
+                self.producer_view(v).filter(|def| {
+                    def.op == Opcode::Binary
+                        && BinaryOp(def.sub) == op
+                        && def.r#type == ty
+                        && self.uses.get(def.result as usize) == Some(&1)
+                })
+            };
+            let Some(join) = step(value, BinaryOp::Or) else {
+                break;
+            };
+            let Some((clear, part)) = (0..2).find_map(|k| {
+                let clear = step(join.ops[k], BinaryOp::And)?;
+                let part = join.ops[1 - k];
+                (clear.ops[1].is(ValueKind::Integer)
+                    && self.possible_bits(part, ty, 0) & !kept == 0)
+                    .then_some((clear, part))
+            }) else {
+                break;
+            };
+            parts[i] = part;
+            kept &= self.body().literals[clear.ops[1].index as usize].low;
+            value = clear.ops[0];
+            if kept != 0 {
+                continue;
+            }
+            let mut sum = parts[i];
+            for &next in parts[..i].iter().rev() {
+                sum = self.binary_before(block, prev, id, BinaryOp::Or, [sum, next])?;
+            }
+            let inst = self.inst_mut(id);
+            inst.op = Opcode::Copy;
+            inst.ops = [sum, Value::none(), Value::none()];
+            inst.sub = 0;
+            inst.flags = 0;
+            inst.immediate = 0;
+            self.count_reader(old, sum);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Joins two fields of a value that the sum or the `or` `id` puts together.
     pub(super) fn join_fields(
         &mut self,
