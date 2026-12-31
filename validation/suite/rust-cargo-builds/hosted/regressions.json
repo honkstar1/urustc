@@ -1458,6 +1458,7 @@
     "pa25/tests/hosted-imported-rotations.json",
     "pa25/tests/hosted-mutable-patterns-in-lengths.json",
     "pa25/tests/hosted-pointer-distances.json",
+    "pa25/tests/hosted-pointer-widths-in-lengths.json",
     "pa25/tests/hosted-trait-call-in-length-reject.json",
     "pa25/tests/hosted-uninhabited-values.json",
     "pa25/tests/hosted-unsized-pointer-structs.json",

@@ -30,6 +30,7 @@
 //! discriminant, a value outside its pattern type, a reference from a
 //! number.
 
+use super::anon::Missing;
 use super::compactlayout::{self, Order, Part, Stated, Tag};
 use super::consttype::MTy;
 use super::discr::{Eval, NOT_CONSTANT, Stop, Value};
@@ -418,7 +419,7 @@ impl Eval<'_, '_> {
             }
             | TyKind::Pointer { pointee, .. } => {
                 let word = self.word();
-                let thin = self.is_thin(MTy { ty: pointee, env });
+                let thin = self.is_thin(MTy { ty: pointee, env })?;
                 let reference = matches!(types.kind(m.ty), TyKind::Reference { .. });
                 Lay {
                     size: if thin { word } else { 2 * word },
@@ -471,17 +472,68 @@ impl Eval<'_, '_> {
         })
     }
 
-    /// Whether pointers to `pointee` are thin.
-    pub(super) fn is_thin(&self, pointee: MTy) -> bool {
+    /// Whether pointers to `pointee` are thin: whether its storage tail is
+    /// sized or an extern type. Each struct's last field is read under the
+    /// arguments the struct has here, not off the types' sized bits, which
+    /// are settled only once every field is elaborated: `[u8;
+    /// size_of::<Rc<V>>()]` asks about `RcInner<T>` where `T` is `V`, and
+    /// `[u8; size_of::<&S>()]` may come before `struct S { all: [u8] }`.
+    pub(super) fn is_thin(&self, pointee: MTy) -> LResult<bool> {
+        let mark = self.env_mark();
+        let thin = self.tail_is_thin(pointee);
+        self.env_release(mark);
+        thin
+    }
+
+    fn tail_is_thin(&self, mut at: MTy) -> LResult<bool> {
         let types = &self.cx.out.types;
-        match self.resolve(pointee) {
-            Some(m) => match types.kind(m.ty) {
-                TyKind::Slice(_) | TyKind::Dynamic { .. } => false,
-                _ if m.ty == ty::STR => false,
-                _ => types.is_thin(m.ty),
-            },
-            None => true,
+        for _ in 0..super::tails::TAIL_DEPTH {
+            let Some(m) = self.resolve(at) else {
+                return Ok(true);
+            };
+            at = match types.kind(m.ty) {
+                TyKind::Slice(_) | TyKind::Dynamic { .. } => return Ok(false),
+                TyKind::Prim(_) => return Ok(m.ty != ty::STR),
+                TyKind::Tuple(items) => match types.list(items).last() {
+                    Some(&ty) => MTy { ty, env: m.env },
+                    None => return Ok(true),
+                },
+                TyKind::Adt { def, targs, .. } => match self.last_field(def)? {
+                    Some(ty) => MTy {
+                        ty,
+                        env: self.push_env(targs, m.env),
+                    },
+                    None => return Ok(true),
+                },
+                _ => return Ok(true),
+            };
         }
+        Ok(true)
+    }
+
+    /// The type of struct `def`'s last field, over its parameters; `None`
+    /// for another aggregate or without fields. While its fields are not
+    /// elaborated the evaluation resumes once that one is lowered alone:
+    /// the others may ask for what is evaluated now (`struct A([u8;
+    /// size_of::<*const B>()])` with `struct B(A, u8)`).
+    fn last_field(&self, def: u32) -> LResult<Option<TyId>> {
+        let adts = &self.cx.out.records;
+        let Some(&a) = adts.of_def.get(&def) else {
+            return Ok(None);
+        };
+        let a = adts.adts[a as usize];
+        if a.is_enum || a.is_union {
+            return Ok(None);
+        }
+        if self.cx.pending_fields.contains_key(&def) || self.cx.ready.fields_open(def) {
+            let known = self.cx.ready.last_fields.get(&def);
+            let &last = known.ok_or_else(|| {
+                self.cx.anon.missing_fields.set(Some(Missing::Last(def)));
+                NOT_CONSTANT
+            })?;
+            return Ok(last);
+        }
+        Ok(adts.variant_fields(a.first).last().map(|f| f.ty))
     }
 
     /// The length of the slice or string that wide pointer `value` addresses.
@@ -887,7 +939,7 @@ impl Eval<'_, '_> {
     /// where the cycle is reported.
     pub(super) fn adt_index(&self, def: u32) -> LResult<u32> {
         if self.cx.pending_fields.contains_key(&def) {
-            self.cx.anon.missing_fields.set(Some(def));
+            self.cx.anon.missing_fields.set(Some(Missing::All(def)));
             return Err(NOT_CONSTANT.into());
         }
         if self.cx.ready.fields_open(def) {
@@ -1103,7 +1155,7 @@ impl Eval<'_, '_> {
                 Value::Ref(_) | Value::Ptr | Value::Mut(_),
             ) => {
                 let pointee = MTy { ty: pointee, env };
-                if self.is_thin(pointee) {
+                if self.is_thin(pointee)? {
                     image.write_pointer(at, value, None);
                 } else {
                     let len = self.wide_length(value).ok_or(NOT_CONSTANT)?;
@@ -1338,7 +1390,7 @@ impl Eval<'_, '_> {
                 referent: pointee, ..
             }
             | TyKind::Pointer { pointee, .. }
-                if self.is_thin(MTy { ty: pointee, env }) =>
+                if self.is_thin(MTy { ty: pointee, env })? =>
             {
                 let reference = matches!(types.kind(m.ty), TyKind::Reference { .. });
                 match image.read_pointer(at)? {
@@ -1738,7 +1790,7 @@ impl Eval<'_, '_> {
             TyKind::Reference { referent, .. } => {
                 let referent = MTy { ty: referent, env };
                 fill != 0
-                    && match self.is_thin(referent) {
+                    && match self.is_thin(referent)? {
                         true => {
                             let lay = self.layout_in(referent, depth + 1)?;
                             lay.size == 0 && lay.align <= 1

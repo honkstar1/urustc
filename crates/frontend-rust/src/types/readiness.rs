@@ -164,6 +164,10 @@ pub struct Readiness {
     /// demand ([`Cx::intern_fields_reversed`]), for their declaration
     /// goals.
     pub early_fields: FxMap<u32, Option<Vec<super::ty::TyId>>>,
+    /// The last field's type of each struct that a constant layout asked
+    /// for before the struct's fields ([`Cx::ready_last_field`]); `None`
+    /// without fields.
+    pub last_fields: FxMap<u32, Option<super::ty::TyId>>,
     /// The semantic view's impl member bound views (impl, declaration,
     /// definition), by trait with lifetimes, interned at the trait's
     /// first contract instantiation ([`Cx::member_bound_views`]).
@@ -240,8 +244,9 @@ pub struct Readiness {
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Readiness {
     guarded: prefix_owner indexed copies signature by_trait traits partial impls order order_under header_stack
-        declaring inherent owners owner_names fields_open definitions_open functions_open initializers counted
-        reads early_fields deferred_members late_signatures bound_extents storage storage_deferred fields_deferred
+        declaring inherent owners owner_names fields_open definitions_open functions_open
+        initializers counted reads early_fields last_fields deferred_members late_signatures bound_extents
+        storage storage_deferred fields_deferred
         storage_dry structure_done structure_args_done declared_log elaborated_log
         lazy_definitions by_head lazy_impls lazy_probe probe_lazy;
 });
@@ -520,7 +525,7 @@ impl Cx<'_> {
         self.reference(file, target, Ns::Type).is_some_and(|def| {
             matches!(
                 self.k.defs[def as usize].kind,
-                DefKind::Struct | DefKind::Enum
+                crate::names::DefKind::Struct | crate::names::DefKind::Enum
             ) && self.params_of(def).iter().all(|param| !param.is_const())
         })
     }

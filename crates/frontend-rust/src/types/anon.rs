@@ -111,9 +111,9 @@ pub struct AnonState {
     /// What the body of each called `const fn` needs before it runs, by
     /// the body's key.
     pub body_needs: Shared<FxMap<u64, super::discr::BodyNeeds>>,
-    /// The aggregate whose unelaborated fields stopped the last solve's
-    /// constant layout ([`super::constlayout`]).
-    pub missing_fields: Shared<Option<u32>>,
+    /// The unelaborated fields that stopped the last solve's constant
+    /// layout ([`super::constlayout`]).
+    pub missing_fields: Shared<Option<Missing>>,
     /// Whether the last solve stopped at a type's destructor before the
     /// `Drop` impls are known ([`Cx::ready_destructors`]).
     pub missing_drops: Shared<bool>,
@@ -169,6 +169,14 @@ census!(AnonState {
         headers_done early facts_sorted missing missing_import const_checked body_needs
         missing_fields missing_drops lifetimes depth module env assumed alone doubtful unsafe_code handed range_family module_spans;
 });
+
+/// Fields of an aggregate that a constant layout needs elaborated.
+#[derive(Clone, Copy, Debug)]
+pub enum Missing {
+    All(u32),
+    /// The last field's type only ([`Cx::ready_last_field`]).
+    Last(u32),
+}
 
 /// The nesting of an aggregate const argument's value term, and the
 /// elements of a repeat expression one may expand (each element's bits
@@ -587,8 +595,15 @@ impl Cx<'_> {
                     // A stop at an aggregate's unelaborated fields resumes
                     // once they are, as a read of its value elaborates them
                     // ([`Cx::ready_fields`]).
-                    if let Some(def) = self.anon.missing_fields.take() {
-                        if let Err(error) = self.ready_fields(def) {
+                    if let Some(missing) = self.anon.missing_fields.take() {
+                        let ready = match missing {
+                            Missing::All(def) => self.ready_fields(def),
+                            Missing::Last(def) => {
+                                self.ready_last_field(def);
+                                Ok(())
+                            }
+                        };
+                        if let Err(error) = ready {
                             solved.reopen();
                             break Err(error);
                         }

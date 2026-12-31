@@ -865,33 +865,38 @@ impl Eval<'_, '_> {
     /// Pointer `p` cast or transmuted from pointee `from` to pointee `to`:
     /// it records its storage's type unless that is `to`, or an array that
     /// `to` is the slice of.
-    pub(super) fn retarget(&self, p: Pointer, from: MTy, to: MTy) -> Pointer {
+    pub(super) fn retarget(
+        &self,
+        p: Pointer,
+        from: MTy,
+        to: MTy,
+    ) -> Result<Pointer, super::constlayout::LErr> {
         let storage = p.view().unwrap_or(from);
-        let wide = !self.is_thin(to);
+        let wide = !self.is_thin(to)?;
         // A wide pointer to other storage may have lost its length.
         let known = p.ty == NONE || p.wide || !wide;
         let whole = self.same_ty(storage, to, 0) || self.is_slice_of(to, storage);
         if known && whole && p.offset == 0 {
-            return Pointer {
+            return Ok(Pointer {
                 ty: NONE,
                 env: NONE,
                 wide: false,
                 ..p
-            };
+            });
         }
         if p.ty != NONE {
-            return Pointer {
+            return Ok(Pointer {
                 wide: p.wide && wide,
                 ..p
-            };
+            });
         }
         let storage = self.kept(from);
-        Pointer {
+        Ok(Pointer {
             ty: storage.ty,
             env: storage.env,
-            wide: wide && !self.is_thin(from),
+            wide: wide && !self.is_thin(from)?,
             ..p
-        }
+        })
     }
 
     /// The pointee type of pointer or reference type `m`, if it is one.
