@@ -376,6 +376,11 @@ impl Body<'_, '_> {
             },
             _ => return Ok(None),
         };
+        // An associated type among the arguments tells the impls apart by its
+        // normal form (`F::<<Self as Curve>::Base>::new()`).
+        if found.len() > 1 && self.inf.has_projection_work() {
+            self.settle_input_projections(t);
+        }
         // Trait members follow when no inherent member applies.
         let Some((def, self_def)) = self.select_inherent(node, &found, t, text)? else {
             return Ok(None);

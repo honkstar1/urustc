@@ -995,6 +995,13 @@ from the result of a step, and a step may be a closure of the function you are
 checking. The closure's signature is known there before its body is finished.
 Prove such a header from the signature, and leave open what it leaves open.
 
+[A condition of an impl](../../validation/suite/rust-closures/tests/spec/hosted-impls-chosen-for-closures/main.rs)
+may ask for more than is known of a closure. If one impl is for `F: FnMut(char)
+-> bool` and one for `F: FnMut(&char) -> bool`, the first applies to `|c| ..`: an
+unknown type stands for one type, which can't be `&'a char` for every `'a`. A
+condition such as `F: Clone` depends on the captures. Keep it until the body is
+checked, and let method lookup go on.
+
 ### Callback arguments and results
 
 A callback that accepts any input lifetime can be

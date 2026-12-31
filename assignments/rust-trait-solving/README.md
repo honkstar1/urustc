@@ -549,6 +549,13 @@ a lookup error: later call arguments or expected return types cannot choose betw
 different applicable methods. Selected lifetime equations remain obligations of
 the caller's ordinary region proof.
 
+Compare candidates by [the normal forms](../../validation/suite/rust-trait-solving/tests/spec/hosted-projections-tell-candidates-apart/main.rs)
+of associated types. `Field::<<Small as Curve>::Base>::parse` belongs to the
+inherent implementation for what `Base` is. If a blanket implementation needs
+`S::Response: Service<R>`, and no bound says so, its trait is no candidate, even
+while `R` is open. One projection in its conditions can wait for a later one, so
+go over them again as long as that settles any.
+
 When a generic receiver has nested wrappers, use the known wrapper types
 to rule out incompatible implementations. A recursive implementation must
 still prove its innermost bound, as in the

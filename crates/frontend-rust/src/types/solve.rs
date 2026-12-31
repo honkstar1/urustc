@@ -1564,9 +1564,16 @@ impl Body<'_, '_> {
                         &self.aliases,
                     )
                 {
+                    let copy = traits & (super::adt::COPY | super::adt::CLONE);
+                    // A closure's captures decide once they are known
+                    // (`Parser::new(|t| t)` of `impl<F: Clone> Parser<F>`).
+                    if copy == traits && self.cx.out.types.unstated_closure(ty) {
+                        self.cx.closure_owed.scratch.push((ty, copy));
+                        (self.cx.closure_owed).stamp(self.def, self.file, node, &self.aliases);
+                        continue;
+                    }
                     // A comparison trait's failure is the trait obligation
                     // (`W::<f32>::K` of `impl<T: Ord> W<T>`, the reference's).
-                    let copy = traits & (super::adt::COPY | super::adt::CLONE);
                     let message = match traits & super::adt::COPY {
                         _ if copy == 0
                             || self.cx.out.records.implements_aliased(
@@ -2040,6 +2047,9 @@ impl Body<'_, '_> {
                 && let Some(outcome) = self.unsize_outcome(trait_def, targs)
             {
                 return Ok(outcome);
+            }
+            if self.open_application_bound(trait_def, targs) {
+                return Ok(Outcome::Proved);
             }
             return self.pending_alias_bound_outcome(trait_def, targs, depth);
         }
@@ -2722,6 +2732,10 @@ impl Body<'_, '_> {
             .iter()
             .map(|p| p.tref)
             .collect();
+        // (Before a condition gives a closure's open input a type.)
+        if preds.iter().any(|p| self.outlived_inputs(p, vars)) {
+            return Ok(Outcome::Failed);
+        }
         preds.extend(self.cx.impl_callables(self_def));
         let outcome = self.conditions_hold(imp, preds, vars, depth)?;
         if outcome == Outcome::Failed {
@@ -2881,16 +2895,24 @@ impl Body<'_, '_> {
     }
 
     /// Whether the projections evaluated from `first` on, with those their
-    /// normal forms name, meet the values unification gave them.
+    /// normal forms name, meet the values unification gave them. One can
+    /// wait for a later one (`<D::Service as Service<R>>::Response` for the
+    /// `D::Service` that it names).
     pub(super) fn projections_meet(&mut self, first: usize) -> bool {
-        let mut at = first;
-        while at < self.inf.projections.len() {
-            if self.settle_projection(at as u32, false).is_err() {
-                return false;
+        loop {
+            let (mut at, mut waits, mut settled) = (first, false, false);
+            while at < self.inf.projections.len() {
+                match self.settle_projection(at as u32, false) {
+                    Err(_) => return false,
+                    Ok(true) => settled |= waits,
+                    Ok(false) => waits |= !self.inf.projections[at].done,
+                }
+                at += 1;
             }
-            at += 1;
+            if !settled {
+                return true;
+            }
         }
-        true
     }
 
     /// Binds the variables `vars` of impl `imp`'s parameters that its

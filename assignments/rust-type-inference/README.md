@@ -145,6 +145,9 @@ compares or converts what a pattern binds must see the result. So must the
 body of a `for` loop: [what it goes over](../../validation/suite/rust-type-inference/tests/spec/hosted-open-loop-sources/main.rs)
 is the argument of `into_iter`, and `[a, b].concat()` belongs to slices of slices
 or of strings until its elements pick one.
+Check [the patterns of all arms](../../validation/suite/rust-type-inference/tests/spec/hosted-later-patterns-decide/main.rs)
+before any guard or body. In `match byte.into() { c if c.is_whitespace() => ..,
+'-' => .. }`, the last pattern tells the first guard that `c` is a `char`.
 
 Numeric conversions require `as`; boolean/character casts follow Rust's
 restricted conversion set. Explicit function-item-to-function-pointer casts

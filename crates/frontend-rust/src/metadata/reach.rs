@@ -3,8 +3,8 @@
 //! A client starts at the public names. From a declaration it reaches what
 //! its record names: the types of a signature or a field, private ones
 //! included, the traits of its bounds, a public type's public members. It
-//! reaches an implementation once it can name the trait and every type in
-//! its header, and from a body that it compiles all that the body calls. A
+//! reaches an implementation once it can name the trait and the type that
+//! implements it, whatever the arguments of the two, and from a body that it compiles all that the body calls. A
 //! private function that only ordinary functions call is reached by none:
 //! those are compiled here and called by their symbols.
 //!
@@ -117,8 +117,6 @@ struct Walk<'a> {
     types: Vec<TyId>,
     /// The types that were met.
     seen: Vec<bool>,
-    /// The types whose names [`Walk::named`] looks for.
-    parts: Vec<TyId>,
     headers: Vec<Header>,
     /// The headers that name each definition.
     waiting: Lists,
@@ -226,7 +224,6 @@ impl<'a> Walk<'a> {
             defs: Vec::new(),
             types: Vec::new(),
             seen: vec![false; typed.types.len()],
-            parts: Vec::new(),
             headers: Vec::new(),
             waiting: Lists::new(k.defs.len()),
             variants: variants.collect(),
@@ -238,7 +235,7 @@ impl<'a> Walk<'a> {
         for imp in &typed.traits.impls {
             if own(&imp.self_def) && imp.tref.def != NONE {
                 named.push(imp.tref.def);
-                walk.named(typed.types.list(imp.tref.targs), &mut named);
+                walk.named(typed.types.list(imp.tref.targs).first(), &mut named);
                 walk.wait(imp.self_def, &mut named);
             }
         }
@@ -246,9 +243,7 @@ impl<'a> Walk<'a> {
             .filter_map(|(&header, members)| Some((header, *members.first()?)))
             .collect();
         for (header, member) in inherent {
-            if let Some(ty) = typed.inherent_headers.get(&member) {
-                walk.named(std::slice::from_ref(ty), &mut named);
-            }
+            walk.named(typed.inherent_headers.get(&member), &mut named);
             walk.wait(header, &mut named);
         }
         walk
@@ -268,28 +263,29 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Adds the nominal types, traits and extern types that `types` name.
-    fn named(&mut self, types: &[TyId], named: &mut Vec<u32>) {
-        let types_of = &self.typed.types;
-        let mut stack = std::mem::take(&mut self.parts);
-        stack.extend(types);
-        while let Some(ty) = stack.pop() {
-            match types_of.kind(ty) {
-                TyKind::Adt { def, targs, .. } => {
-                    named.push(def);
-                    stack.extend(types_of.list(targs));
-                }
-                TyKind::Foreign { def } => named.push(def),
-                TyKind::Dynamic { shape, targs, .. } => {
-                    let shape = types_of.dyn_shape(shape);
+    /// Adds what a client names to select an implementation for type `ty`:
+    /// the nominal type, traits or extern type that it or its referent is.
+    /// Type arguments are no part of that, as they can be inferred
+    /// (`Builder::new()` of `impl Builder<Unset>`, where `Unset` is private).
+    fn named(&self, ty: Option<&TyId>, named: &mut Vec<u32>) {
+        let types = &self.typed.types;
+        let mut next = ty.copied();
+        while let Some(ty) = next.take() {
+            match types.kind(ty) {
+                TyKind::Adt { def, .. } | TyKind::Foreign { def } => named.push(def),
+                TyKind::Dynamic { shape, .. } => {
+                    let shape = types.dyn_shape(shape);
                     named.extend(Some(shape.principal).filter(|&def| def != NONE));
                     named.extend(shape.autos);
-                    stack.extend(types_of.list(targs));
                 }
-                _ => parts(types_of, ty, |part| stack.push(part)),
+                TyKind::Reference { referent: part, .. }
+                | TyKind::Pointer { pointee: part, .. }
+                | TyKind::Slice(part)
+                | TyKind::Array { elem: part, .. }
+                | TyKind::ArrayN { elem: part, .. } => next = Some(part),
+                _ => {}
             }
         }
-        self.parts = stack;
     }
 
     fn reach(&mut self, def: u32) {

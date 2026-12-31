@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-impls-chosen-for-closures/main.rs",
+  "source_sha256": "3681fb895745dc042f80d03718698b06c3b5477e3f59dd1c5081953af74683da",
+  "opponents": [
+    {
+      "cfg": "no_type",
+      "oracle": "dereference requires a reference"
+    },
+    {
+      "cfg": "unique_capture",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "owned_capture",
+      "oracle": "no applicable inherent method for this receiver"
+    }
+  ],
+  "stdout": "2 0\n2 2\n2\n3\n1212\n11\n2\n"
+}

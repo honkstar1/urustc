@@ -326,21 +326,27 @@ impl Body<'_, '_> {
             true => Diverges::ALWAYS,
             false => Diverges::WARNED,
         };
-        for (at, arm) in arm_nodes.into_iter().enumerate() {
+        // Each pattern can tell the scrutinee's type to every guard and body
+        // (`match c { c if c.is_whitespace() => .., 'x' => .. }`).
+        for (at, &arm) in arm_nodes.iter().enumerate() {
             let Kind::Arm { pat, guard, body } = self.ast.node(arm).kind else {
                 return Err(self.error(arm, UNSUPPORTED));
             };
-            let root = self.root_pattern(pat, input, Some(scrutinee))?;
+            self.pp.arms[first + at] = PArm {
+                node: arm.index(),
+                pat: self.root_pattern(pat, input, Some(scrutinee))?,
+                guard: guard.map_or(NONE, NodeId::index),
+                value: body.index(),
+            };
+        }
+        for arm in arm_nodes {
+            let Kind::Arm { guard, body, .. } = self.ast.node(arm).kind else {
+                return Err(self.error(arm, UNSUPPORTED));
+            };
             self.div = Diverges::MAYBE;
             if let Some(guard) = guard {
                 self.condition(guard)?;
             }
-            self.pp.arms[first + at] = PArm {
-                node: arm.index(),
-                pat: root,
-                guard: guard.map_or(NONE, NodeId::index),
-                value: body.index(),
-            };
             let t = self.expr(body, expect)?;
             all_div &= self.div;
             if self.is_never(t) {

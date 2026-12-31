@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-later-patterns-decide/main.rs",
+  "source_sha256": "55fe2f9282e7bd0656b94a98d7f25bda759b16ae41e0fdc24f923b72b600c10b",
+  "opponents": [
+    {
+      "cfg": "later_body",
+      "oracle": "no applicable method for this receiver"
+    },
+    {
+      "cfg": "later_guard",
+      "oracle": "no applicable method for this receiver"
+    }
+  ],
+  "stdout": "2 2\nletter X, digit 7, sign -\nempty 3\n"
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-parts-of-open-opaque-types/main.rs",
+  "source_sha256": "f100ffab9343b2cd00e526c4c2f47bd796d058243b7352e5fa63392e1cb15031",
+  "opponents": [
+    {
+      "cfg": "use_before",
+      "oracle": "no applicable method for this receiver"
+    },
+    {
+      "cfg": "no_bound",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "Ok(523)\nErr(\"no port: x\")\n1:1 1:2 0:1 1:2 9:1 \nSome(1) [2, 3, 1]\n"
+}

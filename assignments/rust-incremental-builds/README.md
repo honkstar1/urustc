@@ -124,7 +124,8 @@ message now names another line. Whether that holds depends on your metadata:
   generic one do. A dependent compiles a copy of it, and a panic there names the
   line.
 - **What is private.** `app` can't name `Needle`, but it holds one in each
-  `Meter`. What a dependent can *reach* is not what it can name.
+  `Meter`. What a dependent can *reach* is not what it can name. The same goes
+  for an `impl Meter<Unset>` whose `Unset` is private: `Meter::new()` infers it.
 
 A dependent of a changed library must still be refused if it was built against
 something else than what is there now. The cases of rust-cargo-builds check

@@ -34,6 +34,9 @@ consume the original `core` crate.
   or a primitive type as well as a struct, takes no part in a client's method
   call: [a trait's method of that name](../../validation/suite/rust-crate-metadata/tests/spec/hosted-private-library-methods/main.rs)
   applies, and without one [the call is rejected](../../validation/suite/rust-crate-metadata/tests/spec/hosted-private-library-method-reject/main.rs).
+  A client reaches an implementation if it can name the trait and the type that
+  it is for, whatever their arguments. `Request::new()` of `impl Request<Unset>`
+  infers `Unset`, which [may be private](../../validation/suite/rust-crate-metadata/tests/spec/hosted-impls-over-private-arguments/main.rs).
   A public unnamed re-export such as
   `pub use crate::Trait as _;` binds no name but is part of its module's
   namespace: a client's glob of that module brings the trait into scope for

@@ -1171,7 +1171,7 @@ impl Body<'_, '_> {
         if let View::Var(var) = self.view(self_ty)
             && self.inf.var_kind(var) == super::infer::VarKind::General
         {
-            return None;
+            return (self.open_application_value(p)).or_else(|| self.blanket_application(p));
         }
         // An early evaluation's projection makes its trait's impls for
         // its `Self` head ready (`definition-readiness/v2-different-
@@ -1294,6 +1294,9 @@ impl Body<'_, '_> {
         }
         if let Some(value) = self.open_opaque_value(p) {
             return Some(value);
+        }
+        if self.inf.is_local_opaque(self_ty) && self.keeps_application(p, trait_targs) {
+            return None;
         }
         // An object `Self` normalizes through the equalities it writes or
         // its supertraits fix.
@@ -1442,22 +1445,25 @@ impl Body<'_, '_> {
         if !same || self.awaits_pending_projection_arg(env[at].targs, trait_targs) {
             return Some(None);
         }
-        if !self.inf.probing() && trait_targs.iter().any(|&t| self.has_vars(t)) {
-            let owns_goal = self.goals.iter().any(|g| {
-                g.def == p.owner
-                    && g.targs.len() == trait_targs.len()
-                    && g.targs
-                        .iter()
-                        .zip(trait_targs)
-                        .all(|(&a, &b)| self.inf.shallow(a) == self.inf.shallow(b))
-            }) || self.pinned.iter().any(|(_, targs, assume)| {
-                env[*assume as usize].def == p.owner
-                    && targs.len() == trait_targs.len()
-                    && targs
-                        .iter()
-                        .zip(trait_targs)
-                        .all(|(&a, &b)| self.inf.shallow(a) == self.inf.shallow(b))
-            });
+        if trait_targs.iter().any(|&t| self.has_vars(t)) {
+            // (No goal of the body names what a probe opened.)
+            let owns_goal = !self.inf.probing()
+                && self.goals.iter().any(|g| {
+                    g.def == p.owner
+                        && g.targs.len() == trait_targs.len()
+                        && g.targs
+                            .iter()
+                            .zip(trait_targs)
+                            .all(|(&a, &b)| self.inf.shallow(a) == self.inf.shallow(b))
+                })
+                || self.pinned.iter().any(|(_, targs, assume)| {
+                    env[*assume as usize].def == p.owner
+                        && targs.len() == trait_targs.len()
+                        && targs
+                            .iter()
+                            .zip(trait_targs)
+                            .all(|(&a, &b)| self.inf.shallow(a) == self.inf.shallow(b))
+                });
             if owns_goal {
                 return Some(None);
             }

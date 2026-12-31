@@ -522,6 +522,12 @@ those inputs, even across an [adapter call](../../validation/suite/rust-generic-
 Check the full bound, including associated type projections, when the
 arguments are known.
 
+Until then the result has [associated types of its own](../../validation/suite/rust-generic-bounds/tests/spec/hosted-parts-of-open-opaque-types/main.rs).
+In `for port in arguments()? { listen(port) }` with a result `impl
+IntoIterator<Item = T>`, only the body decides `T`. Nothing that `T` becomes
+gives the result's `IntoIter` a definition, so use the bounds that
+`IntoIterator` declares for it. They say that it is an iterator over `T`.
+
 In [this input](../../validation/suite/rust-generic-bounds/tests/spec/opaque/anonymous-equalities/nested.rs),
 `impl Source<Item = impl Value>` introduces two anonymous parameters.
 The caller chooses the source, whose `Item` fixes the second parameter.

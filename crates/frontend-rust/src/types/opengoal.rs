@@ -309,14 +309,15 @@ impl Body<'_, '_> {
     }
 
     /// Whether `t` is an open variable whose equivalence class contains any
-    /// pending GAT projection whose declared item bounds may decide goals
-    /// over `t`.
+    /// pending GAT projection, or one of an open opaque type
+    /// ([`Body::is_open_application`]), whose declared item bounds may decide
+    /// goals over `t`.
     pub(super) fn has_pending_family_projection(&mut self, t: T) -> bool {
         let mut ats: Short<usize, 4> = Short::new(0);
         self.inf.pending_projections_of(t, &mut ats);
         ats.iter().any(|&at| {
             let def = self.inf.projections[at].def;
-            self.cx.out.types.family_counts(def).1 > 0
+            self.cx.out.types.family_counts(def).1 > 0 || self.is_open_application(at)
         })
     }
 

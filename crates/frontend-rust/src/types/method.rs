@@ -904,11 +904,7 @@ impl Body<'_, '_> {
         // Methods of the bounds whose `Self` is a step's parameter.
         let mut hits: Vec<Cand> = Vec::new();
         for &c in bounds {
-            let bound = (c.assume != NONE).then(|| self.env()[c.assume as usize]);
-            self.inf.probe();
-            let ok = self.receiver_fits(c.method, adjusted, bound);
-            self.inf.rollback();
-            if ok {
+            if self.bound_fits(c, adjusted) {
                 hits.push(c);
             }
         }
@@ -1125,7 +1121,34 @@ impl Body<'_, '_> {
     /// Whether `method`'s declared receiver (fresh owner parameters, or
     /// the trait arguments of assumption `bound`) unifies with `adjusted`.
     fn receiver_fits(&mut self, method: u32, adjusted: T, bound: Option<TraitRef>) -> bool {
-        self.receiver_vars(method, adjusted, bound).is_some()
+        self.inf.probe();
+        let fits = self.receiver_vars(method, adjusted, bound).is_some();
+        self.inf.rollback();
+        fits
+    }
+
+    /// Whether `adjusted` is a receiver of candidate `c` under its bound, or
+    /// under one of several of the same trait: a `&T` is none of a by-value
+    /// method of `T: As<f32> + As<W>`.
+    fn bound_fits(&mut self, c: Cand, adjusted: T) -> bool {
+        let env = self.env();
+        if c.assume != NONE {
+            return self.receiver_fits(c.method, adjusted, Some(env[c.assume as usize]));
+        }
+        let traits = &self.cx.out.traits;
+        let owner = traits.trait_of_member(c.method).map(|decl| decl.def);
+        let types = &self.cx.out.types;
+        let bounds: Vec<TraitRef> = (env.iter().copied())
+            .filter(|a| {
+                Some(a.def) == owner
+                    && matches!(types.kind(types.list(a.targs)[0]), TyKind::Param { .. })
+            })
+            .collect();
+        match bounds.is_empty() {
+            true => self.receiver_fits(c.method, adjusted, None),
+            false => (bounds.into_iter())
+                .any(|bound| self.receiver_fits(c.method, adjusted, Some(bound))),
+        }
     }
 
     /// Fresh variables for the type and const parameters of `def` (a

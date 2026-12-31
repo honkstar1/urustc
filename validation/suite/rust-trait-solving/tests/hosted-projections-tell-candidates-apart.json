@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-projections-tell-candidates-apart/main.rs",
+  "source_sha256": "061d3df15904f0c09d873bee1f62d2d56afcccdd73eb9797093bb51c79f69905",
+  "opponents": [
+    {
+      "cfg": "both_apply",
+      "oracle": "multiple applicable methods for this receiver"
+    }
+  ],
+  "stdout": "3 4\ntrue 1\ntrue\nfalse\n"
+}

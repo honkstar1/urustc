@@ -1115,10 +1115,10 @@ impl Body<'_, '_> {
         fails
     }
 
-    /// Whether an input of closure `id` (of type `subject`) is not known
-    /// yet where callable signature `sig` has a lifetime of its own, which
-    /// one type cannot name for every call (`K(|x| 3u8).r()` of `impl<F:
-    /// Fn(&u8) -> u8> K<F>`).
+    /// Whether an input of closure `id` (of type `subject`), or a part of
+    /// one, is not known yet where callable signature `sig` has a lifetime of
+    /// its own, which one type cannot name for every call (`K(|x| 3u8).r()`
+    /// of `impl<F: Fn(&u8) -> u8> K<F>`).
     fn outlived_input(&mut self, sig: TyId, (id, subject): (u32, T)) -> bool {
         let TyKind::Function { params, .. } = self.cx.out.types.kind(sig) else {
             return false;
@@ -1130,10 +1130,68 @@ impl Body<'_, '_> {
         let count = self.inf.child_count(inputs, &self.cx.out.types);
         (0..count.min(self.cx.out.types.list(params).len())).any(|at| {
             let input = self.inf.child(inputs, &self.cx.out.types, at);
-            let types = &self.cx.out.types;
-            let late = super::quantified::names_own(types, types.list(params)[at]);
-            late && matches!(self.view(input), View::Var(_))
+            let formal = self.cx.out.types.list(params)[at];
+            self.outlived_part(formal, input, super::quantified::names_own)
         })
+    }
+
+    /// [`Body::outlived_input`] of callable condition `p` of an impl under
+    /// its variables `vars`: of the impls for `F: FnMut(char)` and `F:
+    /// FnMut(&char)`, only the first applies to `|c| { .. }`, whatever `c`
+    /// becomes.
+    pub(super) fn outlived_inputs(&mut self, p: &TraitRef, vars: &[T]) -> bool {
+        let types = &self.cx.out.types;
+        let &[subject, formals] = types.list(p.targs) else {
+            return false;
+        };
+        let TyKind::Tuple(formals) = types.kind(formals) else {
+            return false;
+        };
+        let late = super::quantified::has_local;
+        let callable = self.cx.k.callable_kind(p.def).is_some()
+            || (self.cx.out.traits.lang_of(p.def)).is_some_and(Lang::is_callable);
+        if !callable || !types.list(formals).iter().any(|&t| late(types, t)) {
+            return false;
+        }
+        let subject = (self.inf).instantiate(&mut self.cx.out.types, subject, vars);
+        let View::Closure(id) = self.view(subject) else {
+            return false;
+        };
+        let own = self.closure_sig_of(id, subject);
+        let View::Function { params, .. } = self.view(own) else {
+            return false;
+        };
+        let formals = self.cx.out.types.list(formals).to_vec();
+        self.inf.child_count(params, &self.cx.out.types) == formals.len()
+            && formals.into_iter().enumerate().any(|(at, formal)| {
+                let input = self.inf.child(params, &self.cx.out.types, at);
+                self.outlived_part(formal, input, late)
+            })
+    }
+
+    /// [`Body::outlived_input`] of input `input`, or of a part of it, that
+    /// the signature states as `formal`; `late` tells whether a type names a
+    /// lifetime of the signature's own.
+    fn outlived_part(&mut self, formal: TyId, input: T, late: fn(&Types, TyId) -> bool) -> bool {
+        let types = &self.cx.out.types;
+        if !late(types, formal) {
+            return false;
+        }
+        match (types.kind(formal), self.view(input)) {
+            (_, View::Var(_)) => true,
+            (TyKind::Reference { referent, .. }, View::Reference(_, _, part)) => {
+                self.outlived_part(referent, part, late)
+            }
+            (TyKind::Tuple(formals), View::Tuple(parts))
+            | (TyKind::Adt { targs: formals, .. }, View::Adt(_, parts)) => {
+                let formals = self.cx.out.types.list(formals).to_vec();
+                formals.into_iter().enumerate().any(|(at, formal)| {
+                    let part = self.inf.child(parts, &self.cx.out.types, at);
+                    self.outlived_part(formal, part, late)
+                })
+            }
+            _ => false,
+        }
     }
 
     /// Binds what the callable conditions of impl `self_def` under its

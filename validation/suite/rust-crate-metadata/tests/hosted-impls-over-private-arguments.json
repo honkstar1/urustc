@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-impls-over-private-arguments/main.rs": "2a6418a1c14030285b5ece653676dcb0516e37108a904d55fca34f2beff61796",
+    "spec/hosted-impls-over-private-arguments/requests.rs": "00add05be59b1f2c6e7790c79927c7a03b1482d3267b5b02cb3f3c01048850df"
+  },
+  "guests": [
+    {
+      "name": "requests",
+      "edition": "2024",
+      "source": "spec/hosted-impls-over-private-arguments/requests.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-impls-over-private-arguments/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "private_method",
+      "oracle": "no applicable inherent method for this receiver"
+    },
+    {
+      "cfg": "private_name",
+      "oracle": "unresolved type name"
+    }
+  ],
+  "stdout": "port 8080\n80 port 8000\n3\n7 2\n"
+}

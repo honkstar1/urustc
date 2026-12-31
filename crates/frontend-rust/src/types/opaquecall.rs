@@ -228,7 +228,7 @@ impl Body<'_, '_> {
     }
 
     /// Whether `own` and `goal` unify, kept if `keep`.
-    fn meets_open(&mut self, own: &[T], goal: &[T], keep: bool) -> bool {
+    pub(super) fn meets_open(&mut self, own: &[T], goal: &[T], keep: bool) -> bool {
         let mut pairs = own.iter().zip(goal);
         self.inf.probe();
         let ok = pairs.all(|(&x, &y)| self.inf.unify(x, y, &self.cx.out.types).is_ok());

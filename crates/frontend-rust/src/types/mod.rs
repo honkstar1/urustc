@@ -194,6 +194,7 @@ pub mod objpending;
 mod offsetof;
 mod opaqueproof;
 mod opcall;
+mod openapplication;
 mod opengoal;
 mod openpick;
 mod openself;

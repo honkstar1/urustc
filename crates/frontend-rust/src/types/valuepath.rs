@@ -1512,7 +1512,8 @@ impl<'c, 'a> Body<'c, 'a> {
                     .records
                     .implements(&self.cx.out.types, ty, traits)
                 {
-                    return true;
+                    // (A closure's captures decide, once they are known.)
+                    return cmp || !self.cx.out.types.unstated_closure(ty);
                 }
                 continue;
             }

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-by-value-methods-under-several-bounds/main.rs",
+  "source_sha256": "b3650eb1ebedd8acfe4e583e56083c7246b2a611d05febc440750768431f61c2",
+  "opponents": [
+    {
+      "cfg": "not_copy",
+      "oracle": "cannot move a non-Copy value out of a reference"
+    }
+  ],
+  "stdout": "[0.25, 0.5, 0.25]\n[0.75, 0.25]\n([1, 2, 3], 262)\nx1120\n"
+}

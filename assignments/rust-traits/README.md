@@ -284,6 +284,10 @@ restriction applies exactly to the selected callable's implicit Self predicate;
 its additional method requirements retain ordinary proof. Explicit trait
 qualification retains ordinary selection. The same trait declaration may remain
 a lexical candidate for a different Self, such as a reference to the parameter.
+If two bounds name one trait, as in `T: Cast<u8> + Cast<u32>`, test the receiver
+under each of them. A `&T` is no receiver of a method that
+[takes `self` by value](../../validation/suite/rust-traits/tests/spec/hosted-by-value-methods-under-several-bounds/main.rs)
+under either, so the search goes on to the `T` behind it.
 
 After the final dereference, array receivers can convert to the existing slice
 reference profile. Retain the actual array place and borrow and publish its
