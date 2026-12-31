@@ -73,12 +73,11 @@ impl Walk<'_, '_> {
         if self.ast.list(segments).len() < 3 || !typed.traits.member_of.contains_key(&def) {
             return None;
         }
-        // (`m::Tr::f` names the trait `m::Tr`.)
-        let base = typed.ref_of(self.file, node, Ns::Type)?;
-        if self.rx.k.defs[base as usize].kind != DefKind::Generic {
+        let key = node_key(self.file, node.index());
+        // (`m::Tr::f` names the trait `m::Tr`, and leaves nothing to types.)
+        if !self.rx.k.associated_rest.contains_key(&key) {
             return None;
         }
-        let key = node_key(self.file, node.index());
         let targs = match typed.const_uses.get(&key) {
             Some(&(_, args)) => args,
             None => match typed
