@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-bounds-on-supertrait-results/main.rs",
+  "source_sha256": "a56a10237a239d848b523df0f3a02ef60abb95fec35bec744fa15f457f369384",
+  "opponents": [
+    {
+      "cfg": "unmet",
+      "oracle": "trait implementation does not satisfy the trait's requirements"
+    },
+    {
+      "cfg": "unasked",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "call 7\ncall 9\n"
+}
