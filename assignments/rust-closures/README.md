@@ -319,7 +319,13 @@ LowIR instances.
   Without that, safe code can keep the borrow after its text is freed, and a
   [correct table of pointers](../../validation/suite/rust-closures/tests/spec/hosted-tables-calling-objects/main.rs)
   is rejected.
-  The same can happen where
+  The object can bind lifetimes itself, as
+  [`dyn for<'k> Lookup<'k, 't>`](../../validation/suite/rust-closures/tests/spec/hosted-callable-objects-for-any-lifetime/main.rs)
+  does. Each call chooses `'k`, like a lifetime that the signature binds, and `'t`
+  stays the object's. A pointer type in the signature has
+  [a binder of its own](../../validation/suite/rust-closures/tests/spec/hosted-binders-below-object-binders/main.rs)
+  below these. Count its levels apart.
+  A lifetime is also lost easily where
   [the result is an associated type](../../validation/suite/rust-closures/tests/spec/hosted-lifetimes-of-projected-results/main.rs).
   A call for `F: Fn(usize) -> <Lines<'t> as Iterator>::Item` gives a `&'t str`.
   Type inference doesn't need the `'t`, but the borrow check does, so normalize

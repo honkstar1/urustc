@@ -574,6 +574,37 @@ impl RTypes {
         )
     }
 
+    /// Signature `sig` that sits below a binder of `count` lifetimes with
+    /// those after its own: one binder for `for<'a> (for<'b> fn(&'a u8,
+    /// &'b u8))`, a callable supertrait's signature below its object's.
+    pub fn merge_binder(&mut self, sig: RTy, count: u32) -> RTy {
+        let TyKind::Function { binders, .. } = self.t.kind(sig) else {
+            return sig;
+        };
+        let own = self.t.binder_count(binders);
+        let merged = self.fold(Src::Bound, sig, 0, &mut |r, depth| match r.as_bound() {
+            Some((d, i)) if d == depth && depth > 0 => Region::bound(d - 1, own + i),
+            Some((d, i)) if d > depth && depth > 0 => Region::bound(d - 1, i),
+            _ => r,
+        });
+        match self.t.kind(merged) {
+            TyKind::Function {
+                is_unsafe,
+                c_abi,
+                params,
+                result,
+                ..
+            } => self.t.intern(TyKind::Function {
+                binders: Binders::declared(own + count),
+                is_unsafe,
+                c_abi,
+                params,
+                result,
+            }),
+            _ => merged,
+        }
+    }
+
     /// The parameters and result of function pointer `sig` under its own
     /// binder opened by `map`: a mapped index becomes its region; an
     /// unmapped one stays bound, renumbered by first appearance. Returns

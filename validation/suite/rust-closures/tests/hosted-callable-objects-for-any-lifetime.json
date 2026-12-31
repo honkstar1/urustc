@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callable-objects-for-any-lifetime/main.rs",
+  "source_sha256": "b8408307b5be6634fa3ba0b00746e9c78e9852822fe5de43497e3dffd1d7c642",
+  "opponents": [
+    {
+      "cfg": "lifetime",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "type_argument",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "local_key",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "yellow none\n[\"green\", \"yellow\"]\nof the copy: lum\nlum\n"
+}
