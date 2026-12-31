@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-trait-beside-a-library-method/main.rs",
+  "source_sha256": "c4ccbbf850530e3bae39bcb5f3c6cd712da4fbd58c2ec1914989a26c761dd6f5",
+  "stdout": "0 true\n[\"four\"]\nsecond\n['x', 'y']\n"
+}

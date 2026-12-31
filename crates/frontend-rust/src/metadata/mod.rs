@@ -297,6 +297,10 @@
 //! programs it is for ([`link::When`]), and a name whether the module's globs
 //! give it other definitions too ([`BINDING_AMBIGUOUS`]).
 //!
+//! Version 55: the macros that a crate imports for itself, which only its
+//! `#[macro_use]` finds ([`macros`]), and what an aggregate const value holds
+//! in its fields ([`ConstFields`]).
+//!
 //! A source core's roles bind its language and diagnostic items to its
 //! own declarations: a role naming another crate's declaration is
 //! refused at admission.
@@ -566,8 +570,8 @@ pub mod tag {
     pub const FOREIGN: u8 = 17;
     /// A template's closure type (version 26).
     pub const CLOSURE: u8 = 18;
-    /// A fieldless aggregate const value (version 28: core's `{
-    /// AO::Relaxed }`).
+    /// An aggregate const value (version 28: core's `{ AO::Relaxed }`; with
+    /// fields from version 55: alloc's `{ Assume::SAFETY }`).
     pub const CONST_AGGREGATE: u8 = 19;
     /// A trait method's opaque result (version 41).
     pub const OPAQUE: u8 = 20;
@@ -612,6 +616,81 @@ fn read_binder(r: &mut Reader<'_>) -> WResult<Binder> {
         }
         count @ 0..PLACES => Ok(Binder::Declared(count)),
         _ => Err(BAD_TYPE),
+    }
+}
+
+/// What an aggregate const value holds (version 55): its variant's
+/// position in its enum or struct ([`u32::MAX`] for a tuple or array) and
+/// its fields' values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConstFields {
+    pub position: u32,
+    pub fields: Vec<ConstField>,
+}
+
+/// One field's value in an aggregate const value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConstField {
+    /// A scalar's bits.
+    Bits(u128),
+    /// Another aggregate's, with the identity of its nominal type unless
+    /// it is a tuple or array.
+    Aggregate(Option<(u32, u32)>, ConstFields),
+}
+
+impl ConstFields {
+    /// The nesting a record holds at most.
+    pub const DEPTH: u32 = 64;
+
+    fn write(&self, w: &mut wire::Writer) {
+        w.vu32_opt(self.position);
+        w.vu32(self.fields.len() as u32);
+        for field in &self.fields {
+            match field {
+                ConstField::Bits(bits) => {
+                    w.u8(0);
+                    w.vbits(*bits);
+                }
+                ConstField::Aggregate(nominal, value) => {
+                    w.u8(1 + u8::from(nominal.is_some()));
+                    if let Some((krate, ordinal)) = nominal {
+                        w.vu32(*krate);
+                        w.vu32(*ordinal);
+                    }
+                    value.write(w);
+                }
+            }
+        }
+    }
+
+    fn read(r: &mut Reader<'_>, depth: u32) -> WResult<ConstFields> {
+        if depth > Self::DEPTH {
+            return Err(BAD_TYPE);
+        }
+        let position = r.vu32_opt()?;
+        let n = r.vcount(2)?;
+        let fields = r.list(n, |r| {
+            let nominal = match r.u8()? {
+                0 => return Ok(ConstField::Bits(r.vbits()?)),
+                1 => None,
+                2 => Some((r.vu32()?, r.vu32()?)),
+                _ => return Err(BAD_TYPE),
+            };
+            Ok(ConstField::Aggregate(nominal, Self::read(r, depth + 1)?))
+        })?;
+        Ok(ConstFields { position, fields })
+    }
+
+    /// Calls `f` with the identity of each nominal type that the fields'
+    /// values name.
+    fn each_nominal(&self, f: &mut dyn FnMut((u32, u32)) -> WResult<()>) -> WResult<()> {
+        for field in &self.fields {
+            if let ConstField::Aggregate(nominal, value) = field {
+                nominal.map_or(Ok(()), &mut *f)?;
+                value.each_nominal(f)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -680,12 +759,11 @@ pub enum TypeRecord {
         ty: u32,
         bits: u128,
     },
-    /// A fieldless aggregate const value (version 28): its type record
-    /// and its variant's position in an enum or struct ([`u32::MAX`] for
-    /// a tuple or array).
+    /// An aggregate const value (version 28): its type record and what it
+    /// holds.
     ConstAggregate {
         ty: u32,
-        position: u32,
+        value: ConstFields,
     },
     /// An array whose length is a const term (version 15): the element
     /// and length records.
@@ -3143,7 +3221,7 @@ fn read_type(r: &mut Reader<'_>) -> WResult<TypeRecord> {
         }
         tag::CONST_AGGREGATE => TypeRecord::ConstAggregate {
             ty: r.vu32()?,
-            position: r.vu32_opt()?,
+            value: ConstFields::read(r, 0)?,
         },
         tag::ARRAY_N => TypeRecord::ArrayN {
             elem: r.vu32()?,
@@ -3239,9 +3317,14 @@ fn check_type(record: &TypeRecord, index: u32, ndeps: u32) -> WResult<()> {
         TypeRecord::FnItem { .. } => Err(BAD_TYPE),
         TypeRecord::Param { .. } => Ok(()),
         // A const term's type is a primitive's record.
-        &TypeRecord::ConstParam { ty, .. }
-        | &TypeRecord::ConstValue { ty, .. }
-        | &TypeRecord::ConstAggregate { ty, .. } => earlier(ty),
+        &TypeRecord::ConstParam { ty, .. } | &TypeRecord::ConstValue { ty, .. } => earlier(ty),
+        TypeRecord::ConstAggregate { ty, value } => {
+            value.each_nominal(&mut |(krate, _)| match krate <= ndeps {
+                true => Ok(()),
+                false => Err(BAD_TYPE),
+            })?;
+            earlier(*ty)
+        }
         &TypeRecord::ArrayN { elem, len } => {
             earlier(elem)?;
             earlier(len)
