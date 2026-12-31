@@ -1767,7 +1767,8 @@ impl Cx<'_> {
             Subject::Type(t) if types.has_projections(t) => Some((t, p.bound)),
             _ => None,
         };
-        let own = self.out.generics_of(def).1.iter().chain(&*out);
+        let declared = self.owner_outlives(def);
+        let own = declared.iter().chain(&*out);
         let own: Vec<_> = own.filter_map(|p| projected(&self.out.types, p)).collect();
         if own.is_empty() {
             return;
