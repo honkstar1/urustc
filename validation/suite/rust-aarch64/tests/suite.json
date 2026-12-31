@@ -15,6 +15,7 @@
       "pa42/assembly-inputs-in-a-cycle",
       "pa42/assembly-jump-lengths",
       "pa42/assembly-labels",
+      "pa42/assembly-lanes-and-tiles",
       "pa42/assembly-later-values",
       "pa42/assembly-operand-forms",
       "pa42/assembly-pointer-constants",

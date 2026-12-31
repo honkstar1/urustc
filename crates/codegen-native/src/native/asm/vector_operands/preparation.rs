@@ -68,8 +68,12 @@ fn width(inst: &Instruction, form: &VexForm<'_>) -> Result<u32, Error> {
     } else {
         &inst.operands[0]
     };
-    // The name `vcvtpd2psx` tells what memory without a size has.
+    // The name `vcvtpd2psx` tells what memory without a size has, and a
+    // broadcast its number of elements.
     let bits = match (form.layout, operand.bits, form.lengths) {
+        (L::Narrow, _, _) if operand.broadcast != 0 => {
+            u32::from(operand.broadcast) * u32::from(form.memory_bits)
+        }
         (L::Narrow, 0, 1) => 128,
         (L::Narrow, 0, 2) => 256,
         (_, bits, _) => u32::from(bits),
@@ -196,7 +200,8 @@ fn prepare_partial_vector(
             other = location(dst, 128, memory_bits, inst, register_count)?;
             control = immediate(&operands[2], inst)?;
         } else {
-            reg = vector(dst, 128, inst, register_count)?;
+            let half = if bits == 512 { 256 } else { 128 };
+            reg = vector(dst, half, inst, register_count)?;
             other = location(src, bits, memory_bits, inst, register_count)?;
         }
     }
@@ -260,7 +265,11 @@ pub fn prepare_vector_encoding(
             vector(dst, bits, inst, register_count)?
         };
         source = vector(src, bits, inst, register_count)?;
-        let other_bits = if form.layout == L::Insert { 128 } else { bits };
+        let other_bits = if form.layout == L::Insert {
+            memory_bits
+        } else {
+            bits
+        };
         other = location(&operands[2], other_bits, memory_bits, inst, register_count)?;
         if scalar_merge && operands[2].kind != OperandKind::Register {
             return fail(inst, b"three-operand scalar move requires registers");

@@ -16,6 +16,7 @@
       "pa27/asm-labels",
       "pa30/assembly-section-names",
       "pa42/assembly-directives",
+      "pa42/assembly-lanes-and-tiles",
       "pa42/assembly-operand-forms",
       "pa42/assembly-pointer-constants",
       "pa42/assembly-section-groups",

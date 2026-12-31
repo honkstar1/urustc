@@ -19,6 +19,7 @@ use super::native_asm_mask_forms_h::encode_mask_form;
 use super::native_asm_operands_h::{
     byte_rex, fail, integer_width, operand_size_prefix, physical, rm,
 };
+use super::native_asm_tile_forms_h::encode_tile_form;
 use super::native_asm_vex_forms_h::{encode_bmi_form, encode_vex_form};
 use crate::compat::vector;
 
@@ -784,7 +785,7 @@ pub fn encode_instruction(out: &mut Assembler, inst: &Instruction) -> Result<(),
     }
     let mut suffix = 0;
     let Some(form) = assembly_form(inst, &mut suffix)? else {
-        if encode_bmi_form(out, inst)? {
+        if encode_bmi_form(out, inst)? || encode_tile_form(out, inst)? {
             return Ok(());
         }
         return fail(inst, b"instruction form is not implemented");

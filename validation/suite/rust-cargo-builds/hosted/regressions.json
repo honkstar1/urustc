@@ -1181,6 +1181,7 @@
     "pa41/tests/hosted-unreachable-tail-bad.json",
     "pa41/tests/hosted-unreachable-tail.json",
     "pa42/tests/hosted-assembly-address-scales.json",
+    "pa42/tests/hosted-assembly-lanes-and-tiles.json",
     "pa42/tests/hosted-assembly-later-values.json",
     "pa42/tests/hosted-assembly-vector-forms.json",
     "pa42/tests/hosted-checksum-state.json",
