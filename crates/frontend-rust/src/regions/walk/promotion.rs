@@ -5,9 +5,10 @@
 //! (`validate_call`).
 
 use super::{Place, Walk};
-use crate::names::DefKind;
+use crate::names::{DefKind, NONE};
 use crate::regions::rty::RTy;
 use crate::syntax::{Kind, NodeId};
+use crate::types::select::{Capture, PatKind};
 use crate::types::ty::TyKind;
 
 impl Walk<'_, '_> {
@@ -105,6 +106,33 @@ impl Walk<'_, '_> {
             true => Place::Local,
             false => place,
         }
+    }
+
+    /// Whether `pat` borrows from the matched value itself with `ref mut`.
+    pub(super) fn borrows_mutably(&self, pat: NodeId) -> bool {
+        let patterns = &self.rx.typed.patterns;
+        let mut stack = Vec::new();
+        stack.extend(patterns.root(self.file, pat.index()));
+        while let Some(pat) = stack.pop() {
+            match patterns.pats[pat as usize].kind {
+                PatKind::Bind { capture, sub, .. } => {
+                    if capture == Capture::RefMut {
+                        return true;
+                    }
+                    if sub != NONE {
+                        stack.push(sub);
+                    }
+                }
+                PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
+                    stack.extend((first..end).map(|at| patterns.fields[at as usize].pat));
+                }
+                PatKind::Or { first, end } => {
+                    stack.extend(&patterns.alts[first as usize..end as usize]);
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Whether a place expression's storage is a local variable (or a

@@ -419,6 +419,7 @@ impl Typer<'_> {
             return n.coerced;
         }
         match value.rvalue {
+            Rvalue::Read(_) if n.kept() => n.value,
             Rvalue::Read(place) => self.place_ty(t, place),
             Rvalue::Borrow(place) => {
                 let seen = borrows_at.entry(source).or_insert(0);

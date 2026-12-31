@@ -24,6 +24,7 @@ pub const FLAG_PROMOTED: u8 = 1 << 2;
 pub const FLAG_EXTENDED: u8 = 1 << 3;
 pub const FLAG_CONST_REF: u8 = 1 << 4;
 pub const FLAG_MOVED: u8 = 1 << 5;
+pub const FLAG_KEPT: u8 = 1 << 6;
 
 /// The node that records the borrow an overloaded comparison makes of its
 /// right operand: the operand's own, unless the operand makes a borrow
@@ -78,7 +79,8 @@ pub struct NodeFacts {
     /// [`NONE`].
     pub reborrow: Rg,
     /// Packed boolean flags (`FLAG_RELATE`, `FLAG_CAST`, `FLAG_PROMOTED`,
-    /// `FLAG_EXTENDED`, `FLAG_CONST_REF`, `FLAG_MOVED`).
+    /// `FLAG_EXTENDED`, `FLAG_CONST_REF`, `FLAG_MOVED`,
+    /// `FLAG_KEPT`).
     pub flags: u8,
 }
 
@@ -138,6 +140,13 @@ impl NodeFacts {
         (self.flags & FLAG_CONST_REF) != 0
     }
 
+    /// Whether a mutably borrowed temporary keeps the node's value, which
+    /// has the temporary's type also where it was read from a place.
+    #[inline]
+    pub fn kept(self) -> bool {
+        (self.flags & FLAG_KEPT) != 0
+    }
+
     #[inline]
     pub fn set_relate(&mut self) {
         self.flags |= FLAG_RELATE;
@@ -146,6 +155,13 @@ impl NodeFacts {
     #[inline]
     pub fn set_moved(&mut self) {
         self.flags |= FLAG_MOVED;
+    }
+
+    /// Records that a temporary of type `ty` keeps the node's value.
+    #[inline]
+    pub fn keep(&mut self, ty: RTy) {
+        self.value = ty;
+        self.flags |= FLAG_KEPT;
     }
 
     #[inline]
