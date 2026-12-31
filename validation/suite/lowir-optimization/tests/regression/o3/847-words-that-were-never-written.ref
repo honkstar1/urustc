@@ -1,0 +1,29 @@
+function @take(%result : ptr [pass=indirect_result, alias=exclusive_result, object_bytes=24], %place : ptr [alias=exclusive, object_bytes=24]) -> void [no_inline=yes] {
+  block ^entry:
+    copyobj 24x8 %place, %result
+    store i64 0, %place
+    return void
+}
+function @twice(%place : ptr [alias=exclusive, object_bytes=24]) -> i64 [no_inline=yes] {
+  block ^entry:
+    %old = load i64 %place
+    store i64 0, %place
+    return i64 %old
+}
+function @one_path(%place : ptr [alias=exclusive, object_bytes=16], %some : i1, %x : i64) -> void [no_inline=yes] {
+  block ^entry:
+    %t1 = select i64 %some, 1, 0
+    store i64 %t1, %place
+    %t2 = index i8 [projection=field] %place, 8
+    store i64 %x, %t2
+    return void
+}
+function @written(%place : ptr [alias=exclusive, object_bytes=24]) -> void [no_inline=yes] {
+  block ^entry:
+    store i64 0, %place
+    %t1 = index i8 [projection=field] %place, 8
+    store i64 0, %t1
+    %t2 = index i8 [projection=field] %place, 16
+    store i64 7, %t2
+    return void
+}

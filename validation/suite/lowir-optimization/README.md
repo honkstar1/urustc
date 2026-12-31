@@ -1259,6 +1259,12 @@ reads the number: no order is 2 (`not_above`). Otherwise keep a number that
 something else reads (`kept`), or of which one input is unknown (`unknown`). A
 test that only a branch reads is better off with jump threading.
 
+A new object that gets only its tag has words that were never written. In
+`847-words-that-were-never-written` (`tests/regression/o3`), `take` leaves such an
+object in place of the old one. Splitting the copy into words makes stores of
+values that nobody has made: leave them out, also behind a second copy (`twice`).
+A word that is written on some path stays (`one_path`).
+
 A mask can make one half of a number that was put together needless. In
 `846-the-sign-under-a-mask` (`tests/regression/o3`) the halves are joined without
 a sign and then read as a signed number. If the mask keeps the top bit, do not

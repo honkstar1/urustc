@@ -1,0 +1,8 @@
+# explicit-outcomes
+
+# Only the tag is stored.
+count(/store/) == 1 in @take
+count(/store/) == 1 in @twice
+# These words have values.
+count(/store/) == 2 in @one_path
+count(/store/) == 3 in @written

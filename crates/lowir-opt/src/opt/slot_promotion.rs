@@ -216,6 +216,8 @@ struct RenameContext<'b, 'e, 's, 'c, 'g, 'm> {
     current: DenseSliceMut<'c, 'm, Value>,
     undo: &'m mut Vec<(u32, Value)>,
     unwritten: &'m mut Vec<TempId>,
+    /// Whether a word that was never written can have any value.
+    any_will_do: bool,
     repl: &'m mut Vec<Value>,
     remove: &'m mut Vec<u8>,
 }
@@ -349,7 +351,15 @@ impl<'b, 'e, 's, 'c, 'g, 'm> RenameContext<'b, 'e, 's, 'c, 'g, 'm> {
                                     self.undo,
                                     (c.raw(), self.current[c]),
                                 ));
-                                self.current[c] = src;
+                                // A copied word that was never written is not
+                                // written in the copy either.
+                                let copied = src.is(ValueKind::Temp)
+                                    && self.unwritten.last() == Some(&src.index);
+                                self.current[c] = if copied && self.any_will_do {
+                                    Value::none()
+                                } else {
+                                    src
+                                };
                                 if self.keep_handler.is_none_or(|(ks, _)| ks[s] == 0) {
                                     remove_d[idx] = 1;
                                 }
@@ -1766,6 +1776,7 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
         let current = &mut self.current;
         let undo = &mut self.undo;
         let unwritten = &mut self.unwritten;
+        let any_will_do = self.c.level >= 2;
         let repl = &mut self.repl;
         let remove = &mut self.remove;
         IndexSpace::with3(
@@ -1811,6 +1822,7 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
                             current: cands.slice_mut(current),
                             undo,
                             unwritten,
+                            any_will_do,
                             repl,
                             remove,
                         };
@@ -1990,10 +2002,33 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
         }
         Ok(())
     }
+    /// Takes out the stores of words that were never written. The place may
+    /// keep what it has: `None` is its tag, and what is behind it means nothing.
+    fn drop_unwritten_stores(&mut self) {
+        if self.unwritten.is_empty() || self.c.level < 2 {
+            return;
+        }
+        let b = &*self.c.body;
+        for &block in &b.layout {
+            let mut i = b.blocks[block as usize].first;
+            while let Some(inst) = b.instructions.get(i as usize) {
+                if inst.op == Opcode::Store
+                    && inst.flags & IF_VOLATILE.0 == 0
+                    && inst.ops[0].is(ValueKind::Temp)
+                    && self.unwritten.binary_search(&inst.ops[0].index).is_ok()
+                    && let Some(removed) = self.remove.get_mut(i as usize)
+                {
+                    *removed = 1;
+                }
+                i = inst.next;
+            }
+        }
+    }
     #[inline(never)]
     fn finish(&mut self) -> Result<(), BadAlloc> {
         self.insert_phis()?;
         self.fill_unwritten()?;
+        self.drop_unwritten_stores();
         let b = &mut *self.c.body;
         let repl: &[Value] = &self.repl;
         let remove: &[u8] = &self.remove;
