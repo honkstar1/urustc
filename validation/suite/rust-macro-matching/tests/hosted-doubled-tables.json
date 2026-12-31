@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-doubled-tables/main.rs",
+  "source_sha256": "7f5e56724dc71bbcfc60d37806440a03f73d396a6c449cf85fb0cdc97c6d4ec3",
+  "stdout": "262144 [70, 20, 30, 50, 70]\ntrue\n"
+}
