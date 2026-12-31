@@ -807,25 +807,7 @@ impl Rx<'_> {
         if regions.is_empty() {
             return self.rt.import_same(types, captured);
         }
-        // (A closure's type names those of its environment first.)
-        let environment = match types.kind(captured) {
-            TyKind::Closure { id, args, .. } if args == List::EMPTY => rty::env_regions(types, id),
-            _ => 0,
-        };
-        let (environment, named) = regions.split_at(environment);
-        let mut named = named.iter();
-        let own = (self.rt).import(types, captured, &mut |r, depth| match r.as_bound() {
-            Some((d, _)) if d < depth => r,
-            _ => named.next().copied().unwrap_or(r),
-        });
-        match self.rt.kind(own) {
-            TyKind::Closure { id, targs, .. } if !environment.is_empty() => {
-                let args: Vec<u32> = environment.iter().map(|r| r.raw()).collect();
-                let args = self.rt.t.intern_list(&args);
-                self.rt.t.intern(TyKind::Closure { id, args, targs })
-            }
-            _ => own,
-        }
+        self.rt.import_placed(types, captured, regions)
     }
 
     /// Per enclosing type argument of closure `id`, whether its
@@ -889,9 +871,9 @@ impl Rx<'_> {
             }
             let apart = match types.kind(t) {
                 TyKind::Projection { .. } => true,
-                TyKind::Closure { targs, .. } => {
+                TyKind::Closure { .. } => {
                     // (It holds what its own fields name.)
-                    if placed && depth == 0 && rty::all_in_order(types, targs) {
+                    if placed && depth == 0 {
                         let from = at;
                         rty::visit_free(types, t, 0, &mut budget, &mut |_| at += 1);
                         captured(Some(t), from..at);
@@ -906,14 +888,14 @@ impl Rx<'_> {
                 _ => false,
             };
             if apart {
-                if !types.has_regions(t) {
-                    captured(Some(t), 0..0);
-                    continue;
-                }
-                if placed && depth == 0 && rty::in_order(types, t) {
+                if placed && depth == 0 {
                     let from = at;
                     rty::visit_free(types, t, 0, &mut budget, &mut |_| at += 1);
                     captured(Some(t), from..at);
+                    continue;
+                }
+                if !types.has_regions(t) && rty::in_order(types, t) {
+                    captured(Some(t), 0..0);
                     continue;
                 }
             }

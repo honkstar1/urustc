@@ -951,7 +951,8 @@ LowIR instances.
   each of them [with bounds of its own](../../validation/suite/rust-closures/tests/spec/hosted-captured-projections-outlive/main.rs):
   for a captured `<K as Kind<'k>>::Value`, the clause `K::Value: 'b` is
   enough, although it says nothing of `K` or `'k`. The same goes for an
-  `impl Trait + 'b` and for a closure that another one captures.
+  [`impl Trait + 'b`](../../validation/suite/rust-closures/tests/spec/hosted-captured-opaque-values/main.rs),
+  whatever its arguments borrow, and for a closure that another one captures.
   A [scoped callback](../../validation/suite/rust-closures/tests/spec/scoped-callables/) can receive
   `&'scope Scope<'scope, 'env>` for any `'scope` that `'env` outlives.
   If the callback uses a generic value or produces a generic result
