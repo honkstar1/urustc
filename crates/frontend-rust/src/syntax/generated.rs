@@ -94,6 +94,19 @@ pub struct OpaqueRef {
     pub capture: u32,
 }
 
+impl OpaqueRef {
+    /// Where `span` of the fragment's syntax is spelled at this token. The
+    /// syntax keeps the coordinates of the text it was captured in, which
+    /// is another file's when a macro written there passes it on.
+    pub fn spelled(&self, span: Span) -> Span {
+        let at = |offset: u32| offset.wrapping_sub(self.spelling_lo).wrapping_add(self.lo);
+        Span {
+            lo: at(span.lo),
+            hi: at(span.hi),
+        }
+    }
+}
+
 /// Whether node `index` of `ast` is a literal, or with `negated` also a
 /// negated literal: the expressions rustc's literal grammar takes from an
 /// `expr` fragment.

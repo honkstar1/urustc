@@ -1330,7 +1330,7 @@ impl State {
             return None;
         };
         let fragments = self.engine.macros.fragments.source().ast;
-        let span = fragments.node(NodeId::from_index(last)).span;
+        let span = opaques[at].spelled(fragments.node(NodeId::from_index(last)).span);
         let token = crate::lexer::Lexer::new(&src[span.range()]).next_token()?;
         let token = token
             .ok()

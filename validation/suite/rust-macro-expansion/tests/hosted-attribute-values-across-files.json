@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-attribute-values-across-files/main.rs": "e9eaa9f5ce80f43e8fae22adab2b8264c05594595d3bc9b66907beca653d2455",
+    "spec/hosted-attribute-values-across-files/settings.rs": "167d284f8b91dd4b12fe03247bbc9448263f4959fb787bff12d92e4430f9cd7d",
+    "spec/hosted-attribute-values-across-files/shapes.rs": "2e83a69144bfd8a48d712368250edca63634c02028d5c16538ff9e33e6920615"
+  },
+  "guests": [
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-attribute-values-across-files/main.rs"
+    }
+  ],
+  "stdout": "little 4\n6 16\n"
+}

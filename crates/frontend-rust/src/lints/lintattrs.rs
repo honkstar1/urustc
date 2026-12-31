@@ -32,7 +32,7 @@ use crate::expand::attrs::peek_path;
 use crate::lexer::{Punct, Token, TokenKind};
 use crate::names::{Crate, NONE};
 use crate::syntax::generated::OpaqueRoot;
-use crate::syntax::{Ast, Fragment, Kind, NodeId};
+use crate::syntax::{Ast, Fragment, Kind, LitValue, Node, NodeId};
 use crate::tree::{Forest, NodeKind};
 
 pub(super) const LIST_REQUIRED: &str = "lint attribute requires a parenthesized lint list";
@@ -406,12 +406,19 @@ fn capped_path_error(
 }
 
 /// The substituted fragment whose opaque token starts at `lo`: its kind
-/// and the root node of its syntax in `captured.fragments`, if any.
-fn opaque(captured: &Captured<'_>, lo: u32) -> Option<(Fragment, Option<NodeId>)> {
+/// and the root node of its syntax in `captured.fragments`, if any,
+/// spelled in the unit.
+fn opaque(captured: &Captured<'_>, lo: u32) -> Option<(Fragment, Option<Node>)> {
     let at = captured.refs.partition_point(|r| r.lo < lo);
     let found = captured.refs.get(at).filter(|r| r.lo == lo)?;
     let root = match found.root {
-        OpaqueRoot::Nodes { last, .. } => Some(NodeId::from_index(last)),
+        OpaqueRoot::Nodes { last, .. } => {
+            let root = *captured.fragments.node(NodeId::from_index(last));
+            Some(Node {
+                span: found.spelled(root.span),
+                ..root
+            })
+        }
         _ => None,
     };
     Some((found.fragment, root))
@@ -460,7 +467,6 @@ fn captured_reason(captured: &Captured<'_>, src: &str, lo: u32) -> Option<&'stat
     let Some((Fragment::Literal | Fragment::Expr, Some(root))) = opaque(captured, lo) else {
         return Some(REQUIRES_STRING);
     };
-    let root = captured.fragments.node(root);
     match root.kind {
         Kind::DeferredLiteral(kind @ (TokenKind::Str | TokenKind::RawStr)) => {
             let token = Token {
@@ -472,8 +478,8 @@ fn captured_reason(captured: &Captured<'_>, src: &str, lo: u32) -> Option<&'stat
                 && crate::literal::decode(src, token, &mut Vec::new()).is_ok();
             (!valid).then_some(INVALID_STRING)
         }
-        Kind::Literal(lit) => match captured.fragments.literal_value(src, lit) {
-            crate::literal::Literal::Str(_) => None,
+        Kind::Literal(lit) => match captured.fragments.literal(lit) {
+            LitValue::Str(_) => None,
             _ => Some(REQUIRES_STRING),
         },
         _ => Some(REQUIRES_STRING),
