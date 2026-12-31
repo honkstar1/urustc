@@ -166,6 +166,7 @@ struct LoopVectorizer<'a, 'ctx> {
     unsigned_counter: bool,
     lane_bytes: u32,
     lanes: u32,
+    paired_product: bool,
     block: BlockId,
     vector_pre: BlockId,
     tail: InstId,
@@ -216,6 +217,7 @@ impl<'a, 'ctx> LoopVectorizer<'a, 'ctx> {
             unsigned_counter: false,
             lane_bytes: 0,
             lanes: 0,
+            paired_product: false,
             block: kNoId,
             vector_pre: kNoId,
             tail: kNoId,
@@ -371,7 +373,12 @@ impl LoopVectorizer<'_, '_> {
             if !self.counts.is_empty() && self.lane_bytes != 1 {
                 return false;
             }
-            self.lanes = 16 / self.lane_bytes;
+            self.paired_product = self.can_pair_products();
+            self.lanes = if self.paired_product {
+                8
+            } else {
+                16 / self.lane_bytes
+            };
             (self.code.len() <= kBodyInstructions || self.lanes == 4) && self.lanes_pay_for_shifts()
         }
     }

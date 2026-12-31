@@ -1,0 +1,3 @@
+# explicit-outcomes
+count(vector) >= 1 in @dot
+count(vector) <= 24 in @dot

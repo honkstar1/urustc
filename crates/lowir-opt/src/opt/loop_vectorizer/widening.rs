@@ -337,7 +337,12 @@ impl LoopVectorizer<'_, '_> {
     pub(super) fn widen_convert(&mut self, inst: &Instruction) -> Result<(), BadAlloc> {
         let source = convert_source_type(inst);
         let from = lane_bytes(source);
-        let to = lane_bytes(inst.r#type);
+        // PMADDWD consumes eight signed words and produces four i32 sums.
+        let to = if self.paired_product {
+            2
+        } else {
+            lane_bytes(inst.r#type)
+        };
         let (mut to_unsigned, mut packed_from) = (false, 0);
         let packed = self.packed_source(inst, &mut packed_from, &mut to_unsigned);
         if !packed.is(ValueKind::None) {
@@ -428,6 +433,9 @@ impl LoopVectorizer<'_, '_> {
         self.vector(VectorOp::Addpd, above, low, -1)
     }
     pub(super) fn widen_multiply(&mut self, a: Value, b: Value) -> Result<Value, BadAlloc> {
+        if self.paired_product {
+            return self.vector(VectorOp::Pmaddwd, a, b, -1);
+        }
         if self.c.costs.packed_i32_multiply {
             return self.vector(VectorOp::Pmulld, a, b, -1);
         }
@@ -1152,7 +1160,11 @@ impl LoopVectorizer<'_, '_> {
             Some(other) => self.vector(op, v, other, -1)?,
             None => v,
         };
-        let mut width = self.lanes * bytes;
+        let mut width = if self.paired_product {
+            16
+        } else {
+            self.lanes * bytes
+        };
         if width == 16 {
             let upper =
                 crate::compat::cpp_try!(self.vector(VectorOp::Pshufd, sum, Value::none(), 0x4e,));

@@ -624,11 +624,12 @@ impl LoopVectorizer<'_, '_> {
                 && field.ops[1].is(ValueKind::Integer)
         }
     }
-    pub(super) fn word_product(
+    fn signed_product(
         &self,
         v: Value,
         loads: &mut [InstId; 2],
         inner: &mut [InstId; 3],
+        allow_bytes: bool,
     ) -> bool {
         if !self.in_body(v) {
             return false;
@@ -652,20 +653,46 @@ impl LoopVectorizer<'_, '_> {
                 let extension = r!(p, instructions, inner[1 + k]);
                 if extension.op != Opcode::Convert
                     || ConvertOp(extension.sub) != ConvertOp::SExt
-                    || convert_source_type(&extension).kind() != TypeKind::I16
                     || lane_bytes(extension.r#type) != 4
                     || !self.in_body(extension.ops[0])
                 {
                     return false;
                 }
+                let from = convert_source_type(&extension).kind();
+                if from != TypeKind::I16 && !(allow_bytes && from == TypeKind::I8) {
+                    return false;
+                }
                 loads[k] = r!(p, temps, extension.ops[0].index).def;
                 let load = r!(p, instructions, loads[k]);
-                if load.op != Opcode::Load || load.r#type.kind() != TypeKind::I16 {
+                if load.op != Opcode::Load || load.r#type.kind() != from {
                     return false;
                 }
             }
             true
         }
+    }
+    // With a single sum as the only wide consumer, adjacent products can
+    // share an accumulator lane. Keep ordinary lanes for any other output.
+    pub(super) fn can_pair_products(&self) -> bool {
+        let [sum] = self.reductions.as_slice() else {
+            return false;
+        };
+        if sum.op != BinaryOp::Add
+            || sum.conditional
+            || sum.r#type.kind() != TypeKind::I32
+            || !self.lane_cells.is_empty()
+            || !self.fixed_reads.is_empty()
+            || self.accesses.len() > 2
+            || is_wasm(self.c.program().target)
+        {
+            return false;
+        }
+        let mut loads = [kNoId; 2];
+        self.signed_product(sum.operand, &mut loads, &mut [kNoId; 3], true)
+            && self
+                .accesses
+                .iter()
+                .all(|a| !a.store && loads.contains(&a.inst))
     }
     pub(super) fn next_word(&self, low: InstId, high: InstId) -> bool {
         let (mut a, mut b) = (Linear::default(), Linear::default());
@@ -704,8 +731,8 @@ impl LoopVectorizer<'_, '_> {
                     || BinaryOp(add.sub) != BinaryOp::Add
                     || !add.r#type.is_integer()
                     || lane_bytes(add.r#type) != 4
-                    || !self.word_product(add.ops[0], &mut loads[0], &mut inner[0])
-                    || !self.word_product(add.ops[1], &mut loads[1], &mut inner[1])
+                    || !self.signed_product(add.ops[0], &mut loads[0], &mut inner[0], false)
+                    || !self.signed_product(add.ops[1], &mut loads[1], &mut inner[1], false)
                 {
                     continue;
                 }

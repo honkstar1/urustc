@@ -316,6 +316,12 @@ In `600-signed-divisibility`, test whether a signed value is divisible by
 a power of two using its low bits. This works even for negative values.
 Keep the signed remainder when another use needs its value, as in `shared`.
 
+In `600-signed-dot-product`, keep the vector loop short. One approach uses
+`pmaddwd` to multiply pairs of sign-extended bytes and add the products
+into 32-bit lanes. Count the initial sum once.
+Check lengths just below and above eight elements and leave both pointers
+untouched when the length is zero.
+
 An object of at most 16 bytes whose eightbytes are all INTEGER may cross a
 function boundary as one integer value: `i64` up to 8 bytes, `i128` from 9
 to 16 bytes (`../pa8/lowir.md`, "Object ABI Conventions").

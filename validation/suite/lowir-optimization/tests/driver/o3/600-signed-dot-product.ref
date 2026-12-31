@@ -1,0 +1,121 @@
+global @__constexpr_template__1 [storage=readonly, binding=internal] = {
+  i8 -128
+  i8 2
+  i8 3
+  i8 4
+  i8 5
+  i8 6
+  i8 7
+  i8 8
+  i8 -9
+}
+global @__constexpr_template__2 [storage=readonly, binding=internal] = {
+  i8 -1
+  i8 2
+  i8 1
+  i8 0
+  i8 1
+  i8 0
+  i8 1
+  i8 2
+  i8 1
+}
+
+function @dot(%a : ptr, %b : ptr, %n : i64, %sum : i32) -> i32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^for_end_7
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi32 %sum
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t17]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t18]
+    %t6 = index inbounds i8 [projection=array_element] %a, %t5
+    %t7 = load i64 %t6
+    %t8 = vector fromi64 %t7
+    %t9 = index inbounds i8 [projection=array_element] %b, %t5
+    %t10 = load i64 %t9
+    %t11 = vector fromi64 %t10
+    %t12 = vector punpcklbw %t8, %t8
+    %t13 = vector psrawi %t12, 8
+    %t14 = vector punpcklbw %t11, %t11
+    %t15 = vector psrawi %t14, 8
+    %t16 = vector pmaddwd %t13, %t15
+    %t17 = vector paddd %t4, %t16
+    %t18 = binary add nowrap i64 %t5, 8
+    %t19 = cmp ule i64 %t18, %t2
+    branch %t19, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t20 = vector pshufd %t17, 78
+    %t21 = vector paddd %t17, %t20
+    %t22 = vector pshufd %t21, 177
+    %t23 = vector paddd %t21, %t22
+    %t24 = vector toi32 %t23
+    %t25 = cmp ult i64 %t18, %n
+    branch %t25, ^loop_preheader_5, ^for_end_7
+
+  block ^loop_preheader_5:
+    %t26 = phi i32 [^loop_preheader_1: %sum, ^loop_exit_4: %t24]
+    %t27 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t18]
+    jump ^for_body_6
+
+  block ^for_body_6:
+    %t28 = phi i32 [^for_body_6: %t37, ^loop_preheader_5: %t26]
+    %t29 = phi i64 [^for_body_6: %t38, ^loop_preheader_5: %t27]
+    %t30 = index inbounds i8 [projection=array_element] %a, %t29
+    %t31 = load i8 %t30
+    %t32 = convert sext i32 i8 %t31
+    %t33 = index inbounds i8 [projection=array_element] %b, %t29
+    %t34 = load i8 %t33
+    %t35 = convert sext i32 i8 %t34
+    %t36 = binary mul nowrap i32 %t32, %t35
+    %t37 = binary add nowrap i32 %t36, %t28
+    %t38 = binary add i64 %t29, 1
+    %t39 = cmp ult i64 %t38, %n
+    branch %t39, ^for_body_6, ^for_end_7
+
+  block ^for_end_7:
+    %t40 = phi i32 [^entry: %sum, ^for_body_6: %t37, ^loop_exit_4: %t24]
+    return i32 %t40
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  slot $a : obj<9x1>
+  slot $b : obj<9x1>
+
+  block ^entry:
+    %t1 = addr $a
+    copyobj 9x1 @__constexpr_template__1, %t1
+    %t2 = addr $b
+    copyobj 9x1 @__constexpr_template__2, %t2
+    %t3 = call i32 @dot(%t1, %t2, 7, 5)
+    %t4 = cmp ne i32 %t3, 152
+    branch %t4, ^lor_end_4, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t5 = call i32 @dot(%t1, %t2, 8, 5)
+    %t6 = cmp ne i32 %t5, 168
+    branch %t6, ^lor_end_4, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t7 = call i32 @dot(%t1, %t2, 9, 5)
+    %t8 = cmp ne i32 %t7, 159
+    branch %t8, ^lor_end_4, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t9 = call i32 @dot(0, 0, 0, 5)
+    %t10 = cmp ne i32 %t9, 5
+    jump ^lor_end_4
+
+  block ^lor_end_4:
+    %t11 = phi i64 [^lor_rhs_3: %t10, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1]
+    %t12 = convert trunc i32 i64 %t11
+    return i32 %t12
+}
