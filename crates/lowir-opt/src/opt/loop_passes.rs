@@ -1371,11 +1371,13 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
                 traps[p] = traps[p].wrapping_add(traps[k]);
             }
             for k in (0..n as usize).rev() {
-                if crate::compat::cpp_try!(straighten_single_pass_loop(
-                    self.c,
-                    &self.forest,
-                    k as u32
-                )) {
+                if self.skip_to_multiple(k)?
+                    || crate::compat::cpp_try!(straighten_single_pass_loop(
+                        self.c,
+                        &self.forest,
+                        k as u32
+                    ))
+                {
                     #[cfg(not(feature = "telemetry-off"))]
                     {
                         self.c.stats.loops_removed = self.c.stats.loops_removed.wrapping_add(1);

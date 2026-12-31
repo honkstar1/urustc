@@ -2014,3 +2014,147 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
         }
     }
 }
+
+// A loop may skip ahead to the next multiple of a power of two, either
+// through a direct back edge or through a latch shared with useful work.
+impl LoopPass<'_, '_> {
+    pub(super) fn skip_to_multiple(&mut self, lp: usize) -> Result<bool, BadAlloc> {
+        let body = self.body();
+        let l = &self.forest.loops[lp];
+        let header = l.header;
+        let block = &body.blocks[header as usize];
+        let branch = &body.instructions[block.last as usize];
+        if branch.op != Opcode::Branch || branch.ops[1] == branch.ops[2] {
+            return Ok(false);
+        }
+
+        // Require exactly the increment and the low-bit test after the phis.
+        // In particular, do not skip memory accesses or other observable work.
+        let mut id = block.first;
+        let mut last_phi = kNoId;
+        while body.instructions[id as usize].op == Opcode::Phi {
+            last_phi = id;
+            id = body.instructions[id as usize].next;
+        }
+        let step = &body.instructions[id as usize];
+        let ty = step.r#type;
+        if last_phi == kNoId
+            || step.op != Opcode::Binary
+            || BinaryOp(step.sub) != BinaryOp::Add
+            || !ty.is_integer()
+            || storage_bytes(ty) > 8
+            || !step.ops[0].is(ValueKind::Temp)
+            || !step.ops[1].is(ValueKind::Integer)
+            || body.literals[step.ops[1].index as usize].low != 1
+        {
+            return Ok(false);
+        }
+        let mask = &body.instructions[step.next as usize];
+        if mask.op != Opcode::Binary
+            || BinaryOp(mask.sub) != BinaryOp::And
+            || mask.r#type != ty
+            || mask.ops[0] != Value::temp(step.result)
+            || !mask.ops[1].is(ValueKind::Integer)
+        {
+            return Ok(false);
+        }
+        let bits = body.literals[mask.ops[1].index as usize].low;
+        if bits == 0
+            || bits >= (1u64 << (storage_bytes(ty) * 8 - 1))
+            || !(bits + 1).is_power_of_two()
+        {
+            return Ok(false);
+        }
+        let retry_on_true = if mask.next == block.last && branch.ops[0] == Value::temp(mask.result)
+        {
+            true
+        } else {
+            let test = &body.instructions[mask.next as usize];
+            if test.op != Opcode::Compare
+                || test.next != block.last
+                || test.r#type != ty
+                || test.ops[0] != Value::temp(mask.result)
+                || !test.ops[1].is(ValueKind::Integer)
+                || body.literals[test.ops[1].index as usize].low != 0
+                || branch.ops[0] != Value::temp(test.result)
+            {
+                return Ok(false);
+            }
+            match ComparePredicate(test.sub) {
+                ComparePredicate::Eq => false,
+                ComparePredicate::Ne => true,
+                _ => return Ok(false),
+            }
+        };
+        let retry = branch.ops[if retry_on_true { 1 } else { 2 }].index;
+        let exit = branch.ops[if retry_on_true { 2 } else { 1 }];
+        if !l.latches.contains(&retry) {
+            return Ok(false);
+        }
+        if retry != header {
+            let latch = &body.blocks[retry as usize];
+            let mut i = latch.first;
+            while body.instructions[i as usize].op == Opcode::Phi {
+                let phi = &body.instructions[i as usize];
+                if phi.extra_count < 4 || phi.extra_count > 64 {
+                    return Ok(false);
+                }
+                i = phi.next;
+            }
+            if body.instructions[i as usize].op != Opcode::Jump
+                || r!(self.c.cfg, pred_first, retry + 1) - r!(self.c.cfg, pred_first, retry) < 2
+            {
+                return Ok(false);
+            }
+        }
+
+        // Along the skipped path the counter advances by one and every
+        // other loop-carried value must return unchanged.
+        let mut counter = kNoId;
+        let mut i = block.first;
+        while i != id {
+            let phi = &body.instructions[i as usize];
+            let mut back = phi_incoming(body, phi, retry);
+            if retry != header && back.is(ValueKind::Temp) {
+                let def = body.temps[back.index as usize].def;
+                if def != kNoId && self.c.block_of[def as usize] == retry {
+                    back = phi_incoming(body, &body.instructions[def as usize], header);
+                }
+            }
+            if Value::temp(phi.result) == step.ops[0] {
+                if phi.r#type != ty || back != Value::temp(step.result) {
+                    return Ok(false);
+                }
+                counter = i;
+            } else if back != Value::temp(phi.result) {
+                return Ok(false);
+            }
+            i = phi.next;
+        }
+        if counter == kNoId {
+            return Ok(false);
+        }
+
+        // The last iteration starts at (i | mask). Keep the original add,
+        // including its overflow semantics, and preserve uses of the old i.
+        let mut align = make_instruction(Opcode::Binary, ty);
+        align.sub = BinaryOp::Or.0;
+        align.ops[1] = mask.ops[1];
+        let value = step.ops[0].index;
+        let term = block.last;
+        let body = self.body_mut();
+        let incoming = append_temp(body, ty, counter)?;
+        body.instructions[counter as usize].result = incoming;
+        align.ops[0] = Value::temp(incoming);
+        align.result = value;
+        let aligned = append_instruction(body, align)?;
+        body.temps[value as usize].def = aligned;
+        insert_after(body, header, last_phi, aligned);
+        remove_phi_incoming(body, retry, header);
+        let jump = &mut body.instructions[term as usize];
+        jump.op = Opcode::Jump;
+        jump.flags = 0;
+        jump.ops = [exit, Value::none(), Value::none()];
+        Ok(true)
+    }
+}

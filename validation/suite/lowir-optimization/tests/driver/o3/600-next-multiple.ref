@@ -1,0 +1,71 @@
+function @next(%i : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary or u32 %i, 7
+    %t2 = binary add u32 %t1, 1
+    return u32 %t2
+}
+function @previous(%i : i32) -> i32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary or i32 %i, 1
+    return i32 %t1
+}
+function @observed(%i : u32, %p : ptr) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    jump ^do_body_1
+
+  block ^do_body_1:
+    %t1 = phi u32 [^entry: %i, ^do_body_1: %t4]
+    %t2 = load volatile u32 %p
+    %t3 = binary add u32 %t2, 1
+    store volatile u32 %t3, %p
+    %t4 = binary add u32 %t1, 1
+    %t5 = binary and u32 %t4, 7
+    branch %t5, ^do_body_1, ^do_end_2
+
+  block ^do_end_2:
+    return u32 %t4
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  slot $hits : u32
+
+  block ^entry:
+    store typed u32 0, $hits
+    %t1 = call u32 @next(8)
+    %t2 = cmp ne u32 %t1, 16
+    branch %t2, ^lor_end_7, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t3 = call u32 @next(11)
+    %t4 = cmp ne u32 %t3, 16
+    branch %t4, ^lor_end_7, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t5 = call u32 @next(4294967293)
+    branch %t5, ^lor_end_7, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t6 = call i32 @previous(-4)
+    %t7 = cmp ne i32 %t6, -3
+    branch %t7, ^lor_end_7, ^lor_rhs_4
+
+  block ^lor_rhs_4:
+    %t8 = call i32 @previous(5)
+    %t9 = cmp ne i32 %t8, 5
+    branch %t9, ^lor_end_7, ^lor_rhs_5
+
+  block ^lor_rhs_5:
+    %t10 = addr $hits
+    %t11 = call u32 @observed(3, %t10)
+    %t12 = cmp ne u32 %t11, 8
+    branch %t12, ^lor_end_7, ^lor_rhs_6
+
+  block ^lor_rhs_6:
+    %t13 = load typed u32 $hits
+    %t14 = cmp ne u32 %t13, 5
+    jump ^lor_end_7
+
+  block ^lor_end_7:
+    %t15 = phi i64 [^lor_rhs_6: %t14, ^lor_rhs_5: 1, ^lor_rhs_4: 1, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1, ^lor_rhs_3: 1]
+    %t16 = convert trunc i32 i64 %t15
+    return i32 %t16
+}

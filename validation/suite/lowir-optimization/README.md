@@ -320,6 +320,12 @@ In `600-bitwise-complements`, each bit is set in exactly one of `x` and
 `~x`. Use that fact for AND, OR and XOR. In `keep` the two operands
 come from different inputs.
 
+In `600-next-multiple`, replace the search for the next multiple of a
+power of two with arithmetic. The loop increments at least once, even
+when its input is already aligned. Preserve unsigned wraparound, the
+value just before the last increment and every volatile access in
+`observed`.
+
 In `600-signed-dot-product`, keep the vector loop short. One approach uses
 `pmaddwd` to multiply pairs of sign-extended bytes and add the products
 into 32-bit lanes. Count the initial sum once.
