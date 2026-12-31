@@ -86,8 +86,12 @@ impl Body<'_, '_> {
     ) -> Option<Outcome> {
         let kind = self.cx.out.traits.lang_of(trait_def)?.callable_kind()?;
         let (&subject, &args) = (targs.first()?, targs.get(1)?);
-        if matches!(self.view(subject), View::Var(_)) {
-            return Some(Outcome::Ambiguous);
+        if let View::Var(var) = self.view(subject) {
+            // No number is callable, whatever type a literal takes:
+            // `0.parse_next(input)` is `u8`'s implementation where another
+            // is for each `F: FnMut(&mut I) -> O`.
+            let general = self.inf.var_kind(var) == super::infer::VarKind::General;
+            return general.then_some(Outcome::Ambiguous);
         }
         if let Some(outcome) = self.local_opaque_callable(kind, subject, args) {
             return Some(outcome);
