@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-conditions-on-a-body-parameter/main.rs",
+  "source_sha256": "068fa9775c392da1e7a4b0653508ecea705f6623b0cb03ad50561419a5192b83",
+  "opponents": [
+    {
+      "cfg": "any_type",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "by handle\n[\"one handle\", \"all items\"]\n2\n"
+}

@@ -2191,6 +2191,22 @@ impl super::Typed {
         self.normalize_with(ty, None)
     }
 
+    /// [`Self::normalize`] under a body's assumptions `env`, if any
+    /// ([`Cx::normalize_assuming`]).
+    pub(super) fn normalize_given(&mut self, ty: TyId, env: Option<&[TraitRef]>) -> TyId {
+        if env.is_none() || !self.types.has_projections(ty) {
+            return self.normalize(ty);
+        }
+        let nx = Norm {
+            imp: None,
+            env,
+            regions: false,
+            bound: false,
+            binders: 0,
+        };
+        self.normalize_at(ty, nx, &mut Work::new(), 0)
+    }
+
     /// [`Self::normalize`], where impl `imp`'s own application (by
     /// identity) selects `imp` (its header is not yet indexed).
     pub fn normalize_with(&mut self, ty: TyId, imp: Option<u32>) -> TyId {
