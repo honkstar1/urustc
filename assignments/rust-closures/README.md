@@ -185,6 +185,12 @@ LowIR instances.
   types before their lifetimes are related,
   [leave them out at every depth](../../validation/suite/rust-closures/tests/spec/hosted-hidden-types-at-two-lifetimes/main.rs):
   two uses of `run(text)` then give one type, also inside of another hidden one.
+  A goal that waits for hidden types is proved after the bodies. By then a
+  closure's signature can name what `impl Word` hides while the goal still says
+  `impl Word`. [Compare them](../../validation/suite/rust-closures/tests/spec/hosted-closures-over-hidden-types/main.rs)
+  with the hidden types shown on both sides. If the goal also asks for the
+  closure's `Clone`, its captures decide. Ask again when they are known, in this
+  second proof as in the first.
 - Collect typed capture paths and the required shared, unique immutable,
   mutable or by-value permission. Merge overlapping prefixes using the
   strongest required permission. Respect explicit `move` and the difference

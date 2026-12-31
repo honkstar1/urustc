@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closures-over-hidden-types/main.rs",
+  "source_sha256": "d95512f98f75676eff1418a33f79a0cf6c6fe6ccfb9e43bacf193c51417ee862",
+  "opponents": [
+    {
+      "cfg": "no_clone",
+      "oracle": "user trait obligation requires a matching assumption or implementation"
+    },
+    {
+      "cfg": "no_send",
+      "oracle": "user trait obligation requires a matching assumption or implementation"
+    }
+  ],
+  "stdout": "4\n6\n5\n"
+}
