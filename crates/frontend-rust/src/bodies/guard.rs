@@ -171,7 +171,9 @@ impl Builder<'_> {
         let deep = self.out.protects.len() as u32;
         let first_view = self.out.view_binds.len() as u32;
         let bound = self.out.values.len() as u32;
+        self.rebound = self.bound_anew(arm.pat);
         self.views(arm.pat, place);
+        self.rebound.clear();
         let bound = (bound, self.out.values.len() as u32);
         if self.loans_view() {
             self.emit(StmtKind::GuardStart, guard);
@@ -268,7 +270,9 @@ impl Builder<'_> {
         let first = self.out.stmts.len() as u32;
         let chain = (g.chain, self.depth());
         self.ref_arms = self.match_binds_by_reference();
+        self.rebound = self.bound_anew(g.arm.pat);
         self.capture_root(g.arm.pat, g.place, true, true);
+        self.rebound.clear();
         self.ref_arms = false;
         if g.chain != NONE {
             self.sink_storage(chain);
@@ -296,6 +300,45 @@ impl Builder<'_> {
         self.view_mode = false;
     }
 
+    /// The bindings of guarded arm pattern `pat` that one alternative makes
+    /// before the guard and another once it succeeds: `x` of `[1, x @ ..] |
+    /// x` borrows a part of a slice or takes the slice's reference. The guard
+    /// sees a reference that each alternative makes before it, and each one
+    /// binds anew once the guard has succeeded: what is bound where does not
+    /// depend on the alternative that matched.
+    fn bound_anew(&self, pat: u32) -> Vec<u32> {
+        let p = &self.typed.patterns;
+        let (mut early, mut late) = (Vec::new(), Vec::new());
+        let mut stack = vec![pat];
+        let mut chooses = false;
+        while let Some(at) = stack.pop() {
+            match p.pats[at as usize].kind {
+                PatKind::Bind {
+                    def, capture, sub, ..
+                } => {
+                    match self.binds_early(capture) {
+                        true => early.push(def),
+                        false => late.push(def),
+                    }
+                    if sub != NONE {
+                        stack.push(sub);
+                    }
+                }
+                PatKind::Wildcard | PatKind::Range(_) | PatKind::Text(_) => {}
+                PatKind::Deref { pat, .. } => stack.push(pat),
+                PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
+                    stack.extend(p.fields_of(first, end).iter().map(|f| f.pat));
+                }
+                PatKind::Or { first, end } => {
+                    chooses = true;
+                    stack.extend_from_slice(p.alts_of(first, end));
+                }
+            }
+        }
+        early.retain(|def| chooses && late.contains(def));
+        early
+    }
+
     /// Whether `pat` has a binding that a guarded arm makes once its guard
     /// succeeds.
     pub(super) fn binds_late(&self, pat: u32) -> bool {
@@ -303,8 +346,10 @@ impl Builder<'_> {
         let mut stack = vec![pat];
         while let Some(at) = stack.pop() {
             match p.pats[at as usize].kind {
-                PatKind::Bind { capture, sub, .. } => {
-                    if !self.binds_early(capture) {
+                PatKind::Bind {
+                    def, capture, sub, ..
+                } => {
+                    if !self.binds_early(capture) || self.rebound.contains(&def) {
                         return true;
                     }
                     if sub != NONE {

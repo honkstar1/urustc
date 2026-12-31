@@ -89,6 +89,22 @@ impl Walk<'_, '_> {
         self.shared_local_kind(def, own, node, is_mut)
     }
 
+    /// Records the region that a guard's reborrow through the mutable
+    /// reference bound by value at `node` has (`x` of `[1, x @ ..] | x if
+    /// ..`): that of the binding's local, of type `local`.
+    pub(super) fn note_lent(&mut self, node: u32, local: RTy) {
+        if let TyKind::Reference {
+            mutable: true,
+            region,
+            ..
+        } = self.rx.rt.kind(local)
+            && let Some(r) = rty::rg(region)
+            && let Some(n) = self.note(NodeId::from_index(node))
+        {
+            n.borrow = r;
+        }
+    }
+
     /// The local of binding `def`, given a value of type `ty`: the first
     /// alternative's type, equal to `ty` where a copied reference's own
     /// region may differ from its, or the copy of it both outlive.

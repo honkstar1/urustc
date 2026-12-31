@@ -1404,7 +1404,7 @@ impl Builder<'_> {
                         unreachable!("a binding");
                     };
                     let node = NodeId::from_index(b.node);
-                    let early = self.binds_early(capture);
+                    let early = self.binds_early(capture) || self.rebound.contains(&def);
                     if self.view_mode {
                         if early {
                             self.new_local(local, Role::Binding, def, false, node);
@@ -1503,14 +1503,22 @@ impl Builder<'_> {
                         if view == NONE {
                             continue;
                         }
-                        if !self.binds_early(capture) {
-                            self.bind_view(view, place, NONE, node);
+                        let early = self.binds_early(capture);
+                        if !early {
+                            if !self.rebound.contains(&def) {
+                                self.bind_view(view, place, NONE, node);
+                            }
                             self.protect(place, &[], b.node);
-                            continue;
+                            if !self.rebound.contains(&def) {
+                                continue;
+                            }
                         }
                         // A by-reference binding's loan protects the place.
                         let binding = view - 1;
-                        let value = self.capture_borrow(bind, local, place);
+                        let value = match early {
+                            true => self.capture_borrow(bind, local, place),
+                            false => self.lent(local, place, node),
+                        };
                         self.store(Place::Local(binding), value, node);
                         let seen = match self.loans_view() && capture == Capture::RefMut {
                             true => self.deref_place(Place::Local(binding), local, node),
@@ -1519,11 +1527,12 @@ impl Builder<'_> {
                         self.bind_view(view, seen, binding, node);
                         continue;
                     }
-                    if guarded && self.binds_early(capture) {
+                    let anew = guarded && self.rebound.contains(&def);
+                    if guarded && !anew && self.binds_early(capture) {
                         continue;
                     }
                     let target = self.local_of(def);
-                    if self.late_live && target != NONE {
+                    if (self.late_live || anew) && target != NONE {
                         self.emit(StmtKind::Live(target), node);
                     }
                     let value = match (capture, place) {
@@ -1589,6 +1598,19 @@ impl Builder<'_> {
                 }
             },
         }
+    }
+
+    /// What a guard sees of the reference of type `local` at `place`, which
+    /// the arm binds once the guard succeeds: a shared one's copy, or a
+    /// reborrow through a mutable one, which is not moved yet.
+    fn lent(&mut self, local: TyId, place: Place, node: NodeId) -> u32 {
+        let rvalue = match self.typed.types.kind(local) {
+            TyKind::Reference { mutable: true, .. } => {
+                Rvalue::Borrow(self.deref_place(place, local, node))
+            }
+            _ => Rvalue::Read(place),
+        };
+        self.value(local, rvalue, node)
     }
 
     /// The borrow by-reference binding `bind` of type `local` captures

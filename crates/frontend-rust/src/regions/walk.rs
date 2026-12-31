@@ -1407,7 +1407,11 @@ impl<'r, 'a> Walk<'r, 'a> {
                 let mutable = capture == Capture::RefMut;
                 let shared = self.alternatives.depth > 0;
                 let local = match capture {
-                    Capture::Value if shared => self.shared_value(def, ty, p.node, is_mut),
+                    Capture::Value if shared => {
+                        let local = self.shared_value(def, ty, p.node, is_mut);
+                        self.note_lent(p.node, local);
+                        local
+                    }
                     Capture::Value if fresh && is_mut => self.fresh_binding(ty, p.node),
                     Capture::Value => ty,
                     Capture::Ref | Capture::RefMut
