@@ -3172,25 +3172,28 @@ impl Types {
             if self.is_sized(ty) {
                 return true;
             }
-            match self.kind(ty) {
-                TyKind::Param { def, .. } => return sized.contains(&def),
-                TyKind::Tuple(list) => match self.list(list).last() {
-                    Some(&last) => ty = last,
-                    None => return true,
-                },
-                TyKind::Pattern { base, .. } => ty = base,
-                // An aggregate whose tail is a parameter: its argument
-                // there (`MaybeDangling<P>` under `where P: Sized`).
-                TyKind::Adt { def, targs, .. } => match self
-                    .tail_params
-                    .get(&def)
-                    .and_then(|&i| self.list(targs).get(i as usize))
-                {
-                    Some(&arg) => ty = arg,
-                    None => return false,
-                },
-                _ => return false,
+            if let TyKind::Param { def, .. } = self.kind(ty) {
+                return sized.contains(&def);
             }
+            match self.sizing_part(ty) {
+                Some(part) => ty = part,
+                None => return false,
+            }
+        }
+    }
+
+    /// The part of `ty` that sizes it, if it is not `ty` itself: a tuple's
+    /// last element, or the argument of an aggregate's tail parameter
+    /// (`MaybeDangling<P>` under `where P: Sized`).
+    pub(super) fn sizing_part(&self, ty: TyId) -> Option<TyId> {
+        match self.kind(ty) {
+            TyKind::Tuple(list) => self.list(list).last().copied(),
+            TyKind::Pattern { base, .. } => Some(base),
+            TyKind::Adt { def, targs, .. } => {
+                let &at = self.tail_params.get(&def)?;
+                self.list(targs).get(at as usize).copied()
+            }
+            _ => None,
         }
     }
 

@@ -2180,6 +2180,9 @@ impl Cx<'_> {
             // The projection of a `?Sized` associated type has the sized
             // bit of any.
             let sized = self.out.traits.lang_of(trait_def) == Some(Lang::Sized);
+            if sized && !holds {
+                return Ok(self.sized_by_assumption(env, raw[0]));
+            }
             return Ok(holds && (!sized || self.tail_sized_here(raw[0])));
         }
         // A source core's function items, pointers and closures.

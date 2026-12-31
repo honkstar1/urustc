@@ -1476,7 +1476,44 @@ impl Cx<'_> {
             return self.tail_sized_here(ty);
         }
         let sized = self.sized_params(owner);
-        !sized.is_empty() && self.out.types.sized_given(ty, &sized)
+        if !sized.is_empty() && self.out.types.sized_given(ty, &sized) {
+            return true;
+        }
+        self.sized_by_own_clause(owner, ty)
+    }
+
+    /// Whether an assumption of `env` on `ty` itself sizes it: its trait's
+    /// `Self` is sized. (An imported trait's `Self: Sized` is a mark of its
+    /// declaration, which gives `env` no `ty: Sized`.)
+    pub(super) fn sized_by_assumption(&self, env: &[TraitRef], ty: TyId) -> bool {
+        let types = &self.out.types;
+        let mut parts = std::iter::successors(Some(ty), |&t| types.sizing_part(t));
+        parts.any(|t| {
+            let sizes =
+                |r: &TraitRef| types.list(r.targs).first() == Some(&t) && self.sized_self(r.def);
+            env.iter().any(sizes)
+        })
+    }
+
+    /// Whether a where-clause of `owner` on `ty` itself sizes it: `where
+    /// [T]: Sized`, or `where [T]: FromIterator<T>`, whose trait's `Self` is
+    /// sized. (No `[T]` meets it, and what it implies holds.)
+    fn sized_by_own_clause(&self, owner: u32, ty: TyId) -> bool {
+        let clauses: Vec<TraitRef> = self
+            .out
+            .traits
+            .preds_of(owner)
+            .iter()
+            .map(|p| p.tref)
+            .collect();
+        if self.sized_by_assumption(&clauses, ty) {
+            return true;
+        }
+        let records = &self.out.records;
+        let outer = records.enter_within(owner);
+        let assumed = records.sized_assumed(&self.out.types, ty);
+        records.reenter(outer);
+        assumed
     }
 
     /// [`Self::sized_params`] of imported `owner`, from its predicates: a
