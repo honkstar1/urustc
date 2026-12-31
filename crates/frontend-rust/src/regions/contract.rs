@@ -14,7 +14,6 @@ use super::Rx;
 use super::graph::{self, CheckScratch, Rg};
 use super::relate::Variance;
 use super::rty::{self, RTy};
-use crate::names::FxSet;
 use crate::syntax::NodeId;
 use crate::types::traits::{MethodContract, TraitRef};
 use crate::types::ty::{Region, TyKind};
@@ -194,28 +193,10 @@ impl Rx<'_> {
 
     /// Calls `each` for the outermost associated types that `ty` names.
     fn applications(&mut self, ty: RTy, mut each: impl FnMut(&mut Self, RTy)) {
-        let mut seen = FxSet::default();
-        let mut stack = vec![ty];
-        while let Some(t) = stack.pop() {
-            if !seen.insert(t) {
-                continue;
-            }
-            match self.rt.kind(t) {
-                TyKind::Projection { .. } => each(self, t),
-                TyKind::Tuple(items) | TyKind::Adt { targs: items, .. } => {
-                    stack.extend_from_slice(self.rt.list(items));
-                }
-                TyKind::Function { params, result, .. } => {
-                    stack.extend_from_slice(self.rt.list(params));
-                    stack.push(result);
-                }
-                TyKind::Reference { referent: x, .. }
-                | TyKind::Pointer { pointee: x, .. }
-                | TyKind::Array { elem: x, .. }
-                | TyKind::ArrayN { elem: x, .. }
-                | TyKind::Slice(x) => stack.push(x),
-                _ => {}
-            }
+        let mut found = Vec::new();
+        self.rt.t.applications(ty, &mut found);
+        for t in found {
+            each(self, t);
         }
     }
 

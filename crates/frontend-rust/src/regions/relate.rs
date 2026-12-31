@@ -353,11 +353,13 @@ impl Rx<'_> {
                 let view = self.fn_view(def, &args, targs);
                 // The pointer's type does not show what the item's
                 // signature needs.
-                if self.item(def).applies {
-                    self.require_applications(view, source);
-                }
-                if self.g.hosted {
-                    self.reify(view, b, source);
+                if self.formed != Some(a) {
+                    if self.item(def).applies {
+                        self.require_applications(view, source);
+                    }
+                    if self.g.hosted {
+                        self.reify(view, b, source);
+                    }
                 }
                 self.relate(view, b, v, source);
             }

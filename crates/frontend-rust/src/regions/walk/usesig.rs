@@ -45,6 +45,36 @@ impl Walk<'_, '_> {
         )
     }
 
+    /// The associated types that the signature of the call use at `node` was
+    /// declared with, over what their arguments are, if type checking
+    /// normalized these ([`crate::types::UseSig::applied`]).
+    pub(super) fn applied_forms(
+        &mut self,
+        node: NodeId,
+        full: &[Rg],
+        targs: ty::List,
+    ) -> Option<Vec<RTy>> {
+        let key = node_key(self.file, node.index()) | self.use_step;
+        self.keyed_forms(key, node, full, targs)
+    }
+
+    /// [`Walk::applied_forms`] of the signature recorded under `key`.
+    pub(super) fn keyed_forms(
+        &mut self,
+        key: u64,
+        node: NodeId,
+        full: &[Rg],
+        targs: ty::List,
+    ) -> Option<Vec<RTy>> {
+        let typed = self.rx.typed;
+        let u = *typed.use_sigs.get(&key)?;
+        let applied = typed.types.list(u.applied);
+        if applied.is_empty() {
+            return None;
+        }
+        self.use_types(node, full, (targs, u.slots, u.whole), applied)
+    }
+
     /// The callable bounds' signatures the use at `node` normalizes, each
     /// with the bound's position ([`crate::types::UseCallables`]).
     pub(super) fn use_callable_sigs(

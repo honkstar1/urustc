@@ -278,6 +278,12 @@ says nothing about `T::Lane`. If you check a header before you have read every
 impl, keep a use that fails and check it again at the end. The impl that
 proves its bound can come later in the file.
 
+The signature of a function that you call, or [turn into a pointer](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-clauses-in-signatures/main.rs),
+can apply a family to another associated type, as in
+`Ref<'static, Self::Target>` of `type Ref<'a, T: 'a>`. Normalize the argument
+before you require the clause. Under `R: Readable<Target = Vec<V>>`,
+`V: 'static` is what it needs, while `R::Target: 'static` by itself has no proof.
+
 A path may leave the family's arguments out where an expression follows, as in
 [`<Lists as Shelf>::Of::new()`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-inferred-family-arguments/main.rs),
 and a type in a body may write `_` for them. Infer them as you would those of a

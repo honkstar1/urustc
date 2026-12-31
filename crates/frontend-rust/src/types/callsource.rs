@@ -512,15 +512,16 @@ impl super::Cx<'_> {
                 continue;
             }
             match self.out.types.kind(ty) {
-                TyKind::Projection {
-                    def, args, targs, ..
-                } => {
+                TyKind::Projection { def, targs, .. } => {
                     let types = self.out.types.list(targs).to_vec();
                     if let Some(f) = self.out.traits.families.get(&def)
                         && !f.outlives.is_empty()
                         && let outlives = f.outlives.clone()
-                        && self.has_value(env, ty)
+                        && let form = self.normal_application(ty, env)
+                        && let TyKind::Projection { args, targs, .. } = self.out.types.kind(form)
+                        && self.has_value(env, form)
                     {
+                        let types = self.out.types.list(targs).to_vec();
                         let regions = self.out.types.list(args).iter();
                         let regions: Vec<Region> =
                             regions.map(|&raw| Region::from_raw(raw)).collect();
@@ -535,8 +536,8 @@ impl super::Cx<'_> {
         }
     }
 
-    /// Whether associated type `ty` normalizes under `env` to more than
-    /// itself with other arguments.
+    /// Whether associated type `ty`, over what its arguments are, has a
+    /// value under `env`.
     fn has_value(&mut self, env: &[TraitRef], ty: TyId) -> bool {
         let normal = self.normalize_keeping(ty, env);
         let types = &mut self.out.types;

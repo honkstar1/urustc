@@ -508,6 +508,7 @@ impl Row for UseSig {
     fn numbers(&mut self, to: &mut impl Numbers) {
         to.types(&mut self.params);
         to.ty(&mut self.result);
+        to.types(&mut self.applied);
     }
 }
 

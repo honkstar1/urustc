@@ -300,6 +300,23 @@ impl Walk<'_, '_> {
         } = self.rx.rt.kind(item)
             && self.rx.item(def).applies
         {
+            let universe = self.rx.universe;
+            let forms = self.reified_forms(NodeId::from_index(source), item);
+            // (The caller's comparison opens the next one.)
+            self.rx.universe = universe;
+            if let Some(forms) = forms {
+                // (One that has no value stays as it is.)
+                let mut rigid = Vec::new();
+                self.rx.rt.t.applications(normal, &mut rigid);
+                let erased = |this: &mut Self, t: RTy| this.rx.rt.t.erase_regions(t);
+                let rigid: Vec<RTy> = rigid.into_iter().map(|t| erased(self, t)).collect();
+                for form in forms {
+                    if !rigid.contains(&erased(self, form)) {
+                        self.rx.require_applied_clauses(form, source);
+                    }
+                }
+                return;
+            }
             let args = self.rx.region_args(args);
             let view = self.rx.fn_view(def, &args, targs);
             self.rx.require_item_clauses(view, normal, source);
