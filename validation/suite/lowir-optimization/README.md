@@ -1521,6 +1521,14 @@ instruction. Count them as one when you price a body for inlining, as you do for
 an address that is folded into a load. The shifts in `mix_apart` do not add up
 to the width of the word.
 
+In `600-selected-values` under `tests/driver/o3`, the inner comparison
+chooses a reference. When both possible values are known at the read,
+choose between those values directly. In `bounds`, preserve the order
+of the floating-point operands. Ties (including opposite signed zeros)
+and unordered comparisons must still choose the same operand. In
+`changed`, the reference is chosen before a store. Use the new value
+if the reference points to the updated variable.
+
 In `600-byte-distance` under `tests/driver/o3`, subtract each pair of
 unsigned bytes after widening them. The signed difference fits in the
 range −255 through 255. Use `psadbw` to sum the absolute differences of

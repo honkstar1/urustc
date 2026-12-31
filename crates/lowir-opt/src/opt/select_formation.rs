@@ -119,6 +119,67 @@ struct MinMax {
     first: Value,
     second: Value,
 }
+impl MinMax {
+    fn op(&self, wide: bool) -> VectorOp {
+        match (wide, self.max) {
+            (true, true) => VectorOp::Maxpd,
+            (true, false) => VectorOp::Minpd,
+            (false, true) => VectorOp::Maxps,
+            (false, false) => VectorOp::Minps,
+        }
+    }
+}
+
+// A nested min/max can compute the inner value for the test, then choose
+// the same operands again by address on one edge. Reuse the tested lane
+// only in the same operand order (NaNs and ties choose the second one).
+pub(super) fn tested_bound(
+    c: &mut FunctionContext,
+    block: BlockId,
+    ops: [Value; 3],
+    ty: Type,
+) -> Option<Value> {
+    let pass = SelectFormation::new(c);
+    let body = pass.body();
+    let parent = *pass.c.cfg.idom.get(block as usize)?;
+    let branch = body
+        .instructions
+        .get(body.blocks.get(parent as usize)?.last as usize)?;
+    if branch.op != Opcode::Branch {
+        return None;
+    }
+    let test = pass.producer(branch.ops[0])?;
+    let mut bound = MinMax {
+        max: false,
+        first: Value::none(),
+        second: Value::none(),
+    };
+    if test.op != Opcode::Compare
+        || test.r#type != ty
+        || !pass.min_or_max(ops[0], ops[1], ops[2], &mut bound)
+    {
+        return None;
+    }
+    let lane = |value, op| {
+        pass.producer(value)
+            .filter(|i| i.op == Opcode::Vector && VectorOp(i.sub) == op)
+    };
+    let wide = ty.kind() == TypeKind::F64;
+    let (to, from) = if wide {
+        (VectorOp::Tof64, VectorOp::Fromf64)
+    } else {
+        (VectorOp::Tof32, VectorOp::Fromf32)
+    };
+    test.ops[..2].iter().copied().find(|&v| {
+        lane(v, to)
+            .and_then(|i| lane(i.ops[0], bound.op(wide)))
+            .is_some_and(|pair| {
+                lane(pair.ops[0], from).is_some_and(|x| x.ops[0] == bound.first)
+                    && lane(pair.ops[1], from).is_some_and(|x| x.ops[0] == bound.second)
+            })
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReturnArm {
     Bare,
@@ -921,17 +982,7 @@ impl<'a, 'ctx> SelectFormation<'a, 'ctx> {
         };
         let first = crate::compat::cpp_try!(vector(body, from, v128, m.first, Value::none()));
         let second = crate::compat::cpp_try!(vector(body, from, v128, m.second, Value::none()));
-        let op = if wide {
-            if m.max {
-                VectorOp::Maxpd
-            } else {
-                VectorOp::Minpd
-            }
-        } else if m.max {
-            VectorOp::Maxps
-        } else {
-            VectorOp::Minps
-        };
+        let op = m.op(wide);
         let lanes = crate::compat::cpp_try!(vector(body, op, v128, first, second));
         vector(
             body,

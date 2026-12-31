@@ -1,0 +1,67 @@
+function @clamp(%x : i32, %limit : i32) -> i32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = cmp lt i32 %x, 0
+    %t2 = select i32 %t1, 0, %x
+    %t3 = cmp lt i32 %limit, %t2
+    %t4 = select i32 %t3, %limit, %t2
+    return i32 %t4
+}
+function @bounds(%a : f32, %b : f32, %limit : f32) -> f32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = vector fromf32 %b
+    %t2 = vector fromf32 %a
+    %t3 = vector maxps %t1, %t2
+    %t4 = vector tof32 %t3
+    %t5 = cmp lt f32 %t4, %limit
+    %t6 = vector fromf32 %t4
+    %t7 = vector fromf32 %limit
+    %t8 = vector minps %t6, %t7
+    %t9 = vector tof32 %t8
+    return f32 %t9
+}
+function @changed(%x : i32, %y : i32, %z : i32) -> i32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = cmp lt i32 %x, %y
+    %t2 = select i32 %t1, %y, %z
+    return i32 %t2
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  block ^entry:
+    %t1 = call i32 @clamp(-2, 7)
+    branch %t1, ^lor_end_7, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t2 = call i32 @clamp(2, 7)
+    %t3 = cmp ne i32 %t2, 2
+    branch %t3, ^lor_end_7, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t4 = call i32 @clamp(9, 7)
+    %t5 = cmp ne i32 %t4, 7
+    branch %t5, ^lor_end_7, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t6 = call f32 @bounds(2f, 4f, 5f)
+    %t7 = cmp ne f32 %t6, 4f
+    branch %t7, ^lor_end_7, ^lor_rhs_4
+
+  block ^lor_rhs_4:
+    %t8 = call f32 @bounds(9f, 3f, 4f)
+    %t9 = cmp ne f32 %t8, 4f
+    branch %t9, ^lor_end_7, ^lor_rhs_5
+
+  block ^lor_rhs_5:
+    %t10 = call i32 @changed(4, 3, 8)
+    %t11 = cmp ne i32 %t10, 8
+    branch %t11, ^lor_end_7, ^lor_rhs_6
+
+  block ^lor_rhs_6:
+    %t12 = call i32 @changed(2, 5, 8)
+    %t13 = cmp ne i32 %t12, 5
+    jump ^lor_end_7
+
+  block ^lor_end_7:
+    %t14 = phi i64 [^lor_rhs_6: %t13, ^lor_rhs_5: 1, ^lor_rhs_4: 1, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1, ^lor_rhs_3: 1]
+    %t15 = convert trunc i32 i64 %t14
+    return i32 %t15
+}

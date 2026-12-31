@@ -1,0 +1,5 @@
+# explicit-outcomes
+none(load) in @clamp
+none(load) in @bounds
+none(branch) in @bounds
+none(branch) in @clamp

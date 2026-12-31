@@ -857,6 +857,39 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         LoadAction::Removed
     }
 
+    // Inlined functions returning references can leave a choice of addresses
+    // even after the comparison has been forwarded. Never speculate a load:
+    // both values must already be available at the point of the read.
+    fn selected_values(&mut self, load: &Instruction) -> Option<[Value; 3]> {
+        let b = self.body();
+        let definition = |v: Value| {
+            if !v.is(ValueKind::Temp) || v.index < b.parameter_count {
+                return None;
+            }
+            b.instructions.get(b.temps[v.index as usize].def as usize)
+        };
+        let mut select = definition(load.ops[0])?;
+        if select.op == Opcode::Copy && select.r#type.is_pointer() {
+            select = definition(select.ops[0])?;
+        }
+        if select.op != Opcode::Select || !select.r#type.is_pointer() {
+            return None;
+        }
+        let mut ops = select.ops;
+        for arm in &mut ops[1..] {
+            let key = self.key_of(*arm, load.r#type);
+            if key.kind != ValueKind::Slot {
+                return None;
+            }
+            let known = self.find(key)?;
+            if known.generation != self.generation || known.value.is(ValueKind::None) {
+                return None;
+            }
+            *arm = known.value;
+        }
+        Some(ops)
+    }
+
     #[inline(never)]
     fn process_load(
         &mut self,
@@ -955,6 +988,31 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             }
             if !replacement.is(ValueKind::None) {
                 return Ok(self.replace_load(block, prev, i, inst, replacement));
+            }
+            if at.base == ValueKind::Temp
+                && self.c.level >= 2
+                && matches!(
+                    inst.r#type.kind(),
+                    TypeKind::I32 | TypeKind::U32 | TypeKind::I64 | TypeKind::F32 | TypeKind::F64
+                )
+                && let Some(ops) = self.selected_values(&inst)
+            {
+                if inst.r#type.is_float()
+                    && let Some(value) =
+                        super::select_formation_cpp::tested_bound(self.c, block, ops, inst.r#type)
+                {
+                    return Ok(self.replace_load(block, prev, i, inst, value));
+                }
+                let mut select = make_instruction(Opcode::Select, inst.r#type);
+                select.ops = ops;
+                select.result = inst.result;
+                select.next = inst.next;
+                select.location = inst.location;
+                self.body_mut().instructions[i as usize] = select;
+                self.uses_counted = false;
+                self.changed = true;
+                increment_loads(self.c.stats);
+                return Ok(LoadAction::Copied);
             }
             let moved = if self.store.is_live_empty()
                 || at.base == ValueKind::None

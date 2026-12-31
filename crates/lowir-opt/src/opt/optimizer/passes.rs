@@ -1429,10 +1429,37 @@ fn form_late_selects(context: &mut FunctionContext) -> Result<bool, StringError>
         let first_new = context.body.instructions.len();
         let mut changed = false;
         for _round in 0..kSelectRounds {
+            let before = context.body.instructions.len();
             if !run_pass(context, &FORM_SELECTS, c"form_selects")? {
                 break;
             }
             run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
+            // Inlined reference returns can become selects of slot addresses
+            // only here. Expose the values before considering the outer choice.
+            if context.level >= 2
+                && !context.body.slots.is_empty()
+                && context.body.instructions[before..].iter().any(|inst| {
+                    inst.op == Opcode::Select
+                        && inst.r#type.is_pointer()
+                        && inst.ops[1..].iter().all(|v| {
+                            v.is(ValueKind::Temp)
+                                && v.index >= context.body.parameter_count
+                                && context
+                                    .body
+                                    .instructions
+                                    .get(context.body.temps[v.index as usize].def as usize)
+                                    .is_some_and(|def| {
+                                        def.op == Opcode::Addr && def.ops[0].is(ValueKind::Slot)
+                                    })
+                        })
+                })
+                && run_pass(context, &FORWARD_MEMORY, c"forward_memory")?
+            {
+                run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
+                run_pass(context, &PROMOTE_SLOTS, c"promote_slots")?;
+                run_pass(context, &SIMPLIFY_VALUES, c"simplify_values")?;
+                run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
+            }
             changed = true;
         }
         if changed
