@@ -419,11 +419,17 @@ impl<'c, 'a> Body<'c, 'a> {
         let item = self.early_item(node, def, ty);
         let const_goal = self.member_goal_for(def);
         // A function without parameters still proves (and records) its
-        // closed predicates (`where u8: A`). Its projections are
-        // normalized: lowering reads the item's signature.
+        // closed predicates (`where u8: A`), a constructor its aggregate's
+        // that name only lifetimes. Its projections are normalized: lowering
+        // reads the item's signature.
         if self.cx.params_of(def).is_empty()
-            && (self.cx.k.defs[def as usize].kind != DefKind::Function
-                || self.cx.use_preds(def).is_empty())
+            && match self.cx.k.defs[def as usize].kind {
+                DefKind::Function => self.cx.use_preds(def).is_empty(),
+                DefKind::Constructor | DefKind::Variant => {
+                    !self.cx.states_clauses(self.cx.pred_owner(def))
+                }
+                _ => true,
+            }
         {
             return self.closed_item_value(node, def, item);
         }

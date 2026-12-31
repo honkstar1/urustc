@@ -1436,6 +1436,16 @@ impl Cx<'_> {
         }
     }
 
+    /// Whether aggregate `def` without type parameters has clauses that its
+    /// uses prove: `struct S<'a>(&'a u8) where u8: Tr<'a>`, or one below a
+    /// binder that nothing may meet.
+    pub(super) fn states_clauses(&self, def: u32) -> bool {
+        match self.is_item_def(def) {
+            true => self.item_of(def).2.where_clause != crate::syntax::ListId::EMPTY,
+            false => !self.out.traits.preds_of(def).is_empty(),
+        }
+    }
+
     /// Whether a use of item `def` has trait predicates to prove
     /// ([`Cx::use_preds`]).
     pub fn has_use_preds(&self, def: u32) -> bool {

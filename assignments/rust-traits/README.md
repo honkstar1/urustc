@@ -144,6 +144,12 @@ and a `&mut Program` argument, alone or in a tuple, coerces to `&Program`
 under a fresh lifetime. A second implementation leaves the input to the
 argument's own type (`tests/spec/trait-argument-coercion/`).
 
+A type with [lifetime parameters only](../../validation/suite/rust-traits/tests/spec/hosted-clauses-over-lifetimes-only/main.rs)
+can have clauses as well, as `struct Entry<'a>(&'a str) where &'a str: Constant`
+does. Prove them wherever the type is named and wherever a constructor builds
+it, including an enum's variants. The destructor of `Entry` relies on the
+clause: unproved, it lets safe code keep a reference to a freed string.
+
 Include [aggregate bounds](../../validation/suite/rust-traits/tests/spec/trait-inference/aggregate-numbers/)
 when solving numeric literals. For example, given `struct Pixel<T: Sample>
 { value: T }` and only `impl Sample for u8`, the field in
