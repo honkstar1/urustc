@@ -21,7 +21,7 @@ use super::{CfgError, CfgErrorKind as E, Config, NESTING_LIMIT, error};
 use crate::lexer::{Keyword, Punct, Span, Token, TokenKind, keyword};
 use crate::literal::{self, Literal, LiteralErrorKind};
 use crate::syntax::generated::{OpaqueRef, OpaqueRoot};
-use crate::syntax::{Ast, Fragment, Kind, NodeId};
+use crate::syntax::{Ast, Fragment, Kind, LitValue, NodeId};
 use crate::tree::{Delim, Forest, Node, NodeKind, ident_name};
 
 /// Whether the macro context at a unit offset allows a feature.
@@ -475,14 +475,16 @@ impl Evaluator<'_> {
         if let Some(value) = found.and_then(|found| captured_bool(self.src, &captured, found)) {
             return Ok(value);
         }
-        if let Some(&OpaqueRef {
-            fragment: Fragment::Expr,
-            root: OpaqueRoot::Nodes { last, .. },
-            ..
-        }) = found
+        if let Some(
+            found @ &OpaqueRef {
+                fragment: Fragment::Expr,
+                root: OpaqueRoot::Nodes { last, .. },
+                ..
+            },
+        ) = found
         {
             let root = captured.fragments.node(NodeId::from_index(last)).span;
-            return self.expression(start, root);
+            return self.expression(start, found.spelled(root));
         }
         let Some(&OpaqueRef {
             fragment: Fragment::Meta,
@@ -535,11 +537,11 @@ fn captured_bool(src: &str, captured: &Captured<'_>, found: &OpaqueRef) -> Optio
     };
     let root = captured.fragments.node(NodeId::from_index(last));
     match root.kind {
-        Kind::Literal(lit) => match captured.fragments.literal_value(src, lit) {
-            Literal::Bool(value) => Some(value),
+        Kind::Literal(lit) => match *captured.fragments.literal(lit) {
+            LitValue::Bool(value) => Some(value),
             _ => None,
         },
-        Kind::DeferredLiteral(TokenKind::Ident) => match &src[root.span.range()] {
+        Kind::DeferredLiteral(TokenKind::Ident) => match &src[found.spelled(root.span).range()] {
             "true" => Some(true),
             "false" => Some(false),
             _ => None,
@@ -590,27 +592,25 @@ fn captured_string<'s>(
         return Err(not_string);
     };
     let root = captured.fragments.node(NodeId::from_index(last));
-    match root.kind {
-        Kind::DeferredLiteral(kind @ (TokenKind::Str | TokenKind::RawStr)) => {
-            let token = Token {
-                span: root.span,
-                kind,
-            };
-            match literal::decode(src, token, scratch) {
-                Ok(Some(Literal::Str(value))) => Ok(value),
-                Ok(_) => unreachable!("string tokens decode to strings"),
-                Err(literal) if doc && literal.kind == LiteralErrorKind::NonNumericSuffix => {
-                    Err(not_string)
-                }
-                Err(literal) if doc => Err(error(start, E::Literal(literal.kind))),
-                Err(literal) => Err(error(captured.literal_error_at, E::Literal(literal.kind))),
+    let span = found.spelled(root.span);
+    let kind = match root.kind {
+        Kind::DeferredLiteral(kind @ (TokenKind::Str | TokenKind::RawStr)) => kind,
+        Kind::Literal(lit) if matches!(captured.fragments.literal(lit), LitValue::Str(_)) => {
+            match src.as_bytes()[span.lo as usize] {
+                b'r' => TokenKind::RawStr,
+                _ => TokenKind::Str,
             }
         }
-        Kind::Literal(lit) => match captured.fragments.literal_value(src, lit) {
-            Literal::Str(value) => Ok(value),
-            _ => Err(not_string),
-        },
-        _ => Err(not_string),
+        _ => return Err(not_string),
+    };
+    match literal::decode(src, Token { span, kind }, scratch) {
+        Ok(Some(Literal::Str(value))) => Ok(value),
+        Ok(_) => unreachable!("string tokens decode to strings"),
+        Err(literal) if doc && literal.kind == LiteralErrorKind::NonNumericSuffix => {
+            Err(not_string)
+        }
+        Err(literal) if doc => Err(error(start, E::Literal(literal.kind))),
+        Err(literal) => Err(error(captured.literal_error_at, E::Literal(literal.kind))),
     }
 }
 

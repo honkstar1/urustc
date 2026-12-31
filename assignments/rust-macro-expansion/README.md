@@ -175,7 +175,10 @@ an eager builtin, and a demanded uncached include-source parse. A forwarded opaq
 
 Cfg name/value predicates consume captured string literal roots directly,
 including literal-root expression and metadata forwarding. They do not promote
-arbitrary opaque expressions. Demanded `target_has_atomic_load_store` uses retain
+arbitrary opaque expressions. A macro can hand a captured value
+[to another file](../../validation/suite/rust-macro-expansion/tests/spec/hosted-attribute-values-across-files/main.rs):
+the position in its syntax counts in the text of the capture, not in that of
+the attribute that is read. Demanded `target_has_atomic_load_store` uses retain
 their actual `cfg_target_has_atomic` feature or macro-allowance authority even
 when false. Earlier disabled owners and unselected nested `cfg_attr` attributes
 retain the ordinary ordering rules.
