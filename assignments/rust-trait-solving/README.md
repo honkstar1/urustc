@@ -398,6 +398,12 @@ and nothing says that these are equal.
 Equalities that [a trait states](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-decided-by-traits/main.rs)
 about its supertrait or its members decide a bound's projections as well.
 
+A premise about a parameter can decide an open argument: if `T: From<u8>` is all
+you know of `T`, then `T::from(x)` takes a `u8`. A clause [without
+parameters](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-about-known-types/main.rs)
+such as `u64: From<bool>` decides nothing. It holds anyway, and `u64::from(x)`
+may use any implementation.
+
 The receiver can also be an array, tuple or reference. For example,
 if `impl<T: Element> Element for [T; 2]` defines `Word = T::Word`, a
 function taking `&[Cell<<[T; 2] as Element>::Word>]` can return that
