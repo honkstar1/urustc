@@ -2891,6 +2891,11 @@ impl Cx<'_> {
                 self.impl_assumptions(def, false)?;
             }
             if d.file != NONE
+                && matches!(d.kind, DefKind::Function | DefKind::Struct | DefKind::Enum)
+            {
+                self.late_source_assumptions(def);
+            }
+            if d.file != NONE
                 && matches!(
                     d.kind,
                     DefKind::Function

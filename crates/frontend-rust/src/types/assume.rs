@@ -1275,6 +1275,42 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Records what [`Cx::function_assumptions`] did not see of `def`'s
+    /// built-in bounds on composite subjects: a source core's are
+    /// predicates, which an aggregate and a function with lifetimes
+    /// record after every signature ([`Cx::collect_fn_bounds`]).
+    pub(super) fn late_source_assumptions(&mut self, def: u32) {
+        let bounds = self.out.records.fn_bounds.get(&def);
+        let mut subjects = bounds.cloned().unwrap_or_default();
+        let known = subjects.len();
+        self.source_builtin_subjects(def, &mut subjects);
+        if subjects.len() == known {
+            return;
+        }
+        let predicates: Vec<Predicate> = self.out.generics_of(def).1.to_vec();
+        let types = &self.out.types;
+        let inputs = match self.out.def_ty[def as usize] {
+            NONE => &[],
+            ty => match types.kind(ty) {
+                TyKind::Function { params, .. } => types.list(params),
+                _ => &[],
+            },
+        };
+        let reps = equal_regions(types, &predicates, inputs);
+        let member = self.member_scope(def);
+        for &(subject, flag) in &subjects[known..] {
+            let assumption = Assumption {
+                subject,
+                flag,
+                reps: reps.clone(),
+                quantified: false,
+                member,
+            };
+            self.assume_normal(def, assumption);
+        }
+        self.out.records.fn_bounds.insert(def, subjects);
+    }
+
     /// Records impl `self_def`'s built-in where-clauses on composite
     /// subjects (`where T::Out: Copy`, `where (T,): Clone`), lowered under
     /// its lifetimes, as assumptions of its items (their subjects name its

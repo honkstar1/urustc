@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clone-clauses-on-members/main.rs",
+  "source_sha256": "ab00bad5b6f4e72347243109bb1862613ceebeabc56f9a0ec5fb9b8d4a9f73df",
+  "opponents": [
+    {
+      "cfg": "no_clause",
+      "oracle": "nominal type argument must implement its declared trait"
+    }
+  ],
+  "stdout": "Some(\"one\") [\"one\", \"two\"]\n[0, 3, 2, 1]\n"
+}
