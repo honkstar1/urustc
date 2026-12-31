@@ -3130,7 +3130,10 @@ impl Body<'_, '_> {
             _ => {}
         }
         let (expected, object_hints) = match expect {
-            Expect::Has(e) if generic || self.opens_inputs(result, closure.is_some()) => (
+            // (Of an item's call only: a closure's or function pointer's
+            // expected type says nothing of its arguments, as in rustc: `let
+            // c: &C = &(|b| b)(r)` for `r: &C` dereferences the result.)
+            Expect::Has(e) if generic => (
                 self.decided_inputs((result, e), &param_types)?,
                 std::mem::take(&mut self.object_hints),
             ),
@@ -3283,9 +3286,11 @@ impl Body<'_, '_> {
             // to it (rustc's callee autoderef; `adjusted-places/
             // call-function`: `r()` for `r: &fn() -> u8`), as is an
             // aggregate's referent (`f(1)` for `f: Arc<fn(u8) -> u8>`).
-            _ if let Some((sig, derefs, subject)) = self.pointer_callee(stepped, kind.stepped) => {
-                kind.callable = Some((2, derefs, subject));
-                if let View::FnItem(def, ..) = self.view(subject) {
+            _ if let Some((sig, call)) = self.pointer_callee(stepped, kind.stepped) => {
+                kind.callable = Some(call);
+                let subject = call.2;
+                if let View::FnItem(def, _, targs) = self.view(subject) {
+                    kind.generic = self.inf.child_count(targs, &self.cx.out.types) != 0;
                     self.held_signature(path, (def, subject));
                 }
                 sig
@@ -3456,15 +3461,6 @@ impl Body<'_, '_> {
             self.variadic_arg(NodeId::from_index(raw))?;
         }
         Ok(())
-    }
-
-    /// Whether a callee that is a value has inputs its call's expected type
-    /// may decide: its result `result` is open, a closure's a variable.
-    fn opens_inputs(&mut self, result: T, closure: bool) -> bool {
-        match closure {
-            true => matches!(self.view(result), View::Var(_)),
-            false => result.as_canon().is_none(),
-        }
     }
 
     /// The callable bound a call of a `callee` value takes and the

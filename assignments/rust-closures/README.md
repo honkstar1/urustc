@@ -473,6 +473,12 @@ LowIR instances.
   Then keep the closure and the open type apart, and check the cast at the end
   of the body. If you made them one type instead, a closure could go as a
   function pointer of another signature, or without the values that it captures.
+- A callee can be [a `Box` or a reference to a function](../../validation/suite/rust-closures/tests/spec/hosted-functions-in-boxes/main.rs),
+  an item or a pointer. Look through both for its signature, so that `f(7)` can
+  decide the type argument of a generic function in a `Box`. What is expected of
+  a closure's result says nothing of its argument. In `let card: &Card =
+  &(|b| b)(r)` with `r: &Card`, `b` is a `&Card`, and the reference around the
+  result is dereferenced.
 - For a [borrowed collection](../../validation/suite/rust-closures/tests/spec/borrowed-producers/), follow the
   associated type of the iterator or producer that visits its elements.
   A callback can assign through a mutable element reference and thereby

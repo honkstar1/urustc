@@ -243,7 +243,10 @@ actual source signatures and selected bodies.
   implementation in the provider, retain caller-site locations on symbolic and
   overloaded trait calls whenever `Location` is available. An overloaded index
   is located at [its opening bracket](../../validation/suite/rust-library-bindings/tests/spec/hosted-index-caller-locations/main.rs),
-  which can follow a macro call.
+  which can follow a macro call. A call of a
+  [`Box` with a tracked function](../../validation/suite/rust-library-bindings/tests/spec/hosted-callers-of-boxed-functions/main.rs)
+  goes through the library's implementations of `Fn`, and the caller is a line
+  of the library. A reference to the function is only dereferenced.
 
 Repeat the rust-closures closure checks with the source library's `Clone` declaration.
 Try a returned opaque wrapper and exercise both the bound and the clone call.

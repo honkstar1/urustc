@@ -358,6 +358,11 @@ impl Lower<'_> {
             return None;
         }
         let types = &self.typed.types;
+        // One that is still a reference is called by a callable trait.
+        let ty = self.b.values[frame.values + callee as usize].ty;
+        if let Some(lang) = self.borrowed_as(ty) {
+            return self.callable_trait_member(lang);
+        }
         let bound = if frame.file >= crate::bodies::IMPORTED_FILE {
             // Its provider places every other call that may track.
             let (_, sites) =
@@ -380,8 +385,7 @@ impl Lower<'_> {
         if !bound {
             return None;
         }
-        let ty = self.b.values[frame.values + callee as usize].ty;
-        self.callable_trait_member(self.borrowed_as(ty).unwrap_or(Lang::FnOnce))
+        self.callable_trait_member(Lang::FnOnce)
     }
 
     /// The callable trait by which the innermost reference of `ty` calls
