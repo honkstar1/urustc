@@ -9,6 +9,7 @@ use super::super::sign_tests::TEST_SIGNS;
 use super::super::target_model_h::{is_aarch64, is_wasm, is_x86_64};
 use super::super::vector_halves_cpp::JOIN_VECTOR_HALVES;
 use super::super::vector_tests::{DROP_UNREAD_SLOTS, TEST_COMMON_BITS, TEST_VECTORS};
+use super::super::word_halves::NAME_HALVES;
 use super::*;
 
 /// A pair of 32-bit words in one `i64`, as two values where pointers have 32
@@ -150,5 +151,7 @@ pub(super) fn fit_arm_registers(context: &mut FunctionContext) -> Result<bool, S
     let loads =
         context.level >= 2 && run_pass(context, &GATHER_NEIGHBOR_LOADS, c"gather_neighbor_loads")?;
     let literals = run_pass(context, &SHARE_LITERALS, c"share_literals")?;
-    Ok(run_pass(context, &JOIN_COMPARES, c"join_compares")? || latches || literals || loads)
+    let compares = run_pass(context, &JOIN_COMPARES, c"join_compares")?;
+    let halves = context.level >= 2 && run_pass(context, &NAME_HALVES, c"name_halves")?;
+    Ok(latches || loads || literals || compares || halves)
 }

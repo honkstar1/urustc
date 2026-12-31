@@ -337,7 +337,10 @@ sequence and register assignments to meet those budgets.
   reader take the words from their own registers, and leave out the code
   that joined them. A call, a return or a store takes two words; a phi still
   needs the whole value. The result of a call may have to change places in
-  `x0` and `x1`.
+  `x0` and `x1`. A function that reads the length of a string and passes the
+  string on names only one of the words, and one that just passes it on names
+  none. Give the other word a name as well, or the value goes through memory
+  (`700-one-half-and-the-whole`).
 - A shift of a 128-bit integer by a constant needs no test of the count.
   `EXTR` moves the bits that cross from one word to the other. From 64 on,
   one word of the operand decides both words of the result.

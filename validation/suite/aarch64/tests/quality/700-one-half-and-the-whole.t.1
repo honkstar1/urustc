@@ -1,0 +1,22 @@
+extern "C" {
+unsigned long size_first(unsigned __int128, unsigned long);
+unsigned long passed_on(unsigned long, unsigned __int128);
+unsigned long returned(unsigned __int128);
+unsigned long multiplied(unsigned __int128);
+}
+
+static const unsigned char text[] = {3, 5, 8, 13};
+
+int main() {
+    const unsigned __int128 start = reinterpret_cast<unsigned long>(text);
+    const unsigned __int128 all = start | static_cast<unsigned __int128>(4) << 64;
+    const unsigned __int128 two = start | static_cast<unsigned __int128>(2) << 64;
+    if (size_first(all, 4) != 13 || size_first(all, 5) != 0) return 1;
+    if (size_first(two, 1) != 5) return 2;
+    if (passed_on(100, all) != 113 || passed_on(1, two) != 6) return 3;
+    if (returned(all) != 13 || returned(two) != 5) return 4;
+    const unsigned __int128 big = static_cast<unsigned __int128>(6) << 64 | 0x8000000000000001;
+    // The upper half of the square: 2 * 6 * 0x8000000000000001 + 2^62 + 1.
+    if (multiplied(big) != 0x400000000000000d + 0x8000000000000001) return 5;
+    return 37;
+}

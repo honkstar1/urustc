@@ -1,0 +1,31 @@
+{
+  "lowir": true,
+  "target": "aarch64-linux-gnu",
+  "units": [
+    "700-one-half-and-the-whole.t.1"
+  ],
+  "hosted": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "own_functions": {
+      "size_first": {
+        "memory_ops": 0
+      },
+      "passed_on": {
+        "stack_ops": 2
+      },
+      "returned": {
+        "stack_ops": 3
+      }
+    }
+  }
+}
