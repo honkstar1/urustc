@@ -312,6 +312,10 @@ store through the result leaves earlier loads valid. `object_bytes=N` with
 output lacks one of these facts, the fixtures that use it fail for that
 reason.
 
+In `600-signed-divisibility`, test whether a signed value is divisible by
+a power of two using its low bits. This works even for negative values.
+Keep the signed remainder when another use needs its value, as in `shared`.
+
 An object of at most 16 bytes whose eightbytes are all INTEGER may cross a
 function boundary as one integer value: `i64` up to 8 bytes, `i128` from 9
 to 16 bytes (`../pa8/lowir.md`, "Object ABI Conventions").

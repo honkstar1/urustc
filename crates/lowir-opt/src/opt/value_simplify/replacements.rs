@@ -319,12 +319,30 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             return Ok(false);
         }
         let sign = 1u64 << (8 * storage_bytes(inst.r#type) - 1);
+        // For either sign, divisibility by 2^k depends only on the low k
+        // bits. A negative remainder itself cannot be replaced by that mask.
+        let only_zero_test = op == BinaryOp::Mod
+            && self.uses.get(inst.result as usize) == Some(&1)
+            && inst.next != kNoId
+            && {
+                let test = self.inst(inst.next);
+                test.op == Opcode::Compare
+                    && matches!(
+                        ComparePredicate(test.sub),
+                        ComparePredicate::Eq | ComparePredicate::Ne
+                    )
+                    && test.ops[0] == Value::temp(inst.result)
+                    && literal_constant(self.body(), test.ops[1], &mut c)
+                    && is_integer(test.r#type, &c, 0)
+            };
         if !unsigned
             && (bits.low >= sign
-                || self.possible_bits(inst.ops[0], inst.r#type, 0) & sign != 0 && {
-                    let value = self.resolve(inst.ops[0]);
-                    !tested_not_negative(self.c, self.current_block, value)
-                })
+                || !only_zero_test
+                    && self.possible_bits(inst.ops[0], inst.r#type, 0) & sign != 0
+                    && {
+                        let value = self.resolve(inst.ops[0]);
+                        !tested_not_negative(self.c, self.current_block, value)
+                    })
         {
             return Ok(false);
         }

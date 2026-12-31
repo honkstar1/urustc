@@ -1,0 +1,55 @@
+function @even(%x : i32) -> u8 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary and i32 %x, 1
+    %t2 = cmp eq i32 %t1, 0
+    %t3 = convert trunc u8 i64 %t2
+    return u8 %t3
+}
+function @unaligned(%x : i32) -> u8 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary and i32 %x, 7
+    %t2 = cmp ne i32 %t1, 0
+    %t3 = convert trunc u8 i64 %t2
+    return u8 %t3
+}
+function @shared(%x : i32) -> i32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary mod i32 %x, 8
+    %t2 = cmp eq i32 %t1, 0
+    %t3 = select i32 %t2, 9, %t1
+    return i32 %t3
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  block ^entry:
+    %t1 = call u8 @even(-4)
+    %t2 = cmp eq u8 %t1, 0
+    branch %t2, ^lor_end_6, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t3 = call u8 @even(-3)
+    branch %t3, ^lor_end_6, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t4 = call u8 @unaligned(-16)
+    branch %t4, ^lor_end_6, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t5 = call u8 @unaligned(3)
+    %t6 = cmp eq u8 %t5, 0
+    branch %t6, ^lor_end_6, ^lor_rhs_4
+
+  block ^lor_rhs_4:
+    %t7 = call i32 @shared(-11)
+    %t8 = cmp ne i32 %t7, -3
+    branch %t8, ^lor_end_6, ^lor_rhs_5
+
+  block ^lor_rhs_5:
+    %t9 = call i32 @shared(-8)
+    %t10 = cmp ne i32 %t9, 9
+    jump ^lor_end_6
+
+  block ^lor_end_6:
+    %t11 = phi i64 [^lor_rhs_5: %t10, ^lor_rhs_4: 1, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1, ^lor_rhs_3: 1]
+    %t12 = convert trunc i32 i64 %t11
+    return i32 %t12
+}
