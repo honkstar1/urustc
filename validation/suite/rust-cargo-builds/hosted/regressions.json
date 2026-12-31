@@ -1312,6 +1312,7 @@
     "pa21/tests/hosted-family-lifetimes-from-supertraits.json",
     "pa21/tests/hosted-family-results-by-clause-reject.json",
     "pa21/tests/hosted-family-results-by-clause.json",
+    "pa21/tests/hosted-hidden-types-keep-binders.json",
     "pa21/tests/hosted-projected-output-reject.json",
     "pa23/tests/hosted-unwind-safe-pointee-reject.json",
     "pa23/tests/hosted-upcast-decides-open-objects.json",

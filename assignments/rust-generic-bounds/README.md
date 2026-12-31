@@ -515,6 +515,11 @@ If the hidden type is [an associated type of a parameter](../../validation/suite
 normalize it under what the caller assumes: with `S: Source<Item = T>`, a hidden
 `S::Item` is `Send` if `T` is.
 
+An instance of a generic function selects implementations by the hidden type.
+Store that type with the [binders of its function pointers and objects](../../validation/suite/rust-generic-bounds/tests/spec/hosted-hidden-types-keep-binders/main.rs).
+`fn(&str)` and `fn(&'static str)` may each have an implementation. Without the
+binders the instance takes the wrong one, and the program prints something else.
+
 A bound of an opaque result can name [another opaque type](../../validation/suite/rust-generic-bounds/tests/spec/hosted-nested-opaque-results/main.rs),
 as in `impl Iterator<Item = impl Debug>`. The one body defines both, and each
 has its own captures. Find the inner hidden type by normalizing the associated
