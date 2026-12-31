@@ -1112,6 +1112,68 @@ impl super::body::Body<'_, '_> {
         Ok(())
     }
 
+    /// Unifies the arguments `list` of an assumption or item bound with
+    /// those of a goal. A projection of the goal that names a lifetime the
+    /// goal quantifies stays one in rustc, whatever is open in it, and so
+    /// meets one of the assumption argument by argument: under `P: for<'a>
+    /// Set<B::Item<'a>>`, a call that needs `P: for<'a> Set<<?X as
+    /// Batch>::Item<'a>>` is about `B`. (Any other is a variable, which
+    /// tells nothing of what it is projected from.)
+    pub(super) fn meets_clause(&mut self, list: super::ty::List, targs: &[T]) -> bool {
+        let mut open = Vec::new();
+        for &t in targs {
+            self.unbound_vars(t, &mut open);
+        }
+        let mut quantified: Vec<usize> = Vec::new();
+        let mut ats = crate::short::Short::new(0);
+        for var in open {
+            let var = self.inf.var_t(var);
+            self.inf.pending_projections_of(var, &mut ats);
+            for &at in ats.iter() {
+                if self.is_quantified(at) {
+                    quantified.push(at);
+                }
+            }
+        }
+        self.unify_list(list, targs) && (quantified.into_iter()).all(|at| self.meets_rigid(at))
+    }
+
+    /// Whether pending projection `at` names a lifetime that its goal
+    /// quantifies.
+    pub(super) fn is_quantified(&mut self, at: usize) -> bool {
+        let p = &self.inf.projections[at];
+        let (args, targs) = (p.args, p.targs.clone());
+        let local = |r: u32| super::quantified::is_local(Region::from_raw(r));
+        let types = &self.cx.out.types;
+        if types.list(args).iter().any(|&r| local(r)) {
+            return true;
+        }
+        targs.into_iter().any(|t| match self.view(t) {
+            super::infer::View::Reference(_, region, _) if super::quantified::is_local(region) => {
+                true
+            }
+            _ => {
+                let t = self.inf.shallow(t).as_canon();
+                t.is_some_and(|t| super::quantified::has_local(&self.cx.out.types, t))
+            }
+        })
+    }
+
+    /// Unifies the arguments of pending projection `at` with those of the
+    /// rigid projection its variable has become, if it has.
+    fn meets_rigid(&mut self, at: usize) -> bool {
+        let p = &self.inf.projections[at];
+        let (def, var, goal) = (p.def, p.var, p.targs.clone());
+        let types = &self.cx.out.types;
+        let value = self.inf.shallow(var).as_canon();
+        match value.map(|value| types.kind(value)) {
+            Some(TyKind::Projection { def: d, targs, .. }) if d == def => {
+                self.unify_list(targs, &goal)
+            }
+            _ => true,
+        }
+    }
+
     /// Whether an assumption of trait `owner` meets `parent`: its
     /// associated types stay rigid.
     pub(super) fn assumed_parent(&mut self, owner: u32, parent: &[TyId]) -> bool {

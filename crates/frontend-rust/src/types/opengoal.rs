@@ -325,7 +325,8 @@ impl Body<'_, '_> {
     /// pending projection whose inputs have open variables, and the matching
     /// assumption's argument `env_targs` at that slot is not a rigid
     /// projection of the same family (which [`Body::rigid_family_inputs`]
-    /// uses to infer family arguments). Inspects every pending projection in
+    /// uses to infer family arguments, and [`Body::meets_clause`] those of a
+    /// quantified one). Inspects every pending projection in
     /// the argument's equivalence class via the per-class index.
     pub(super) fn awaits_pending_projection_arg(
         &mut self,
@@ -354,6 +355,7 @@ impl Body<'_, '_> {
                     continue;
                 }
                 let pdef = self.inf.projections[at].def;
+                let decides = self.cx.out.types.family_counts(pdef).1 > 0 || self.is_quantified(at);
                 let same_family = self
                     .cx
                     .out
@@ -363,7 +365,7 @@ impl Body<'_, '_> {
                     .copied()
                     .is_some_and(|a| {
                         matches!(self.cx.out.types.kind(a), TyKind::Projection { def, .. }
-                            if def == pdef && self.cx.out.types.family_counts(def).1 > 0)
+                            if def == pdef && decides)
                     });
                 if !same_family {
                     return true;

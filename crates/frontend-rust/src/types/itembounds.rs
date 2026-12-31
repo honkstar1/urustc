@@ -471,10 +471,8 @@ impl Body<'_, '_> {
                 }
             }
             self.inf.probe();
-            let fits = instance
-                .iter()
-                .zip(targs)
-                .all(|(&a, &b)| self.inf.unify(T::canon(a), b, &self.cx.out.types).is_ok());
+            let list = self.cx.out.types.intern_list(&instance);
+            let fits = self.meets_clause(list, targs);
             self.inf.rollback();
             if !fits {
                 continue;
@@ -517,7 +515,7 @@ impl Body<'_, '_> {
         if several || self.awaits_pending_projection_arg(list, targs) {
             return Ok(Outcome::Ambiguous);
         }
-        self.unify_list(list, targs);
+        self.meets_clause(list, targs);
         Ok(Outcome::Proved)
     }
 }
