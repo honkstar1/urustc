@@ -1458,6 +1458,29 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
                 return Ok(true);
             }
         }
+        if matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::Xor)
+            && x.is(ValueKind::Temp)
+            && y.is(ValueKind::Temp)
+            && [(x, y), (y, x)].into_iter().any(|(v, other)| {
+                self.producer(v).is_some_and(|inv| {
+                    inv.op == Opcode::Unary
+                        && UnaryOp(inv.sub) == UnaryOp::BitNot
+                        && inv.r#type == r#type
+                        && inv.ops[0] == other
+                })
+            })
+        {
+            // Each bit is set in exactly one of a value and its complement.
+            let word = if op == BinaryOp::And { 0 } else { u64::MAX };
+            *out = self.literal(integer_constant(
+                r#type,
+                Literal {
+                    low: word,
+                    high: word,
+                },
+            ))?;
+            return Ok(true);
+        }
         let mut difference = 0;
         if op == BinaryOp::Sub {
             if let Some(add_def) = self.producer(x)

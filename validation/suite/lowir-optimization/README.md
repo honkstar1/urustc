@@ -316,6 +316,10 @@ In `600-signed-divisibility`, test whether a signed value is divisible by
 a power of two using its low bits. This works even for negative values.
 Keep the signed remainder when another use needs its value, as in `shared`.
 
+In `600-bitwise-complements`, each bit is set in exactly one of `x` and
+`~x`. Use that fact for AND, OR and XOR. In `keep` the two operands
+come from different inputs.
+
 In `600-signed-dot-product`, keep the vector loop short. One approach uses
 `pmaddwd` to multiply pairs of sign-extended bytes and add the products
 into 32-bit lanes. Count the initial sum once.

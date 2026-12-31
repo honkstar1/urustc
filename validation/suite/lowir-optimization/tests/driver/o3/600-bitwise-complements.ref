@@ -1,0 +1,43 @@
+function @zero(%x : u32, %y : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    return u32 0
+}
+function @ones(%x : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    return u32 4294967295
+}
+function @flip(%x : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    return u32 4294967295
+}
+function @keep(%x : u32, %y : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = unary bitnot u32 %y
+    %t2 = binary and u32 %x, %t1
+    return u32 %t2
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  block ^entry:
+    %t1 = call u32 @zero(7, 11)
+    branch %t1, ^lor_end_4, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t2 = call u32 @ones(3)
+    %t3 = cmp ne u32 %t2, 4294967295
+    branch %t3, ^lor_end_4, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t4 = call u32 @flip(7)
+    %t5 = cmp ne u32 %t4, 4294967295
+    branch %t5, ^lor_end_4, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t6 = call u32 @keep(7, 11)
+    %t7 = cmp ne u32 %t6, 4
+    jump ^lor_end_4
+
+  block ^lor_end_4:
+    %t8 = phi i64 [^lor_rhs_3: %t7, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1]
+    %t9 = convert trunc i32 i64 %t8
+    return i32 %t9
+}
