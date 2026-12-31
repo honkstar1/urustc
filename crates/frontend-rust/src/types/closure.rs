@@ -493,7 +493,7 @@ impl Body<'_, '_> {
             }
         };
         // An async closure's call gives the future whose body is written.
-        let (body, sig, written) = match is_async {
+        let (called, sig, written) = match is_async {
             true => {
                 let (called, future) = self.open_futures(node, id, result);
                 (called, self.giving(sig, future), Some(sig))
@@ -525,7 +525,16 @@ impl Body<'_, '_> {
             true => result,
             false => self.unquantified(result),
         };
-        self.closure_body(body, node, result)?;
+        // The body of an async closure is not coerced to its result (rustc
+        // infers the future's before it meets the stated one).
+        match is_async && !matches!(self.view(result), View::Var(_)) {
+            true => {
+                let own = self.inf.new_var(VarKind::General);
+                self.closure_body(called, node, own)?;
+                self.unify(body, own, result)?;
+            }
+            false => self.closure_body(called, node, result)?,
+        }
         Ok(self.closure_value(id, node))
     }
 
