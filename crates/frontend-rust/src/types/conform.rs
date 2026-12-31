@@ -1391,10 +1391,16 @@ impl Cx<'_> {
                 return Ok(Some(STRONGER));
             }
         }
-        match self.keeps_trait_results(self_def, declared, own, tref, &env)? {
-            true => self.own_projections_break(self_def, declared, own, tref),
-            false => Ok(Some(STRONGER)),
+        // A result's `Send` may rest on an associated type's bound (`type
+        // Key: Credential` with `trait Credential: Sync` for an `async fn`
+        // that holds a `&T::Key`).
+        if !self.keeps_trait_results(self_def, declared, own, tref, &env)? {
+            let env = self.promised_env(self_def, (declared, own), tref, &args, true);
+            if !self.keeps_trait_results(self_def, declared, own, tref, &env)? {
+                return Ok(Some(STRONGER));
+            }
         }
+        self.own_projections_break(self_def, declared, own, tref)
     }
 
     /// What impl member `own` breaks of trait member `declared`'s promise

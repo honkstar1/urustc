@@ -125,6 +125,9 @@ evaluating checked constant bodies, and inspecting the resulting values.
   of all retained values toward the storage limit
   ([independent writes](../../validation/suite/rust-constant-evaluation/tests/spec/constant-array-writes/independent.rs)).
   Each constant starts a new count, whatever the crate's earlier ones used.
+  A static can hold [a text of some megabytes](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-texts-of-megabytes/main.rs).
+  Copy such a text in units of eight bytes: a record for each byte takes many
+  times the memory of the text and soon reaches the limit.
   A loop such as `while at < cells.len()` borrows the array at each turn
   ([table](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-borrowed-table-fill/main.rs)).
   Do not keep a copy of it for each borrow.

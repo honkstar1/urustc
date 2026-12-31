@@ -1607,8 +1607,31 @@ pub(super) fn push_len(out: &mut Vec<Write>, len: u64, on: Platform) {
     }
 }
 
-/// Text bytes as one-byte writes.
+/// The size from which text is recorded by eight bytes, the unit of its
+/// data ([`Lower::global`]): a file of megabytes
+/// (`Aligned(*include_bytes!("icudtl.dat"))`) has a record for each write.
+const WIDE_TEXT: usize = 1 << 20;
+
+/// Text bytes as one-byte writes, or wider ones for a long text
+/// ([`super::image::window`] reads parts of them).
 pub(super) fn byte_writes(bytes: &[u8]) -> Vec<Write> {
+    if bytes.len() >= WIDE_TEXT {
+        let (chunks, rest) = bytes.as_chunks::<8>();
+        let tail = (bytes.len() - rest.len()) as u64;
+        let mut out: Vec<Write> = (chunks.iter().enumerate())
+            .map(|(at, chunk)| Write {
+                offset: at as u64 * 8,
+                bytes: 8,
+                bits: u128::from(u64::from_le_bytes(*chunk)),
+            })
+            .filter(|w| w.bits != 0)
+            .collect();
+        out.extend(byte_writes(rest).into_iter().map(|w| Write {
+            offset: w.offset + tail,
+            ..w
+        }));
+        return out;
+    }
     bytes
         .iter()
         .enumerate()

@@ -437,6 +437,12 @@ region check of that body, and the requirement goes to the region check of the
 caller. The rule also applies to a trait method declared with `-> impl Shown +
 Send`, whose implementation returns such a type.
 
+An implementation may write `-> impl Shown` for a method that the trait declares
+with `+ Send`. Prove the missing bound for its hidden type, from
+[all that the implementation may assume](../../validation/suite/rust-generic-bounds/tests/spec/hosted-results-that-share-keys/main.rs).
+A result that holds a `&T::Key` is `Send` if `T::Key` is `Sync`. This can follow
+from `type Key: Key` in the trait of `T` and `trait Key: Sync`.
+
 A bound of an opaque result can name [another opaque type](../../validation/suite/rust-generic-bounds/tests/spec/hosted-nested-opaque-results/main.rs),
 as in `impl Iterator<Item = impl Debug>`. The one body defines both, and each
 has its own captures. Find the inner hidden type by normalizing the associated
