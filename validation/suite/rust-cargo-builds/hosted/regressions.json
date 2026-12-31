@@ -131,6 +131,7 @@
     "pa24/tests/hosted-expected-input-lifetimes.json",
     "pa24/tests/hosted-family-callbacks.json",
     "pa24/tests/hosted-fields-of-closure-results.json",
+    "pa24/tests/hosted-functions-on-objects-as-callables.json",
     "pa24/tests/hosted-hidden-types-at-two-lifetimes.json",
     "pa24/tests/hosted-imported-callable-objects.json",
     "pa24/tests/hosted-inferred-input-outlives-reject.json",

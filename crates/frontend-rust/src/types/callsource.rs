@@ -795,7 +795,7 @@ pub(super) fn late_regions(
     if depth > 64 || own == given && !types.has_regions(own) {
         return;
     }
-    let region = |r: Region, g: Region, late: &mut [Option<Region>]| {
+    let region = |r: Region, g: Region, depth: u32, late: &mut [Option<Region>]| {
         let Some((d, i)) = r.as_bound() else {
             return;
         };
@@ -811,6 +811,14 @@ pub(super) fn late_regions(
             None => Some(g),
         };
     };
+    let lists = |r: List, g: List| {
+        let raws = types.list(r).iter().zip(types.list(g));
+        raws.map(|(&r, &g)| (Region::from_raw(r), Region::from_raw(g)))
+    };
+    let items = |x: List, y: List| {
+        let items = types.list(x).iter().zip(types.list(y));
+        items.map(|(&x, &y)| (x, y))
+    };
     match (types.kind(own), types.kind(given)) {
         (
             TyKind::Reference {
@@ -824,7 +832,7 @@ pub(super) fn late_regions(
                 ..
             },
         ) => {
-            region(r, g, late);
+            region(r, g, depth, late);
             late_regions(types, (x, y), depth, late);
         }
         (
@@ -850,34 +858,56 @@ pub(super) fn late_regions(
             TyKind::Projection {
                 args: g, targs: y, ..
             },
+        )
+        | (
+            TyKind::Closure {
+                args: r, targs: x, ..
+            },
+            TyKind::Closure {
+                args: g, targs: y, ..
+            },
+        )
+        | (
+            TyKind::FnItem {
+                args: r, targs: x, ..
+            },
+            TyKind::FnItem {
+                args: g, targs: y, ..
+            },
         ) => {
-            let raws: Vec<(u32, u32)> = types
-                .list(r)
-                .iter()
-                .copied()
-                .zip(types.list(g).iter().copied())
-                .collect();
-            for (p, q) in raws {
-                region(Region::from_raw(p), Region::from_raw(q), late);
+            for (r, g) in lists(r, g) {
+                region(r, g, depth, late);
             }
-            let items: Vec<(TyId, TyId)> = types
-                .list(x)
-                .iter()
-                .copied()
-                .zip(types.list(y).iter().copied())
-                .collect();
-            for pair in items {
+            for pair in items(x, y) {
                 late_regions(types, pair, depth, late);
             }
         }
+        // An object's own lifetime lies outside its binder, what its trait
+        // is applied to within it.
+        (
+            TyKind::Dynamic {
+                args: r,
+                targs: x,
+                region: s,
+                ..
+            },
+            TyKind::Dynamic {
+                args: g,
+                targs: y,
+                region: h,
+                ..
+            },
+        ) => {
+            region(s, h, depth, late);
+            for (r, g) in lists(r, g) {
+                region(r, g, depth + 1, late);
+            }
+            for pair in items(x, y) {
+                late_regions(types, pair, depth + 1, late);
+            }
+        }
         (TyKind::Tuple(x), TyKind::Tuple(y)) => {
-            let items: Vec<(TyId, TyId)> = types
-                .list(x)
-                .iter()
-                .copied()
-                .zip(types.list(y).iter().copied())
-                .collect();
-            for pair in items {
+            for pair in items(x, y) {
                 late_regions(types, pair, depth, late);
             }
         }
@@ -899,13 +929,7 @@ pub(super) fn late_regions(
                 ..
             },
         ) => {
-            let items: Vec<(TyId, TyId)> = types
-                .list(x)
-                .iter()
-                .copied()
-                .zip(types.list(y).iter().copied())
-                .collect();
-            for pair in items.into_iter().chain([(r, g)]) {
+            for pair in items(x, y).chain([(r, g)]) {
                 late_regions(types, pair, depth + 1, late);
             }
         }

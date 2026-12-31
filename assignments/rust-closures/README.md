@@ -58,6 +58,10 @@ LowIR instances.
   from the other callback inputs. A [less general item](../../validation/suite/rust-closures/tests/spec/repeated-callback-borrow/less-general.rs)
   requiring those lifetimes to coincide cannot accept an arbitrary
   `&'a mut Context<'b>`.
+  Match the item's own lifetimes with those of the input that it is called with,
+  in every kind of type. For `fn name<'v>(shape: Box<dyn Shape<'v> + '_>) -> &'v str`
+  the [object type](../../validation/suite/rust-closures/tests/spec/hosted-functions-on-objects-as-callables/main.rs)
+  of the argument says what `'v` is.
   A [producer](../../validation/suite/rust-closures/tests/spec/producer-consumer/chunk.rs) can yield a
   borrowed slice. Resolve its item type when selecting the consumer's
   result, preserving the borrow from the caller. In a chain of
