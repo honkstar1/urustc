@@ -201,7 +201,11 @@ members of the impls they can select. Check these early, then lower and run
 them alone. To select an impl you need the headers of all of them, and
 [a length in a header](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-across-files/shapes.rs)
 can call any function of the crate: leave out what the value does not depend on
-only once the headers are done. A dependency that needs this very value is a cycle. A fault of the
+only once the headers are done. A dependency that needs this very value is a cycle.
+For an inherent member such as `Limb::BITS`, only the impls of `Limb` count. Follow
+[the alias in `impl U128`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-in-aliased-impls/main.rs)
+to the struct that it names, and leave the arguments unread: with
+`type U128 = Uint<{ 128 / Limb::BITS }>`, they need the value. A fault of the
 machine is the program's; only what the machine does not know either leaves the
 first error. An expression that names a parameter of the function around it has
 no value, so it never goes there.

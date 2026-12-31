@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lengths-in-aliased-impls/main.rs",
+  "source_sha256": "987198209fd7929267b4ef658a48f4a56d97386fd1758777b8a1f7c5f3943edc",
+  "opponents": [
+    {
+      "cfg": "header_cycle",
+      "oracle": "cycle in implementation header dependencies"
+    },
+    {
+      "cfg": "second_impl",
+      "oracle": "duplicate inherent method in overlapping implementations"
+    }
+  ],
+  "stdout": "(0, 7) 2\n[7, 0, 2, 1] 10 256\n"
+}

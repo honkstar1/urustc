@@ -253,6 +253,11 @@ and a type in a body may write `_` for them. Infer them as you would those of a
 generic function. The family's clauses are then obligations of the body: with
 `type Rule<F: Fn(u8) -> u32>`, the clause gives a closure its signature.
 
+An argument of a family can tell a [type parameter of the call](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-arguments-of-stores/main.rs).
+For `fn store<P: Place, S>(_: &mut P::Store<S>, _: S)`, a first argument of type
+`&mut P::Store<&Key>` makes `S` a `&Key`. Settle this before you look at the next
+argument: a `&mut Key` is then coerced and does not become `S` itself.
+
 Compare an impl method's signature with the trait's
 [after every impl header is read](../../validation/suite/rust-generic-bounds/tests/spec/hosted-later-blanket-impls/main.rs). The trait may say
 `<Self::Service as Call>::Future`, and the impl that gives this type may stand

@@ -792,6 +792,14 @@ impl Infer {
             || !self.met.is_empty()
     }
 
+    /// The projections that root variable `root` stalls, or that no
+    /// normalization pass examined.
+    pub fn waiting_projections(&self, root: u32) -> Vec<u32> {
+        let stalled = self.stalled.get(&root).into_iter().flatten().copied();
+        let unexamined = self.projection_scan..self.projections.len() as u32;
+        stalled.chain(unexamined).collect()
+    }
+
     /// The projections a normalization pass visits, in creation order:
     /// the unexamined ones and those stalled on a variable bound or
     /// merged since (a spurious wake from a rolled-back binding keeps its

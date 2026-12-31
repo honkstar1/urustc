@@ -28,13 +28,13 @@
 use super::extent::census;
 use super::ty::{Region, Subst, TyId, TyKind};
 use super::{Cx, TResult};
-use crate::names::{FxMap, Ns};
-use crate::syntax::ItemKind;
+use crate::names::{DefKind, FxMap, NONE, Ns};
+use crate::syntax::{ItemKind, NodeId};
 
 /// A step of [`Cx::ready_initializer`]: walk an initializer node, or
 /// lower a readied constant's declared type.
 enum InitTask {
-    Walk(u32, crate::syntax::NodeId),
+    Walk(u32, NodeId),
     Type(u32),
 }
 
@@ -382,18 +382,35 @@ impl Cx<'_> {
             let ItemKind::Impl { ty: target, .. } = item.kind else {
                 continue;
             };
-            let aggregate = self.reference(file, target, Ns::Type).filter(|&def| {
-                matches!(
-                    self.k.defs[def as usize].kind,
-                    crate::names::DefKind::Struct | crate::names::DefKind::Enum
-                )
-            });
-            match aggregate {
+            match self.named_aggregate(file, target) {
                 Some(def) => index.of.entry(def).or_default().push(at as u32),
                 None => index.other.push(at as u32),
             }
         }
         index
+    }
+
+    /// The struct or enum that type `node` of `file` names, itself or by
+    /// aliases, whose arguments are not read: `impl U128 { .. }` with `type
+    /// U128 = Uint<{ 128 / Limb::BITS }>` is no impl of `Limb`, whose
+    /// constant its header needs.
+    fn named_aggregate(&self, mut file: u32, mut node: NodeId) -> Option<u32> {
+        // (An alias of itself is an error elsewhere.)
+        for _ in 0..64 {
+            let def = self.reference(file, node, Ns::Type)?;
+            match self.k.defs[def as usize].kind {
+                DefKind::Struct | DefKind::Enum => return Some(def),
+                DefKind::Alias if self.k.defs[def as usize].file != NONE => {
+                    let (at, _, item) = self.item_of(def);
+                    let ItemKind::TypeAlias { ty: Some(ty), .. } = item.kind else {
+                        return None;
+                    };
+                    (file, node) = (at, ty);
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// Makes `trait_def`'s impls ready for a goal an early evaluation
@@ -461,7 +478,7 @@ impl Cx<'_> {
         self.reference(file, target, Ns::Type).is_some_and(|def| {
             matches!(
                 self.k.defs[def as usize].kind,
-                crate::names::DefKind::Struct | crate::names::DefKind::Enum
+                DefKind::Struct | DefKind::Enum
             ) && self.params_of(def).iter().all(|param| !param.is_const())
         })
     }
@@ -762,7 +779,7 @@ impl Cx<'_> {
         let consts = self.out.traits.impls[at as usize].consts.clone();
         for (declared, _) in consts {
             let ty = self.out.def_ty[declared as usize];
-            if ty == crate::names::NONE {
+            if ty == NONE {
                 continue;
             }
             if let Some(deferred) = &mut self.ready.storage_deferred {
@@ -846,10 +863,8 @@ impl Cx<'_> {
         };
         let def = self.reference(file, target, Ns::Type)?;
         match self.k.defs[def as usize].kind {
-            crate::names::DefKind::Struct | crate::names::DefKind::Enum => {
-                Some(super::traits::adt_head(def))
-            }
-            crate::names::DefKind::Primitive => {
+            DefKind::Struct | DefKind::Enum => Some(super::traits::adt_head(def)),
+            DefKind::Primitive => {
                 super::traits::head_key(&self.out.types, self.out.def_ty[def as usize])
             }
             _ => None,
@@ -873,7 +888,7 @@ impl Cx<'_> {
 
     /// Makes the impls of every trait the crate implements ready.
     pub(super) fn ready_every_trait(&mut self) -> TResult<()> {
-        self.impls_naming(crate::names::NONE);
+        self.impls_naming(NONE);
         let by_trait = self.ready.by_trait.as_ref();
         let mut traits: Vec<u32> = by_trait
             .into_iter()
@@ -895,7 +910,7 @@ impl Cx<'_> {
         let mapped = (self.out.traits.decls[t as usize].members.iter())
             .map(|&m| {
                 let own = imp.defined.iter().find(|&&own| name(own) == name(m));
-                (m, own.copied().unwrap_or(crate::names::NONE))
+                (m, own.copied().unwrap_or(NONE))
             })
             .collect();
         self.out.traits.impls[at as usize].members = mapped;
@@ -920,7 +935,7 @@ impl Cx<'_> {
             let mut by_trait: FxMap<u32, Vec<u32>> = FxMap::default();
             for at in 0..self.out.traits.impls.len() as u32 {
                 let self_def = self.out.traits.impls[at as usize].self_def;
-                if self.k.defs[self_def as usize].file == crate::names::NONE {
+                if self.k.defs[self_def as usize].file == NONE {
                     continue;
                 }
                 let (file, _, item) = self.item_of(self_def);
@@ -995,8 +1010,7 @@ impl Cx<'_> {
     /// `V<'static>` for `C: V<'a>` at `A<'static>`).
     pub(super) fn ready_const_type(&mut self, def: u32) -> TResult<()> {
         let ty = self.out.def_ty[def as usize];
-        if !self.semantics || self.ready.indexed || self.anon.depth == 0 || ty == crate::names::NONE
-        {
+        if !self.semantics || self.ready.indexed || self.anon.depth == 0 || ty == NONE {
             return Ok(());
         }
         match self.out.traits.member_of.contains_key(&def) {
@@ -1075,11 +1089,7 @@ impl Cx<'_> {
     pub(super) fn elaborate_fields(&mut self, def: u32) -> TResult<bool> {
         if self.ready.fields_open.contains_key(&def) {
             let d = self.k.defs[def as usize];
-            return Err(self.error(
-                d.file,
-                crate::syntax::NodeId::from_index(d.node),
-                FIELD_CYCLE,
-            ));
+            return Err(self.error(d.file, NodeId::from_index(d.node), FIELD_CYCLE));
         }
         if !self.pending_fields.contains_key(&def) {
             return Ok(false);
@@ -1107,7 +1117,7 @@ impl Cx<'_> {
     /// The type of constructor or variant `def`, elaborated on demand
     /// with its aggregate's fields.
     pub(super) fn ready_constructor(&mut self, def: u32) -> TResult<()> {
-        if self.out.def_ty[def as usize] != crate::names::NONE {
+        if self.out.def_ty[def as usize] != NONE {
             return Ok(());
         }
         let Some(&variant) = self.out.records.variant_of.get(&def) else {
@@ -1131,7 +1141,7 @@ impl Cx<'_> {
             && inherent.is_none()
             && !self.out.traits.member_of.contains_key(&def)
             && !self.out.traits.impl_member.contains_key(&def);
-        if self.out.def_ty[def as usize] != crate::names::NONE || !free && inherent.is_none() {
+        if self.out.def_ty[def as usize] != NONE || !free && inherent.is_none() {
             return Ok(());
         }
         if self.ready.functions_open.contains_key(&def) {
@@ -1159,8 +1169,8 @@ impl Cx<'_> {
     /// function, for an early evaluation; its turn then skips it.
     pub(super) fn ready_member(&mut self, def: u32) -> TResult<()> {
         let of_impl = self.out.traits.impl_member.get(&def).copied();
-        if self.out.def_ty[def as usize] != crate::names::NONE
-            || self.k.defs[def as usize].kind != crate::names::DefKind::Function
+        if self.out.def_ty[def as usize] != NONE
+            || self.k.defs[def as usize].kind != DefKind::Function
             || of_impl.is_none() && !self.out.traits.member_of.contains_key(&def)
         {
             return Ok(());
@@ -1198,12 +1208,7 @@ impl Cx<'_> {
     /// reader's closure reads more than once gets its declared type at
     /// its first read and its initializer at its last
     /// ([`Cx::count_reads`]). Iterative; each initializer once.
-    pub(super) fn ready_initializer(
-        &mut self,
-        def: u32,
-        file: u32,
-        root: crate::syntax::NodeId,
-    ) -> TResult<()> {
+    pub(super) fn ready_initializer(&mut self, def: u32, file: u32, root: NodeId) -> TResult<()> {
         self.count_reads(file, root);
         let mut tasks: Vec<InitTask> = Vec::new();
         self.read_initializer(def, &mut tasks)?;
@@ -1276,7 +1281,7 @@ impl Cx<'_> {
             };
             match k.defs[named as usize].kind {
                 DefKind::Constructor | DefKind::Variant => self.ready_constructor(named)?,
-                DefKind::Function if self.out.def_ty[named as usize] == crate::names::NONE => {
+                DefKind::Function if self.out.def_ty[named as usize] == NONE => {
                     self.ready_function(named)?
                 }
                 DefKind::Const | DefKind::Static => self.read_initializer(named, &mut tasks)?,
@@ -1324,7 +1329,7 @@ impl Cx<'_> {
     pub(super) fn initializer_unready(&self, def: u32) -> bool {
         match self.ready.initializers.get(&def) {
             Some(&walked) => !walked,
-            None => self.out.def_ty[def as usize] == crate::names::NONE,
+            None => self.out.def_ty[def as usize] == NONE,
         }
     }
 
@@ -1333,7 +1338,7 @@ impl Cx<'_> {
     /// reads and those of each unready constant's initializer it reaches,
     /// each initializer scanned once (`ready.reads`, counted down by
     /// [`Cx::read_initializer`]).
-    fn count_reads(&mut self, file: u32, root: crate::syntax::NodeId) {
+    fn count_reads(&mut self, file: u32, root: NodeId) {
         use crate::names::{DefKind, walk};
         use crate::syntax::Kind;
         if self
@@ -1653,7 +1658,7 @@ impl Cx<'_> {
             let (file, _, item) = self.item_of(self_def);
             let at = match item.kind {
                 ItemKind::Impl { ty, .. } => first_qualified(&self.k.files[file as usize].ast, ty),
-                _ => crate::syntax::NodeId::from_index(self.k.defs[self_def as usize].node),
+                _ => NodeId::from_index(self.k.defs[self_def as usize].node),
             };
             return Err(self.error(file, at, super::declproof::PROJECTION_IMPL));
         }
@@ -1736,7 +1741,7 @@ impl Cx<'_> {
 }
 
 /// The first qualified path in type syntax `ty` (pre-order), or `ty`.
-fn first_qualified(ast: &crate::syntax::Ast, ty: crate::syntax::NodeId) -> crate::syntax::NodeId {
+fn first_qualified(ast: &crate::syntax::Ast, ty: NodeId) -> NodeId {
     let mut stack = vec![ty];
     let mut kids = Vec::new();
     while let Some(node) = stack.pop() {

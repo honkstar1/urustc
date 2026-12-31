@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-arguments-of-stores/main.rs",
+  "source_sha256": "e4edeab3d1b275828db742ab1c25ad35d75ec92efd8fcacd7062f9d7aa329bab",
+  "opponents": [
+    {
+      "cfg": "mutable_needed",
+      "oracle": "cannot coerce a shared reference to a mutable reference"
+    },
+    {
+      "cfg": "own_first",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "a 1\nb 5\nSome([6, 5, 4]) 2\n"
+}

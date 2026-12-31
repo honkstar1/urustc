@@ -370,6 +370,27 @@ impl<'c, 'a> Body<'c, 'a> {
         }
     }
 
+    /// Whether variable `to` is an own argument of an associated type that
+    /// an earlier argument gave a value, which decides it: `store(st, c)` for
+    /// `fn store<I: In, S>(_: &mut I::Storage<S>, _: S)` coerces `c: &mut K`
+    /// to the `&K` of `st: &mut I::Storage<&K>`.
+    fn is_family_argument(&mut self, to: T) -> bool {
+        let Some(root) = self.inf.var_root(to) else {
+            return false;
+        };
+        (self.inf.waiting_projections(root).into_iter()).any(|at| {
+            let p = &self.inf.projections[at as usize];
+            let (var, own, count) = (p.var, self.trait_part(p), p.targs.len());
+            self.inf.shallow(var).as_canon().is_some()
+                && (own..count).any(|k| {
+                    let t = self.inf.projections[at as usize].targs[k];
+                    let mut vars = Vec::new();
+                    self.unbound_vars(t, &mut vars);
+                    vars.contains(&root)
+                })
+        })
+    }
+
     fn coerce_at(&mut self, node: NodeId, from: T, to: T) -> TResult<()> {
         // A where-clause pick's path coerced as a value consults the
         // assumptions there (`bound-argument-function-value-accept`).
@@ -411,6 +432,13 @@ impl<'c, 'a> Body<'c, 'a> {
             // A normal form now known coerces as the written type would
             // (`let p: <u8 as A<T>>::Out = x;` defined `&'static u8`
             // copies `x`).
+            to = self.inf.shallow(to);
+        }
+        if self.inf.has_projection_work()
+            && matches!(self.view(from), View::Reference(..))
+            && self.is_family_argument(to)
+        {
+            self.normalize_projections()?;
             to = self.inf.shallow(to);
         }
         // A reference join coerces each of its branches (fixture
