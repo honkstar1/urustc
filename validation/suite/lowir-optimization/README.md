@@ -1265,6 +1265,13 @@ object in place of the old one. Splitting the copy into words makes stores of
 values that nobody has made: leave them out, also behind a second copy (`twice`).
 A word that is written on some path stays (`one_path`).
 
+In `848-a-packed-number-and-a-call`, two paths join a word that is made of a tag
+and a number. One path packs it, the other has it from a call, so only the first
+can say what the halves are. Cut the halves out behind the call: that costs what
+it would cost after the join, and the first path packs nothing (`number`, `both`).
+Do it for one such path only (`calls`), and not if the whole word is read as well
+(`whole`).
+
 A mask can make one half of a number that was put together needless. In
 `846-the-sign-under-a-mask` (`tests/regression/o3`) the halves are joined without
 a sign and then read as a signed number. If the mask keeps the top bit, do not

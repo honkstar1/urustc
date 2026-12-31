@@ -2,6 +2,8 @@ use super::*;
 
 const MAX_CANDIDATE_EDGES: u32 = 32;
 const MAX_SLICES: usize = 4;
+/// The slices of a phi that are cut out of one of its values.
+const MAX_CUTS: usize = 2;
 const MAX_ROUNDS: usize = 6;
 const MAX_JOIN_ROUNDS: usize = 4;
 
@@ -159,6 +161,9 @@ enum SliceVal {
     Temp(Value, Type),
     /// The slice that starts at this bit of another candidate, or the same one.
     Part(u32, u32),
+    /// A slice of a value that shows nothing of its parts, like the result of a
+    /// call. It is cut out where the path comes from.
+    Cut(Value),
 }
 
 /// The candidate that each temporary is the result of.
@@ -363,6 +368,8 @@ struct Candidate {
     rewrites: Vec<Rewrite>,
     /// The candidates that stay whole if this one does.
     dependents: Vec<u32>,
+    /// The path whose value the slices have to be cut out of.
+    cut: Option<usize>,
 }
 
 /// `at` stays whole, and so does each candidate that needs its parts or that
@@ -814,6 +821,7 @@ impl Candidate {
             slices: Vec::new(),
             rewrites: Vec::new(),
             dependents: Vec::new(),
+            cut: None,
         }
     }
 
@@ -943,8 +951,17 @@ fn find_arms(
         let phi = &body.instructions[cands[ci].phi_id as usize];
         let query = SliceQuery { cand_of, bits };
         let mut found = Vec::new();
-        for v in arms(body, phi) {
-            let Some(value) = extract_slice(body, query, v, ty, start, 0) else {
+        for (path, v) in arms(body, phi).enumerate() {
+            let mut value = extract_slice(body, query, v, ty, start, 0);
+            if value.is_none()
+                && cands[ci].cut.is_none_or(|cut| cut == path)
+                && cands[ci].slices.len() <= MAX_CUTS
+                && can_cut(body, &cands[ci], path, v)
+            {
+                cands[ci].cut = Some(path);
+                value = Some(SliceVal::Cut(v));
+            }
+            let Some(value) = value else {
                 disqualify(cands, ci)?;
                 break;
             };
@@ -969,7 +986,70 @@ fn find_arms(
         }
         cands[ci].slices[at].arms = found;
     }
+    for ci in 0..cands.len() {
+        // Another candidate can have asked for more slices since.
+        if cands[ci].cut.is_some() && cands[ci].slices.len() > MAX_CUTS {
+            disqualify(cands, ci)?;
+        }
+    }
     Ok(())
+}
+
+/// Whether slices of `v` can be made at the end of the block that `path` of the
+/// phi comes from. A handler is entered from within a block, not from its end.
+fn can_cut(body: &FunctionBody, cand: &Candidate, path: usize, v: Value) -> bool {
+    let phi = &body.instructions[cand.phi_id as usize];
+    let from = body.operands[phi.extra_first as usize + 2 * path].index;
+    let last = body.blocks[from as usize].last;
+    let Some(end) = body.instructions.get(last as usize) else {
+        return false;
+    };
+    let targets = match end.op {
+        Opcode::Jump => &end.ops[..1],
+        Opcode::Branch => &end.ops[1..],
+        _ => return false,
+    };
+    targets.iter().any(|to| to.index == cand.block)
+        && v.is(ValueKind::Temp)
+        && body.temps[v.index as usize].r#type == cand.ty
+}
+
+/// Reads the slice at the end of the block `from`.
+fn cut_out(
+    body: &mut FunctionBody,
+    from: BlockId,
+    v: Value,
+    slice: &Slice,
+) -> Result<Value, BadAlloc> {
+    let ty = body.temps[v.index as usize].r#type;
+    let mut part = v;
+    let add = |body: &mut FunctionBody, mut inst: Instruction| {
+        let last = body.blocks[from as usize].last;
+        inst.location = body.instructions[last as usize].location;
+        let result_type = inst.r#type;
+        let id = append_instruction(body, inst)?;
+        let result = append_temp(body, result_type, id)?;
+        body.instructions[id as usize].result = result;
+        let after = previous_in_block(body, from, last);
+        insert_after(body, from, after, id);
+        Ok(Value::temp(result))
+    };
+    if slice.start != 0 {
+        let mut shift = make_instruction(Opcode::Binary, ty);
+        shift.sub = BinaryOp::UShr.0;
+        shift.ops[0] = part;
+        let by = Literal {
+            low: u64::from(slice.start),
+            high: 0,
+        };
+        shift.ops[1] = integer_value(body, by)?;
+        part = add(body, shift)?;
+    }
+    let mut narrow = make_instruction(Opcode::Convert, slice.ty);
+    narrow.sub = ConvertOp::Trunc.0;
+    set_convert_source_type(&mut narrow, ty);
+    narrow.ops[0] = part;
+    add(body, narrow)
 }
 
 /// Gives each slice the type of the values that its phi takes. Slices that are
@@ -1089,6 +1169,10 @@ fn rewrite_packed_phis(body: &mut FunctionBody, cands: &mut [Candidate]) -> Resu
                 let value = match *arm {
                     SliceVal::Lit(c) => literal_slice(body, slice.ty, c)?,
                     SliceVal::Temp(v, _) => v,
+                    SliceVal::Cut(v) => {
+                        let from = body.operands[phi.extra_first as usize + 2 * e].index;
+                        cut_out(body, from, v, slice)?
+                    }
                     SliceVal::Part(other, start) => {
                         let from = &cands[other as usize];
                         let from = &from.slices[from

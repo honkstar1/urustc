@@ -1,0 +1,10 @@
+# explicit-outcomes
+
+# The number goes from the table to the result as it is.
+none(/shl|or i64|phi i64/) in @number
+count(/ushr/) == 1 in @number
+none(/shl|or i64|phi i64/) in @both
+count(/ushr/) == 1 in @both
+# The word itself is read, or no path knows its parts.
+count(/phi i64/) == 1 in @whole
+count(/ushr/) == 1 in @calls

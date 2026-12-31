@@ -1,0 +1,91 @@
+function @slow(%x : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    %y = binary mul i64 %x, 4294967297
+    return i64 %y
+}
+function @number(%table : ptr, %x : i64) -> i32 [no_inline=yes] {
+  block ^entry:
+    %n = load u32 %table
+    %known = cmp ult u32 %n, 2147483648
+    branch %known, ^join, ^ask
+
+  block ^ask:
+    %answer = call i64 @slow(%x)
+    %tag = convert trunc u8 i64 %answer
+    %good = cmp eq u8 %tag, 4
+    %t6 = binary ushr i64 %answer, 32
+    %t7 = convert trunc u32 i64 %t6
+    branch %good, ^join, ^bad
+
+  block ^join:
+    %t8 = phi u32 [^ask: %t7, ^entry: %n]
+    %found = copy i32 %t8
+    return i32 %found
+
+  block ^bad:
+    return i32 -1
+}
+function @both(%table : ptr, %x : i64) -> i32 [no_inline=yes] {
+  block ^entry:
+    %n = load u32 %table
+    %known = cmp ult u32 %n, 2147483648
+    branch %known, ^yes, ^ask
+
+  block ^ask:
+    %answer = call i64 @slow(%x)
+    %t4 = convert trunc u8 i64 %answer
+    %t5 = binary ushr i64 %answer, 32
+    %t6 = convert trunc u32 i64 %t5
+    %good = cmp eq u8 %t4, 4
+    branch %good, ^yes, ^no
+
+  block ^yes:
+    %t8 = phi u32 [^ask: %t6, ^entry: %n]
+    %t9 = copy i32 %t8
+    return i32 %t9
+
+  block ^no:
+    return i32 -1
+}
+function @whole(%table : ptr, %x : i64, %out : ptr) -> i32 [no_inline=yes] {
+  block ^entry:
+    %n = load u32 %table
+    %known = cmp ult u32 %n, 2147483648
+    branch %known, ^fast, ^ask
+
+  block ^fast:
+    %w = convert zext i64 u32 %n
+    %up = binary shl i64 %w, 32
+    %packed = binary or i64 %up, 4
+    jump ^join
+
+  block ^ask:
+    %answer = call i64 @slow(%x)
+    jump ^join
+
+  block ^join:
+    %r = phi i64 [^fast: %packed, ^ask: %answer]
+    store i64 %r, %out
+    %high = binary ushr i64 %r, 32
+    %found = convert trunc i32 i64 %high
+    return i32 %found
+}
+function @calls(%x : i64, %first : i1) -> i32 [no_inline=yes] {
+  block ^entry:
+    branch %first, ^one, ^two
+
+  block ^one:
+    %a = call i64 @slow(%x)
+    jump ^join
+
+  block ^two:
+    %y = binary add i64 %x, 9
+    %b = call i64 @slow(%y)
+    jump ^join
+
+  block ^join:
+    %r = phi i64 [^one: %a, ^two: %b]
+    %high = binary ushr i64 %r, 32
+    %found = convert trunc i32 i64 %high
+    return i32 %found
+}
