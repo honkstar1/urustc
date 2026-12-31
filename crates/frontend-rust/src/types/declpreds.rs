@@ -1090,8 +1090,17 @@ impl Cx<'_> {
     }
 
     /// Checks owner `owner`'s declared predicates and, for a trait impl,
-    /// its trait's requirements.
+    /// its trait's requirements, all where `owner`'s own clauses hold: a
+    /// method's `where E: Clone, E: Spawn<Noop>` proves with its first what
+    /// its second asks of the impl's `E`.
     pub(super) fn check_owner_preds(&mut self, owner: u32) -> TResult<()> {
+        let outer = self.out.records.enter_within(owner);
+        let held = self.owner_preds_hold(owner);
+        self.out.records.reenter(outer);
+        held
+    }
+
+    fn owner_preds_hold(&mut self, owner: u32) -> TResult<()> {
         // A stated library trait's (`IndexMut: Index`) hold.
         if self.k.defs[owner as usize].file == crate::names::NONE {
             return Ok(());
