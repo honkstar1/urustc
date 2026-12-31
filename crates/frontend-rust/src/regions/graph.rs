@@ -2162,39 +2162,63 @@ impl Graph {
     /// outlive `'b`.
     pub fn raised_requirements(&self) -> Vec<(u32, u32)> {
         let mut found = Vec::new();
-        let first_hidden = 2 + self.universals + self.vars;
         for (late, above) in self.raised() {
-            let Some(Scope::Placeholder { of, .. }) = self.scope_of(late) else {
-                continue;
-            };
-            let node = self.scope_node(of);
-            let Some(body) = self.bodies.iter().find(|b| Some(b.node) == node) else {
+            let Some(body) = self.body_of(late) else {
                 found.extend(above.iter().map(|&long| (late, long)));
                 continue;
             };
-            let inside = |number: u32| match number.checked_sub(first_hidden) {
-                Some(at) => at >= body.hidden.0,
-                None => number >= 2 + self.universals + body.vars,
-            };
-            // The requirements by shorter region: those the body makes, and
-            // those known.
-            let mut longer: FxMap<u32, Vec<u32>> = FxMap::default();
-            for e in &self.edges[body.edges.0 as usize..body.edges.1 as usize] {
-                (longer.entry(self.number(e.short)).or_default()).push(self.number(e.long));
-            }
-            let mut known: FxMap<u32, Vec<u32>> = FxMap::default();
-            for &(long, short) in self.orders.iter().chain(&self.assumptions) {
-                (known.entry(self.number(short)).or_default()).push(self.number(long));
-            }
-            let known = above_of(late, &known);
-            for &long in above_of(late, &longer).keys() {
-                if !inside(long) && long > 1 && !known.contains_key(&long) {
+            for &long in self.open_at(late, body).keys() {
+                if !self.is_inside(long, body) && long > 1 {
                     found.extend(above.iter().map(|&short| (long, short)));
                 }
             }
         }
         found.sort_unstable();
         found
+    }
+
+    /// The closure body whose late-bound region `late` is.
+    fn body_of(&self, late: u32) -> Option<&BodyMark> {
+        let Some(Scope::Placeholder { of, .. }) = self.scope_of(late) else {
+            return None;
+        };
+        let node = self.scope_node(of);
+        self.bodies.iter().find(|b| Some(b.node) == node)
+    }
+
+    /// Whether region `number` was made in walking `body`.
+    fn is_inside(&self, number: u32, body: &BodyMark) -> bool {
+        match number.checked_sub(2 + self.universals + self.vars) {
+            Some(at) => at >= body.hidden.0,
+            None => number >= 2 + self.universals + body.vars,
+        }
+    }
+
+    /// The regions that `body` itself has outlive its late-bound region
+    /// `late`, though neither they nor, by the body's requirements, a region
+    /// they outlive is known to: what one from outside has to outlive is for
+    /// the body's owner to show ([`Graph::raised`]). Of `|p| { p.0 = e; e }`,
+    /// whose input is `&'x mut (&'a u8, &'b u8)`, the lifetime of `e` outlives
+    /// `'a` and by that `'x`: it need not outlive `'b`. What the requirements
+    /// around the body give is not known in it.
+    fn open_at(&self, late: u32, body: &BodyMark) -> FxMap<u32, ()> {
+        // The requirements by shorter region: those the body makes, and
+        // those known.
+        let mut longer: FxMap<u32, Vec<u32>> = FxMap::default();
+        for e in &self.edges[body.edges.0 as usize..body.edges.1 as usize] {
+            (longer.entry(self.number(e.short)).or_default()).push(self.number(e.long));
+        }
+        let mut known: FxMap<u32, Vec<u32>> = FxMap::default();
+        for &(long, short) in self.orders.iter().chain(&self.assumptions) {
+            (known.entry(self.number(short)).or_default()).push(self.number(long));
+        }
+        let mut open = above_of(late, &longer);
+        for &long in above_of(late, &known).keys().filter(|&&long| long != late) {
+            for settled in above_of(long, &longer).keys() {
+                open.remove(settled);
+            }
+        }
+        open
     }
 
     /// Leaves of each region's bounds `raised` those that are not known to
@@ -2336,9 +2360,9 @@ impl Graph {
                                 return failed;
                             };
                             s.seen[to as usize] = stamp;
-                            // One of them on every way here is outlived
-                            // already, and gives the rest.
-                            if above.len() > 1 && !self.avoids(u, to, above, s)? {
+                            // Where the body has one of them outlived
+                            // already, that one gives the rest.
+                            if above.len() > 1 && !self.enters(u, to, closure, s)? {
                                 continue;
                             }
                             let from = Some(raised.unwrap_or(to));
@@ -2379,13 +2403,24 @@ impl Graph {
         Ok(None)
     }
 
-    /// Whether some way from `u` to `to` over the walked requirements
-    /// meets none of the regions `through`.
-    fn avoids(&self, u: u32, to: u32, through: &[u32], s: &mut CheckScratch) -> Result<bool, ()> {
-        let mut seen = vec![false; self.count()];
-        for &at in through.iter().chain([&u]) {
-            seen[at as usize] = true;
+    /// Whether the walked requirements lead from `u` into the closure body of
+    /// late-bound region `late` at one of its open regions
+    /// ([`Graph::open_at`]).
+    fn enters(
+        &self,
+        u: u32,
+        late: u32,
+        closure: &Closure,
+        s: &mut CheckScratch,
+    ) -> Result<bool, ()> {
+        let (Some(open), Some(body)) = (closure.open.get(&late), self.body_of(late)) else {
+            return Ok(true);
+        };
+        if open.contains_key(&u) {
+            return Ok(true);
         }
+        let mut seen = vec![false; self.count()];
+        seen[u as usize] = true;
         let mut stack = vec![u];
         while let Some(at) = stack.pop() {
             let (lo, hi) = (s.start[at as usize], s.start[at as usize + 1]);
@@ -2401,7 +2436,8 @@ impl Graph {
                     continue;
                 }
                 let next = self.number(self.edges[index as usize].short);
-                if next == to {
+                let within = (body.edges.0..body.edges.1).contains(&index);
+                if open.contains_key(&next) && !(within && self.is_inside(next, body)) {
                     return Ok(true);
                 }
                 if !std::mem::replace(&mut seen[next as usize], true) {
@@ -2574,6 +2610,8 @@ pub(super) struct Closure {
     assumed: FxMap<u32, Vec<u32>>,
     /// [`Graph::raised`].
     raised: FxMap<u32, Vec<u32>>,
+    /// [`Graph::open_at`] of each region that has several there.
+    open: FxMap<u32, FxMap<u32, ()>>,
     /// What gives the projections of inferred regions theirs.
     pub(super) given: Given,
 }
@@ -2631,6 +2669,11 @@ impl Closure {
                 Some((row(g.number(rg))? as u32, rows.collect()))
             })
             .collect();
+        let raised = g.raised();
+        let open = (raised.iter())
+            .filter(|(_, above)| above.len() > 1)
+            .filter_map(|(&late, _)| Some((late, g.open_at(late, g.body_of(late)?))))
+            .collect();
         Closure {
             universals: u,
             words: (u + 1).div_ceil(64),
@@ -2640,7 +2683,8 @@ impl Closure {
             adjacent,
             sets: vec![None; rows],
             assumed: Self::assumed(g),
-            raised: g.raised(),
+            raised,
+            open,
             given: Given::default(),
         }
     }
