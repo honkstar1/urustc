@@ -324,6 +324,12 @@ longer than the source's. These rules are for raw pointers alone. A reference
 is coerced by its cast, also where only auto traits differ, as in `&mut (dyn
 Shape + Send)` to `*mut dyn Shape`.
 
+The pointee of `p as *mut _` may be open until [a later use makes it an
+object](../../validation/suite/rust-trait-objects/tests/spec/hosted-casts-to-inferred-objects/main.rs).
+Look at such casts again when the body's types are known. They then follow the
+same rules: a thin `p` needs the trait and gets a vtable, and `&5u8 as *mut _`
+can't be a `*mut dyn Shape`.
+
 ## Runtime and text contract
 
 Use rust-procedural-lowering's `rustgm --emit-lowir` interface and input/output options.
