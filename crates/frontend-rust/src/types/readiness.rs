@@ -885,7 +885,10 @@ impl Cx<'_> {
             self.ready_trait(d)?;
         }
         self.map_consts(at, trait_def)?;
-        self.settle_header(at, true)?;
+        // Outside an evaluation, a header that names what an impl still to
+        // be checked defines is settled after them all
+        // ([`Cx::settle_headers`]).
+        self.settle_header(at, self.anon.depth > 0 || self.ready.signature)?;
         self.index_impl(at, trait_def);
         self.ready.impls.insert(at, ());
         Ok(())

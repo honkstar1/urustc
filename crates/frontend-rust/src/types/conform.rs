@@ -291,6 +291,39 @@ impl Cx<'_> {
         owners
     }
 
+    /// Makes the source impls of `trait_def` checked after impl `current`
+    /// ready, each after those of the traits whose projections its header
+    /// names (`impl Mul<<C as Curve>::Point> for Scalar` before `impl Curve
+    /// for C`). Those of `open` are on their way. Whether any was.
+    fn ready_later_impls(
+        &mut self,
+        trait_def: u32,
+        current: u32,
+        open: &mut Vec<u32>,
+    ) -> TResult<bool> {
+        if open.contains(&trait_def) {
+            return Ok(false);
+        }
+        open.push(trait_def);
+        let mut readied = false;
+        for at in self.impls_naming(trait_def) {
+            if at <= current || self.ready.impls.contains_key(&at) || self.is_library_impl(at) {
+                continue;
+            }
+            let header = self.out.traits.impls[at as usize].tref.targs;
+            for t in self.out.types.list(header).to_vec() {
+                for owner in self.projection_owners(t) {
+                    self.ready_later_impls(owner, current, open)?;
+                }
+            }
+            self.ready_impl(at, trait_def)?;
+            self.map_assoc(at, trait_def, false)?;
+            readied = true;
+        }
+        open.pop();
+        Ok(readied)
+    }
+
     /// Makes ready the source impls checked after member `own`'s impl
     /// that the trait signature's closed projections under the impl's
     /// application may select (rustc normalizes on demand: `impl B0 for
@@ -339,17 +372,7 @@ impl Cx<'_> {
             self.out.types.rollback(mark);
             let mut more = false;
             for owner in owners {
-                for at in self.impls_naming(owner) {
-                    if at <= current
-                        || self.ready.impls.contains_key(&at)
-                        || self.is_library_impl(at)
-                    {
-                        continue;
-                    }
-                    self.ready_impl(at, owner)?;
-                    self.map_assoc(at, owner, false)?;
-                    more = true;
-                }
+                more |= self.ready_later_impls(owner, current, &mut Vec::new())?;
             }
             readied |= more;
             if !more && round > 0 {

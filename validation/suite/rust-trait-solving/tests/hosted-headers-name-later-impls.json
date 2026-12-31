@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-headers-name-later-impls/main.rs",
+  "source_sha256": "551cf97ae807f91cc36715b5fb4bcefac5d8f9ad284a78ed81f9f49c55ba32b8",
+  "opponents": [
+    {
+      "cfg": "wrong",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "98\n6 8\n30\n"
+}
