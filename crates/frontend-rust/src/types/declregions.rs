@@ -1250,12 +1250,10 @@ impl Cx<'_> {
             implied.extend_from_slice(self.out.types.list(params));
             implied.push(result);
         }
-        let parent = self
-            .out
-            .traits
-            .impl_member
-            .get(&owner)
-            .map(|&i| self.out.traits.impls[i as usize].self_def)
+        let traits = &self.out.traits;
+        let parent = (traits.impl_member.get(&owner))
+            .or_else(|| traits.impl_assoc.get(&owner))
+            .map(|&i| traits.impls[i as usize].self_def)
             .or_else(|| self.out.inherent.members.get(&owner).copied())
             .or_else(|| self.drops.members.get(&owner).copied());
         let header = match parent {

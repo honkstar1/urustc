@@ -1470,14 +1470,8 @@ impl Cx<'_> {
     /// it normalizes).
     fn closed_by_projection(&self, owner: u32, p: &TraitPred) -> bool {
         let traits = &self.out.traits;
-        let of_family = || {
-            let defines = |i: &super::traits::ImplDecl| i.assoc.iter().any(|a| a.1 == owner);
-            let family = traits.families.contains_key(&owner);
-            let at = family.then(|| traits.impls.iter().position(defines));
-            at.flatten().map(|at| at as u32)
-        };
-        let member = traits.impl_member.get(&owner).copied();
-        let Some(imp) = member.or_else(of_family) else {
+        let member = traits.impl_member.get(&owner);
+        let Some(&imp) = member.or_else(|| traits.impl_assoc.get(&owner)) else {
             return false;
         };
         let header = traits.impls[imp as usize].tref;
