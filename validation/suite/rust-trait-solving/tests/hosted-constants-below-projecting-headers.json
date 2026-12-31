@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-constants-below-projecting-headers/main.rs",
+  "source_sha256": "687d73d167728a5a6a80cba28de6ac33952c94fefc657206c3293990c66938de",
+  "opponents": [
+    {
+      "cfg": "other_number",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "other_argument",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "[\"y\", \"qu\", \"wide\"] [1, 1]\n5 of 7\n511\n"
+}

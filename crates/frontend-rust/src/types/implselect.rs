@@ -192,19 +192,21 @@ impl super::Typed {
             let params: Vec<u32> = self.params_of(self_def).iter().map(|p| p.def).collect();
             let mut out = vec![NONE; params.len()];
             let templates: Vec<TyId> = self.types.list(tref.targs).to_vec();
+            // (`impl<F: Flag> Type for Bits<F>` where `Bits`' second
+            // argument is `<F as Flag>::Num` by default.)
+            let mut deferred = Vec::new();
             if templates.len() != n
                 || goal.len() < n
-                || !templates
-                    .iter()
-                    .zip(&goal[..n])
-                    .all(|(&tpl, &a)| match_concrete(&mut self.types, tpl, a, &params, &mut out))
+                || !templates.iter().zip(&goal[..n]).all(|(&tpl, &a)| {
+                    match_deferring(&mut self.types, tpl, a, &params, &mut out, &mut deferred)
+                })
             {
                 continue;
             }
             if out.contains(&NONE) {
                 self.bind_equalities(self_def, &params, &mut out);
             }
-            if out.contains(&NONE) {
+            if out.contains(&NONE) || !self.deferred_match(&deferred, &out) {
                 continue;
             }
             found.push((imp, out));
