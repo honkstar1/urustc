@@ -748,15 +748,24 @@ impl super::Typed {
         }
     }
 
-    /// Whether assumption type `l` is a rigid projection, which no
-    /// assumption of `env` equates, and so not the type `r` of another
-    /// kind: `S::Iter: Iterator` gives no `Map<S>: Iterator` (litemap's
+    /// Whether assumption type `l` cannot be type `r`, one of which names a
+    /// projection: they are built otherwise (`I: Iterator` gives no `R<I,
+    /// I::Item>: Iterator`, as a parameter is itself alone), or `l` is a
+    /// rigid projection, which no assumption of `env` equates, and `r` a type
+    /// of another kind: `S::Iter: Iterator` gives no `Map<S>: Iterator` (litemap's
     /// `impl<S: Store> IntoIterator for &mut Map<S>` beside the blanket
     /// `impl<I: Iterator> IntoIterator for I`). A parameter's is rigid, and
     /// so is one whose application `env` states (`<&mut T as
     /// IntoIterator>::IntoIter` where `&mut T: IntoIterator`).
     fn rigid_apart(&self, l: TyId, r: TyId, env: &[TraitRef]) -> bool {
         let types = &self.types;
+        let built = |t: TyId| match types.kind(t) {
+            TyKind::Param { def, .. } => Some(u64::from(def) << 8),
+            _ => super::traits::head_key(types, t),
+        };
+        if let (Some(l), Some(r)) = (built(l), built(r)) {
+            return l != r;
+        }
         let same = |x: &[TyId], y: &[TyId]| {
             x.len() == y.len()
                 && (x.iter().zip(y)).all(|(&x, &y)| super::assoc::same_erased(types, x, y))
