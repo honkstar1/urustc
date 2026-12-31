@@ -902,7 +902,9 @@ The same condition chooses between implementations
 There `T` is one fixed type of its own. If `<Tray<T> as Erase>::Repr` is
 `Option<T>`, it is not `Handle`, and `Tray<T>` can only mean its own
 implementation. Between two headers `T` stands for every type, so a `Repr = T`
-makes them overlap.
+makes them overlap. The header's arguments may
+[name projections](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-on-projected-arguments/main.rs)
+as well. Compare their normal forms.
 
 Consider [two blanket implementations](../../validation/suite/rust-traits/tests/spec/impl-selection/recursive-literal.rs)
 that require one another. Replacing the argument with an unsuffixed
