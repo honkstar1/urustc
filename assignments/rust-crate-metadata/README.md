@@ -220,6 +220,11 @@ that the client cannot, or the result of another library's function.
 An instance of a library's generic function
 [needs it too](../../validation/suite/rust-crate-metadata/tests/spec/hosted-opaque-results-in-templates/main.rs),
 even if the client's own code names no opaque type.
+If such an instance calls a trait's provided method, it needs the type that
+[the implementation's own method](../../validation/suite/rust-crate-metadata/tests/spec/hosted-overridden-opaque-results/main.rs)
+hides. When you read a provided method later than the implementations, connect
+it with those already read. Otherwise the instance calls the implementation's
+method and treats its result as the type that the trait's body hides.
 
 Publish the [lifetime bounds of a declaration](../../validation/suite/rust-crate-metadata/tests/spec/hosted-library-lifetime-bounds/main.rs)
 even if it has no lifetime parameter, as `struct Kept<T: 'static>(T)`. The

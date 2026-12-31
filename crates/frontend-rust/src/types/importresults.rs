@@ -93,6 +93,30 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Records what the impls that are stated already implement the opaque
+    /// results of trait method `declared` with. A provided method waits
+    /// until something names it ([`Self::declare_imported_trait`]), and an
+    /// impl stated before that found no result to refine: its instances
+    /// would take the hidden type of the trait's own body.
+    pub(super) fn refine_stated_impls(&mut self, declared: u32) -> TResult<()> {
+        let Some(trait_def) = self.member_trait(declared) else {
+            return Ok(());
+        };
+        let mut at = 0;
+        while let Some(imp) = self.out.traits.impls.get(at) {
+            at += 1;
+            if imp.tref.def != trait_def {
+                continue;
+            }
+            let (own, tref) = (imp.members.iter().find(|m| m.0 == declared), imp.tref);
+            if let Some(&(_, own)) = own.filter(|m| m.1 != NONE) {
+                self.declare_import(own)?;
+                self.record_trait_results(declared, own, tref);
+            }
+        }
+        Ok(())
+    }
+
     /// The declaration of result `index` of the function `(krate,
     /// ordinal)` as crate `c` names it.
     pub(super) fn imported_result(

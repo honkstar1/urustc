@@ -613,7 +613,8 @@ impl Cx<'_> {
                     let range = self.import_preds(c, &preds)?;
                     self.out.traits.pred_range.insert(def, range);
                 }
-                if !results.is_empty() {
+                let refines = !results.is_empty();
+                if refines {
                     self.import_results(c, def, &results)?;
                 }
                 let mut sig = self.import_type(c, sig)?;
@@ -638,6 +639,9 @@ impl Cx<'_> {
                 }
                 self.import_item_regions(c, def, regions)?;
                 self.member_by_def(def);
+                if refines {
+                    self.refine_stated_impls(def)?;
+                }
             }
             Decl::Struct { .. } | Decl::Enum { .. } => {
                 self.reserve_nominal(def);

@@ -1085,6 +1085,7 @@
     "pa29/tests/hosted-macros-that-macro-use-finds.json",
     "pa29/tests/hosted-object-of-subtrait.json",
     "pa29/tests/hosted-opaque-results-in-templates.json",
+    "pa29/tests/hosted-overridden-opaque-results.json",
     "pa29/tests/hosted-private-library-method-reject.json",
     "pa29/tests/hosted-private-library-methods.json",
     "pa29/tests/hosted-promoted-library-calls.json",
