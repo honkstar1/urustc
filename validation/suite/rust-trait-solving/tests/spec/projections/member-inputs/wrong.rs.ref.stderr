@@ -1,1 +1,1 @@
-ERROR: file 0: 1074: body types require a provable associated-result equality
+ERROR: file 0: 1074: incompatible types
