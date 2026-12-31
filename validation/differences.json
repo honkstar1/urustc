@@ -2226,6 +2226,13 @@
     "reason": "Since Rust 1.101 the default of a type parameter may name an associated type of an earlier parameter as `T::Item`. The program is accepted."
   },
   {
+    "test": "rust-trait-solving/tests/spec/projections/member-inputs/wrong.rs",
+    "path": "rust-trait-solving/tests/spec/projections/member-inputs/wrong.rs.ref.stderr",
+    "before": "2af403caafc975badd2b238a5d4d3b121b775a89",
+    "after": "e49c4171a59bc4812453f3f38f19271725d32fbe",
+    "reason": "The program is refused at the same place, as a mismatch of types. That is rustc's error too (E0308)."
+  },
+  {
     "test": "rust-traits/tests/spec/trait-diagnostics/diagnostic-duplicate.rs",
     "path": "rust-traits/tests/manifest.json",
     "before": "91e592d1a4a75f61705046bafa571e5ba7679562",

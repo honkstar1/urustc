@@ -9,7 +9,7 @@
   "opponents": [
     {
       "cfg": "wrong_sig",
-      "oracle": "incompatible types"
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
     }
   ],
   "stdout": "7 9\n"
