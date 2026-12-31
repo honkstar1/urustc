@@ -293,14 +293,15 @@ impl<'q> Selecting<'q> {
             if t.flags & TF_FOLDED != 0 {
                 let body = self.body();
                 let load = &body.instructions[body.temps[temp as usize].def as usize];
-                return self.address_operand(
-                    load.ops[0],
-                    if scratch == kNoReg {
-                        self.state_.select_scratch_
-                    } else {
-                        scratch
-                    },
-                );
+                // Only a general register holds an address. The two operands of
+                // a vector operation can both be in memory, so each has its own.
+                let holder = match scratch {
+                    kNoReg => self.state_.select_scratch_,
+                    reg if is_xmm(reg) && reg & 1 == 0 => self.state_.select_scratch_,
+                    reg if is_xmm(reg) => self.state_.emit_scratch_,
+                    reg => reg,
+                };
+                return self.address_operand(load.ops[0], holder);
             }
             if t.home != 0 {
                 return Ok(self.frame_home_operand(t.home, 0));

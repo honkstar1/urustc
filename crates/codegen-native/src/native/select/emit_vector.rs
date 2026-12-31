@@ -20,6 +20,37 @@ fn test_cond(op: VectorOp) -> Cond {
     }
 }
 
+/// Whether the operation on two vectors of `kind` can read one of them from
+/// memory. A scalar operation and a move of one lane read less than the vector
+/// there, or clear what they do not read.
+pub(super) fn reads_vector_in_memory(op: VectorOp, kind: TypeKind) -> bool {
+    let binary = matches!(
+        shape_of(op),
+        VectorShape::Binary | VectorShape::BinaryImmediate
+    );
+    let scalar = matches!(
+        op,
+        VectorOp::Addss
+            | VectorOp::Addsd
+            | VectorOp::Subss
+            | VectorOp::Subsd
+            | VectorOp::Mulss
+            | VectorOp::Mulsd
+            | VectorOp::Divss
+            | VectorOp::Divsd
+            | VectorOp::Minss
+            | VectorOp::Minsd
+            | VectorOp::Maxss
+            | VectorOp::Maxsd
+            | VectorOp::Cmpss
+            | VectorOp::Cmpsd
+            | VectorOp::Insertps
+            | VectorOp::Roundss
+            | VectorOp::Roundsd
+    ) || (op >= VectorOp::Sqrtss && op <= VectorOp::Movlhps);
+    matches!(kind, TypeKind::V128 | TypeKind::V256) && binary && !scalar && op < VectorOp::Pair
+}
+
 /// How many operations on pairs are followed to the one that stores the pair.
 const kLowerHalfSteps: u32 = 8;
 
@@ -43,6 +74,25 @@ impl<'q> Selecting<'q> {
             Ok(Operand::make_reg(scratch))
         }
     }
+    /// Whether the function's operations read vectors at any address.
+    pub(super) fn reads_unaligned_vectors(&self) -> bool {
+        let symbol = &self.program().symbols[self.output().symbol as usize];
+        symbol.metadata.facts.avx2 && !self.state_.i386_ && self.state_.level_ >= 1
+    }
+    /// The second operand of an operation, in memory where it can be read there.
+    fn second_vector(&mut self, inst: &Instruction) -> Result<Operand, Error> {
+        let (value, ty) = (inst.ops[1], inst.r#type);
+        if reads_vector_in_memory(VectorOp(inst.sub), ty.kind())
+            && self.reads_unaligned_vectors()
+            && self.vector_type(value) == ty
+        {
+            let operand = self.rm_operand(value, ty, kX15)?;
+            if matches!(operand.kind, OperandKind::Reg | OperandKind::Mem) {
+                return Ok(operand);
+            }
+        }
+        self.vector_register(value, kX15)
+    }
     pub fn emit_vector_two_operand(&mut self, inst: &Instruction) -> Result<(), Error> {
         let op = VectorOp(inst.sub);
         let blend = shape_of(op) == VectorShape::Blend;
@@ -52,7 +102,7 @@ impl<'q> Selecting<'q> {
                 let mask = crate::compat::cpp_try!(self.rm_operand(inst.ops[2], ty, kX15,));
                 crate::compat::cpp_try!(self.load_into(XMM0, mask, ty.kind()));
             }
-            let b = crate::compat::cpp_try!(self.vector_register(inst.ops[1], kX15));
+            let b = self.second_vector(inst)?;
             let from = match op {
                 VectorOp::Pair => Type::scalar(TypeKind::V128),
                 _ => ty,
@@ -61,9 +111,10 @@ impl<'q> Selecting<'q> {
             if a.kind != OperandKind::Reg && a.kind != OperandKind::Mem {
                 a = crate::compat::cpp_try!(self.vector_register(inst.ops[0], kX14));
             }
+            let held = b.kind == OperandKind::Reg;
             let same_input =
-                self.state_.level_ >= 1 && a.kind == OperandKind::Reg && a.reg == b.reg;
-            let exclude = (if vector_commutes(op) || same_input {
+                self.state_.level_ >= 1 && a.kind == OperandKind::Reg && held && a.reg == b.reg;
+            let exclude = (if vector_commutes(op) || same_input || !held {
                 0
             } else {
                 1u32 << b.reg

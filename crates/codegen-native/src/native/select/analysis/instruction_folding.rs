@@ -1,3 +1,5 @@
+use super::super::emit_vector_cpp::reads_vector_in_memory;
+use super::super::lowir_types_h::vector_commutes;
 use super::*;
 
 struct FoldUse<'i, 't, 'a> {
@@ -48,6 +50,8 @@ struct FoldCtx<'i, 't, 'a> {
     fits: DenseSlice<'t, 'a, u8>,
     extra_literals: &'a [Literal],
     level: i32,
+    /// Operations read vectors at any address, as those of AVX do.
+    unaligned_vectors: bool,
 }
 impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
     #[inline(always)]
@@ -734,9 +738,15 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
                 VectorOp::Fromf64 => inst.r#type.kind() == TypeKind::F64,
                 _ => false,
             };
+        let whole_vector = self.unaligned_vectors
+            && cls == VClass::Xmm
+            && user.op == Opcode::Vector
+            && user.r#type == inst.r#type
+            && reads_vector_in_memory(VectorOp(user.sub), inst.r#type.kind())
+            && (right || (left && vector_commutes(VectorOp(user.sub))));
         if inst.op != Opcode::Load
             || inst.flags & IF_VOLATILE != 0
-            || (cls != VClass::Gpr && !floating && !lowest_lane)
+            || (cls != VClass::Gpr && !floating && !lowest_lane && !whole_vector)
             || left == right
             || (user.r#type != inst.r#type
                 && !branch_test
@@ -752,8 +762,10 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
         if k == TypeKind::I1 && (user.op != Opcode::Branch || user.ops[0] != myself) {
             return Ok(());
         }
-        let mut ok =
-            (branch_test && k != TypeKind::I128 && !floating) || jump_target || lowest_lane;
+        let mut ok = (branch_test && k != TypeKind::I128 && !floating)
+            || jump_target
+            || lowest_lane
+            || whole_vector;
         if floating {
             let pred = ComparePredicate(user.sub);
             let swapped = pred == ComparePredicate::Lt
@@ -803,6 +815,7 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
 impl<'q> Selecting<'q> {
     pub fn find_folds(&mut self) -> Result<(), Error> {
         let body = self.body();
+        let unaligned_vectors = self.reads_unaligned_vectors();
         let (stats, s) = self.stats_state();
         IndexSpace::with3(
             body.instructions.len(),
@@ -823,6 +836,7 @@ impl<'q> Selecting<'q> {
                     fits: temps.slice(&s.fits_),
                     extra_literals: &s.extra_literals_,
                     level: s.level_,
+                    unaligned_vectors,
                 };
                 let blocks = &s.blocks_;
                 let mut temp_info = temps.slice_mut(&mut s.temps_);
@@ -975,6 +989,7 @@ impl<'q> Selecting<'q> {
                                     || between.op == Opcode::Index
                                     || between.op == Opcode::Addr
                                     || between.op == Opcode::Select
+                                    || between.op == Opcode::Vector
                                     || (between.op == Opcode::Load
                                         && between.flags & IF_VOLATILE == 0);
                                 if !quiet

@@ -334,7 +334,12 @@ values. In such a function encode every vector instruction with a VEX prefix,
 also those of 16 bytes: the older forms keep the upper half of their register,
 and mixing the two is slow. A VEX form names its result apart from the
 operands, so an operand that is read later needs no copy, and an operand in
-memory needs no alignment. A shift by a constant has its result where other
+memory needs no alignment. So fold a load into the one operation that reads
+it, as `matches` in `543-vectors-read-in-place` shows (`tests/o3`). Only the
+second operand can be in memory: swap the two if the operation commutes. Leave
+out the operations on one lane, whose forms for memory read less than a vector.
+In `many_rows` the addresses are in the frame themselves, and each needs a
+general register on the way. A shift by a constant has its result where other
 instructions have their first operand.
 
 The mask of 16 bytes is a small number, but that of 32 bytes fills an `i32` and

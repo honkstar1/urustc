@@ -1,0 +1,794 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+global @bytes
+  storage data
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+  item i8 9
+  item i8 0
+  item i8 7
+  item i8 14
+  item i8 5
+  item i8 12
+  item i8 3
+  item i8 10
+  item i8 1
+  item i8 8
+  item i8 15
+  item i8 6
+  item i8 13
+  item i8 4
+  item i8 11
+  item i8 2
+
+global @count
+  storage data
+  item i64 3
+  item zero 24
+
+global @want_plain
+  storage data
+  item i64 149751387928661504
+  item i64 1298186816642096656
+
+global @want_look
+  storage data
+  item i64 506097522914230528
+  item i64 1084818905618843912
+  item i64 506097522914230528
+  item i64 1084818905618843912
+
+global @want_keep
+  storage data
+  item i64 506097522914230528
+  item i64 1084818905618843912
+  item i64 506097522914230528
+  item i64 1084818905618843912
+
+global @want_shift
+  storage data
+  item i64 599005551714646016
+  item i64 5192747266568386624
+  item i64 599005551714646016
+  item i64 5192747266568386624
+
+global @want_less
+  storage data
+  item i64 0
+  item i64 0
+  item i64 0
+  item i64 0
+
+global @table
+  storage data
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item i64 72622751638225152
+  item i64 216735740657271552
+  item zero 3968
+  item i64 1
+  item i64 6
+  item i64 11
+  item i64 16
+  item i64 21
+  item i64 26
+  item i64 31
+  item i64 36
+  item i64 41
+  item i64 46
+  item i64 51
+  item i64 56
+  item i64 61
+  item i64 2
+  item i64 7
+  item i64 12
+  item i64 17
+  item i64 22
+  item zero 112
+
+global @floats
+  storage data
+  item f32 1.5f
+  item f32 8.0f
+  item f32 8.0f
+  item f32 8.0f
+  item f32 2.25f
+  item f32 9.0f
+  item f32 9.0f
+  item f32 9.0f
+
+global @text
+  storage data
+  item zero 20
+  item i8 9
+  item i8 9
+  item zero 18
+  item i8 10
+  item zero 29
+  item i8 9
+  item i8 10
+  item zero 56
+
+global @nines
+  storage data
+  item i64 651061555542690057
+  item i64 651061555542690057
+  item i64 651061555542690057
+  item i64 651061555542690057
+
+global @tens
+  storage data
+  item i64 723401728380766730
+  item i64 723401728380766730
+  item i64 723401728380766730
+  item i64 723401728380766730
+
+function @matches
+  abi
+    param %p -> rdi : ptr
+    param %n -> rsi : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm1, @nines
+    fmov.v256 xmm0, @tens
+    mov rax, 0
+
+  block ^row
+    vector.pcmpeqb <xmm0>, [rdi+rax], xmm1
+    vector.pcmpeqb <xmm1>, xmm0, [rdi+rax+<off0>]
+    vector.pand <xmm0>, <xmm0>, <xmm1>
+    vector.pmovmskb rcx, <xmm0>
+    cmp.i32 rcx, 0
+    jne ^found
+
+  block ^next
+    add rax, 32
+    cmp.i64 rax, rsi
+    jb ^row
+
+  block ^missing
+    mov rax, -1
+    ret rax
+
+  block ^found
+    bsf.i32 rcx, rcx
+    add rax, rcx
+    ret rax
+
+function @looked_up
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm0, [rdi]
+    vector.pshufb xmm0, xmm0, [rsi]
+    fmov.v256 [rdx], xmm0
+    ret
+
+function @table_kept
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm0, [rsi]
+    vector.pshufb xmm0, xmm0, [rdi]
+    fmov.v256 [rdx], xmm0
+    ret
+
+function @difference
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm0, [rsi]
+    vector.psubb xmm0, xmm0, [rdi]
+    fmov.v256 [rdx], xmm0
+    ret
+
+function @counted
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v128 xmm0, [rdi]
+    vector.psllw xmm0, xmm0, [rsi]
+    fmov.v128 [rdx], xmm0
+    ret
+
+function @first_lane
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    return f32 -> xmm0
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v128 xmm0, [rdi]
+    fmov.v128 xmm1, [rsi]
+    vector.addss xmm0, xmm0, xmm1
+    ret xmm0
+
+function @plain
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v128 xmm0, [rdi]
+    fmov.v128 xmm1, [rsi]
+    vector.paddb xmm0, xmm0, xmm1
+    fmov.v128 [rdx], xmm0
+    ret
+
+function @many_rows
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    temp %o4 -> [rbp-<off0>] : i64
+    temp %o5 -> [rbp-<off1>] : i64
+    temp %o6 -> [rbp-<off2>] : i64
+    temp %o7 -> [rbp-<off3>] : i64
+    temp %o8 -> [rbp-<off4>] : i64
+    temp %o9 -> [rbp-<off5>] : i64
+    temp %o10 -> [rbp-<off6>] : i64
+    temp %o11 -> [rbp-<off7>] : i64
+    temp %o12 -> [rbp-<off8>] : i64
+    temp %o13 -> [rbp-<off9>] : i64
+    temp %o14 -> [rbp-<off10>] : i64
+    temp %o15 -> [rbp-<off11>] : i64
+    temp %o16 -> [rbp-<off12>] : i64
+    temp %o17 -> [rbp-<off13>] : i64
+    temp %o3 -> [rbp-<off14>] : i64
+    temp %o2 -> [rbp-<off15>] : i64
+
+  block ^entry
+    mov <gpr0>, rdi
+    load.i64 <gpr3>, [<gpr0>+<off0>]
+    load.i64 <gpr4>, [<gpr0>+<off1>]
+    load.i64 <gpr2>, [<gpr0>+<off2>]
+    load.i64 <gpr1>, [<gpr0>+<off3>]
+    load.i64 <gpr5>, [<gpr0>+<off4>]
+    store.i64 [rbp-<off0>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off5>]
+    store.i64 [rbp-<off1>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off6>]
+    store.i64 [rbp-<off2>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off7>]
+    store.i64 [rbp-<off3>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off8>]
+    store.i64 [rbp-<off4>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off9>]
+    store.i64 [rbp-<off5>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off10>]
+    store.i64 [rbp-<off6>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off11>]
+    store.i64 [rbp-<off7>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off12>]
+    store.i64 [rbp-<off8>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off13>]
+    store.i64 [rbp-<off9>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off14>]
+    store.i64 [rbp-<off10>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off15>]
+    store.i64 [rbp-<off11>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off16>]
+    store.i64 [rbp-<off12>], <gpr5>
+    load.i64 <gpr5>, [<gpr0>+<off17>]
+    store.i64 [rbp-<off13>], <gpr5>
+    mov rdi, <gpr0>
+    call @touch [args=(rdi)]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr3>], [<gpr0>+<gpr4>]
+    vector.pmovmskb rax, xmm0
+    sext.i32 rax
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr2>], [<gpr0>+<gpr1>]
+    vector.pmovmskb rcx, xmm0
+    sext.i32 rcx
+    load.i64 <gpr6>, [rbp-<off1>]
+    load.i64 <gpr5>, [rbp-<off0>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    vector.pmovmskb rdx, xmm0
+    sext.i32 rdx
+    load.i64 <gpr6>, [rbp-<off3>]
+    load.i64 <gpr5>, [rbp-<off2>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    vector.pmovmskb rsi, xmm0
+    sext.i32 rsi
+    load.i64 <gpr6>, [rbp-<off5>]
+    load.i64 <gpr5>, [rbp-<off4>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    vector.pmovmskb rdi, xmm0
+    sext.i32 rdi
+    load.i64 <gpr6>, [rbp-<off7>]
+    load.i64 <gpr5>, [rbp-<off6>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    vector.pmovmskb r8, xmm0
+    sext.i32 r8
+    load.i64 <gpr6>, [rbp-<off9>]
+    load.i64 <gpr5>, [rbp-<off8>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    vector.pmovmskb r9, xmm0
+    sext.i32 r9
+    load.i64 <gpr6>, [rbp-<off11>]
+    load.i64 <gpr5>, [rbp-<off10>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    store.i64 [rbp-<off14>], <gpr1>
+    vector.pmovmskb <gpr1>, xmm0
+    sext.i32 <gpr1>
+    load.i64 <gpr6>, [rbp-<off13>]
+    load.i64 <gpr5>, [rbp-<off12>]
+    vector.pcmpeqb xmm0, [<gpr0>+<gpr5>], [<gpr0>+<gpr6>]
+    store.i64 [rbp-<off15>], <gpr2>
+    vector.pmovmskb <gpr2>, xmm0
+    sext.i32 <gpr2>
+    xor rax, 0
+    imul rax, 31
+    add rax, rcx
+    imul rax, 31
+    add rax, rdx
+    imul rax, 31
+    add rax, rsi
+    imul rax, 31
+    add rax, rdi
+    imul rax, 31
+    add rax, r8
+    imul rax, 31
+    add rax, r9
+    imul rax, 31
+    add rax, <gpr1>
+    imul rax, 31
+    add rax, <gpr2>
+    load.i8 rcx, [<gpr0>+<gpr3>]
+    add rax, rcx
+    load.i8 rcx, [<gpr0>+<gpr4>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off15>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off14>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off0>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off1>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off2>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off3>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off4>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off5>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off6>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off7>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off8>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off9>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off10>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off11>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off12>]
+    load.i8 rcx, [<gpr0>+<gpr5>]
+    add rax, rcx
+    load.i64 <gpr5>, [rbp-<off13>]
+    load.i8 <gpr0>, [<gpr0>+<gpr5>]
+    add rax, <gpr0>
+    ret rax
+
+function @touch
+  abi
+    param %p -> rdi : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    store.i64 [rdi+<off0>], 1
+    ret
+
+function @differ
+  abi
+    param %a -> rdi : ptr
+    param %b -> rsi : ptr
+    param %n -> rdx : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 0
+    mov rcx, 0
+
+  block ^word
+    load.i64 r8, [rdi+rax]
+    xor r8, [rsi+rax]
+    or rcx, r8
+    add rax, 8
+    cmp.i64 rax, rdx
+    jb ^word
+    ret rcx
+
+  block ^done
+    ret rcx
+
+function @wrong
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    slot $o -> [rbp-<off4>] : obj<33x1>
+    temp %6 -> [rbp-<off5>] : i64
+
+  block ^entry
+    lea rdi, @bytes+17
+    lea rsi, @bytes+65
+    lea rdx, [rbp-<off16>]
+    call @looked_up [args=(rdx,rsi,rdi)]
+    lea rdi, [rbp-<off16>]
+    mov rsi, @want_look
+    mov rdx, 32
+    call @differ [args=(rdx,rsi,rdi)]
+    mov <gpr0>, rax
+    lea rdi, @bytes+17
+    lea rsi, @bytes+65
+    lea rdx, [rbp-<off16>]
+    call @table_kept [args=(rdx,rsi,rdi)]
+    lea rdi, [rbp-<off16>]
+    mov rsi, @want_keep
+    mov rdx, 32
+    call @differ [args=(rdx,rsi,rdi)]
+    mov <gpr3>, rax
+    lea rdi, @bytes+17
+    lea rsi, @bytes+65
+    lea rdx, [rbp-<off16>]
+    call @difference [args=(rdx,rsi,rdi)]
+    lea rdi, [rbp-<off16>]
+    mov rsi, @want_less
+    mov rdx, 32
+    call @differ [args=(rdx,rsi,rdi)]
+    mov <gpr4>, rax
+    lea rdi, @bytes+17
+    mov rsi, @count
+    lea rdx, [rbp-<off16>]
+    call @counted [args=(rdx,rsi,rdi)]
+    lea rdi, [rbp-<off16>]
+    mov rsi, @want_shift
+    mov rdx, 16
+    call @differ [args=(rdx,rsi,rdi)]
+    mov <gpr2>, rax
+    lea rdi, @bytes+17
+    lea rsi, @bytes+65
+    lea rdx, [rbp-<off16>]
+    call @plain [args=(rdx,rsi,rdi)]
+    lea rdi, [rbp-<off16>]
+    mov rsi, @want_plain
+    mov rdx, 16
+    call @differ [args=(rdx,rsi,rdi)]
+    mov <gpr1>, rax
+    lea rdi, @text+1
+    mov rsi, 96
+    call @matches [args=(rsi,rdi)]
+    xor rax, 69
+    store.i64 [rbp-<off5>], rax
+    mov rdi, @floats
+    lea rsi, @floats+16
+    call @first_lane [args=(rsi,rdi)]
+    fne.f32 rax, xmm0, 3.75f
+    or <gpr0>, <gpr3>
+    or <gpr4>, <gpr2>
+    or <gpr1>, [rbp-<off5>]
+    or <gpr0>, <gpr4>
+    or <gpr0>, <gpr1>
+    or <gpr0>, rax
+    mov rdi, @table
+    call @many_rows [args=(rdi)]
+    xor rax, 4843361249202297611
+    or rax, <gpr0>
+    ret rax
+
+function @has_avx2
+  abi
+    return i1 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    slot $a -> [rbp-<off0>] : i32
+    slot $b -> [rbp-<off0>] : i32
+    slot $c -> [rbp-<off0>] : i32
+    slot $d -> [rbp-<off0>] : i32
+
+  block ^entry
+    mov rax, 0
+    mov rcx, 0
+    asm 0
+    cmp.i32 rax, 7
+    jb ^no
+
+  block ^ask
+    mov rax, 1
+    mov rcx, 0
+    asm 1
+    zext.i32 rsi, rcx
+    and.i32 rsi, 134221824
+    mov rax, 7
+    mov rcx, 0
+    asm 2
+    test.u8 <gpr5>, 32
+    setne rax
+    mov <gpr6>, 0
+    cmp.i32 rsi, 134221824
+    cmovne rax, <gpr6>
+    ret rax
+
+  block ^no
+    mov rax, 0
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    call @has_avx2 [args=()]
+    cmp.i1 rax, 0
+    je ^good
+
+  block ^run
+    call @wrong [args=()]
+    cmp.i64 rax, 0
+    je ^good
+
+  block ^bad
+    mov rax, 1
+    ret rax
+
+  block ^good
+    mov rax, 0
+    ret rax

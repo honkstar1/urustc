@@ -1,0 +1,6 @@
+# explicit-outcomes
+instructions <= 17 in @matches
+instructions <= 4 in @looked_up
+instructions <= 4 in @table_kept
+instructions <= 4 in @difference
+instructions <= 4 in @counted
