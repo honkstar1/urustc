@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-constant-types-under-equalities/main.rs",
+  "source_sha256": "57b931899f3736c132e5a42df6a38efc0a9cf2ec0f05d823f6284d62e2187eba",
+  "opponents": [
+    {
+      "cfg": "wider",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "open",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "1 0..100\n5 5..100\n5 5..100\n7 51\n"
+}

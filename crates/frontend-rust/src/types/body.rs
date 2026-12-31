@@ -792,7 +792,13 @@ pub fn check_initializer(cx: &mut Cx<'_>, scratch: &mut Scratch, def: u32) -> TR
         ));
     };
     let ty = cx.out.def_ty[def as usize];
-    let normalized = cx.normalize_in(ty, None);
+    // As a function's signature is ([`check_function`]).
+    let normalized = if cx.out.types.has_projections(ty) {
+        let env = cx.assumptions(def);
+        cx.normalize_keeping(ty, &env)
+    } else {
+        ty
+    };
     let module = cx.def_module(def);
     let facts_from = cx.out.facts.len();
     let mut body = Body::new(cx, scratch, file, value, None);
