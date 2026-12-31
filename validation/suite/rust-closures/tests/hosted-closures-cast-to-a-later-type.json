@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closures-cast-to-a-later-type/main.rs",
+  "source_sha256": "e8a22c7f88df1cd5efb77617fa142c9712c31a9e6981d0a6ab026a82363342b7",
+  "opponents": [
+    {
+      "cfg": "other_input",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "captures",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "Some(20)\n5\n[6, 4]\n"
+}

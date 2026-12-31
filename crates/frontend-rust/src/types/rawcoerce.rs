@@ -207,7 +207,11 @@ impl Body<'_, '_> {
     pub(super) fn is_open_cast(&mut self, from: T, to: T) -> bool {
         match (self.view(from), self.view(to)) {
             (
-                View::FnItem(..) | View::Reference(..) | View::Pointer(..) | View::Adt(..),
+                View::FnItem(..)
+                | View::Closure(_)
+                | View::Reference(..)
+                | View::Pointer(..)
+                | View::Adt(..),
                 View::Var(_),
             ) => true,
             (View::Reference(..), View::Reference(_, _, y)) if self.is_general(y) => true,

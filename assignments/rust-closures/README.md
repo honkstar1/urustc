@@ -441,6 +441,10 @@ LowIR instances.
   `op: fn(&Input<'text>) -> &'text str`. Its `'text` belongs to the function that
   is called. Give the closure the lifetime that this call has for it, not one of
   the calling function.
+  The type may be `_` and [come from a later use](../../validation/suite/rust-closures/tests/spec/hosted-closures-cast-to-a-later-type/main.rs).
+  Then keep the closure and the open type apart, and check the cast at the end
+  of the body. If you made them one type instead, a closure could go as a
+  function pointer of another signature, or without the values that it captures.
 - For a [borrowed collection](../../validation/suite/rust-closures/tests/spec/borrowed-producers/), follow the
   associated type of the iterator or producer that visits its elements.
   A callback can assign through a mutable element reference and thereby
