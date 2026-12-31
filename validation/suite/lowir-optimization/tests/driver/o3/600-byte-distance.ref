@@ -197,10 +197,10 @@ function @signed_row(%a : ptr, %b : ptr, %n : u32) -> u32 [linkage=c, binding=st
     return u32 %t55
 }
 function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
-  slot $a : obj<17x1>
-  slot $b : obj<17x1>
-  slot $c : obj<16x1>
-  slot $d : obj<16x1>
+  slot $a : obj<17x16>
+  slot $b : obj<17x16>
+  slot $c : obj<16x16>
+  slot $d : obj<16x16>
 
   block ^entry:
     %t1 = addr $a
