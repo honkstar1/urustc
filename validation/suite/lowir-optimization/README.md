@@ -326,6 +326,10 @@ when its input is already aligned. Preserve unsigned wraparound, the
 value just before the last increment and every volatile access in
 `observed`.
 
+In `600-aligned-add`, the first advance clears the low three bits.
+Combine the two advances in `twice`. When values arrive from several
+paths, prove that the bits are clear on every path before relying on it.
+
 In `600-signed-dot-product`, keep the vector loop short. One approach uses
 `pmaddwd` to multiply pairs of sign-extended bytes and add the products
 into 32-bit lanes. Count the initial sum once.

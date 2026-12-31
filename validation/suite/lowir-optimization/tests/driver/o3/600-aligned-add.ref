@@ -1,0 +1,41 @@
+function @twice(%x : u32) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary or u32 %x, 7
+    %t2 = binary add u32 %t1, 9
+    return u32 %t2
+}
+function @mixed(%x : u32, %choose : u8) -> u32 [linkage=c, binding=strong, no_inline=yes] {
+  block ^entry:
+    %t1 = binary or u32 %x, 7
+    %t2 = binary add u32 %t1, 1
+    %t3 = select u32 %choose, %t2, %x
+    %t4 = binary or u32 %t3, 7
+    %t5 = binary add u32 %t4, 1
+    return u32 %t5
+}
+function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
+  block ^entry:
+    %t1 = call u32 @twice(3)
+    %t2 = cmp ne u32 %t1, 16
+    branch %t2, ^lor_end_4, ^lor_rhs_1
+
+  block ^lor_rhs_1:
+    %t3 = call u32 @twice(4294967295)
+    %t4 = cmp ne u32 %t3, 8
+    branch %t4, ^lor_end_4, ^lor_rhs_2
+
+  block ^lor_rhs_2:
+    %t5 = call u32 @mixed(3, 1)
+    %t6 = cmp ne u32 %t5, 16
+    branch %t6, ^lor_end_4, ^lor_rhs_3
+
+  block ^lor_rhs_3:
+    %t7 = call u32 @mixed(3, 0)
+    %t8 = cmp ne u32 %t7, 8
+    jump ^lor_end_4
+
+  block ^lor_end_4:
+    %t9 = phi i64 [^lor_rhs_3: %t8, ^entry: 1, ^lor_rhs_1: 1, ^lor_rhs_2: 1]
+    %t10 = convert trunc i32 i64 %t9
+    return i32 %t10
+}

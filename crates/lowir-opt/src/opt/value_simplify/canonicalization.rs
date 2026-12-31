@@ -1572,6 +1572,49 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         slot.flags &= !(IF_NO_WRAP.0 | IF_EXACT.0);
         true
     }
+    // All incoming values must be aligned. Share one small budget across
+    // phi arms so that cycles and wide joins cannot multiply the search.
+    fn aligned_input(&self, v: Value, ty: Type, mask: u64, budget: &mut u32) -> bool {
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        let low = |value: Value| {
+            value
+                .is(ValueKind::Integer)
+                .then(|| self.body().literals[value.index as usize].low & mask)
+        };
+        if let Some(bits) = low(v) {
+            return bits == 0;
+        }
+        let Some(inst) = self.producer_view(v) else {
+            return false;
+        };
+        if inst.r#type != ty {
+            return false;
+        }
+        if inst.op == Opcode::Phi && inst.extra_count != 0 {
+            return (1..inst.extra_count).step_by(2).all(|k| {
+                let input = self.body().operands[(inst.extra_first + k) as usize];
+                self.aligned_input(input, ty, mask, budget)
+            });
+        }
+        if inst.op != Opcode::Binary {
+            return false;
+        }
+        match (BinaryOp(inst.sub), low(inst.ops[1])) {
+            (BinaryOp::And, Some(0)) => true,
+            (BinaryOp::Add, Some(0)) => self.aligned_input(inst.ops[0], ty, mask, budget),
+            // Adding one to a suffix of set bits clears the whole suffix.
+            (BinaryOp::Add, Some(1)) => self.producer_view(inst.ops[0]).is_some_and(|set| {
+                set.op == Opcode::Binary
+                    && BinaryOp(set.sub) == BinaryOp::Or
+                    && set.r#type == ty
+                    && low(set.ops[1]) == Some(mask)
+            }),
+            _ => false,
+        }
+    }
     pub(super) fn reassociate(&mut self, id: InstId) -> Result<bool, BadAlloc> {
         let inst = *self.inst(id);
         if inst.op != Opcode::Binary || !inst.r#type.is_integer() {
@@ -1651,6 +1694,17 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             slot.ops[0] = def.ops[0];
             slot.flags &= !(IF_NO_WRAP.0 | IF_EXACT.0);
             return Ok(true);
+        }
+        // If x already has the low bits clear, (x | mask) + c is
+        // x + (mask + c). Reuse the ordinary constant-add folding below.
+        if inner == BinaryOp::Or && op == BinaryOp::Add && storage_bytes(inst.r#type) <= 8 {
+            let mask = cx.bits.low;
+            if mask != 0
+                && mask.wrapping_add(1).is_power_of_two()
+                && self.aligned_input(def.ops[0], inst.r#type, mask, &mut 16)
+            {
+                inner = BinaryOp::Add;
+            }
         }
         let (mut exact_sum, mut exact_difference) = (false, false);
         {
