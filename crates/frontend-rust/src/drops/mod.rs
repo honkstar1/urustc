@@ -264,35 +264,6 @@ impl Plan {
         (self.bodies.len()..b.planned()).try_for_each(|at| self.settled.body(k, typed, b, at))
     }
 
-    /// Finds what the loan check asks about the values that the templates
-    /// destroy whole: [`Dropck::note_open`].
-    fn settle_open(&mut self, k: &Crate, typed: &mut Typed, b: &Bodies) -> LResult<()> {
-        let mut roots = Vec::new();
-        for at in 0..b.planned() {
-            let user = b.bodies[at].def;
-            if typed.params_of(user).is_empty() {
-                continue;
-            }
-            let [locals, values, stmts, _, _] = b.ranges(at);
-            roots.extend(b.stmts[stmts].iter().filter_map(|s| match s.kind {
-                StmtKind::Drop { place, .. } => match place {
-                    Place::Local(l) => Some(b.locals[locals.start + l as usize].ty),
-                    Place::Temporary(v) => Some(b.values[values.start + v as usize].ty),
-                    _ => None,
-                },
-                _ => None,
-            }));
-            roots.sort_unstable();
-            roots.dedup();
-            self.dropck.note_open(typed, user, &roots);
-            roots.clear();
-        }
-        if self.dropck.has_open() {
-            settle::extend(k, typed).map_err(|e| LowerError::new(e.file, e.offset, e.message))?;
-        }
-        Ok(())
-    }
-
     /// The op of `drop` statement `stmt` of body `at`, if it destroys
     /// anything.
     pub fn op(&self, at: usize, stmt: u32) -> Option<Op> {
@@ -423,7 +394,6 @@ pub fn plan_crate(
         ..Plan::default()
     };
     plan.settle(k, typed, b)?;
-    plan.settle_open(k, typed, b)?;
     let mut own = None;
     let retained = match retained {
         Some(retained) => retained,

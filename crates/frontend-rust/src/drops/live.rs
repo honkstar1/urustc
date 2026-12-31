@@ -97,8 +97,7 @@ impl Planner<'_, '_> {
     fn may_live(&self, root: u32) -> bool {
         let ty = self.root_ty(root);
         let dropck = &self.plan.dropck;
-        let user = self.b.bodies[self.at].def;
-        dropck.may_require(self.typed, user, ty) && !dropck.assumed_trivial(self.typed, ty)
+        dropck.may_require(self.typed, ty) && !dropck.assumed_trivial(self.typed, ty)
             || self.s.hidden.binary_search(&root).is_ok()
     }
 
