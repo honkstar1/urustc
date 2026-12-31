@@ -1,0 +1,276 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+global @first
+  storage data
+  item zero 4096
+
+global @second
+  storage data
+  item zero 4096
+
+function @use
+  abi
+    param %from -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    load.i64 rcx, [rdi+<off0>]
+    store.i64 [rdi], 0
+    store.i64 [rdi+<off0>], 0
+    sub rax, rcx
+    ret rax
+
+function @use_aligned
+  abi
+    param %from -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rax, rdi
+    and rax, 63
+    load.i64 rcx, [rdi]
+    load.i64 rdx, [rdi+<off0>]
+    store.i64 [rdi], 0
+    sub rcx, rdx
+    add rax, rcx
+    ret rax
+
+function @turned
+  abi
+    param %ret -> rdi : ptr
+    param %from -> rsi : ptr
+    return void -> void
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 0
+
+  block ^next
+    load.i64 rcx, [rsi+rax*8]
+    mov rdx, 511
+    sub rdx, rax
+    store.i64 [rdi+rdx*8], rcx
+    add rax, 1
+    cmp.i64 rax, 512
+    jb ^next
+    ret
+
+  block ^done
+    ret
+
+function @kept
+  abi
+    param %from -> rdi : ptr
+    return ptr -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    ret rdi
+
+function @one_after_another
+  abi
+    param %x -> rdi : ptr
+    param %y -> rsi : ptr
+    param %z -> rdx : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2>
+    slot $a -> [rbp-<off0>] : obj<4096x8>
+    slot $b -> [rbp-<off0>] : obj<4096x8>
+    slot $c -> [rbp-<off0>] : obj<4096x8>
+
+  block ^entry
+    mov rax, rdi
+    mov <gpr0>, rsi
+    mov <gpr1>, rdx
+    copy_bytes 4096x8, [rbp-<off0>], rax
+    lea rdi, [rbp-<off0>]
+    call @use [args=(rdi)]
+    mov <gpr2>, rax
+    copy_bytes 4096x8, [rbp-<off0>], <gpr0>
+    lea rdi, [rbp-<off0>]
+    call @use [args=(rdi)]
+    mov <gpr0>, rax
+    copy_bytes 4096x8, [rbp-<off0>], <gpr1>
+    lea rdi, [rbp-<off0>]
+    call @use [args=(rdi)]
+    add <gpr2>, <gpr0>
+    add rax, <gpr2>
+    ret rax
+
+function @result_to_argument
+  abi
+    param %x -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0>
+    slot $a -> [rbp-<off1>] : obj<4096x8>
+    slot $b -> [rbp-<off0>] : obj<4096x8>
+    slot $c -> [rbp-<off1>] : obj<4096x8>
+    slot $d -> [rbp-<off0>] : obj<4096x8>
+
+  block ^entry
+    mov rax, rdi
+    copy_bytes 4096x8, [rbp-<off1>], rax
+    lea rdi, [rbp-<off0>]
+    lea rsi, [rbp-<off1>]
+    call @turned [args=(rsi,rdi)]
+    load.i64 <gpr0>, [rbp-<off0>]
+    lea rdi, [rbp-<off1>]
+    lea rsi, [rbp-<off0>]
+    call @turned [args=(rsi,rdi)]
+    lea rdi, [rbp-<off0>]
+    lea rsi, [rbp-<off1>]
+    call @turned [args=(rsi,rdi)]
+    lea rdi, [rbp-<off0>]
+    call @use [args=(rdi)]
+    xor rax, <gpr0>
+    ret rax
+
+function @aligned
+  abi
+    param %x -> rdi : ptr
+    param %y -> rsi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    aligned_base 64 <gpr3> = rbp-4144
+    preserve <gpr0> <gpr3> <gpr1> <gpr2>
+    slot $a -> [rbp-<off2>] : obj<4096x64>
+    slot $n -> [rbp-<off3>] : obj<256x8>
+    slot $b -> [rbp-<off2>] : obj<4096x64>
+
+  block ^entry
+    mov <gpr0>, rdi
+    mov <gpr1>, rsi
+    copy_bytes 4096x8, <gpr3>, <gpr0>
+    lea rdi, [<gpr3>]
+    call @use_aligned [args=(rdi)]
+    mov <gpr2>, rax
+    copy_bytes 256x8, [rbp-<off3>], <gpr0>
+    copy_bytes 4096x8, <gpr3>, <gpr1>
+    lea rdi, [<gpr3>]
+    call @use_aligned [args=(rdi)]
+    add rax, <gpr2>
+    add rax, [rbp-<off3>]
+    ret rax
+
+function @not_given_back
+  abi
+    param %x -> rdi : ptr
+    param %y -> rsi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1>
+    slot $a -> [rbp-<off0>] : obj<4096x8>
+    slot $b -> [rbp-<off1>] : obj<4096x8>
+
+  block ^entry
+    mov rax, rdi
+    mov <gpr0>, rsi
+    copy_bytes 4096x8, [rbp-<off0>], rax
+    lea rdi, [rbp-<off0>]
+    call @kept [args=(rdi)]
+    mov <gpr1>, rax
+    copy_bytes 4096x8, [rbp-<off1>], <gpr0>
+    lea rdi, [rbp-<off1>]
+    call @use [args=(rdi)]
+    add rax, [<gpr1>]
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr3> <gpr4> <gpr1> <gpr2>
+
+  block ^entry
+    mov <gpr0>, @first
+    mov <gpr1>, @second
+    mov rax, 0
+
+  block ^fill
+    mov rcx, rax
+    imul rcx, rax
+    store.i64 [<gpr0>+rax*8], rcx
+    add rcx, 3
+    imul rcx, 2
+    store.i64 [<gpr1>+rax*8], rcx
+    add rax, 1
+    cmp.i64 rax, 512
+    jb ^fill
+
+  block ^ask
+    mov rdi, <gpr0>
+    mov rsi, <gpr1>
+    mov rdx, <gpr0>
+    call @one_after_another [args=(rdx,rsi,rdi)]
+    mov <gpr2>, 0
+    cmp.i64 rax, -1044484
+    sete <gpr2>
+    mov rdi, <gpr0>
+    call @result_to_argument [args=(rdi)]
+    mov <gpr4>, 0
+    cmp.i64 rax, 0
+    sete <gpr4>
+    mov rdi, <gpr0>
+    mov rsi, <gpr1>
+    call @aligned [args=(rsi,rdi)]
+    mov <gpr3>, 0
+    cmp.i64 rax, -783363
+    sete <gpr3>
+    mov rdi, <gpr1>
+    mov rsi, <gpr0>
+    call @not_given_back [args=(rsi,rdi)]
+    cmp.i64 rax, -261115
+    sete rax
+    movzx rax, rax
+    and.u32 <gpr2>, <gpr4>
+    and.u32 <gpr2>, <gpr3>
+    and.u32 <gpr2>, rax
+    mov rax, 1
+    sub.i32 rax, <gpr2>
+    ret rax

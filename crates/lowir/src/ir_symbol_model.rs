@@ -286,6 +286,7 @@ impl MetadataKey {
     pub const Avx2: Self = Self(35);
     pub const Below: Self = Self(36);
     pub const Convention: Self = Self(37);
+    pub const Unkept: Self = Self(38);
 }
 
 pub const kSymbolRoleCount: u32 = SR_XSTATE_QUERY.0 as u32 + 1;
@@ -314,7 +315,7 @@ pub const kIndexProjectionKindCount: u32 = IPK_FIELD.0 as u32 + 1;
 
 pub const kEightbyteClassCount: u32 = EB_SSEUP.0 as u32 + 1;
 
-pub const kMetadataKeyCount: u32 = MetadataKey::Convention.0 as u32 + 1;
+pub const kMetadataKeyCount: u32 = MetadataKey::Unkept.0 as u32 + 1;
 
 pub fn spelling_SymbolRole(value: SymbolRole) -> &'static CStr {
     static kRoles: [&CStr; kSymbolRoleCount as usize] = [
@@ -470,6 +471,7 @@ pub fn spelling_MetadataKey(value: MetadataKey) -> &'static CStr {
         c"avx2",
         c"below",
         c"convention",
+        c"unkept",
     ];
     kKeys[value.0 as usize]
 }
@@ -643,7 +645,9 @@ pub fn is_symbol_key(key: MetadataKey) -> bool {
         || key == MetadataKey::Avx2
 }
 pub fn is_parameter_key(key: MetadataKey) -> bool {
-    (key >= MetadataKey::Pass && key <= MetadataKey::Shape) || key == MetadataKey::Below
+    (key >= MetadataKey::Pass && key <= MetadataKey::Shape)
+        || key == MetadataKey::Below
+        || key == MetadataKey::Unkept
 }
 pub fn symbol_flag_key(flag: SymbolFlag) -> MetadataKey {
     if flag == SF_REPLACEABLE {
@@ -861,6 +865,9 @@ pub struct ParameterMetadata {
     pub pass: ParamPassingMode,
     pub alias: ParamAliasMode,
     pub classes: u8,
+    /// Nothing is accessed through a pointer that the callee derived from this
+    /// one once the call has ended.
+    pub unkept: bool,
     pub shape: AggregateShape,
     pub object_bytes: u64,
     /// An integer parameter is less than this, as an unsigned number, unless
@@ -873,6 +880,7 @@ impl Default for ParameterMetadata {
             pass: PPM_DIRECT,
             alias: PALM_DEFAULT,
             classes: 0,
+            unkept: false,
             shape: Default::default(),
             object_bytes: 0,
             below: 0,

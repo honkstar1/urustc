@@ -323,6 +323,7 @@ impl<'e, 'p, 'o> Encoder<'e, 'p, 'o> {
             let place = (first + at - types) as usize;
             let metadata = &mut self.program.parameters[place].metadata;
             metadata.object_bytes = fact.bytes();
+            metadata.unkept = matches!(fact, ParamFact::Result(_) | ParamFact::Owned(_));
             (metadata.pass, metadata.alias) = match fact {
                 ParamFact::Below(limit) => {
                     metadata.below = limit;
@@ -330,7 +331,9 @@ impl<'e, 'p, 'o> Encoder<'e, 'p, 'o> {
                 }
                 ParamFact::Result(_) => (ir::PPM_INDIRECT_RESULT, ir::PALM_EXCLUSIVE_RESULT),
                 ParamFact::Place => (ir::PPM_INDIRECT_RESULT, ir::PALM_DEFAULT),
-                ParamFact::Unaliased(_) => (ir::PPM_DIRECT, ir::PALM_EXCLUSIVE),
+                ParamFact::Unaliased(_) | ParamFact::Owned(_) => {
+                    (ir::PPM_DIRECT, ir::PALM_EXCLUSIVE)
+                }
                 ParamFact::Unchanged(_) => (ir::PPM_DIRECT, ir::PALM_READONLY),
             };
         }

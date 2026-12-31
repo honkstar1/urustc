@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-objects-for-a-landing-pad/main.rs",
+  "source_sha256": "c339fb351d277c49b2d56b7cb732f5487f17b94291e4a6c3c4426e139524bbdf",
+  "stdout": "100: Some(1067), dropped 0\n24: None, dropped 21022\n10: None, dropped 20021\n"
+}

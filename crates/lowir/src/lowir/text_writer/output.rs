@@ -572,6 +572,10 @@ impl<'a> Writer<'a> {
                 crate::compat::cpp_try!(Self::key(self.out_, &mut open, MetadataKey::ObjectBytes,));
                 crate::compat::cpp_try!(self.number(p.metadata.object_bytes));
             }
+            if p.metadata.unkept {
+                let (key, yes) = (MetadataKey::Unkept, metadata_yes_spelling());
+                Self::item(self.out_, &mut open, key, yes)?;
+            }
             if p.metadata.below != 0 {
                 Self::key(self.out_, &mut open, MetadataKey::Below)?;
                 self.number(p.metadata.below)?;

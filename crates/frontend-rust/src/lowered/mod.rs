@@ -1455,13 +1455,16 @@ impl Limit {
 /// known to be less than a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamFact {
-    /// The object the result is written to, which nothing else names.
+    /// The object the result is written to, which nothing else names and whose
+    /// address the callee does not keep.
     Result(u64),
     /// The object the result is written to, in a signature that states it
     /// for the calling convention only.
     Place,
     /// Bytes no other operand of the callee and nothing it loads names.
     Unaliased(u64),
+    /// The same of an object that is the callee's: its address is not kept.
+    Owned(u64),
     /// Bytes that may be read and that nothing writes.
     Unchanged(u64),
     /// An integer that is less than this.
@@ -1474,6 +1477,7 @@ impl ParamFact {
             ParamFact::Place | ParamFact::Below(_) => 0,
             ParamFact::Result(bytes)
             | ParamFact::Unaliased(bytes)
+            | ParamFact::Owned(bytes)
             | ParamFact::Unchanged(bytes) => bytes,
         }
     }

@@ -66,6 +66,7 @@ fn cpu_query_declaration(program: &Program, symbol: &Symbol) -> bool {
             || parameter.metadata.classes != 0
             || parameter.metadata.object_bytes != 0
             || parameter.metadata.below != 0
+            || parameter.metadata.unkept
         {
             return false;
         }
@@ -978,6 +979,9 @@ impl<'a> Validator<'a> {
                     || parameter.metadata.alias.0 as u32 >= kParamAliasModeCount
                 {
                     return self.fail(c"invalid parameter metadata", parameter.name);
+                }
+                if parameter.metadata.unkept && !parameter.r#type.is_pointer() {
+                    return self.fail(c"unkept metadata requires ptr", parameter.name);
                 }
                 let limit = parameter.metadata.below;
                 if limit != 0 && !states_limit(parameter.r#type, limit) {

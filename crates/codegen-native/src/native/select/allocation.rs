@@ -387,13 +387,14 @@ impl<'q> Selecting<'q> {
             {
                 continue;
             }
-            let align = crate::compat::cpp_try!(value_align(body.slots[s].r#type)) as u64;
+            let ty = body.slots[s].r#type;
+            let shared = shared_bytes.get(s).copied().unwrap_or(0);
+            let align = shared_align.get(s).copied().unwrap_or(0);
+            let align = u64::from(value_align(ty)?.max(align));
             area = area.wrapping_add(align).wrapping_sub(1) & !align.wrapping_sub(1);
             self.state_.slot_offset_[s] = area as i32;
-            area = area.wrapping_add(
-                (crate::compat::cpp_try!(value_bytes(body.slots[s].r#type)) as u64).wrapping_add(7)
-                    & !7u64,
-            );
+            let bytes = u64::from(value_bytes(ty)?).max(shared);
+            area = area.wrapping_add(bytes.wrapping_add(7) & !7u64);
         }
         if area == 0 {
             self.out().aligned_base = 0;

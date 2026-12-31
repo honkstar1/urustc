@@ -889,7 +889,7 @@ function @helper(%ret : ptr [pass=indirect_result, object_bytes=24],
 ```
 
 The currently defined parameter metadata keys are `pass`, `alias`,
-`object_bytes`, `below`, `classes` and `shape`.
+`object_bytes`, `below`, `classes`, `shape` and `unkept`.
 
 The currently defined pass values are:
 
@@ -954,10 +954,18 @@ The intended meaning is semantic, not host-ABI-specific:
   not less than `N`. A caller that passes another value has undefined behavior.
   Dropping the fact is always valid. Two functions that differ in it are not
   the same function.
+- `unkept=yes`: once the function has returned or unwound, nothing reads or
+  writes memory through a pointer that it derived from this one. From then on
+  only the caller itself accesses the object, and its memory is free as soon as
+  the caller does not need it. The function can still write to the object while
+  it runs. Dropping the fact is always valid. Rust
+  source lowering states it for objects that are passed or returned by value in
+  memory. C++ source lowering does not: a constructor may keep the address of
+  the object that it makes.
 
 For the current LowIR subset, every explicitly spelled pass mode and alias
-metadata require parameter type `ptr`. `object_bytes` likewise requires `ptr`
-and a positive integer value.
+metadata require parameter type `ptr`, and so does `unkept`. `object_bytes`
+likewise requires `ptr` and a positive integer value.
 `indirect_result` must appear on the first parameter and requires function return type `void`.
 
 Stack slot syntax:

@@ -180,6 +180,7 @@ impl CppgmLowir {
                         ),
                         object_bytes: from.object_bytes,
                         below: 0,
+                        unkept: false,
                     },
                 };
                 let index = self.program.parameters.len() as u32;

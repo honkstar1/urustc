@@ -14,7 +14,7 @@
     "@counted has ^function @counted\\(%p0 : ptr, %p1 : ptr\\)",
     "@knotted has ^function @knotted\\(%p0 : ptr\\)",
     "@marked has ^function @marked\\(%p0 : ptr\\)",
-    "@whole has ^function @whole\\(%p0 : ptr \\[pass=indirect_result, alias=exclusive_result, object_bytes=40\\], %p1 : ptr \\[alias=exclusive, object_bytes=40\\], %p2 : ptr \\[alias=readonly, object_bytes=40\\]\\) -> void",
+    "@whole has ^function @whole\\(%p0 : ptr \\[pass=indirect_result, alias=exclusive_result, object_bytes=40, unkept=yes\\], %p1 : ptr \\[alias=exclusive, object_bytes=40, unkept=yes\\], %p2 : ptr \\[alias=readonly, object_bytes=40\\]\\) -> void",
     "@unsized_ones has ^function @unsized_ones\\(%p0 : i128, %p1 : i128, %p2 : i128\\)",
     "@empty has ^function @empty\\(%p0 : ptr, %p1 : ptr\\)",
     "@raw has ^function @raw\\(%p0 : ptr, %p1 : ptr\\)"

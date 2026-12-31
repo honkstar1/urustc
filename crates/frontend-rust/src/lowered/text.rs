@@ -762,10 +762,13 @@ impl<W: Write> Writer<'_, '_, W> {
                 return self.push("]");
             }
             ParamFact::Result(_) => " [pass=indirect_result, alias=exclusive_result, object_bytes=",
-            ParamFact::Unaliased(_) => " [alias=exclusive, object_bytes=",
+            ParamFact::Unaliased(_) | ParamFact::Owned(_) => " [alias=exclusive, object_bytes=",
             ParamFact::Unchanged(_) => " [alias=readonly, object_bytes=",
         });
         self.num(u128::from(fact.bytes()));
+        if let ParamFact::Result(_) | ParamFact::Owned(_) = fact {
+            self.push(", unkept=yes");
+        }
         self.push("]");
     }
 

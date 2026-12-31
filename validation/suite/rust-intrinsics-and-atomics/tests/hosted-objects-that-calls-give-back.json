@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-objects-that-calls-give-back/main.rs",
+  "source_sha256": "88c27e34c350718030e2315e0ba915db08f309aee976ced6f991375cb4526138",
+  "stdout": "1235712\n",
+  "lowir_checks": [
+    "@page has ^function @page\\(%p0 : ptr \\[pass=indirect_result, alias=exclusive_result, object_bytes=4096, unkept=yes\\], %p1 : i64\\)",
+    "@used_up has ^function @used_up\\(%p0 : ptr \\[alias=exclusive, object_bytes=4096, unkept=yes\\]\\)"
+  ]
+}

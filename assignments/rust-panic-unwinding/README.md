@@ -75,6 +75,12 @@ needs no cleanup path. That holds for a C function and for one with
 crate's metadata. The promise binds the function too. A panic that would
 leave its body aborts there, so no caller has to clean up.
 
+[Objects that are passed by value](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-objects-for-a-landing-pad/main.rs)
+can share their places in the frame. Work out what is still needed on both ways
+out of a call. A value that the next instruction overwrites can still be dropped
+by the call's landing pad, so nothing else may lie in its place while the call
+runs.
+
 In [a replacement through a reference](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-replacement-unwind/main.rs),
 the new value is already available when the old destructor runs. Install
 it on either exit from the destructor. After a panic, the next action is

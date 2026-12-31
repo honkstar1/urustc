@@ -21,7 +21,7 @@
     "@pass_twelve has ^function @pass_twelve\\(%p0 : i128\\) -> i128",
     "@pass_twelve has slot \\$s0 : obj<16x4>",
     "@pass_three has ^function @pass_three\\(%p0 : u32\\) -> u32",
-    "@pass_large has ^function @pass_large\\(%p0 : ptr \\[pass=indirect_result, alias=exclusive_result, object_bytes=24\\], %p1 : ptr \\[alias=exclusive, object_bytes=24\\]\\) -> void",
+    "@pass_large has ^function @pass_large\\(%p0 : ptr \\[pass=indirect_result, alias=exclusive_result, object_bytes=24, unkept=yes\\], %p1 : ptr \\[alias=exclusive, object_bytes=24, unkept=yes\\]\\) -> void",
     "@pass_c has %p0 : obj<12x4>"
   ]
 }

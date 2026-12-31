@@ -1,0 +1,6 @@
+# explicit-outcomes
+stack_size <= 4224 in @one_after_another
+stack_size <= 8320 in @result_to_argument
+stack_size >= 8192 in @result_to_argument
+stack_size <= 4608 in @aligned
+stack_size >= 8192 in @not_given_back

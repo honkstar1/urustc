@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "87e76457d06ac58cc4f17d8f5615879c2f94d121",
+    "after": "44ae6e222c38bac02ae7784c1428494d3f43d4b8",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -2432,29 +2432,29 @@
     "test": "rust-ffi/tests/spec/hosted-compact-aggregates/main.rs",
     "path": "rust-ffi/tests/hosted-compact-aggregates.json",
     "before": "036c8d14cc0e01e27b14b496b7d61aaec852f28c",
-    "after": "ecd5968def8057d37fbfd9e6eb579dfd141e9908",
-    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. A `bool` that crosses a call as a byte may state that it is less than 2. The program's output is the same."
+    "after": "89e2358d8521aea6534e7daf561cdb77966bd933",
+    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. A `bool` that crosses a call as a byte may state that it is less than 2. The program's output is the same. The LowIR now also says that the callee keeps no pointer to a value it is given or gives back (`unkept`)."
   },
   {
     "test": "rust-intrinsics-and-atomics/tests/spec/hosted-parameter-facts/main.rs",
     "path": "rust-intrinsics-and-atomics/tests/hosted-parameter-facts.json",
     "before": "aed3b5ec5041d94b9636cd3901a004b75d944190",
-    "after": "da030d61ae655cd054f05deae5ae4b36eef83368",
-    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same. A shared reference without interior mutability states `alias=readonly`: nothing writes its bytes while the function runs."
+    "after": "fcf3fa8ec8d1acdd63cdfca0010f6fe5c2a7a3b2",
+    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same. A shared reference without interior mutability states `alias=readonly`: nothing writes its bytes while the function runs. The LowIR now also says that the callee keeps no pointer to a value it is given or gives back (`unkept`)."
   },
   {
     "test": "rust-language-hooks/tests/spec/hosted-closure-calls/main.rs",
     "path": "rust-language-hooks/tests/hosted-closure-calls.json",
     "before": "71d4868ac497f7abf8517f6d59ee43c88923473d",
-    "after": "e0ef2cea334f223fc1962bcc34f952f2079f5ac4",
-    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same."
+    "after": "f37473c0aeabbf7b95137eb4a18caeaa70e04b31",
+    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same. The LowIR now also says that the callee keeps no pointer to a value it is given or gives back (`unkept`)."
   },
   {
     "test": "rust-unsafe-semantics/tests/spec/hosted-direct-objects/main.rs",
     "path": "rust-unsafe-semantics/tests/hosted-direct-objects.json",
     "before": "520cba5903993f91daaf36fd7032bf2149b4ebca",
-    "after": "10a42b67a8add251daabc805bc69792f8f712526",
-    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same."
+    "after": "d53446e5b6918af52bed56d2e7b045b5a07f56c8",
+    "reason": "A mutable reference and an object passed by value in memory state `alias=exclusive`, which says more than `alias=noalias`: no pointer from another source reaches the object either. The program's output is the same. The LowIR now also says that the callee keeps no pointer to a value it is given or gives back (`unkept`)."
   },
   {
     "test": "rust-panic-unwinding/tests/spec/hosted-calls-without-cleanup/main.rs",

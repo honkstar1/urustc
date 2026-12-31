@@ -3,11 +3,12 @@
 //! Two slots of a function can have one place in its frame if no instruction
 //! needs both. An address that leaves the function can be read whenever the
 //! slot has been reached, so such a slot is taken to live from its first block
-//! on. A large slot whose address stays in loads, stores and copies lives from
-//! a write to the last read of it.
+//! on. A large slot whose address stays in loads, stores, copies and calls that
+//! do not keep it lives from a write to the last read of it.
 
 use super::allocation_cpp::{Error, slot_align, slot_bytes};
 use super::call_abi_cpp::{value_align, value_bytes};
+use super::ir_symbol_model_h::PALM_EXCLUSIVE_RESULT;
 use super::lowir_instruction_h::{Instruction, Value, kNoId};
 use super::lowir_program_h::{FunctionBody, Program};
 use super::lowir_types_h::{IF_SIGNATURE, IF_VOLATILE, Opcode, ValueKind};
@@ -45,6 +46,19 @@ fn frame_builtin_copy(program: &Program, inst: &Instruction) -> Option<FrameBuil
     } else {
         None
     }
+}
+
+/// What a call does with the object that it gets the address of as argument `k`,
+/// if it does not keep that address: it reads the object, or it writes this many
+/// bytes of it, which is its result.
+fn lent_object(program: &Program, call: &Instruction, k: u32) -> Option<Option<u64>> {
+    let signature = program.call_signature(call)?;
+    if k >= signature.parameter_count {
+        return None;
+    }
+    let known = program.parameters[(signature.first_parameter + k) as usize].metadata;
+    let written = (known.alias == PALM_EXCLUSIVE_RESULT).then_some(known.object_bytes);
+    known.unkept.then_some(written)
 }
 
 fn slot_root_of(v: Value, root: &[u32], off: &[i64]) -> Option<(u32, i64, bool)> {
@@ -257,7 +271,7 @@ fn trace_nonescaping_slots(
                         match frame_builtin_copy(program, inst) {
                             Some(FrameBuiltinCopy::Copy) => k == 0 || k == 1,
                             Some(FrameBuiltinCopy::Set) => k == 0,
-                            None => false,
+                            None => lent_object(program, inst, k).is_some(),
                         }
                     }
                     _ => false,
@@ -360,6 +374,9 @@ struct Sharing<'a> {
     words: usize,
     /// The candidates whose address leaves the function.
     escaped: Vec<u64>,
+    /// Those with an alignment that the frame does not have by itself. They are
+    /// in an area of their own, so they share among themselves.
+    aligned: Vec<u64>,
     /// Whether one of the slots keeps its address.
     has_nonescaping: bool,
     /// The landing pads by their index and the edges to them, by block.
@@ -453,7 +470,7 @@ impl<'a> Sharing<'a> {
         let mut order = Vec::new();
         let mut has_nonescaping = false;
         for (s, slot) in body.slots.iter().enumerate() {
-            if view.slot_normal[s] == 0 || value_align(slot.r#type)? > 16 {
+            if view.slot_normal[s] == 0 {
                 continue;
             }
             let kept = roots.escaped[s] == 0;
@@ -478,6 +495,7 @@ impl<'a> Sharing<'a> {
             blocks,
             words,
             escaped: rows(words)?,
+            aligned: rows(words)?,
             has_nonescaping,
             landing_block: Vec::new(),
             entered: Vec::new(),
@@ -489,6 +507,9 @@ impl<'a> Sharing<'a> {
             sharing.position[s as usize] = c as u32;
             if sharing.roots.escaped[s as usize] != 0 {
                 frame_bit_set(&mut sharing.escaped, c);
+            }
+            if value_align(body.slots[s as usize].r#type)? > 16 {
+                frame_bit_set(&mut sharing.aligned, c);
             }
         }
         if landings {
@@ -576,10 +597,18 @@ impl<'a> Sharing<'a> {
             }
             Opcode::ZeroInit => access(inst.ops[0], immediate),
             Opcode::Call => {
+                let argument = |k: u32| body.operands[inst.extra_first.wrapping_add(k) as usize];
                 let Some(kind) = frame_builtin_copy(self.program, inst) else {
+                    for k in 0..inst.extra_count {
+                        let object = argument(k);
+                        if slot_root_of(object, &self.roots.root, &self.roots.off).is_some()
+                            && let Some(written) = lent_object(self.program, inst, k)
+                        {
+                            access(object, written)?;
+                        }
+                    }
                     return Ok(());
                 };
-                let argument = |k: u32| body.operands[inst.extra_first.wrapping_add(k) as usize];
                 let mut length = 0;
                 if argument(2).is(ValueKind::Integer) {
                     let literal = body.literals[argument(2).index as usize];
@@ -849,6 +878,10 @@ impl<'a> Sharing<'a> {
         let mut members = Vec::new();
         let mut joined = Vec::new();
         for c in 0..count {
+            let own = frame_bit_has(&self.aligned, c);
+            for (met, aligned) in met[self.row(c)].iter_mut().zip(&self.aligned) {
+                *met |= if own { !aligned } else { *aligned };
+            }
             let met = &met[self.row(c)];
             let groups = members.len() / self.words;
             let free = |&g: &usize| {

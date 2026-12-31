@@ -149,6 +149,13 @@ is pinned only if a value inside it is. Remember that answer only when it
 is final: one that a depth limit or an unfinished search gave would make
 the output depend on which type is asked about first.
 
+[Objects passed by value](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-objects-that-calls-give-back/main.rs)
+belong to the callee, and the place of a result belongs to the caller again
+after the call. No valid program reads or writes through a pointer to either
+that the callee kept. State `unkept=yes` on both, so that the backend can use
+their place in the frame again. A reference has no such promise: a function can
+return it or store it.
+
 The library can also [state that an owner is `Unpin`](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-unpin-owners/main.rs)
 whatever it points to, as `Box`, `Rc` and `Arc` do. Then a `Box<dyn Shape>`
 inside a value does not pin it. Such an impl says nothing of the values that

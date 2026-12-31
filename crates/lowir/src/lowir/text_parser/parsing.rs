@@ -1888,6 +1888,16 @@ impl Parse<'_> {
                         .as_bytes(),
                     );
                 }
+            } else if index == MetadataKey::Unkept {
+                if !self.at(TokenKind::Word)
+                    || self.lexer.text(self.token()) != metadata_yes_spelling().to_bytes()
+                {
+                    return self.fail(b"metadata flag must be yes");
+                }
+                if !parameter.r#type.is_pointer() {
+                    return self.fail(b"unkept metadata requires ptr");
+                }
+                parameter.metadata.unkept = true;
             } else if index == MetadataKey::Shape {
                 if !self.at(TokenKind::Word)
                     || !aggregate_shape_from_spelling(

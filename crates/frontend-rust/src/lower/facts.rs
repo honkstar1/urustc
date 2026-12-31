@@ -78,7 +78,7 @@ impl Lower<'_> {
         let fact = match repr {
             Repr::Obj {
                 size, abi: None, ..
-            } if self.whole_graph() => ParamFact::Unaliased(size),
+            } if self.whole_graph() => ParamFact::Owned(size),
             Repr::Scalar(ty) | Repr::Obj { abi: Some(ty), .. } if ty != Ty::Ptr => {
                 match self.limit_at(t, 0, ty) {
                     Some(limit) => ParamFact::Below(limit),

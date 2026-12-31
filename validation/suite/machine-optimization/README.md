@@ -298,6 +298,19 @@ used sequentially in block 0 share stack frame space once the first slot's live
 range ends before the second begins (`seq_entry`), while slots with overlapping
 live ranges keep separate frame space (`overlap_entry`).
 
+In `540-objects-that-a-call-gives-back` at O3, the slots are passed to calls. An
+address that a call gets can be kept, so such a slot normally lives to the end of
+the function (`not_given_back`). A parameter with
+[`unkept=yes`](../lowir/lowir.md) promises that it is not. Then the call is an
+ordinary read of the object, or a write of `object_bytes` bytes if the parameter
+is an `exclusive_result`, and three arguments of 4096 bytes need one place
+(`one_after_another`). An argument and the result of the same call need two. If
+the call can unwind, its landing pad comes next as well as the instruction behind
+it: what the landing pad reads is still needed during the call, and the result is
+not written there. Slots with a larger alignment than the stack's lie in an area
+of their own and share places there (`aligned`). Large values are common in Rust,
+and a frame that holds each of them at its own place uses up a thread's stack.
+
 In `530-vectors-of-32-bytes` (`tests/o1`) and `531-32-bytes-across-a-call`
 (`tests/o3`), functions with `avx2=yes` hold [`v256`](../lowir/lowir.md#vectors-of-32-bytes)
 values. In such a function encode every vector instruction with a VEX prefix,

@@ -18,7 +18,7 @@
     "@d_named lacks obj<",
     "@d_swap has slot .*obj<64x8>",
     "@d_take lacks obj<",
-    "@d_take has ^function @d_take\\(%p0 : ptr \\[alias=exclusive, object_bytes=56\\]\\) -> i64",
+    "@d_take has ^function @d_take\\(%p0 : ptr \\[alias=exclusive, object_bytes=56, unkept=yes\\]\\) -> i64",
     "@d_hand_on lacks copyobj",
     "@d_keep has copyobj 32x8 %p0, (?:%t|\\$s)\\d+",
     "@d_spend lacks copyobj",

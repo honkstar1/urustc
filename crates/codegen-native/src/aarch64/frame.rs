@@ -169,13 +169,19 @@ impl<'a> Selector<'a> {
     ) -> Result<(), Error> {
         let body = self.body_;
         let slot_count = body.slots.len();
-        if slot_count < 2
-            || body.layout.is_empty()
-            || !self.out_.exceptions.is_null()
-            || cfg.succ.offsets().is_empty()
+        if slot_count < 2 || body.layout.is_empty() || cfg.succ.offsets().is_empty() {
+            return Ok(());
+        }
+        // The landing pads and the calls that lead to them. They are numbered by
+        // the blocks' places in the layout, as the blocks are here.
+        let pads = self.out_.exceptions.get();
+        if let Some(pads) = pads
+            && !(body.layout.iter().enumerate())
+                .all(|(pos, &id)| pads.layout_of.get(id as usize) == Some(&(pos as u32)))
         {
             return Ok(());
         }
+        let mut landing_sites = Vec::new();
         let mut block_pos = Vec::new();
         vector::assign(&mut block_pos, body.blocks.len(), kNoId)?;
         let mut blocks = Vec::new();
@@ -227,6 +233,9 @@ impl<'a> Selector<'a> {
             let mut i = body.blocks[id as usize].first;
             while i != kNoId {
                 let inst = &body.instructions[i as usize];
+                if pads.is_some_and(|pads| pads.analysis.eh_sites_[i as usize] != 0) {
+                    vector::push(&mut landing_sites, (pos as u32, i))?;
+                }
                 for_each_operand_const::<BadAlloc>(body, inst, |v| {
                     if v.is(ValueKind::Slot) && (v.index as usize) < slot_count {
                         vector::push(&mut slot_blocks, (v.index, pos as u32))?;
@@ -242,15 +251,15 @@ impl<'a> Selector<'a> {
             slot_blocks: &slot_blocks,
             succs: &succs,
             succ_first: &succ_first,
-            eh_landing_index: &[],
-            eh_sites: &[],
-            landing_sites: &[],
+            eh_landing_index: pads.map_or(&[], |pads| &pads.analysis.eh_landing_index_),
+            eh_sites: pads.map_or(&[], |pads| &pads.analysis.eh_sites_),
+            landing_sites: &landing_sites,
         };
         share_frame_slots_view(
             self.program_,
             &view,
             body,
-            false,
+            pads.is_some(),
             owner,
             shared_bytes,
             shared_align,
