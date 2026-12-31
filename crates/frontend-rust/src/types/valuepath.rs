@@ -1476,7 +1476,7 @@ impl<'c, 'a> Body<'c, 'a> {
             let p = self.inf.projections[at].clone();
             if let Some(t) = self.normalize_one(&p) {
                 agrees &= self.inf.unify(p.var, t, &self.cx.out.types).is_ok();
-                self.inf.projections[at].done = true;
+                self.inf.finish_projection(at);
             }
             at += 1;
         }

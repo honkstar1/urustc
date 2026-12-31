@@ -318,7 +318,7 @@ impl Body<'_, '_> {
                 }
             }
         }
-        self.inf.projections[at as usize].done = true;
+        self.inf.finish_projection(at as usize);
         let _ = self.inf.unify(p.var, T::canon(normal), &self.cx.out.types);
         let _ = self.flush_deferred(at, &p);
     }

@@ -456,6 +456,9 @@ pub struct Infer {
     proj_next: Vec<u32>,
     /// While a probe is open, previous `proj_next[at]` entries before linking.
     proj_next_undo: Vec<(u32, u32)>,
+    /// The earlier projections that the open probes normalized
+    /// ([`Self::finish_projection`]).
+    done_undo: Vec<u32>,
     /// The open probes' marks.
     probes: Vec<Probe>,
     /// The shapes whose resolution was memoized while a probe was open:
@@ -726,6 +729,7 @@ struct Probe {
     vars: u32,
     undo: u32,
     proj_next_undo: u32,
+    done_undo: u32,
     resolved: u32,
     projections: u32,
     opaques: u32,
@@ -757,6 +761,7 @@ impl Infer {
             vars: self.vars.len() as u32,
             undo: self.undo.len() as u32,
             proj_next_undo: self.proj_next_undo.len() as u32,
+            done_undo: self.done_undo.len() as u32,
             resolved: self.resolved_log.len() as u32,
             projections: self.projections.len() as u32,
             opaques: self.opaques.len() as u32,
@@ -858,6 +863,9 @@ impl Infer {
                 self.proj_next[at as usize] = old;
             }
         }
+        for at in self.done_undo.drain(p.done_undo as usize..) {
+            self.projections[at as usize].done = false;
+        }
         for shape in self.resolved_log.drain(p.resolved as usize..) {
             if let Some(memo) = self.resolved.get_mut(shape as usize) {
                 *memo = UNRESOLVED;
@@ -871,6 +879,16 @@ impl Infer {
         self.proj_next.truncate(p.projections as usize);
         self.projection_scan = self.projection_scan.min(p.projections);
         self.opaques.truncate(p.opaques as usize);
+    }
+
+    /// Projection `at` has its normal form: until the rollback of an open
+    /// probe that it is older than, which forgets that form (`any.map(|_|
+    /// 1)` asks whether the closure takes `<_ as Stream>::Token`).
+    pub fn finish_projection(&mut self, at: usize) {
+        if (self.probes.last()).is_some_and(|p| at < p.projections as usize) {
+            self.done_undo.push(at as u32);
+        }
+        self.projections[at].done = true;
     }
 
     /// Records variable `var` before a change while a probe is open.
@@ -891,6 +909,7 @@ impl Infer {
         self.undo.clear();
         self.proj_next.clear();
         self.proj_next_undo.clear();
+        self.done_undo.clear();
         self.probes.clear();
         self.resolved_log.clear();
         self.memo_log.clear();
@@ -2038,11 +2057,12 @@ impl Infer {
         false
     }
 
-    /// The values deferred for projection `at`.
+    /// The values deferred for projection `at`, which a probe leaves.
     pub fn take_deferred(&mut self, at: u32) -> Vec<T> {
-        match self.deferred.is_empty() {
-            true => Vec::new(),
-            false => self.deferred.remove(&at).unwrap_or_default(),
+        match (self.deferred.is_empty(), self.probing()) {
+            (true, _) => Vec::new(),
+            (false, true) => self.deferred.get(&at).cloned().unwrap_or_default(),
+            (false, false) => self.deferred.remove(&at).unwrap_or_default(),
         }
     }
 

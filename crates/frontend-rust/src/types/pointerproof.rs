@@ -268,7 +268,7 @@ impl Body<'_, '_> {
                 .and_then(|ty| w.normals.get(&ty).copied());
             match normal {
                 Some(n) => {
-                    self.inf.projections[at as usize].done = true;
+                    self.inf.finish_projection(at as usize);
                     self.sem.pointer_normal.insert(at, ());
                     if self
                         .inf

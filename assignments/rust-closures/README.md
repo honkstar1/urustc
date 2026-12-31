@@ -964,6 +964,11 @@ LowIR instances.
   [argument itself decides](../../validation/suite/rust-closures/tests/spec/hosted-undecided-argument-moves-reject/main.rs)
   the parameter, it moves. That holds for the parameter of a called value as well,
   as in `push()(bytes)` with `fn push<W>() -> fn(W) -> bool`.
+- To ask whether a closure meets a bound, you may try a type for an open
+  variable and take it back. Take back what you derived from it as well. In
+  [`any.map(|_| None)`](../../validation/suite/rust-closures/tests/spec/hosted-closures-asked-about-open-items/main.rs)
+  the closure takes the `Token` of an unknown input. That token is still open
+  after the question, until a later argument says what the input is.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no
