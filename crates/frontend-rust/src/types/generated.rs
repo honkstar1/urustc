@@ -451,6 +451,8 @@ impl super::Typed {
         let TyKind::Closure { id, args, .. } = self.types.kind(self_ty) else {
             return value;
         };
+        // (As in [`Self::filled_signature`].)
+        let value = super::quantified::fill_static(self, value);
         // The future of an async closure's call names its value's regions
         // last.
         if given == Exchange::Completed
@@ -533,20 +535,26 @@ impl super::Typed {
     /// (`|data| St { data }`): they count among its regions, as the region
     /// walk's do.
     fn filled_signature(&mut self, sig: TyId) -> TyId {
+        self.fill_signature(sig, Region::STATIC)
+    }
+
+    /// Signature `sig` with those lifetimes given as `region`.
+    pub(super) fn fill_signature(&mut self, sig: TyId, region: Region) -> TyId {
         let TyKind::Function {
             binders,
             params,
             result,
-            ..
+            is_unsafe,
+            c_abi,
         } = self.types.kind(sig)
         else {
             return sig;
         };
         let params: Vec<TyId> = (self.types.list(params).to_vec().into_iter())
-            .map(|t| super::quantified::fill_static(self, t))
+            .map(|t| super::quantified::fill_lifetimes(self, t, region))
             .collect();
-        let result = super::quantified::fill_static(self, result);
-        (self.types).function(binders, &params, result, false)
+        let result = super::quantified::fill_lifetimes(self, result, region);
+        (self.types).function_abi(binders, &params, result, is_unsafe, c_abi)
     }
 
     /// Marked signature `sig` of async closure `id` ([`Self::marked_body`])

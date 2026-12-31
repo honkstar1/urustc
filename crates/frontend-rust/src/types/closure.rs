@@ -1938,6 +1938,13 @@ impl Body<'_, '_> {
                 p.written.is_some(),
                 (param_annot, ret_annot),
             );
+            // The type of an async closure's future lists each lifetime of
+            // the signature (`regions::rty::env_regions`).
+            let shape = self.cx.out.types.closures[p.id as usize];
+            let sig = match shape.futures.is_some() || shape.is_call_future() {
+                true => self.cx.out.fill_signature(sig, Region::AUTOREF),
+                false => sig,
+            };
             self.cx.out.types.closures[p.id as usize].sig = sig;
             // The plain types view lists an `async fn`'s own signature,
             // not its body's.
