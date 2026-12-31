@@ -15,14 +15,23 @@ pub(super) struct Published {
     pub(super) public: Option<Ordinals>,
     /// The exported `macro_rules!` definitions, by name (version 17).
     pub(super) macros: Vec<u32>,
-    /// Each published module's public macro bindings: `(module, name,
-    /// definition)`.
-    pub(super) macro_bindings: Vec<(u32, crate::names::intern::NameId, u32, bool)>,
+    /// The published modules' macro bindings.
+    pub(super) macro_bindings: Vec<PublishedMacro>,
     /// The crate's public unnamed trait re-exports ([`super::super::unnamed`]).
     pub(super) unnamed: Vec<(u32, u32)>,
     /// Whether only the public bindings are written, as an ordinary
     /// library's (row version zero, [`crate::metadata::profiles::ROW_ZERO_PROFILE`]).
     pub(super) row_zero: bool,
+}
+
+/// A public macro binding of a published module, or a private one of the
+/// root ([`crate::metadata::macros::MacroBinding::private`]).
+pub(super) struct PublishedMacro {
+    pub(super) module: u32,
+    pub(super) name: crate::names::intern::NameId,
+    pub(super) def: u32,
+    pub(super) ambiguous: bool,
+    pub(super) private: bool,
 }
 
 impl std::ops::Deref for Published {
@@ -140,7 +149,23 @@ impl Published {
         while let Some(module) = queue.pop() {
             modules.push(module);
             for &b in k.each_binding(k.modules[module as usize].scope) {
-                if b.access != PUBLIC || b.member {
+                let private = b.access != PUBLIC;
+                // (`use alloc::{vec, vec::Vec};` at the root.)
+                if private && module == 0 && b.ns == Ns::Macro {
+                    let ambiguous = b.ambiguous != Ambiguous::No;
+                    if k.defs[b.def as usize].kind == DefKind::Macro && !ambiguous {
+                        let (name, def) = (b.name, b.def);
+                        macro_bindings.push(PublishedMacro {
+                            module,
+                            name,
+                            def,
+                            ambiguous,
+                            private,
+                        });
+                    }
+                    continue;
+                }
+                if private || b.member {
                     continue;
                 }
                 // An exported `macro_rules!` travels as a macro, not a
@@ -151,8 +176,13 @@ impl Published {
                     {
                         return Err("exported builtin macros in crate metadata");
                     }
-                    let disputed = b.ambiguous != Ambiguous::No;
-                    macro_bindings.push((module, b.name, b.def, disputed));
+                    macro_bindings.push(PublishedMacro {
+                        module,
+                        name: b.name,
+                        def: b.def,
+                        ambiguous: b.ambiguous != Ambiguous::No,
+                        private,
+                    });
                     continue;
                 }
                 if k.imported.contains(b.def) || extern_root(k, b.def).is_some() {
@@ -206,7 +236,8 @@ impl Published {
         let declarations =
             declarations.unwrap_or_else(|| Arc::new(Declarations::new(k, bindings, None)));
         let mut macros: Vec<u32> = (macro_bindings.iter())
-            .map(|&(_, _, def, _)| def)
+            .filter(|b| !b.private)
+            .map(|b| b.def)
             .filter(|&def| !k.imported.contains(def))
             .collect();
         macros.sort_unstable_by(|&a, &b| {
@@ -215,6 +246,10 @@ impl Published {
                 .then(a.cmp(&b))
         });
         macros.dedup();
+        // A private import publishes no macro that is not otherwise.
+        macro_bindings.retain(|b| {
+            !b.private || k.imported.macro_origin(b.def).is_some() || macros.contains(&b.def)
+        });
         let mut published = Published {
             ordinal: Places::new(declarations, later),
             modules,

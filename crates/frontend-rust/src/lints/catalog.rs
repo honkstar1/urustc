@@ -193,6 +193,7 @@ lints! {
     MacroExpandedMacroExportsAccessedByAbsolutePaths =
         "macro_expanded_macro_exports_accessed_by_absolute_paths", Deny;
     OutOfScopeMacroCalls = "out_of_scope_macro_calls", Deny;
+    PrivateMacroUse = "private_macro_use", Deny;
     /// [`super::unsafeops`].
     AmbiguousAssociatedItems = "ambiguous_associated_items", Deny;
     /// [`super::imports`].

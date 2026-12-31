@@ -2088,7 +2088,9 @@ impl Collector {
         let named: Option<Vec<NameId>> =
             named.map(|named| named.into_iter().map(|(name, _)| name).collect());
         if let Some(root) = root {
-            state.macro_use_crate(k, k.defs[root as usize].members, named.as_deref());
+            let implicit = state.is_implicit(ctx.file, span.lo);
+            let members = k.defs[root as usize].members;
+            state.macro_use_crate(k, members, (named.as_deref(), implicit));
         }
         if let Some(scope) = graph {
             let root = k.scopes[scope as usize].module;

@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-macros-that-macro-use-finds/main.rs": "7f546118f382ffc1f5551e6dc1d189e239ad87b37b3f2d34ae50559c615b166c",
+    "spec/hosted-macros-that-macro-use-finds/shapes.rs": "57b953f1653c9ea0f37301948634e03d6cb6f53b48d969b2c0722ad2f9aa61aa",
+    "spec/hosted-macros-that-macro-use-finds/units.rs": "a9fda412def9e30d5bea4f256590071860302ec6dcb1d5f30a3105d53a79c585"
+  },
+  "guests": [
+    {
+      "name": "units",
+      "edition": "2024",
+      "source": "spec/hosted-macros-that-macro-use-finds/units.rs"
+    },
+    {
+      "name": "shapes",
+      "edition": "2024",
+      "source": "spec/hosted-macros-that-macro-use-finds/shapes.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-macros-that-macro-use-finds/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "private",
+      "oracle": "macro `square` is private"
+    },
+    {
+      "cfg": "hidden",
+      "oracle": "no macro rule matches this invocation"
+    },
+    {
+      "cfg": "by_name",
+      "oracle": "imported macro not found"
+    },
+    {
+      "cfg": "by_path",
+      "oracle": "unresolved import"
+    }
+  ],
+  "stdout": "shapes: 4 9\nshapes: 8 8\n[6, 6]\n"
+}

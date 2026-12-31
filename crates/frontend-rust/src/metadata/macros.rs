@@ -3,7 +3,7 @@
 //! ```text
 //! edition       YEAR                                                  its tokens' (version 41)
 //! macros        N (NAME BODY LOCAL_INNER:u8 ALLOW:u8 DEPRECATION BUILTIN F (FEATURE)*F ENTRY)*N  exported macros, in unit order
-//! macro names   M (MODULE:u32 NAME CRATE:u32 INDEX:u32)*M             published modules' public macro bindings (CRATE: 0 this one, k its k-th dependency)
+//! macro names   M (MODULE:u32 NAME CRATE:u32 INDEX:u32)*M             published modules' public macro bindings (CRATE: 0 this one, k its k-th dependency), and the root's private imports of other crates' (version 55)
 //! deprecations  N (ORDINAL:u32 NOTE)*N                                published declarations deprecated in effect
 //! ```
 //!
@@ -95,6 +95,9 @@ pub struct MacroBinding {
     pub name: String,
     /// The module's globs give the name other macros too.
     pub ambiguous: bool,
+    /// The root imports it for its own crate alone, which only a client's
+    /// `#[macro_use]` finds (version 55).
+    pub private: bool,
     /// The macro's crate: 0 this one, `k` its `k`-th dependency (a
     /// re-export, version 41).
     pub krate: u32,
@@ -102,8 +105,10 @@ pub struct MacroBinding {
     pub index: u32,
 }
 
-/// The bit of [`MacroBinding::ambiguous`] in the crate's word.
+/// The bits of [`MacroBinding::ambiguous`] and [`MacroBinding::private`] in
+/// the crate's word.
 const AMBIGUOUS: u32 = 1 << 31;
+const PRIVATE: u32 = 1 << 30;
 
 /// Why a definition's body cannot travel.
 pub const DOC_BODY: &str = "doc comments in exported macro bodies";
@@ -243,7 +248,8 @@ pub fn write(
     for b in bindings {
         w.u32(b.module);
         w.str(&b.name);
-        w.u32(b.krate | if b.ambiguous { AMBIGUOUS } else { 0 });
+        let flag = |set: bool, bit: u32| if set { bit } else { 0 };
+        w.u32(b.krate | flag(b.ambiguous, AMBIGUOUS) | flag(b.private, PRIVATE));
         w.u32(b.index);
     }
     w.u32(deprecated.len() as u32);
@@ -314,8 +320,9 @@ pub fn read(
     for _ in 0..m {
         let module = r.u32()?;
         let name = r.str()?.to_owned();
-        let krate = r.u32()?;
-        let (ambiguous, krate) = (krate & AMBIGUOUS != 0, krate & !AMBIGUOUS);
+        let word = r.u32()?;
+        let (ambiguous, private) = (word & AMBIGUOUS != 0, word & PRIVATE != 0);
+        let krate = word & !(AMBIGUOUS | PRIVATE);
         let index = r.u32()?;
         // A dependency's index is checked with the graph.
         if krate as usize > deps
@@ -328,6 +335,7 @@ pub fn read(
             module,
             name,
             ambiguous,
+            private,
             krate,
             index,
         });
@@ -410,6 +418,7 @@ mod tests {
             module: super::super::ROOT,
             name: "a".into(),
             ambiguous: true,
+            private: true,
             index: 0,
         }];
         let deprecated = vec![(0, None), (3, Some("x".into()))];

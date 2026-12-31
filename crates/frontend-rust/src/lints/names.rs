@@ -32,7 +32,7 @@ pub(super) enum Name {
 
 /// The names of rustc's lints, sorted by byte.
 // rust_tables: start
-const NAMES: [(&str, Name); 366] = [
+const NAMES: [(&str, Name); 367] = [
     ("aarch64_softfloat_neon", Known),
     ("abi_unsupported_vector_types", Removed),
     ("absolute_paths_not_starting_with_crate", Known),
@@ -290,6 +290,7 @@ const NAMES: [(&str, Name); 366] = [
     ("private_doc_tests", Known),
     ("private_in_public", Removed),
     ("private_interfaces", Known),
+    ("private_macro_use", Known),
     ("private_intra_doc_links", Known),
     ("private_no_mangle_fns", Removed),
     ("private_no_mangle_statics", Removed),

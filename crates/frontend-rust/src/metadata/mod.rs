@@ -363,7 +363,7 @@ pub const MAGIC: [u8; 8] = *b"RGSMETA\n";
 /// is loaded, before anything links.
 pub const ABI: u8 = 1;
 /// The artifact schema version, at bytes 13..15.
-pub const VERSION: u16 = 54;
+pub const VERSION: u16 = 55;
 pub const GENERATED_ROW: u16 = 16;
 
 /// Whether a crate for `platform` can use the crate `name`, compiled for

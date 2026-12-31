@@ -50,6 +50,9 @@ pub struct Imported {
     /// name, private, index)`: the client's primitives are made after
     /// expansion ([`bind_primitives`]).
     pub primitive_bindings: Vec<(u32, crate::names::intern::NameId, bool, u32)>,
+    /// The macros the crates' roots import for themselves, as `(scope,
+    /// name, definition)` (version 55): only `#[macro_use]` finds them.
+    pub private_macros: Vec<(u32, crate::names::intern::NameId, u32)>,
     /// The source cores' role bindings by spelling, diagnostic items then
     /// language items: the bound definition ([`Imported::source_role`]).
     roles: [crate::names::FxMap<Box<str>, u32>; 2],
@@ -997,12 +1000,19 @@ fn enterable(imported: &Imported) -> Vec<bool> {
     reached
 }
 
+/// Names of primitive types that a graph crate publishes, and its names that
+/// are private where they are bound.
+type KeptNames<'a> = (
+    &'a mut Vec<(u32, NameId, bool, u32)>,
+    &'a mut Vec<(u32, NameId, u32)>,
+);
+
 /// Binds in graph crate `c`'s modules, whose scopes are `scopes`, the names
 /// they publish; `names` are its name table's.
 fn bind_names(
     k: &mut Crate,
     imported: &Imported,
-    primitives: &mut Vec<(u32, NameId, bool, u32)>,
+    (primitives, private): KeptNames<'_>,
     c: u32,
     (scopes, names): (&Scopes, &[NameId]),
 ) {
@@ -1054,10 +1064,15 @@ fn bind_names(
     for b in &artifact.macro_bindings {
         let scope = scopes.of(b.module);
         let name = k.names.intern(&b.name);
+        let def = imported.macro_in(c, b.krate, b.index);
+        if b.private {
+            private.push((scope, name, def));
+            continue;
+        }
         k.bind(Binding {
             scope,
             name,
-            def: imported.macro_in(c, b.krate, b.index),
+            def,
             access: PUBLIC,
             import: NONE,
             ns: Ns::Macro,
@@ -1125,15 +1140,17 @@ pub fn publish(k: &mut Crate, graph: Graph) {
     if k.scope_bindings.len() < k.scopes.len() {
         k.scope_bindings.resize(k.scopes.len(), (NONE, NONE));
     }
-    let mut primitives = Vec::new();
+    let (mut primitives, mut private) = (Vec::new(), Vec::new());
     for (c, artifact) in imported.graph.crates.iter().enumerate() {
         bind_members(k, artifact, imported.roots[c] + 1, &scopes[c]);
         if entered[c] {
             let tables = (&scopes[c], &*names[c]);
-            bind_names(k, &imported, &mut primitives, c as u32, tables);
+            let unbound = (&mut primitives, &mut private);
+            bind_names(k, &imported, unbound, c as u32, tables);
         }
     }
     imported.primitive_bindings = primitives;
+    imported.private_macros = private;
     imported.unnamed = k.underscore_imports.len();
     imported.named = vec![false; imported.roots.len()];
     imported.linked = vec![false; imported.roots.len()];

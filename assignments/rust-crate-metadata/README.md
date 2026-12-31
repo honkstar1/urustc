@@ -27,6 +27,13 @@ consume the original `core` crate.
   even though the client exports its own `label!`. A helper
   [available only in the client](../../validation/suite/rust-crate-metadata/tests/spec/eager-arguments/reject.rs)
   cannot satisfy a provider's `$crate` path.
+- [`#[macro_use] extern crate shapes;`](../../validation/suite/rust-crate-metadata/tests/spec/hosted-macros-that-macro-use-finds/main.rs)
+  finds the macros at the root of `shapes`, and they hide the standard library's
+  of the same name. That includes what the root imports for itself with
+  `use units::square;`, so publish such imports of another crate's macros, marked
+  as private. No path and no `#[macro_use(square)]` finds them. Their use is the lint
+  `private_macro_use`, denied by default. Published crates rely on it all the same,
+  since Cargo caps the lints of dependencies.
 - Resolve visible declarations through the provider's published namespace.
   Keep public bindings independent of their targets' defining paths. A private
   layout can be required by a public signature without making the private

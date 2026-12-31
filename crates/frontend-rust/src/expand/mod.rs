@@ -626,6 +626,10 @@ pub struct State {
     pub deprecated_attr: Option<(u32, u32)>,
     /// The macros of the `#[macro_use] extern crate` items, by name.
     macro_use_prelude: FxMap<NameId, u32>,
+    /// Where the text that rustc injects into the root starts, if any does.
+    injected: u32,
+    /// Those that their crate's root imports for itself.
+    private_macro_uses: crate::names::FxSet<NameId>,
     /// The `#[macro_export]` macros of a whole-graph build by crate, name
     /// and record, which `#[macro_use] extern crate` imports.
     exported: Vec<(u32, NameId, u32)>,
@@ -1979,6 +1983,8 @@ pub fn expand_crate_with_threads(
         decl_macro: false,
         recursion_limit: RECURSION_LIMIT,
         macro_use_prelude: FxMap::default(),
+        injected: own.map_or(u32::MAX, |at| at as u32),
+        private_macro_uses: Default::default(),
         exported: Vec::new(),
         made_exports: Vec::new(),
         deprecated_attr: None,
@@ -2830,7 +2836,12 @@ impl Session<'_> {
                 .span
                 .lo,
         );
-        self.prelude_macro(name, p.ctx.module, at)
+        let found = self.prelude_macro(name, p.ctx.module, at)?;
+        let (k, state) = self.parts();
+        if state.macro_use_prelude.get(&name) == Some(&found) {
+            state.check_private_macro(k, name, at);
+        }
+        Some(found)
     }
 
     /// `name` in the scopes from `scope` up to its module.

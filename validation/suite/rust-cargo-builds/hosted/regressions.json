@@ -1036,6 +1036,7 @@
     "pa29/tests/hosted-library-trait-argument-reject.json",
     "pa29/tests/hosted-library-trait-requirements.json",
     "pa29/tests/hosted-lifetime-declaration-order.json",
+    "pa29/tests/hosted-macros-that-macro-use-finds.json",
     "pa29/tests/hosted-object-of-subtrait.json",
     "pa29/tests/hosted-opaque-results-in-templates.json",
     "pa29/tests/hosted-private-library-method-reject.json",

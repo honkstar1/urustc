@@ -199,7 +199,18 @@ impl State {
     /// `scope`: the macros it binds, re-exports too, join the macro-use
     /// prelude, or only the `named` ones, a later crate's replacing an
     /// earlier's of the same name (rustc's `process_macro_use_imports`).
-    pub(crate) fn macro_use_crate(&mut self, k: &Crate, scope: u32, named: Option<&[NameId]>) {
+    /// Without names, those the root imports for itself join it too, where
+    /// it has none of the name: the lint `private_macro_use` denies a use.
+    /// No attribute can allow it, since rustc doesn't register its name.
+    ///
+    /// The macros of the standard library that a crate has without naming it
+    /// (`implicit`) are its prelude's in rustc, which any of these hides.
+    pub(crate) fn macro_use_crate(
+        &mut self,
+        k: &Crate,
+        scope: u32,
+        (named, implicit): (Option<&[NameId]>, bool),
+    ) {
         let bindings = match named {
             Some(names) => (names.iter())
                 .filter_map(|&name| k.binding(scope, Ns::Macro, name))
@@ -207,12 +218,48 @@ impl State {
             None => k.bindings_of(scope),
         };
         for b in bindings {
-            if b.ns == Ns::Macro
-                && let Some(&mac) = self.rec_of_def.get(&b.def)
-            {
-                self.macro_use_prelude.insert(b.name, mac);
+            if b.ns != Ns::Macro {
+                continue;
+            }
+            let Some(&mac) = self.rec_of_def.get(&b.def) else {
+                continue;
+            };
+            let taken = self.macro_use_prelude.entry(b.name).or_insert(mac);
+            if !implicit {
+                *taken = mac;
+            }
+            // (`vec!` is the prelude's too.)
+            if *taken == mac {
+                self.private_macro_uses.remove(&b.name);
             }
         }
+        if named.is_some() || implicit {
+            return;
+        }
+        for &(at, name, def) in &k.imported.private_macros {
+            if at == scope
+                && let Some(&mac) = self.rec_of_def.get(&def)
+                && !self.macro_use_prelude.contains_key(&name)
+            {
+                self.macro_use_prelude.insert(name, mac);
+                self.private_macro_uses.insert(name);
+            }
+        }
+    }
+
+    /// Reports the use of macro `name` at `site` if `#[macro_use]` found it
+    /// as a private import of its crate.
+    pub(super) fn check_private_macro(&mut self, k: &Crate, name: NameId, site: (u32, u32)) {
+        if self.private_macro_uses.contains(&name) {
+            let message = format!("macro `{}` is private", k.name(name));
+            self.hold_lint(NONE, Lint::PrivateMacroUse, site, message.into());
+        }
+    }
+
+    /// Whether the text at `lo` of unit `file` is none of its source's: the
+    /// `extern crate std` of a crate that writes none ([`super::inject`]).
+    pub(crate) fn is_implicit(&self, file: u32, lo: u32) -> bool {
+        file == 0 && lo >= self.injected
     }
 
     /// `#[macro_use] extern crate` of whole-graph crate `krate`: its
@@ -221,6 +268,7 @@ impl State {
         for &(c, name, mac) in &self.exported {
             if c == krate && named.is_none_or(|names| names.contains(&name)) {
                 self.macro_use_prelude.insert(name, mac);
+                self.private_macro_uses.remove(&name);
             }
         }
     }

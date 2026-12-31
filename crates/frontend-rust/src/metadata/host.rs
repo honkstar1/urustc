@@ -47,6 +47,7 @@ pub fn interface(
             module: ROOT,
             name: entry.name.clone(),
             ambiguous: false,
+            private: false,
             krate: 0,
             index,
         })
