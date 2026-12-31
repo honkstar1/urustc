@@ -29,6 +29,12 @@ keep earlier borrows and partially initialized fields live across the
 call that supplies its second field. If that call unwinds, drop the
 first field and the preceding locals in cleanup order.
 
+In a function with [thousands of values to drop](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-many-values-to-unwind/main.rs),
+each call leads into one long chain of cleanup blocks, and the chain begins with
+what the last calls gave. An analysis that follows the chain from each call
+makes millions of visits. Visit a block after all that lead to it, in reverse
+postorder.
+
 If a [move happens on only one branch](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-conditional-move/main.rs),
 unwinding after the join must drop the destination first. Drop the
 original in its own scope only on the path where it still owns a value.

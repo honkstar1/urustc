@@ -137,6 +137,7 @@
       "pa40/many-conditional-moves",
       "pa40/many-moved-fields",
       "pa40/panic-in-a-short-loop",
+      "pa40/many-values-to-unwind",
       "pa40/objects-for-a-landing-pad",
       "pa40/partial-record",
       "pa40/replacement-unwind",
