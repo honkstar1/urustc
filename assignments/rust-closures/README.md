@@ -465,6 +465,9 @@ LowIR instances.
   Do not make every lifetime such a one. If a closure
   [fixes the lifetime](../../validation/suite/rust-closures/tests/spec/hosted-closures-met-at-one-lifetime/main.rs),
   by a name or by what its body does with the input, all calls share it.
+  Of a function item's lifetimes, the pointer binds only those that each call
+  chooses. Two [methods of `impl<'t> Node<'t>`](../../validation/suite/rust-closures/tests/spec/hosted-methods-joined-at-one-lifetime/main.rs)
+  join at a pointer for one `'t`, which then meets `F: Fn(&T) -> Option<T>`.
   The type of a cast is an expected type as well: in `(|x| x) as fn(&u8) ->
   &u8` the closure [takes its signature from the cast](../../validation/suite/rust-closures/tests/spec/hosted-cast-closures/main.rs).
   So is [the type of a parameter](../../validation/suite/rust-closures/tests/spec/hosted-closures-for-pointer-parameters/main.rs)

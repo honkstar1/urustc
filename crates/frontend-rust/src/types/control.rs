@@ -929,13 +929,15 @@ impl Body<'_, '_> {
                 self.pointer_join(node, &[(a, i1, ta), (b, i2, tb)], sig)?;
                 Ok(sig)
             }
-            (View::FnItem(_, sig, _), View::Closure(id)) => {
+            (View::FnItem(def, sig, _), View::Closure(id)) => {
+                let sig = self.item_pointer(def, sig);
                 self.pointer_join(node, &[(b, id, tb)], sig)?;
                 self.adjust(a, AdjustKind::FunctionPointer, sig);
                 self.region_reified(a, ta);
                 Ok(sig)
             }
-            (View::Closure(id), View::FnItem(_, sig, _)) => {
+            (View::Closure(id), View::FnItem(def, sig, _)) => {
+                let sig = self.item_pointer(def, sig);
                 self.pointer_join(node, &[(a, id, ta)], sig)?;
                 self.adjust(b, AdjustKind::FunctionPointer, sig);
                 self.region_reified(b, tb);
@@ -2729,6 +2731,7 @@ impl Body<'_, '_> {
             return Err(self.error(node, super::INCOMPATIBLE));
         }
         self.unify(node, s1, s2)?;
+        let s1 = self.item_pointer(d1, s1);
         for &before in earlier {
             self.adjust(before, AdjustKind::FunctionPointer, s1);
             self.region_reified(before, elem);
@@ -2736,6 +2739,24 @@ impl Body<'_, '_> {
         self.adjust(item, AdjustKind::FunctionPointer, s1);
         self.region_reified(item, t);
         Ok(Some(s1))
+    }
+
+    /// The pointer type of function item `def`, whose signature `sig` binds
+    /// each of its lifetimes. A pointer's `for<..>` has the late ones alone:
+    /// `N::next` of `impl<'t> N<'t>` is a pointer for one `'t`, which the
+    /// region check finds.
+    pub(super) fn item_pointer(&mut self, def: u32, sig: T) -> T {
+        let lifetimes = self.cx.out.generics_of(def).0;
+        if self.cx.semantics || !lifetimes.iter().any(|p| p.early) {
+            return sig;
+        }
+        let regions: Vec<ty::Region> = (lifetimes.iter().zip(0..))
+            .map(|(p, at)| match p.early {
+                true => ty::Region::AUTOREF,
+                false => ty::Region::bound(0, at),
+            })
+            .collect();
+        self.inf.bind_only(sig, &mut self.cx.out.types, &regions)
     }
 
     /// Whether known items `a` and `b` differ in the lifetimes that a

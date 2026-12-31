@@ -1641,6 +1641,7 @@
     "pa24/tests/hosted-literals-beside-callables.json",
     "pa24/tests/hosted-literals-reborrow-their-operands.json",
     "pa24/tests/hosted-loops-over-keyed-items.json",
+    "pa24/tests/hosted-methods-joined-at-one-lifetime.json",
     "pa24/tests/hosted-parenthesized-patterns.json",
     "pa24/tests/hosted-picked-parts-of-inputs.json",
     "pa24/tests/hosted-single-name-patterns.json",
