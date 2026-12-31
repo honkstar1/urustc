@@ -27,7 +27,7 @@ use crate::regions::rty::{self, RTy, RTypes};
 use crate::types::Typed;
 use crate::types::adt::BLIND_LIFETIME;
 use crate::types::assume::Assumption;
-use crate::types::ty::{Region, Subst, TyId, TyKind, Types};
+use crate::types::ty::{Region, TyId, TyKind, Types};
 use std::sync::OnceLock;
 
 /// What destroying a value of a nominal type requires, by its
@@ -64,10 +64,6 @@ pub struct Dropck {
     interior: FxMap<u32, ()>,
     /// The where-clauses that give an associated type `Copy`.
     copied: Vec<Assumption>,
-    /// By definition, the field types of the aggregates that name a
-    /// parameter of its body, which uses them, and hold a projection
-    /// ([`Dropck::note_open`]).
-    open: FxMap<(u32, TyId), Box<[TyId]>>,
 }
 
 /// What a body assumes associated types to outlive
@@ -91,7 +87,6 @@ impl Dropck {
             owners: [lang("phantom_data"), lang("owned_box")],
             interior: FxMap::default(),
             copied: typed.adts.copied_projections(&typed.types),
-            open: FxMap::default(),
         };
         out.extend(typed);
         out
@@ -116,77 +111,6 @@ impl Dropck {
             self.decide(typed, adt);
         }
         cell.get().expect("a decided aggregate")
-    }
-
-    /// Finds the field types of the aggregates among `roots`, which the body
-    /// of `user` destroys, and of those they hold, that have no record
-    /// because they name a parameter of it: `FlatMap<Iter<'a, T>, &'a [T;
-    /// 2], F>` in a function generic over `F` holds an `Option<Iter<'a,
-    /// T>>`, which its declaration calls `Option<<U as
-    /// IntoIterator>::IntoIter>`.
-    pub fn note_open(&mut self, typed: &mut Typed, user: u32, roots: &[TyId]) {
-        let mut work: Vec<(TyId, u32)> = roots.iter().map(|&ty| (ty, 0)).collect();
-        while let Some((ty, depth)) = work.pop() {
-            // A type that grows without end is left to its declaration.
-            if !typed.types.has_params(ty) || depth > typed.types.recursion_limit {
-                continue;
-            }
-            let TyKind::Adt { def, targs, .. } = typed.types.kind(ty) else {
-                work.extend(parts(&typed.types, ty).into_iter().map(|t| (t, depth + 1)));
-                continue;
-            };
-            let Some(&adt) = typed.adts.of_def.get(&def) else {
-                continue;
-            };
-            if self.open.contains_key(&(user, ty)) {
-                continue;
-            }
-            let need = self.need(typed, adt);
-            let args = typed.types.list(targs).to_vec();
-            let owned = need.owned.iter().filter_map(|&at| args.get(at as usize));
-            work.extend(owned.map(|&t| (t, depth + 1)));
-            if !need.fields {
-                continue;
-            }
-            let a = typed.adts.adts[adt as usize];
-            let declared: Vec<TyId> = (a.first..a.first + a.count)
-                .flat_map(|v| typed.adts.variant_fields(v).iter().map(|f| f.ty))
-                .collect();
-            let mut fields = Vec::with_capacity(declared.len());
-            for field in declared {
-                let given = Subst {
-                    regions: None,
-                    types: &args,
-                };
-                let field = typed.types.subst(field, given);
-                fields.push(typed.types.erase_regions(field));
-            }
-            typed.normalize_used(user, &mut fields);
-            work.extend(fields.iter().map(|&t| (t, depth + 1)));
-            self.open.insert((user, ty), fields.into());
-        }
-    }
-
-    /// Whether [`Dropck::note_open`] found field types.
-    pub fn has_open(&self) -> bool {
-        !self.open.is_empty()
-    }
-
-    /// The types of the fields of a value of aggregate type `ty` in the body
-    /// of `user`, of all its variants in order, where more is known than its
-    /// declaration.
-    fn known_fields(&self, typed: &Typed, user: u32, ty: TyId) -> Vec<TyId> {
-        if let Some(fields) = self.open.get(&(user, ty)) {
-            return fields.to_vec();
-        }
-        let known = (ty != NONE).then(|| typed.adts.of_ty(&typed.types, ty));
-        let Some(adt) = known.flatten() else {
-            return Vec::new();
-        };
-        let a = typed.adts.adts[adt as usize];
-        (a.first..a.first + a.count)
-            .flat_map(|v| typed.adts.variant_fields(v).iter().map(|f| f.ty))
-            .collect()
     }
 
     /// Decides the requirement of `root` and of the undecided aggregates it
@@ -391,12 +315,12 @@ impl Dropck {
     }
 
     /// Calls `f` on each requirement of destroying a value of type
-    /// checking type `pty`, whose region type is `ty`, in the body of `user`,
-    /// which assumes `clauses` ([`RTypes::visit_live`]).
+    /// checking type `pty`, whose region type is `ty`, in a body that
+    /// assumes `clauses` ([`RTypes::visit_live`]).
     pub fn required(
         &self,
         rt: &mut RTypes,
-        (typed, user, clauses): (&Typed, u32, &[Clause]),
+        (typed, clauses): (&Typed, &[Clause]),
         (pty, ty): (TyId, RTy),
         f: &mut dyn FnMut(Required),
     ) {
@@ -439,8 +363,7 @@ impl Dropck {
                         }
                     }
                     if need.fields && opened.insert((pty, outline(rt, ty)), ()).is_none() {
-                        let known = self.known_fields(typed, user, pty);
-                        field_types(rt, typed, (&known, ty), &mut stack);
+                        field_types(rt, typed, (pty, ty), &mut stack);
                     }
                 }
                 TyKind::Closure { id, args, .. } => {
@@ -455,20 +378,15 @@ impl Dropck {
                                     .collect(),
                             };
                             for (i, field) in fields.into_iter().enumerate() {
-                                self.required(
-                                    rt,
-                                    (typed, user, clauses),
-                                    (part(i), field),
-                                    &mut |r| {
-                                        f(match r {
-                                            Required::Region(r) => {
-                                                let raw = at.get(&r.raw()).copied();
-                                                Required::Region(raw.map_or(r, Region::from_raw))
-                                            }
-                                            r => r,
-                                        });
-                                    },
-                                );
+                                self.required(rt, (typed, clauses), (part(i), field), &mut |r| {
+                                    f(match r {
+                                        Required::Region(r) => {
+                                            let raw = at.get(&r.raw()).copied();
+                                            Required::Region(raw.map_or(r, Region::from_raw))
+                                        }
+                                        r => r,
+                                    });
+                                });
                             }
                         }
                         None => live(rt, ty, clauses, f),
@@ -485,7 +403,7 @@ impl Dropck {
                 TyKind::Dynamic { .. } | TyKind::Projection { .. }
                     if pty == NONE
                         || matches!(types.kind(pty), TyKind::Projection { .. })
-                        || self.may_require(typed, user, pty) =>
+                        || self.may_require(typed, pty) =>
                 {
                     live(rt, ty, clauses, f);
                 }
@@ -494,10 +412,10 @@ impl Dropck {
         }
     }
 
-    /// Whether destroying a value of type checking type `ty` in the body of
-    /// `user` may require a region (types of inferred bindings omit region
+    /// Whether destroying a value of type checking type `ty` may
+    /// require a region (types of inferred bindings omit region
     /// arguments).
-    pub fn may_require(&self, typed: &Typed, user: u32, ty: TyId) -> bool {
+    pub fn may_require(&self, typed: &Typed, ty: TyId) -> bool {
         let types = &typed.types;
         if !may_drop(typed, ty) {
             return false;
@@ -525,7 +443,13 @@ impl Dropck {
                     }
                     if need.fields && holds(typed, ty) && opened.insert(ty, ()).is_none() {
                         // The instance states what its projections are.
-                        stack.extend(self.known_fields(typed, user, ty));
+                        let Some(adt) = typed.adts.of_ty(types, ty) else {
+                            return true;
+                        };
+                        let a = typed.adts.adts[adt as usize];
+                        let variants = a.first..a.first + a.count;
+                        let fields = variants.flat_map(|v| typed.adts.variant_fields(v));
+                        stack.extend(fields.map(|f| f.ty));
                     }
                     stack.extend(need.owned.iter().filter_map(|&at| targs.get(at as usize)));
                 }
@@ -752,14 +676,9 @@ fn outline(rt: &RTypes, ty: RTy) -> Vec<u32> {
     out
 }
 
-/// Pushes the fields of a value of nominal type `ty`, whose types are
-/// `known` as far as type checking has them, onto `out`.
-fn field_types(
-    rt: &mut RTypes,
-    typed: &Typed,
-    (known, ty): (&[TyId], RTy),
-    out: &mut Vec<(TyId, RTy)>,
-) {
+/// Pushes the fields of a value of nominal type `ty` (type checking's
+/// `pty`, whose instance states its concrete field types) onto `out`.
+fn field_types(rt: &mut RTypes, typed: &Typed, (pty, ty): (TyId, RTy), out: &mut Vec<(TyId, RTy)>) {
     let TyKind::Adt { def, args, targs } = rt.kind(ty) else {
         return;
     };
@@ -767,16 +686,29 @@ fn field_types(
     let Some(&adt) = adts.of_def.get(&def) else {
         return;
     };
+    let instance = match pty {
+        NONE => None,
+        // (Its record may be that of the type without its regions.)
+        pty => (typed.types.find_erased(pty))
+            .filter(|erased| adts.inst_of.contains_key(erased))
+            .and_then(|erased| adts.of_ty(&typed.types, erased))
+            .or_else(|| adts.of_ty(&typed.types, pty)),
+    };
     let args: Vec<u32> = (rt.list(args).iter())
         .filter_map(|&raw| rty::rg(Region::from_raw(raw)))
         .collect();
     let a = adts.adts[adt as usize];
-    let fields = (a.first..a.first + a.count).flat_map(|v| adts.variant_fields(v));
-    for (i, field) in fields.enumerate() {
-        let known = known.get(i).copied().unwrap_or(NONE);
-        if may_drop(typed, known) || typed.types.has_projections(known) {
-            let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
-            out.push((known, rt.substitute_all(template, &args, targs)));
+    for at in 0..a.count {
+        let concrete: &[_] = match instance.map(|i| adts.adts[i as usize]) {
+            Some(i) if at < i.count => adts.variant_fields(i.first + at),
+            _ => &[],
+        };
+        for (i, field) in adts.variant_fields(a.first + at).iter().enumerate() {
+            let known = concrete.get(i).map_or(NONE, |f| f.ty);
+            if may_drop(typed, known) || typed.types.has_projections(known) {
+                let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
+                out.push((known, rt.substitute_all(template, &args, targs)));
+            }
         }
     }
 }

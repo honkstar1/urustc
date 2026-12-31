@@ -200,6 +200,9 @@ The member has [that type's lifetimes](../../validation/suite/rust-trait-solving
 With `type Out = Split<'t>`, `Self::Out::Parts(name, value)` is a `Split<'t>`, whatever
 other lifetimes `Self` names. In `<T as Open<'i>>::File::read`, `'i` belongs to the
 trait that declares `File`, not to `read` or its trait.
+Look up what the path names before you take a prefix for a type: in
+[`numbers::Whole::is_whole(&n)`](../../validation/suite/rust-trait-solving/tests/spec/hosted-trait-paths-through-modules/main.rs)
+it is the trait, and the argument decides `Self`.
 
 The expected type of a [method call](../../validation/suite/rust-trait-solving/tests/spec/projections/method-outputs/)
 can determine a trait argument. For example, suppose `View<A>` has a
