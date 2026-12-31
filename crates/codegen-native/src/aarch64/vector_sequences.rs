@@ -7,7 +7,7 @@
 use super::aarch64_mir_h::Op;
 use super::aarch64_selector_h::Selector;
 use super::allocation_cpp::Error;
-use super::lowir_instruction_h::Value;
+use super::lowir_instruction_h::{InstId, Instruction, Value, kNoId};
 use super::lowir_types_h::{Opcode, ValueKind, VectorOp};
 use crate::compat::BadAlloc;
 
@@ -118,6 +118,11 @@ impl Selector<'_> {
                 self.out_.emit(Op::VUmull, dest, 16, 17, sized(2))?;
                 dest
             }
+            VectorOp::Psadbw => {
+                self.vector_byte_sums(dest, left, Some(right))?;
+                self.out_.emit(Op::VUaddlp, dest, dest, 0, sized(2))?;
+                dest
+            }
             VectorOp::Roundps | VectorOp::Roundpd => {
                 let rounds = match immediate & 7 {
                     0 => Op::VFrintn,
@@ -146,6 +151,95 @@ impl Selector<'_> {
             _ => return Ok(None),
         };
         Ok(Some(place))
+    }
+
+    /// The distances of the bytes, or the bytes themselves without a `right`,
+    /// added up in each word of `dest`. One more step gives the sums of the
+    /// two halves.
+    fn vector_byte_sums(
+        &mut self,
+        dest: u32,
+        left: u32,
+        right: Option<u32>,
+    ) -> Result<(), BadAlloc> {
+        let bytes = match right {
+            None => left,
+            Some(right) => {
+                self.out_.emit(Op::VUabd, dest, left, right, sized(0))?;
+                dest
+            }
+        };
+        self.out_.emit(Op::VUaddlp, dest, bytes, 0, sized(0))?;
+        self.out_.emit(Op::VUaddlp, dest, dest, 0, sized(1))
+    }
+
+    /// Adds the sums of a `psadbw` to the register that holds the sums so
+    /// far, with the instruction that adds up the last pairs.
+    pub(super) fn byte_sum_accumulate(&mut self, inst: &Instruction) -> Result<InstId, Error> {
+        if inst.next == kNoId || self.uses_[inst.result as usize] != 1 {
+            return Ok(kNoId);
+        }
+        let sum = &self.body_.instructions[inst.next as usize];
+        let added = Value::temp(inst.result);
+        if sum.op != Opcode::Vector || sum.sub != VectorOp::Paddq.0 || !sum.ops.contains(&added) {
+            return Ok(kNoId);
+        }
+        let acc = sum.ops[usize::from(sum.ops[0] == added)];
+        let dest = self.vectors_[sum.result as usize];
+        if !acc.is(ValueKind::Temp) || dest == kNoId || self.vectors_[acc.index as usize] != dest {
+            return Ok(kNoId);
+        }
+        let left = self.vector_value(inst.ops[0], 16)?;
+        let right = match self.is_zero_vector(inst.ops[1]) {
+            true => None,
+            false => Some(self.vector_value(inst.ops[1], 17)?),
+        };
+        self.vector_byte_sums(16, left, right)?;
+        self.out_.emit(Op::VUadalp, dest, 16, 0, sized(2))?;
+        Ok(inst.next)
+    }
+
+    /// Adds both halves of a register for a general one: a shuffle that swaps
+    /// the halves, the sum of both forms, and the move of its low half.
+    pub(super) fn sum_of_halves(&mut self, swap: &Instruction) -> Result<InstId, Error> {
+        let body = self.body_;
+        let after = |inst: &Instruction| {
+            let once = self.uses_[inst.result as usize] == 1;
+            let next = body.instructions.get(inst.next as usize)?;
+            (once && next.op == Opcode::Vector).then_some(next)
+        };
+        let swapped = Value::temp(swap.result);
+        let halves = [[swap.ops[0], swapped], [swapped, swap.ops[0]]];
+        if !swap.ops[2].is(ValueKind::Integer)
+            || body.literals[swap.ops[2].index as usize].low != 0x4e
+        {
+            return Ok(kNoId);
+        }
+        let Some(sum) = after(swap).filter(|sum| {
+            sum.sub == VectorOp::Paddq.0 && halves.contains(&[sum.ops[0], sum.ops[1]])
+        }) else {
+            return Ok(kNoId);
+        };
+        let Some(low) = after(sum).filter(|low| {
+            [VectorOp::Toi64.0, VectorOp::Toi32.0].contains(&low.sub)
+                && low.ops[0] == Value::temp(sum.result)
+        }) else {
+            return Ok(kNoId);
+        };
+        let source = self.vector_value(swap.ops[0], 16)?;
+        self.out_.emit(Op::VAddpD, 16, source, 0, 0)?;
+        self.extract_integer(16, low.result, low.sub == VectorOp::Toi32.0)?;
+        Ok(sum.next)
+    }
+
+    fn is_zero_vector(&self, value: Value) -> bool {
+        let def = |temp: u32| self.body_.temps[temp as usize].def;
+        value.is(ValueKind::Temp)
+            && self
+                .body_
+                .instructions
+                .get(def(value.index) as usize)
+                .is_some_and(|made| made.op == Opcode::Vector && made.sub == VectorOp::Pzero.0)
     }
 
     fn vector_zeros(&mut self, reg: u32) -> Result<(), BadAlloc> {

@@ -76,10 +76,7 @@ impl LoopVectorizer<'_, '_> {
     /// Reads the reductions as counts of bytes if all of them are.
     pub(super) fn read_byte_counts(&mut self) -> Result<(), BadAlloc> {
         self.counts.clear();
-        if is_wasm(self.c.program().target)
-            || is_aarch64(self.c.program().target)
-            || !self.lane_cells.is_empty()
-        {
+        if is_wasm(self.c.program().target) || !self.lane_cells.is_empty() {
             return Ok(());
         }
         for k in 0..self.reductions.len() {

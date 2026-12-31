@@ -1,0 +1,30 @@
+{
+  "source": true,
+  "units": [
+    "700-counts-of-bytes.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [3],
+    "own_functions": {
+      "lines": {
+        "instructions": 36,
+        "memory_ops": 2
+      },
+      "heavy": {
+        "instructions": 42,
+        "memory_ops": 2
+      },
+      "distance": {
+        "instructions": 40,
+        "memory_ops": 4
+      }
+    }
+  }
+}

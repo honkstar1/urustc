@@ -992,7 +992,8 @@ impl<'a, 'ctx> LoopPass<'a, 'ctx> {
                     if inst.op == Opcode::Select
                         && trips >= 16
                         && c.level >= 3
-                        && target_model_h::is_x86_64(c.program().target)
+                        && (target_model_h::is_x86_64(c.program().target)
+                            || target_model_h::is_aarch64(c.program().target))
                         && super::super::loop_vectorizer_cpp::byte_distance(
                             body,
                             Value::temp(inst.result),

@@ -430,6 +430,12 @@ sequence and register assignments to meet those budgets.
   them (`700-copies-without-overlap`).
 - A floating-point constant that several operations use has to reach a vector
   register once (`700-one-constant-in-one-register`).
+- A loop that counts the bytes that pass a test needs wide lanes only for the
+  sum. Keep the marks in bytes, add neighbors with two `uaddlp`, and add those
+  sums to the two halves of the count with `uadalp`. No lane can overflow this
+  way. `uabd` gives the distance of unsigned bytes, whose sum is the same
+  operation. After the loop, one `addp` adds both halves
+  (`700-counts-of-bytes`).
 - Which fields go together in a pair shows only when all accesses are known. Six
   loads are three pairs, whichever of them the source reads first: begin with the
   lowest one. Registers decide as well. If the first value has been read before the

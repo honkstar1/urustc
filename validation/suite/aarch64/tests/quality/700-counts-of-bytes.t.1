@@ -1,0 +1,41 @@
+extern "C" {
+unsigned long lines(const unsigned char *, unsigned long);
+unsigned heavy(const unsigned char *, unsigned long);
+unsigned distance(const unsigned char *, const unsigned char *, unsigned long);
+unsigned signed_distance(const signed char *, const signed char *, unsigned long);
+unsigned long numbered(const unsigned char *, unsigned long *, unsigned long);
+}
+
+static unsigned char text[70003], other[70003];
+static unsigned long line[70003];
+
+int main() {
+    const unsigned long size = sizeof text;
+    for (unsigned long i = 0; i < size; ++i) {
+        text[i] = i % 7 == 3 ? '\n' : 255;
+        other[i] = i % 5 == 0 ? 255 : 0;
+    }
+    // Every length up to 40, from every start in a vector.
+    for (unsigned long from = 0; from < 16; ++from)
+        for (unsigned long n = 0; n <= 40; ++n) {
+            unsigned long marks = 0, apart = 0, signs = 0;
+            for (unsigned long i = from; i < from + n; ++i) {
+                const bool mark = i % 7 == 3, full = i % 5 == 0;
+                marks += mark;
+                apart += mark ? (full ? 245 : 10) : (full ? 0 : 255);
+                signs += mark ? (full ? 11 : 10) : (full ? 0 : 1);
+            }
+            if (lines(text + from, n) != marks) return 1;
+            if (heavy(text + from, n) != 7 + 255 * (n - marks)) return 2;
+            if (distance(text + from, other + from, n) != apart) return 3;
+            if (distance(other + from, text + from, n) != apart) return 4;
+            if (signed_distance((const signed char *)text + from,
+                                (const signed char *)other + from, n) != signs) return 5;
+            if (numbered(text + from, line, n) != marks + 1) return 6;
+        }
+    // A sum that needs more than 16 bits in a lane.
+    if (lines(text, size) != 10000) return 7;
+    if (heavy(text, size) != 7 + 255u * (size - 10000)) return 8;
+    if (numbered(text, line, size) != 10001 || line[3] != 1 || line[4] != 2) return 9;
+    return 37;
+}

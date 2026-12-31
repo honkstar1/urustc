@@ -38,6 +38,7 @@ impl Selector<'_> {
             }
             VectorOp::Punpcklbw | VectorOp::Punpcklwd => self.vector_extension(inst),
             VectorOp::Toi64 => self.vector_store(inst),
+            VectorOp::Psadbw => self.byte_sum_accumulate(inst),
             VectorOp::Paddw | VectorOp::Paddd => self.halving_add(inst),
             VectorOp::Psrlwi
             | VectorOp::Psrldi
@@ -48,6 +49,10 @@ impl Selector<'_> {
                 let pair = self.horizontal_double_sum(inst)?;
                 if pair != kNoId {
                     return Ok(pair);
+                }
+                let halves = self.sum_of_halves(inst)?;
+                if halves != kNoId {
+                    return Ok(halves);
                 }
                 let sum = self.horizontal_word_sum(inst)?;
                 if sum == kNoId {
@@ -1039,7 +1044,12 @@ impl Selector<'_> {
         Ok(())
     }
 
-    fn extract_integer(&mut self, source: u32, result: TempId, narrow: bool) -> Result<(), Error> {
+    pub(super) fn extract_integer(
+        &mut self,
+        source: u32,
+        result: TempId,
+        narrow: bool,
+    ) -> Result<(), Error> {
         let reg = self.registers_[result as usize];
         let dest = if reg == kNoId { 9 } else { reg };
         let op = if narrow { Op::FmovWS } else { Op::FmovXD };
