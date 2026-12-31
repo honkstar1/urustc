@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-constant-values-in-parsers/main.rs",
+  "source_sha256": "c194c41c0445c7d56b4210c562bff35a5176ec5fe38324b3299558fda4d28267",
+  "opponents": [
+    {
+      "cfg": "shorter",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "input",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "(\"dead 1\", Dead) (\"d 1\", Dead)\nSome((\" 1\", Dead)) Some((\" 2\", Last(\"last 2\")))\n"
+}

@@ -551,11 +551,10 @@ impl Walk<'_, '_> {
                     Some(inner) => self.callable_actual(inner, 2),
                     None => self.value_signature(subject).map(|(_, sig)| sig),
                 };
-                own.filter(|&own| {
-                    let types = &mut self.rx.rt.t;
-                    types.erase_regions(own) == types.erase_regions(recorded)
-                })
-                .unwrap_or(recorded)
+                match own {
+                    Some(own) if self.same_signature(own, signature) => own,
+                    _ => recorded,
+                }
             }
         };
         let c = self.lent_result(node, c, (subject, lent));
@@ -573,6 +572,18 @@ impl Walk<'_, '_> {
             ty,
             place: Place::Local,
         }
+    }
+
+    /// Whether a callable value's own signature `own` is, but for its
+    /// regions, the one that type checking recorded for its call. The
+    /// record leaves out an aggregate's lifetimes that inference gave it
+    /// (`value(R::Dead)(input)`: `fn(&str) -> (&str, R)`).
+    fn same_signature(&mut self, own: RTy, recorded: TyId) -> bool {
+        let filled = std::mem::replace(&mut self.rx.rt.fill_adts, true);
+        let recorded = self.import_type(recorded, &mut false);
+        self.rx.rt.fill_adts = filled;
+        let types = &mut self.rx.rt.t;
+        types.erase_regions(own) == types.erase_regions(recorded)
     }
 
     /// The value a boxed callee holds, under any further boxes and

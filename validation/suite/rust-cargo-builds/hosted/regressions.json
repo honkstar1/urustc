@@ -1617,6 +1617,7 @@
     "pa24/tests/hosted-closures-over-hidden-types.json",
     "pa24/tests/hosted-closures-that-take-themselves.json",
     "pa24/tests/hosted-closures-under-derived-bounds.json",
+    "pa24/tests/hosted-constant-values-in-parsers.json",
     "pa24/tests/hosted-kinds-without-signatures.json",
     "pa24/tests/hosted-lifetimes-leave-closures.json",
     "pa24/tests/hosted-literals-reborrow-their-operands.json",
