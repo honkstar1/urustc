@@ -460,6 +460,10 @@ The supertraits also decide what a path leaves open. `Self::add(..)` in an impl 
 `trait Batch<M>: Mutate<M>` doesn't name `M`. If the clauses there have
 [one `Self: Mutate<M>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-arguments-by-supertraits/main.rs),
 it is that one.
+Assume the trait's own application while you decide what its clauses say. In
+[`trait Value: Means<Self::Plain, Is: Scale>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertraits-state-implied-bounds/main.rs)
+`Self::Plain` is a type of its own, not what `impl<T: RealField> Value for T`
+defines.
 
 The receiver can also be an array, tuple or reference. For example,
 if `impl<T: Element> Element for [T; 2]` defines `Word = T::Word`, a

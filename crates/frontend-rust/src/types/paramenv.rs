@@ -365,9 +365,12 @@ impl Cx<'_> {
         // `T: A` with `trait A: B<Out = u32>` decides `F: C<T::Out>`, and
         // what a supertrait asks of it: `trait A: Same<Self::Of, Is: Copy>`
         // with `trait Same<X>: Is0<X, Is = X>` assumes `T::Of: Copy`.
-        if let Some(equalities) = self.decide_results(&mut out, written) {
+        // (Under a trait's own application, which its clauses leave out:
+        // `Self::Of` is no blanket implementation's there.)
+        let own = self.assumed_trait(def);
+        if let Some(equalities) = self.decide_results(&mut out, written, own) {
             let all = out.len();
-            self.decide_written(&mut out, all, &equalities);
+            self.decide_written(&mut out, all, &equalities, own);
         }
         // `T: B<K>` with `trait B<X: Own>: A<X::In>` assumes `T: A<u32>` for
         // `<K as Own>::In = u32`; the semantic view prints the written form.
@@ -876,7 +879,7 @@ impl Cx<'_> {
         if out.len() == before {
             return out;
         }
-        self.decide_results(&mut out, before);
+        self.decide_results(&mut out, before, None);
         // The result contracts' equalities decide their supertrait
         // applications' arguments ([`Cx::close_supers_deciding`]).
         let eqs: Vec<TraitRef> = out[before..]
@@ -888,8 +891,8 @@ impl Cx<'_> {
         // A result's supertraits give equalities too (`type Item: Entry`
         // with `trait Entry: Receiver<Input = Self>`), which decide its
         // other supertraits' arguments.
-        if let Some(equalities) = self.decide_results(&mut out, before) {
-            self.decide_written(&mut out, before, &equalities);
+        if let Some(equalities) = self.decide_results(&mut out, before, None) {
+            self.decide_written(&mut out, before, &equalities, None);
         }
         out
     }
@@ -920,8 +923,15 @@ impl Cx<'_> {
     /// environment under its item bounds: `F: Call<<Self::K as J>::I>` with
     /// `type K: J<I = A>` is `F: Call<A>`. One that is about another type
     /// then, `<Self::K as J>::I: Clone`, is added with its supertraits
-    /// beside the written one.
-    fn decide_written(&mut self, out: &mut Vec<TraitRef>, written: usize, equalities: &[TraitRef]) {
+    /// beside the written one. `own` holds too, though `out` leaves it out
+    /// ([`Cx::assumed_trait`]).
+    fn decide_written(
+        &mut self,
+        out: &mut Vec<TraitRef>,
+        written: usize,
+        equalities: &[TraitRef],
+        own: Option<TraitRef>,
+    ) {
         let mut normal = Vec::new();
         let mut decisions = Decisions::new(&mut self.out.types, equalities.iter());
         for (at, r) in out[..written].iter().enumerate() {
@@ -934,7 +944,7 @@ impl Cx<'_> {
         if normal.is_empty() {
             return;
         }
-        let env = out.clone();
+        let env: Vec<TraitRef> = out.iter().copied().chain(own).collect();
         let mut added = Vec::with_capacity(normal.len());
         for (at, inputs) in normal {
             let written = out[at];
@@ -967,7 +977,12 @@ impl Cx<'_> {
     /// type F: Fn(Self::I); }` assumes `T::F: Fn(u8)` (rustc normalizes
     /// the item bounds it selects). Returns the equalities from `first`
     /// on, if any.
-    fn decide_results(&mut self, out: &mut [TraitRef], first: usize) -> Option<Vec<TraitRef>> {
+    fn decide_results(
+        &mut self,
+        out: &mut [TraitRef],
+        first: usize,
+        own: Option<TraitRef>,
+    ) -> Option<Vec<TraitRef>> {
         let equalities = self.decided(out);
         if equalities.is_empty() {
             return None;
@@ -989,7 +1004,8 @@ impl Cx<'_> {
                     let normal = match normals.get(t) {
                         Some(&normal) => normal,
                         None => {
-                            let env = env.get_or_insert_with(|| out.to_vec());
+                            let given = || out.iter().copied().chain(own).collect();
+                            let env = env.get_or_insert_with(given);
                             let normal = self.normalize_keeping(*t, env);
                             normals.insert(*t, normal);
                             normal
