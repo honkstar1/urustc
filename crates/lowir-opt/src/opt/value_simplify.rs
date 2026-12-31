@@ -343,13 +343,17 @@ impl<'a, 'i, 't> BitsQuery<'a, 'i, 't> {
         if def.op == Opcode::Vector {
             let op = VectorOp(def.sub);
             if shape_of(op) == VectorShape::Mask {
-                return (if op == VectorOp::Movmskps {
-                    15
-                } else if op == VectorOp::Movmskpd {
-                    3
-                } else {
-                    65535
-                }) & all;
+                // One bit for each lane, and a vector of 32 bytes has twice as many.
+                let lanes = match op {
+                    VectorOp::Movmskps => 4,
+                    VectorOp::Movmskpd => 2,
+                    _ => 16,
+                };
+                let of = def.ops[0];
+                let wide = of.is(ValueKind::Temp)
+                    && (self.temps.get(of.index))
+                        .is_some_and(|t| self.temp_slice[t].r#type.kind() == TypeKind::V256);
+                return ((1 << (lanes << u32::from(wide))) - 1) & all;
             }
             if shape_of(op) == VectorShape::Test {
                 return 1 & all;

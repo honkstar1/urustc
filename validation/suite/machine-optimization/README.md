@@ -331,6 +331,13 @@ operands, so an operand that is read later needs no copy, and an operand in
 memory needs no alignment. A shift by a constant has its result where other
 instructions have their first operand.
 
+The mask of 16 bytes is a small number, but that of 32 bytes fills an `i32` and
+can be negative. If you keep every `i32` sign-extended in its register, extend
+this one as well, and never take it for a number of 16 bits. In
+`633-mask-of-32-bytes` (`tests/behavior/o2`) its sign and its lower half are
+read. A comparison with zero, `ctz`, `clz` and `popcnt` have forms for 32 bits
+and need no extension.
+
 No call preserves the upper half of a register. A `v256` that is live over one
 needs a home of 32 bytes in the frame. Clear the upper halves with `vzeroupper`
 before a call and before a return if the function has a `v256`.

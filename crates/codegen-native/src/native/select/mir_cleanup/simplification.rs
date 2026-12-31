@@ -2329,13 +2329,14 @@ fn transfer_integer_interval(inst: &Inst, state: &mut IntegerState, word_bytes: 
         let vop = super::lowir_types_h::VectorOp(inst.sub);
         if super::lowir_types_h::shape_of(vop) == super::lowir_types_h::VectorShape::Mask {
             if plain_gpr(&inst.ops[0]) {
-                let hi = if vop == super::lowir_types_h::VectorOp::Movmskps {
-                    15
-                } else if vop == super::lowir_types_h::VectorOp::Movmskpd {
-                    3
-                } else {
-                    65535
+                // One bit for each lane, and a vector of 32 bytes has twice as many.
+                let wide = inst.r#type == TypeKind::V256;
+                let lanes = match vop {
+                    super::lowir_types_h::VectorOp::Movmskps => 4,
+                    super::lowir_types_h::VectorOp::Movmskpd => 2,
+                    _ => 16,
                 };
+                let hi = (1i64 << (lanes << u32::from(wide))) - 1;
                 state[inst.ops[0].reg as usize] = IntegerInterval::make(0, hi);
             }
             return;

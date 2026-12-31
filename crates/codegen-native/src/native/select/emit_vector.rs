@@ -353,6 +353,10 @@ impl<'q> Selecting<'q> {
                     let aux = self.literal(self.resolve(inst.ops[2])).low as u32;
                     self.out().insts.last_mut().unwrap().aux = aux;
                 }
+                // The mask of 32 bytes can be negative. Every other one is short.
+                if op == VectorOp::Pmovmskb && kind == TypeKind::V256 {
+                    self.normalize_result(inst, d, inst.r#type.kind())?;
+                }
                 crate::compat::cpp_try!(self.finish_result(inst, d));
             }
             VectorShape::Test => {
