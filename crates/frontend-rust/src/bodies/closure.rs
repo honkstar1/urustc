@@ -209,7 +209,8 @@ impl Builder<'_> {
             return None;
         }
         let types = &self.typed.types;
-        let mut ty = self.ty(receiver);
+        // The dereferences follow the overloaded steps.
+        let mut ty = (self.stepped_type(node)).unwrap_or_else(|| self.ty(receiver));
         for _ in 0..derefs {
             let TyKind::Reference { referent, .. } = types.kind(ty) else {
                 return None;

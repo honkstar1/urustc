@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-by-value-methods-through-deref/main.rs",
+  "source_sha256": "a946e2fb4dce2dd330fda05c15ea1575ae323b2d874057129927c2f22516413f",
+  "opponents": [
+    {
+      "cfg": "immutable",
+      "oracle": "cannot mutably borrow an immutable local"
+    }
+  ],
+  "stdout": "Some(4.0)\nSome(20.0)\ntrue\n5 5\nSome(5)\n2 3\nSome(4)\n[7, 1, 1, 1]\n"
+}

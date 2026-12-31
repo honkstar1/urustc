@@ -274,7 +274,9 @@ impl Walk<'_, '_> {
             crate::types::RNode::Region(r) => {
                 matches!(r.as_bound(), Some((0, j)) if j < universals)
             }
-            crate::types::RNode::Param(_) | crate::types::RNode::Meets(_) => false,
+            crate::types::RNode::Meets(_) => false,
+            // A projection may name them (`<T as Tr<'a>>::Out: 'b`).
+            crate::types::RNode::Param(t) => universals > 0 && typed.types.has_regions(t),
             crate::types::RNode::Held(_) => universals > 0,
         };
         // An equality the caller assumes relates the universals themselves

@@ -20,6 +20,23 @@ impl Builder<'_> {
             .any(|(_, f)| matches!(f, Fact::DerefStep { .. }))
     }
 
+    /// The type that the last overloaded receiver step of method call
+    /// `node` reaches, if it has any.
+    pub(super) fn stepped_type(&self, node: NodeId) -> Option<TyId> {
+        let types = &self.typed.types;
+        let mut signatures = self.facts(node).iter().filter_map(|&(_, fact)| match fact {
+            Fact::DerefStep { signature, .. } => Some(signature),
+            _ => None,
+        });
+        let TyKind::Function { result, .. } = types.kind(signatures.next_back()?) else {
+            unreachable!("a signature");
+        };
+        match types.kind(result) {
+            TyKind::Reference { referent, .. } => Some(referent),
+            _ => Some(result),
+        }
+    }
+
     /// Method call `node`'s receiver steps from the receiver's `place`, of
     /// type `ty`: the last step's referent place and type.
     pub(super) fn receiver_steps(
