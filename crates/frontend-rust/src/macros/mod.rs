@@ -706,6 +706,12 @@ impl Engine {
         }
     }
 
+    /// Expands for a hosted unit: its macros may state implementations for
+    /// all tuples of up to 128 elements.
+    pub fn host(&mut self, hosted: bool) {
+        self.transcriber.hosted = hosted;
+    }
+
     /// Releases macro engine scratch and transcription arenas once expansion
     /// finishes. Keeps `macros.fragments` (read by `cfg_ext` for `meta`
     /// captures during lints).

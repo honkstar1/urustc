@@ -1828,6 +1828,10 @@ pub fn expand_crate_with_threads(
     let mut config = config.clone();
     config.gate_cfgs = true;
     let source_core = graph.crates.iter().any(|a| a.is_source_core());
+    let hosted = |a: &crate::metadata::Artifact| {
+        (a.source.as_deref()).is_some_and(crate::metadata::is_hosted)
+    };
+    let hosted = !guests.is_empty() || graph.crates.iter().any(hosted);
     let links_std = source_core && graph.crates.iter().any(|a| a.name == "std");
     let mut head = match source_core {
         true => names::load::RootHead::read(&root.text, &config),
@@ -1916,6 +1920,7 @@ pub fn expand_crate_with_threads(
     }
     crate::diagnostics::learn(&files);
     let mut engine = Engine::new();
+    engine.host(hosted);
     engine.macros.fragments.whole_statements = config.lists_definitions;
     let state = Box::new(State {
         config,

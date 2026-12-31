@@ -38,7 +38,8 @@ fn is_identifier(text: &str) -> bool {
         && tokens.next().is_none()
 }
 
-/// The transcription work of one invocation.
+/// The transcription work of one invocation, in a hosted unit its
+/// [`crate::names::room`].
 const WORK_LIMIT: u64 = 1_000_000;
 
 struct Frame {
@@ -57,6 +58,8 @@ pub(super) struct Transcriber {
     frames: Vec<Frame>,
     /// Per open repetition: the current index and the count.
     repeats: Vec<(u32, u32)>,
+    /// Whether the unit is a hosted one.
+    pub hosted: bool,
 }
 
 impl Transcriber {
@@ -75,12 +78,13 @@ impl Transcriber {
         let (lo, hi) = macros.rules[rule_id as usize].template;
         self.frames.clear();
         self.repeats.clear();
+        let limit = crate::names::room(self.hosted, WORK_LIMIT);
         let mut work = 0u64;
         let mut pos = lo;
         let mut end = hi;
         loop {
             work += 1;
-            if work > WORK_LIMIT {
+            if work > limit {
                 return Err(msg::TRANSCRIBE_BUDGET);
             }
             if pos == end {

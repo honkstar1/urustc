@@ -134,6 +134,11 @@ diagnosed: definition nesting 128, matcher work 1,000,000 plus 128 per input
 token, and transcription work 1,000,000. Internal failures cannot become empty
 successful output.
 
+A crate that is compiled apart for the hosted toolchain needs more room: one
+call may [write a table with 262,144 entries](../../validation/suite/rust-macro-matching/tests/spec/hosted-doubled-tables/main.rs).
+Allow 64 times the transcription work there. The limit still ends a macro that
+writes without end.
+
 ## Run the tests
 
 Run the rust-macro-matching test target from the repository root.
