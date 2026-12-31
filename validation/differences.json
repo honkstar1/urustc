@@ -206,15 +206,15 @@
     "test": "machine-optimization/tests/o3/507-boolean-values.t",
     "path": "machine-optimization/tests/regression/behavior/o2/400-retained-loop-invariant-reactive-pressure.ref.mir",
     "before": "8f1243d18b622c673bfa5c0fcb15e760f62470e9",
-    "after": "841ee404332fff7b3c90b8bb9b84cd78b4c4465c",
-    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. SETcc also preserves the comparison flags, so a branch on the byte can use the original equality directly."
+    "after": "80da77e879cad52ca65b2914969ca12dd13a89c0",
+    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. SETcc also preserves the comparison flags, so a branch on the byte can use the original equality directly. A branch that is the only reader of a comparison jumps on its flags, so the SETE that made a number of it is gone. The registers and the loop's invariants stay where they were."
   },
   {
     "test": "machine-optimization/tests/o3/507-boolean-values.t",
     "path": "machine-optimization/tests/regression/behavior/o2/400-retained-loop-invariant-reactive-pressure.ref.cmir",
     "before": "e904841028bbc5358608898a35f700ef26a1843a",
-    "after": "a9ead7f9569e77d6600209c60ffa7527106d3c00",
-    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. SETcc also preserves the comparison flags, so a branch on the byte can use the original equality directly."
+    "after": "8c0de47238f9b7c08a502a87c54daaa7e4b2b7cb",
+    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. SETcc also preserves the comparison flags, so a branch on the byte can use the original equality directly. A branch that is the only reader of a comparison jumps on its flags, so the SETE that made a number of it is gone. The registers and the loop's invariants stay where they were."
   },
   {
     "test": "machine-optimization/tests/o3/507-boolean-values.t",

@@ -158,7 +158,6 @@ function @walk
     mov rsi, r15
     call @node_at [args=(rsi,rdi), unwind=no]
     cmp.u16 [rax+30], 121
-    sete rax
     je ^inner_start
 
   block ^outer_iterate

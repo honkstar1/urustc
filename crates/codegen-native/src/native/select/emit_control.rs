@@ -1332,6 +1332,8 @@ impl<'q> Selecting<'q> {
                     if inst.op == Opcode::Branch {
                         let first = self.output().insts.len();
                         crate::compat::cpp_try!(self.emit_branch(inst));
+                        // The jumps can start earlier, where a boolean was taken back.
+                        let first = first.min(self.output().insts.len().saturating_sub(2));
                         let prediction = BranchPrediction(inst.sub);
                         if prediction != BranchPrediction::None {
                             let on_true = self.edge_target(inst.ops[1].index);
@@ -1513,6 +1515,9 @@ impl<'q> Selecting<'q> {
                 && let Some(cc) = self.materialized_condition(c.reg)
             {
                 jump = cc;
+                if self.branch_alone_reads(cond.index) {
+                    self.leave_in_flags();
+                }
             } else if ty.kind() == TypeKind::I1 && c.kind == OperandKind::Mem {
                 self.emit2(Op::Test, TypeKind::U8, c, Operand::make_imm(1, 0))?;
             } else {
@@ -1560,9 +1565,38 @@ impl<'q> Selecting<'q> {
         let place = self.rm_operand(tested, compare.r#type, self.state_.select_scratch_)?;
         let held = place.kind == OperandKind::Reg;
         let cond = held.then(|| self.materialized_condition(place.reg));
-        Ok(cond
-            .flatten()
-            .map(|cond| if equal { invert(cond) } else { cond }))
+        let Some(cond) = cond.flatten() else {
+            return Ok(None);
+        };
+        let body = self.body();
+        let t = self.state_.temps_[tested.index as usize];
+        if t.uses == 1
+            && t.flags & TF_GLOBAL == 0
+            && compare.ops[0] == tested
+            && t.user != kNoId
+            && body.instructions[t.user as usize].result == compare.result
+            && self.branch_alone_reads(compare.result)
+        {
+            self.leave_in_flags();
+        }
+        Ok(Some(if equal { invert(cond) } else { cond }))
+    }
+    /// Whether one branch reads `value` under its own name, and nothing else does.
+    fn branch_alone_reads(&self, value: u32) -> bool {
+        let t = self.state_.temps_[value as usize];
+        if t.uses != 1 || t.flags & TF_GLOBAL != 0 || t.user == kNoId {
+            return false;
+        }
+        let user = &self.body().instructions[t.user as usize];
+        user.op == Opcode::Branch && user.ops[0] == Value::temp(value)
+    }
+    /// Takes back the instructions that just made a boolean of the flags.
+    fn leave_in_flags(&mut self) {
+        let insts = &mut self.out().insts;
+        if insts.last().is_some_and(|inst| inst.opcode() == Op::Movzx) {
+            insts.pop();
+        }
+        insts.pop();
     }
     pub(super) fn materialized_condition(&self, reg: Reg) -> Option<Cond> {
         let f = self.output();

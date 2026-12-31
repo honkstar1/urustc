@@ -1,0 +1,4 @@
+# explicit-outcomes
+instructions <= 10 in @first_set
+instructions <= 8 in @remembered
+instructions <= 19 in @both_ways

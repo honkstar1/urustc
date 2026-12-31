@@ -322,6 +322,12 @@ with an immediate and one shift are enough. Look at what defines the dividend: a
 `mul` takes one of its operands from RAX and does not care which. Load the
 constant there and the dividend needs no copy.
 
+A test of a vector, as `ptestz`, sets the flags. In `542-a-branch-on-a-vector-test`
+the loop of `first_set` only branches on its answer: jump on the flags and leave
+out the SETcc and MOVZX that would make a number of it. Do so only if the branch
+is the one reader. `remembered` also returns the answer, and `both_ways` adds it
+up later.
+
 In `530-vectors-of-32-bytes` (`tests/o1`) and `531-32-bytes-across-a-call`
 (`tests/o3`), functions with `avx2=yes` hold [`v256`](../lowir/lowir.md#vectors-of-32-bytes)
 values. In such a function encode every vector instruction with a VEX prefix,

@@ -1,0 +1,243 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+global @rows
+  storage data
+  item zero 72
+  item i64 256
+  item zero 48
+
+function @first_set
+  abi
+    param %p -> rdi : ptr
+    param %n -> rsi : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 0
+
+  block ^row
+    fmov.v256 xmm0, [rdi+rax]
+    vector.ptestz xmm0, xmm0
+    jne ^found
+
+  block ^next
+    add rax, 32
+    cmp.i64 rax, rsi
+    jb ^row
+
+  block ^missing
+    mov rax, -1
+    ret rax
+
+  block ^found
+    ret rax
+
+function @remembered
+  abi
+    param %p -> rdi : ptr
+    param %o -> rsi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm0, [rdi]
+    vector.ptestz xmm0, xmm0
+    sete rax
+    movzx rax, rax
+    je ^skip
+
+  block ^mark
+    store.i64 [rsi], 7
+    ret rax
+
+  block ^skip
+    ret rax
+
+function @both_ways
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    param %o -> rdx : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    fmov.v256 xmm0, [rdi]
+    vector.ptestz xmm0, xmm0
+    sete rax
+    movzx rax, rax
+    je ^low
+
+  block ^high
+    store.i64 [rdx], 2
+    jmp ^again
+
+  block ^low
+    store.i64 [rdx], 1
+
+  block ^again
+    fmov.v256 xmm0, [rsi]
+    vector.ptestz xmm0, xmm0
+    sete rcx
+    movzx rcx, rcx
+    add.i32 rax, rcx
+    cmp.i32 rax, 2
+    je ^all
+
+  block ^some
+    mov rax, 200
+    ret rax
+
+  block ^all
+    mov rax, 100
+    ret rax
+
+function @wrong
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    slot $o -> [rbp-<off0>] : i64
+    temp %answers -> [rbp-<off1>] : i32
+    temp %seven -> [rbp-<off2>] : i64
+
+  block ^entry
+    mov rdi, @rows
+    mov rsi, 128
+    call @first_set [args=(rsi,rdi)]
+    mov <gpr0>, rax
+    xor <gpr0>, 64
+    mov rdi, @rows
+    mov rsi, 64
+    call @first_set [args=(rsi,rdi)]
+    mov <gpr3>, rax
+    xor <gpr3>, -1
+    store.i64 [rbp-<off0>], 0
+    mov rdi, @rows
+    lea rsi, [rbp-<off0>]
+    call @remembered [args=(rsi,rdi)]
+    zext.i32 <gpr4>, rax
+    load.i64 <gpr2>, [rbp-<off0>]
+    lea rdi, @rows+64
+    lea rsi, [rbp-<off0>]
+    call @remembered [args=(rsi,rdi)]
+    load.i64 <gpr1>, [rbp-<off0>]
+    xor <gpr1>, 7
+    xor.u32 <gpr4>, 1
+    or.u32 <gpr4>, rax
+    mov rdi, @rows
+    mov rsi, @rows
+    lea rdx, [rbp-<off0>]
+    call @both_ways [args=(rdx,rsi,rdi)]
+    store.i32 [rbp-<off1>], <gpr4>
+    mov <gpr4>, rax
+    store.i64 [rbp-<off2>], <gpr1>
+    load.i64 <gpr1>, [rbp-<off0>]
+    lea rdi, @rows+64
+    mov rsi, @rows
+    lea rdx, [rbp-<off0>]
+    call @both_ways [args=(rdx,rsi,rdi)]
+    xor <gpr4>, 100
+    xor rax, 200
+    xor <gpr1>, 1
+    load.i64 rcx, [rbp-<off0>]
+    xor rcx, 2
+    or <gpr0>, <gpr3>
+    or <gpr0>, <gpr2>
+    or <gpr0>, [rbp-<off2>]
+    load.i32 <gpr5>, [rbp-<off1>]
+    or <gpr0>, <gpr5>
+    or <gpr0>, <gpr4>
+    or rax, <gpr0>
+    or rax, <gpr1>
+    or rax, rcx
+    ret rax
+
+function @has_avx2
+  abi
+    return i1 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    slot $a -> [rbp-<off0>] : i32
+    slot $b -> [rbp-<off0>] : i32
+    slot $c -> [rbp-<off0>] : i32
+    slot $d -> [rbp-<off0>] : i32
+
+  block ^entry
+    mov rax, 0
+    mov rcx, 0
+    asm 0
+    cmp.i32 rax, 7
+    jb ^no
+
+  block ^ask
+    mov rax, 1
+    mov rcx, 0
+    asm 1
+    zext.i32 rsi, rcx
+    and.i32 rsi, 134221824
+    mov rax, 7
+    mov rcx, 0
+    asm 2
+    test.u8 <gpr6>, 32
+    setne rax
+    mov <gpr5>, 0
+    cmp.i32 rsi, 134221824
+    cmovne rax, <gpr5>
+    ret rax
+
+  block ^no
+    mov rax, 0
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    call @has_avx2 [args=()]
+    cmp.i1 rax, 0
+    je ^good
+
+  block ^run
+    call @wrong [args=()]
+    cmp.i64 rax, 0
+    je ^good
+
+  block ^bad
+    mov rax, 1
+    ret rax
+
+  block ^good
+    mov rax, 0
+    ret rax
