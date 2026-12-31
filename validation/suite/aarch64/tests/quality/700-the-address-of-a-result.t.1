@@ -1,0 +1,29 @@
+// The address of a result arrives in x8. `filled` calls nothing, so it can use
+// the address there; a copy in another register is of no use. `placed` forms the
+// address for a call: in x8, where the call wants it. In `twice` the calls take
+// x8 for their own results, so its address has to stay in a register that calls
+// keep.
+extern "C" {
+struct Five {
+    long at[5];
+};
+Five filled(long, long);
+Five twice(long);
+long placed(long*, long, long);
+
+void* memset(void* to, int value, unsigned long count) {
+    for (unsigned long i = 0; i < count; ++i) ((volatile unsigned char*)to)[i] = value;
+    return to;
+}
+}
+
+int main() {
+    const Five a = filled(3, 8), b = filled(3, 5), c = twice(10);
+    if (a.at[0] != 11 || a.at[1] != 3 || a.at[4] != 8) return 1;
+    if (b.at[0] != 0) return 2;
+    if (c.at[0] != 26 || c.at[1] != 17 || c.at[2] != 17 || c.at[4] != 9) return 3;
+    long to[8] = {1, 1, 5, 1, 1, 1, 1, 1};
+    if (placed(to, 4, 2) != 3) return 4;
+    if (to[0] != 1 || to[1] != 1 || to[2] != 26 || to[3] != 20 || to[6] != 6 || to[7] != 1) return 5;
+    return 37;
+}

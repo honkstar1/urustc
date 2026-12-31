@@ -1299,7 +1299,7 @@ impl Selector<'_> {
             tmps.len(),
             CallRegisters {
                 allowed: 0xff,
-                preferred: 8,
+                preferred: kNoRegister,
             },
         )?;
         IndexSpace::with(self.calls_.len(), |calls_sp| {
@@ -1328,14 +1328,16 @@ impl Selector<'_> {
                     let simd = ty.is_float() || ty.kind() == TypeKind::V128;
                     let matches = !arg.indirect
                         && arg.pieces == 1
-                        && arg.first < 8
+                        && arg.first <= 8
                         && arg.bank == if simd { Bank::Simd } else { Bank::General }
                         && (!memory_value(ty) || ty.kind() == TypeKind::V128);
                     let choice = &mut masks_d[alias_of(tmps, aliases, src_idx)];
                     if !layout.parallel {
-                        choice.allowed &= if matches { 1u8 << arg.first } else { 0 };
+                        // x8 has no bit: `preferred` says whether it is the one.
+                        let bit = if matches { 1u32 << arg.first } else { 0 };
+                        choice.allowed &= bit as u8;
                     }
-                    if matches && choice.preferred == 8 {
+                    if matches && choice.preferred == kNoRegister {
                         choice.preferred = arg.first as u8;
                     }
                 }

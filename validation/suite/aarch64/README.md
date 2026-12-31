@@ -398,6 +398,9 @@ sequence and register assignments to meet those budgets.
 - `x29` can hold a value like `x19` to `x28` where the function needs no frame
   pointer and assembly doesn't name it (`700-eleven-values`). On Apple's
   systems it always leads to the caller's frame.
+- The address of a result arrives in `x8`. A function that calls nothing can use it
+  there, and an address that is only made for a call can be made there
+  (`700-the-address-of-a-result`).
 - A value that is live across a call need not have a register that calls keep.
   Compare what it costs to store and load it around each call, by how often the
   call runs, with a home in the frame. In a large function, look at all of the

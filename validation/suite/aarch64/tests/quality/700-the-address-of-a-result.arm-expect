@@ -1,0 +1,29 @@
+{
+  "lowir": true,
+  "target": "aarch64-linux-gnu",
+  "units": [
+    "700-the-address-of-a-result.t.1"
+  ],
+  "hosted": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "own_functions": {
+      "filled": {
+        "instructions": 8,
+        "register_moves": 0
+      },
+      "placed": {
+        "register_moves": 0
+      }
+    }
+  }
+}

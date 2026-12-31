@@ -123,10 +123,26 @@ pub(super) struct HeldConstant {
     pub(super) value: u64,
 }
 
+/// `CallRegisters::preferred` of a value that no argument register suits.
+pub(super) const kNoRegister: u8 = u8::MAX;
+
 #[derive(Clone, Copy)]
 pub(super) struct CallRegisters {
+    /// The registers from x0 to x7 that may hold the value.
     pub(super) allowed: u8,
+    /// Where the call reads it: x0 to x7, or x8 for the address of a result.
     pub(super) preferred: u8,
+}
+
+impl CallRegisters {
+    /// Where a value whose last use is the call may live.
+    pub(super) fn registers(self, keeps_x8: bool) -> u32 {
+        match self.preferred {
+            8 => u32::from(keeps_x8) << 8,
+            kNoRegister => 0,
+            _ => u32::from(self.allowed),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -6,7 +6,9 @@ use super::aarch64_lifetimes_h::{
     LiveRange, PhiCopy, RangeFacts, block_frequencies, live_ranges, scalar_aliases, spill_weights,
 };
 use super::aarch64_mir_h::kLeafKept;
-use super::aarch64_selector_h::{CallLayout, CallRegisters, HeldConstant, Selector, Source};
+use super::aarch64_selector_h::{
+    CallLayout, CallRegisters, HeldConstant, Selector, Source, kNoRegister,
+};
 use super::aarch64_unused::unused_instructions;
 use super::aarch64_words::Words;
 use super::allocation_cpp::Error;
@@ -703,7 +705,11 @@ fn incoming_registers(
     {
         for (id, param) in params.iter().enumerate() {
             if param.metadata.pass == PPM_INDIRECT_RESULT {
-                *free_x8 = false;
+                // Its address may stay where it arrives, and nothing else
+                // goes there.
+                if std::mem::replace(free_x8, false) {
+                    incoming[id] = 8;
+                }
                 continue;
             }
             let arg = args.next(param.r#type, param.metadata.shape, false)?;
@@ -921,6 +927,8 @@ struct RangeAllocator<'tmp, 'rng, 'a, 'seg> {
     registers: DenseSliceMut<'tmp, 'a, u32>,
     web_regs: Option<DenseSliceMut<'tmp, 'a, u32>>,
     free_x8: bool,
+    /// Whether x8 may hold the address of a result up to the call.
+    keeps_x8: bool,
     free_x17: bool,
     free_x18: bool,
     saved: &'a mut u32,
@@ -1045,20 +1053,18 @@ impl<'tmp, 'rng> RangeAllocator<'tmp, 'rng, '_, '_> {
                 continue;
             }
             let mut arguments = if at_call {
-                if let Some(outgoing_d) = self.outgoing
-                    && !across_call
-                    && outgoing_d[id].preferred < 8
-                {
-                    u32::from(outgoing_d[id].allowed)
-                } else {
-                    0
+                match self.outgoing {
+                    Some(outgoing_d) if !across_call => outgoing_d[id].registers(self.keeps_x8),
+                    _ => 0,
                 }
             } else {
                 0xff
             };
             if range.first == 0 {
-                arguments &= match self.incoming.get(id.usize()) {
-                    Some(&reg) if reg != kNoId => 1u32 << reg,
+                arguments = match self.incoming.get(id.usize()) {
+                    // A call may use x8 for its own result.
+                    Some(&8) => u32::from(!at_call) << 8,
+                    Some(&reg) if reg != kNoId => arguments & (1u32 << reg),
                     _ => 0,
                 };
             }
@@ -1310,7 +1316,7 @@ impl<'tmp, 'rng> RangeAllocator<'tmp, 'rng, '_, '_> {
             && at_call
             && !across_call
             && let Some(outgoing_d) = self.outgoing
-            && outgoing_d[id].preferred < 8
+            && outgoing_d[id].registers(self.keeps_x8) != 0
         {
             preferred = u32::from(outgoing_d[id].preferred);
         }
@@ -1593,9 +1599,8 @@ impl Selector<'_> {
         };
         IndexSpace::with2(count, ranges.len(), |tmps, rngs| -> Result<(), Error> {
             // x9-x11, x15-x17 and v16-v17 are selector scratch.
-            let mut free_x8 = !self.named_.darwin
-                && !self.result_.indirect
-                && self.out_.exceptions.get().is_none();
+            let keeps_x8 = !self.named_.darwin && self.out_.exceptions.get().is_none();
+            let mut free_x8 = keeps_x8 && !self.result_.indirect;
             let available = !(self.assembly_unavailable_ & !self.assembly_operands_);
             let general_available = available as u32;
             let simd_available = (available >> 32) as u32;
@@ -1730,6 +1735,7 @@ impl Selector<'_> {
                     registers,
                     web_regs: web_regs_d,
                     free_x8,
+                    keeps_x8,
                     free_x17,
                     free_x18,
                     saved: &mut saved,
