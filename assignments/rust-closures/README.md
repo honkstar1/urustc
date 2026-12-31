@@ -319,6 +319,12 @@ LowIR instances.
   Without that, safe code can keep the borrow after its text is freed, and a
   [correct table of pointers](../../validation/suite/rust-closures/tests/spec/hosted-tables-calling-objects/main.rs)
   is rejected.
+  The same can happen where
+  [the result is an associated type](../../validation/suite/rust-closures/tests/spec/hosted-lifetimes-of-projected-results/main.rs).
+  A call for `F: Fn(usize) -> <Lines<'t> as Iterator>::Item` gives a `&'t str`.
+  Type inference doesn't need the `'t`, but the borrow check does, so normalize
+  the bound once more with its lifetimes. In a `dyn Fn` or `fn` type, the
+  function's own lifetimes are one binder further out than in its bounds.
   A `&mut dyn FnMut(u32, u32) -> u32` can be called itself, so a reference to it
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of

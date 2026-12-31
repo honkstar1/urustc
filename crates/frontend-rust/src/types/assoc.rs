@@ -1695,6 +1695,7 @@ impl Cx<'_> {
             regions: false,
             bound: false,
             binders: 0,
+            levels: 0,
         };
         self.with_records(|out| out.normalize_at(ty, nx, &mut Work::new(), 0))
     }
@@ -1713,6 +1714,7 @@ impl Cx<'_> {
             regions: true,
             bound: false,
             binders: 0,
+            levels: 0,
         };
         // While a proof records lifetime needs, a closure's output is its
         // signature's, its regions free ([`super::Typed::closure_outputs`]):
@@ -1724,6 +1726,28 @@ impl Cx<'_> {
         let normal = self.with_records(|out| out.normalize_at(ty, nx, &mut Work::new(), 0));
         self.out.closure_outputs = outer;
         normal
+    }
+
+    /// [`Self::normalize_keeping`] of an item's own signature, whose inputs
+    /// and result name the item's lifetimes as its assumptions do: its own
+    /// binder puts them no deeper, as a function pointer's does.
+    pub(super) fn normalize_own_signature(&mut self, signature: TyId, env: &[TraitRef]) -> TyId {
+        let TyKind::Function {
+            binders,
+            is_unsafe,
+            c_abi,
+            params,
+            result,
+        } = self.out.types.kind(signature)
+        else {
+            return self.normalize_keeping(signature, env);
+        };
+        let params: Vec<TyId> = self.out.types.list(params).to_vec();
+        let params: Vec<TyId> = (params.into_iter())
+            .map(|t| self.normalize_keeping(t, env))
+            .collect();
+        let result = self.normalize_keeping(result, env);
+        (self.out.types).function_abi(binders, &params, result, is_unsafe, c_abi)
     }
 
     /// Binds the parameters of impl `self_def` (definitions `params`)
@@ -1746,6 +1770,7 @@ impl Cx<'_> {
             regions: keep.is_some(),
             bound: false,
             binders: 0,
+            levels: 0,
         };
         self.with_records(|typed| match keep {
             Some(regions) => {
@@ -1823,7 +1848,7 @@ impl Cx<'_> {
 struct Work {
     budget: u32,
     /// By type, and whether its value keeps the goal's regions.
-    memo: crate::names::FxMap<(TyId, bool), TyId>,
+    memo: crate::names::FxMap<(TyId, bool, u32), TyId>,
 }
 
 impl Work {
@@ -1850,6 +1875,8 @@ struct Norm<'e> {
     /// How many function and object binders the goal is under, counted where
     /// an impl's own lifetimes are kept ([`Norm::below`]).
     binders: u32,
+    /// How many it is under in all, which an assumption is not.
+    levels: u32,
 }
 
 impl Norm<'_> {
@@ -1859,26 +1886,28 @@ impl Norm<'_> {
         Norm {
             regions: self.regions || self.bound && levels > 0,
             binders: self.binders + if counted { levels } else { 0 },
+            levels: self.levels + levels,
             ..self
         }
     }
 }
 
 /// How many function binders deeper goal region arguments `goal` sit
-/// than an assumption's `assumed` (the same bound regions shifted), or 0.
-fn binder_shift(types: &super::ty::Types, assumed: List, goal: List) -> u32 {
+/// than an assumption's `assumed` (the same bound regions shifted), if one
+/// tells.
+fn binder_shift(types: &super::ty::Types, assumed: List, goal: List) -> Option<u32> {
     let pairs = types.list(assumed).iter().zip(types.list(goal));
     for (&a, &g) in pairs {
         if let (Some((d, i)), Some((e, j))) = (
             Region::from_raw(a).as_bound(),
             Region::from_raw(g).as_bound(),
         ) && i == j
-            && e > d
+            && e >= d
         {
-            return e - d;
+            return Some(e - d);
         }
     }
-    0
+    None
 }
 
 /// Whether where-clause template type `t` (over an impl's type
@@ -2204,6 +2233,7 @@ impl super::Typed {
             regions: false,
             bound: false,
             binders: 0,
+            levels: 0,
         };
         self.normalize_at(ty, nx, &mut Work::new(), 0)
     }
@@ -2222,6 +2252,7 @@ impl super::Typed {
                 regions: false,
                 bound: self.types.keeps_binders(),
                 binders: 0,
+                levels: 0,
             },
             &mut Work::new(),
             0,
@@ -2253,6 +2284,7 @@ impl super::Typed {
             regions: true,
             bound: false,
             binders: 0,
+            levels: 0,
         };
         self.normalize_at(ty, nx, &mut Work::new(), 0)
     }
@@ -2280,9 +2312,10 @@ impl super::Typed {
         if !self.types.has_projections(ty) {
             return ty;
         }
-        // A value under more binders names the impl's lifetimes otherwise.
-        let shared = nx.binders == 0;
-        if shared && let Some(&done) = w.memo.get(&(ty, nx.regions)) {
+        // A value under more binders names the impl's and the assumptions'
+        // lifetimes otherwise.
+        let key = (ty, nx.regions, if nx.regions { nx.levels } else { 0 });
+        if let Some(&done) = w.memo.get(&key) {
             return done;
         }
         if w.budget == 0 {
@@ -2292,8 +2325,8 @@ impl super::Typed {
         w.budget -= 1;
         let before = std::mem::replace(&mut self.normalize_overflow, false);
         let out = self.normalize_kind(ty, nx, w, depth);
-        if shared && !self.normalize_overflow {
-            w.memo.insert((ty, nx.regions), out);
+        if !self.normalize_overflow {
+            w.memo.insert(key, out);
         }
         self.normalize_overflow |= before;
         out
@@ -2947,15 +2980,17 @@ impl super::Typed {
                         .iter()
                         .map(|&r| Region::from_raw(r))
                         .collect();
+                    let levels = if nx.regions { nx.levels } else { 0 };
+                    let types = &mut self.types;
                     let inst =
-                        super::quantified::instantiate_in(&mut self.types, *a, &goal, &regions);
+                        super::quantified::instantiate_below(types, levels, *a, &goal, &regions);
                     value = self.types.list(inst.targs)[n];
                 }
                 // Kept regions: a goal under function pointer binders
                 // takes the value shifted under them
                 // (`equal-results-distinct-subjects`: `fn(T::Out)`).
                 let shift = match nx.regions && !quantified {
-                    true => binder_shift(&self.types, a.args, args),
+                    true => binder_shift(&self.types, a.args, args).unwrap_or(nx.levels),
                     false => 0,
                 };
                 return Some(match shift {
@@ -3080,6 +3115,7 @@ impl super::Typed {
             regions: false,
             bound: self.types.keeps_binders(),
             binders: 0,
+            levels: 0,
         };
         self.bind_equalities_at(self_def, params, out, nx, (&mut Work::new(), 1));
     }
@@ -3098,6 +3134,7 @@ impl super::Typed {
             regions: false,
             bound: self.types.keeps_binders(),
             binders: 0,
+            levels: 0,
         };
         self.bind_equalities_at(self_def, params, out, nx, (&mut Work::new(), 1));
     }

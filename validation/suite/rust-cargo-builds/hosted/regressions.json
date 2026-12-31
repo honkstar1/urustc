@@ -1650,6 +1650,7 @@
     "pa24/tests/hosted-kinds-without-signatures.json",
     "pa24/tests/hosted-lifetimes-leave-closures.json",
     "pa24/tests/hosted-lifetimes-of-callable-objects.json",
+    "pa24/tests/hosted-lifetimes-of-projected-results.json",
     "pa24/tests/hosted-literals-beside-callables.json",
     "pa24/tests/hosted-literals-reborrow-their-operands.json",
     "pa24/tests/hosted-loops-over-keyed-items.json",

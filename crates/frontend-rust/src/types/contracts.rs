@@ -838,7 +838,7 @@ impl Cx<'_> {
             let normal = match self.out.types.has_projections(signature) {
                 true => {
                     let closed = self.close_results_to(env.clone(), 1);
-                    self.normalize_keeping(signature, &closed)
+                    self.normalize_own_signature(signature, &closed)
                 }
                 false => signature,
             };
