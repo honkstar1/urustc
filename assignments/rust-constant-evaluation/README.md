@@ -198,6 +198,11 @@ of [a local, a field or an array's elements](../../validation/suite/rust-constan
 Unless a cast changed the pointee, the storage has the type that the pointer names.
 Bytes that were never written are an error when the slice reads them.
 
+A constant's body may name types with [lengths to evaluate](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-within-read-constants/main.rs),
+as in `Shared::<[u8; TEXT.len()]>::COUNTED`. Each length is a constant of its own.
+Check that it calls only `const fn`s where you type it, and leave it out when you
+check the calls of the body around it.
+
 [A length or discriminant](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-the-machine-knows/main.rs)
 may use whatever a constant item may, such as `(a, b) = (b, a + b)` or
 `Location::caller()`. Do not write each operation twice for this. The

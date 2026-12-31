@@ -1657,6 +1657,7 @@
     "pa25/tests/hosted-lengths-of-generic-self.json",
     "pa25/tests/hosted-lengths-of-own-type.json",
     "pa25/tests/hosted-lengths-the-machine-knows.json",
+    "pa25/tests/hosted-lengths-within-read-constants.json",
     "pa25/tests/hosted-members-in-impl-headers.json",
     "pa25/tests/hosted-objects-too-big.json",
     "pa25/tests/hosted-pointers-in-objects.json",
