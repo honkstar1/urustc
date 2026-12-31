@@ -1175,6 +1175,11 @@ impl Body<'_, '_> {
         if let View::Var(var) = self.view(self_ty)
             && self.inf.var_kind(var) == super::infer::VarKind::General
         {
+            if let Some(own) = self.own_application(self_ty, true) {
+                let mut of = p.clone();
+                of.targs[0] = own;
+                return self.normalize_one(&of);
+            }
             return (self.open_application_value(p)).or_else(|| self.blanket_application(p));
         }
         // An early evaluation's projection makes its trait's impls for

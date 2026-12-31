@@ -118,6 +118,7 @@
     "pa24/tests/hosted-callbacks-of-associated-types.json",
     "pa24/tests/hosted-callees-behind-references.json",
     "pa24/tests/hosted-calls-of-open-callable-objects.json",
+    "pa24/tests/hosted-calls-of-the-function-itself.json",
     "pa24/tests/hosted-captured-literal-borrows.json",
     "pa24/tests/hosted-captured-literal-returned-reject.json",
     "pa24/tests/hosted-captured-literal-thread-reject.json",

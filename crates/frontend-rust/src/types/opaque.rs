@@ -1817,6 +1817,10 @@ impl Body<'_, '_> {
     /// bounds', as rustc keeps the type opaque there (`let mut i = f(n -
     /// 1); i.next();` in `f() -> impl Iterator`).
     pub(super) fn defining_receiver(&mut self, recv: T) -> T {
+        if let Some(app) = self.own_application(recv, false) {
+            let _ = self.inf.unify(recv, app, &self.cx.out.types);
+            return app;
+        }
         if self.defining_uses.is_empty() {
             return recv;
         }

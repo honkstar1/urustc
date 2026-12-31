@@ -1491,7 +1491,8 @@ impl Body<'_, '_> {
         let unknown = matches!(self.view(self_ty), View::Var(var)
             if self.inf.var_kind(var) == super::infer::VarKind::General
                 || self.inf.is_guessed(var) && self.is_hint(&self.goals[at]))
-            && !self.has_pending_family_projection(self_ty);
+            && !self.has_pending_family_projection(self_ty)
+            && self.undecided_use(self_ty).is_none();
         if unknown && !self.aliases.is_empty() && self.aliased_env.is_none() {
             self.aliased_env();
         }
@@ -2055,6 +2056,11 @@ impl Body<'_, '_> {
             }
             if self.open_application_bound(trait_def, targs) {
                 return Ok(Outcome::Proved);
+            }
+            if let Some(own) = self.own_application(self_ty, false) {
+                let mut of = targs.to_vec();
+                of[0] = own;
+                return self.select_active(trait_def, &of, depth, commit);
             }
             return self.pending_alias_bound_outcome(trait_def, targs, depth);
         }
