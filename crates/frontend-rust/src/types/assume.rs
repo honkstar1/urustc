@@ -337,9 +337,17 @@ impl Adts {
         true
     }
 
-    /// Whether a where-clause assumes the unsized composite `ty` Sized.
+    /// Whether a where-clause assumes the unsized composite `ty` Sized, or
+    /// the part that sizes it (`(u8, [T])` where `[T]: Sized`).
     pub fn sized_assumed(&self, types: &Types, ty: TyId) -> bool {
-        self.assumed(types, ty, SIZED_BOUND, &[])
+        let mut part = Some(ty);
+        while let Some(t) = part {
+            if self.assumed(types, t, SIZED_BOUND, &[]) {
+                return true;
+            }
+            part = types.sizing_part(t);
+        }
+        false
     }
 
     /// Whether a where-clause gives `ty` Sized, Copy or Clone (each
@@ -1923,7 +1931,9 @@ impl Cx<'_> {
         let awaits = match failed {
             Some(ARGUMENT_SIZED) => {
                 self.deferred_uses.is_some()
-                    && (projected(self) || self.names_projected_tail(&u.targs))
+                    && (projected(self)
+                        || self.names_projected_tail(&u.targs)
+                        || self.has_composite_clauses(owner))
             }
             Some(ARGUMENT_COPY | ARGUMENT_CLONE) if self.deferred_uses.is_some() => {
                 self.awaits_environment(&u.targs)
