@@ -186,7 +186,7 @@ impl Body<'_, '_> {
         );
         let value = self.inf.instantiate(types, template, &vars);
         if self.inf.unify(p.var, value, &self.cx.out.types).is_ok() {
-            self.inf.projections[at].done = true;
+            self.inf.finish_projection(at);
         }
     }
 }

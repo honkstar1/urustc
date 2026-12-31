@@ -365,7 +365,7 @@ impl Body<'_, '_> {
                     let class = self.inf.same_class.get(&class).copied().unwrap_or(class);
                     self.inf.same_class.insert(root, class);
                 }
-                self.inf.projections[at as usize].done = true;
+                self.inf.finish_projection(at as usize);
                 self.inf.place(p.var, self.inf.placed(var));
                 let imp = self.inf.closed_picks.get(&first).copied();
                 if !self.equality_binders((&p, at), imp) {
@@ -512,8 +512,12 @@ impl Body<'_, '_> {
                     q.bound = p.bound;
                 }
             }
-            self.inf.projections[at as usize].done = true;
-            if !closed && p.brought != NONE && p.targs.iter().skip(1).any(|&t| self.has_vars(t)) {
+            self.inf.finish_projection(at as usize);
+            if !closed
+                && !self.inf.probing()
+                && p.brought != NONE
+                && p.targs.iter().skip(1).any(|&t| self.has_vars(t))
+            {
                 self.inf.open_results.push(at);
             }
             if p.quantified && p.equality && self.decides_nothing(p.var, t) {

@@ -1416,6 +1416,7 @@
     "pa24/tests/hosted-captures-need-mutable-bindings.json",
     "pa24/tests/hosted-captures-of-passed-references.json",
     "pa24/tests/hosted-closure-type-tests.json",
+    "pa24/tests/hosted-closures-asked-about-open-items.json",
     "pa24/tests/hosted-closures-for-pointer-parameters.json",
     "pa24/tests/hosted-closures-for-traits-with-callable-supertraits.json",
     "pa24/tests/hosted-deferred-closure-captures.json",
