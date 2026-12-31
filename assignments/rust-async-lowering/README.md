@@ -48,6 +48,12 @@ runs when the future is polled. An inlining attribute is about the code that the
 user wrote, so it [belongs to the body](../../validation/suite/rust-async-lowering/tests/spec/hosted-poll-hints/main.rs)
 alone, as in rustc since 1.101. `#[cold]` holds for both.
 
+Only an `async fn` may leave out [lifetimes inside an `impl` input](../../validation/suite/rust-async-lowering/tests/spec/hosted-anonymous-lifetimes-in-async-inputs/main.rs),
+as in `async fn sum(numbers: impl Iterator<Item = &u32>)`. Give the function a
+lifetime parameter for each `&` and `'_` there, except within `Fn(..)` and `fn(..)`,
+which have lifetimes of their own. These parameters do not count for the elision
+of the output: `-> &u32` needs `&self` or another input with a single lifetime.
+
 Compiler-generated coroutines preserve their resume input, yielded item,
 and returned value, with the actual `Coroutine` associated items and
 `CoroutineState` variants. Preserve the authored body of a `gen` block.

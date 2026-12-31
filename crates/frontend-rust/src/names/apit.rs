@@ -19,12 +19,21 @@
 //! `Fn(..)` argument, a `dyn` bound, a qualified path, another `impl`
 //! type's trait argument) stays as written and the type phase rejects it.
 //! Files without an `impl` type are skipped by one scan.
+//!
+//! An `async` function's `impl` types may leave lifetimes anonymous (`impl
+//! Iterator<Item = &u8>`, `impl Name<'_>`), which rustc allows nowhere else
+//! (E0106, E0658). Each becomes a synthetic lifetime parameter of the function
+//! ([`crate::syntax::Ast::add_impl_lifetimes`]), but for those that `Fn(..)`
+//! and function pointers elide themselves.
 
 use super::Crate;
 use crate::syntax::{Ast, ItemId, ItemKind, Kind, NodeId, TyFlavor};
 
 /// What the name of a synthetic parameter starts with: no path writes it.
 pub(crate) const ANONYMOUS: &str = "#impl-trait-";
+
+/// What the name of a synthetic lifetime starts with.
+pub(crate) const ANONYMOUS_LIFETIME: &str = "'#impl-trait-";
 
 /// Adds the synthetic parameters of every function and impl of every file.
 pub(crate) fn desugar(k: &mut Crate) {
@@ -37,20 +46,20 @@ pub(crate) fn desugar(k: &mut Crate) {
         {
             continue;
         }
-        let items: Vec<(ItemId, crate::syntax::ListId)> = ast
+        let items: Vec<(ItemId, crate::syntax::ListId, bool)> = ast
             .nodes()
             .iter()
             .filter_map(|n| match n.kind {
                 Kind::Item(id) => match ast.item(id).kind {
-                    ItemKind::Function(sig) => Some((id, sig.params)),
-                    ItemKind::Impl { .. } => Some((id, crate::syntax::ListId::EMPTY)),
+                    ItemKind::Function(sig) => Some((id, sig.params, sig.is_async)),
+                    ItemKind::Impl { .. } => Some((id, crate::syntax::ListId::EMPTY, false)),
                     _ => None,
                 },
                 _ => None,
             })
             .collect();
         let mut found = Vec::new();
-        for (id, params) in items {
+        for (id, params, is_async) in items {
             found.clear();
             for &raw in ast.list(ast.item(id).generics) {
                 if let Kind::Generic(generic) = ast.node(owned(ast, raw)).kind {
@@ -69,11 +78,49 @@ pub(crate) fn desugar(k: &mut Crate) {
                 }
             }
             if !found.is_empty() {
+                let anonymous = match is_async {
+                    true => anonymous_lifetimes(ast, &file.text, &found),
+                    false => Vec::new(),
+                };
                 ast.add_impl_params(id, &found);
+                if !anonymous.is_empty() {
+                    ast.add_impl_lifetimes(id, &anonymous);
+                }
             }
         }
         ast.finish_impl_params();
     }
+}
+
+/// The reference types without a lifetime and the `'_` that the `impl` types
+/// `found`, outermost first, name in the function's own scope, in source order.
+fn anonymous_lifetimes(ast: &Ast, text: &str, found: &[NodeId]) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut seen = super::FxSet::default();
+    let mut kids = Vec::new();
+    for &node in found {
+        let mut stack = vec![node];
+        while let Some(node) = stack.pop() {
+            if !seen.insert(node.index()) {
+                continue;
+            }
+            match ast.node(node).kind {
+                Kind::Applied { paren: true, .. } | Kind::FunctionType(_) | Kind::Block { .. } => {
+                    continue;
+                }
+                Kind::Type {
+                    flavor: TyFlavor::Ref | TyFlavor::RefMut,
+                    children,
+                } if ast.list(children).len() == 1 => out.push(node),
+                Kind::Name if &text[ast.node(node).span.range()] == "'_" => out.push(node),
+                _ => {}
+            }
+            kids.clear();
+            super::walk::children(ast, node, &mut kids);
+            stack.extend(kids.iter().rev());
+        }
+    }
+    out
 }
 
 /// Parameter `raw` without its attributes.

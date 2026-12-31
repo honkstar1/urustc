@@ -361,18 +361,15 @@ impl Body<'_, '_> {
             }
             // An object's inherent members are its principal's (`<dyn
             // Value>::forward`).
-            View::Rigid => match self
-                .inf
-                .shallow(t)
-                .as_canon()
-                .map(|s| self.cx.out.types.kind(s))
-            {
-                Some(TyKind::Dynamic { shape, .. }) => {
+            // Its arguments may be open (`DQ::arc(f)` for `type DQ<T> = dyn
+            // Q<T> + Send`).
+            View::Rigid => match self.object_shape(t) {
+                Some(shape) => {
                     let principal = self.cx.out.types.dyn_shape(shape).principal;
                     self.cx.ready_inherent(principal)?;
                     self.cx.inherent_members(principal, text).to_vec()
                 }
-                _ => return Ok(None),
+                None => return Ok(None),
             },
             _ => return Ok(None),
         };

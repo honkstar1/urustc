@@ -268,8 +268,12 @@ impl Builder<'_> {
     /// A failure edge of the innermost chain: ends its bindings above
     /// `depth`, its temporaries and `super let` bindings (rustc rejects
     /// `if let Some(_) = { super let x = 1; v = &x; Some(1) } && c {}
-    /// else { use(v) }`), destroying the owning ones.
+    /// else { use(v) }`), destroying the owning ones. One of an operand that
+    /// the chain goes on after has no `depth` (`NONE`) and ends nothing.
     pub(super) fn chain_exit(&mut self, depth: u32, source: NodeId) {
+        if depth == NONE {
+            return;
+        }
         let (floor, floors) = match self.chain_floors.last() {
             Some(&(_, floor, floors)) if floor != NONE => (floor, floors),
             _ => (self.owned.len() as u32, self.floors()),

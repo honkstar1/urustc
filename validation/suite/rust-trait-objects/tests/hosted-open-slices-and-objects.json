@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-open-slices-and-objects/main.rs",
+  "source_sha256": "fa629de372b77f1ff054c131aa846d9d455e35629c58f8cb939785ac7406a113",
+  "opponents": [
+    {
+      "cfg": "by_value",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "other_object",
+      "oracle": "aggregate path requires a resolved constructor"
+    }
+  ],
+  "stdout": "300 900\n9\nOk([1, 2]) Ok([])\n[] [3, 2, 1]\na b \n"
+}

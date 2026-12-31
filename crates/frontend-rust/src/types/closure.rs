@@ -151,8 +151,9 @@ pub struct ClosureRec {
     /// one passed for an `FnMut` parameter is no `Fn`, and one passed for
     /// an `FnOnce` takes its environment by value.
     pub expected_kind: u8,
-    /// Whether its signature is a use's callable bound's, unannotated
-    /// (rustc's `deduce_sig_from_projection` of a pending goal): the
+    /// Whether its signature is a use's callable bound's or the function
+    /// pointer type's it coerces to, unannotated (rustc's
+    /// `deduce_sig_from_projection` of a pending goal): the
     /// signature states the bound's lifetimes in the bound's item's
     /// numbering, which the region walk relates at the use.
     pub bound_sig: bool,
@@ -453,10 +454,14 @@ impl Body<'_, '_> {
         self.cx.out.closures.recs[id as usize].annotated = written;
         self.cx.out.closures.recs[id as usize].expected_kind = expected_kind.unwrap_or(0);
         // The deduced signature keeps its binder; an annotated or
-        // inferred one is the closure's own.
-        let bound_sig = from_goal && !annotated && exp_params.len() == nodes.len();
+        // inferred one is the closure's own. A function pointer type names
+        // the lifetimes of the function whose parameter it is as a bound's
+        // signature does (`lay(i, |i| i.0)` for `op: fn(&In<'a>) -> &'a
+        // str`: `'a` is `lay`'s).
+        let given = exp_sig.is_some() && exp_params.len() == nodes.len();
+        let bound_sig = given && !annotated;
         self.cx.out.closures.recs[id as usize].bound_sig = bound_sig;
-        let goal_sig = from_goal && annotated && exp_params.len() == nodes.len();
+        let goal_sig = given && annotated;
         self.cx.out.closures.recs[id as usize].goal_sig = goal_sig;
         if bound_sig || goal_sig {
             self.cx.out.closures.recs[id as usize].bound_use = bound_use;

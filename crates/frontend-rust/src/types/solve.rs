@@ -3171,10 +3171,12 @@ impl Body<'_, '_> {
             let sized = !self.cx.out.types.is_unsized_param(pdef)
                 || flag & (super::generics::SIZED_BOUND | super::adt::COPY | super::adt::CLONE)
                     != 0;
-            if sized
-                && let Some(ty) = self.complete(vars[at])
-                && (self.cx.tail_unsized(ty) || self.relaxed_param(ty))
-            {
+            let is_unsized = sized
+                && match self.complete(vars[at]) {
+                    Some(ty) => self.cx.tail_unsized(ty) || self.relaxed_param(ty),
+                    None => self.is_open_unsized(vars[at]),
+                };
+            if is_unsized {
                 return Outcome::Failed;
             }
             // Copy, Clone and the comparison traits (`impl<T: Ord>`).
@@ -3208,6 +3210,20 @@ impl Body<'_, '_> {
             }
         }
         outcome.and(self.composite_conditions(self_def, vars))
+    }
+
+    /// Whether `t` is a slice or an object whatever its open parts are
+    /// (`[1, 2][..].into()` borrows its receiver: the blanket `impl<T, U:
+    /// From<T>> Into<U> for T` is none of `[?int]`).
+    fn is_open_unsized(&mut self, t: T) -> bool {
+        matches!(self.view(t), View::Slice(_)) || self.object_shape(t).is_some()
+    }
+
+    /// The shape of object type `t`, whose arguments may be open.
+    pub(super) fn object_shape(&mut self, t: T) -> Option<super::ty::List> {
+        let t = self.inf.shallow(t);
+        let object = self.inf.object_targs(t, &self.cx.out.types)?;
+        Some(object.0)
     }
 
     /// Whether `ty` is a type parameter relaxed by `?Sized` that no

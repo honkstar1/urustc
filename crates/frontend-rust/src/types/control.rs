@@ -254,6 +254,12 @@ impl Body<'_, '_> {
             }
             _ => return Err(self.error(node, UNSUPPORTED)),
         };
+        // What the source's own goals decide of its elements is known in the
+        // body, as an initializer's (`for k in i.collect::<Vec<_>>() {
+        // f(&k) }` dereferences a `String` for `f: fn(&str)`).
+        if !self.goals.is_empty() && self.has_vars(item) {
+            self.progress_goals_for(item)?;
+        }
         self.bind_pattern(pat, item, true, None)?;
         let unit = T::canon(ty::UNIT);
         self.push_frame(node, FrameKind::For, Some(unit));

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-anonymous-lifetimes-in-async-inputs/main.rs",
+  "source_sha256": "c0ca4cb5af95d682ede93ad856dce5020ba3ab11b497f04d2fe6b60ca539a3a5",
+  "opponents": [
+    {
+      "cfg": "not_async",
+      "oracle": "bound references require explicit named lifetimes"
+    },
+    {
+      "cfg": "no_source",
+      "oracle": "cannot infer an output lifetime from these parameters"
+    },
+    {
+      "cfg": "dropped",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "9 [2, 3, 4]\n4\n3\n7 8 12\n81\n"
+}

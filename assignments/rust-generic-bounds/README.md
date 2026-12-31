@@ -221,6 +221,8 @@ The clauses of the impl count as well. With `where S::Row: Clone`, a family
 [defined as `Option<S::Row>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-results-by-clause/main.rs).
 The same clause on [another family](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-results-by-clause-reject/main.rs)
 of the impl proves nothing.
+If the declaration says `type Context<R: Role>: 'static`, the definition
+`Link<R>` keeps to it when [the trait `Role` is declared `'static`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-lifetimes-from-supertraits/main.rs).
 A [family equality](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow.rs) that
 borrows `Self::Word` for `'a` can use the family's own `Self::Word: 'a`
 clause. Reject the equality if that [bound is missing](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow-reject.rs)

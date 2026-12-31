@@ -240,6 +240,13 @@ pub(super) enum Task {
         mid: u32,
         depth: u32,
     },
+    /// The end of block `from`, on which a chain's negated operand fails.
+    ChainFail {
+        node: NodeId,
+        from: u32,
+        els: u32,
+        depth: u32,
+    },
     /// A boolean chain operand, once evaluated; its temporaries start at
     /// `operand`.
     ChainBool {
@@ -1107,6 +1114,12 @@ impl<'a> Builder<'a> {
                 self.switch_to(mid, node);
                 self.chain(node, then, els, depth);
             }
+            Task::ChainFail {
+                node,
+                from,
+                els,
+                depth,
+            } => self.chain_fail(node, from, els, depth),
             Task::ChainBool {
                 node,
                 then,

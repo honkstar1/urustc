@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-impl-method-clauses/main.rs",
+  "source_sha256": "0648d5ce938801aa608ea63611fbdb8133539a89a62fa68ee21ea12429fbb866",
+  "opponents": [
+    {
+      "cfg": "no_clause",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "other_type",
+      "oracle": "nominal type argument must implement Clone"
+    }
+  ],
+  "stdout": "<a><b>\n<c>\n7 z\n"
+}

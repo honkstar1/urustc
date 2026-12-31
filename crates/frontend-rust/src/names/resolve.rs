@@ -1103,18 +1103,15 @@ impl Resolver<'_> {
         // An argument-position `impl` type's synthetic parameter is
         // anonymous: an unnameable name, no binding ([`super::apit`]).
         if let Some(source) = source {
-            let spelling = format!("{}{}-{}", super::apit::ANONYMOUS, ctx.file, source.index());
+            let (prefix, ns) = match g.kind == GenericKind::Lifetime {
+                true => (super::apit::ANONYMOUS_LIFETIME, Ns::Lifetime),
+                false => (super::apit::ANONYMOUS, Ns::Type),
+            };
+            let spelling = format!("{prefix}{}-{}", ctx.file, source.index());
             let name = self.k.names.intern_ident(&spelling);
             let at = Some((ctx.file, source.index()));
-            self.k.new_def(
-                Ns::Type,
-                DefKind::Generic,
-                name,
-                ctx.scope,
-                ctx.module,
-                at,
-                NONE,
-            );
+            self.k
+                .new_def(ns, DefKind::Generic, name, ctx.scope, ctx.module, at, NONE);
             return Ok(());
         }
         let name = self.intern(ctx.file, g.name);

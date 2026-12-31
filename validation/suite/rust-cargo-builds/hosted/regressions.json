@@ -90,6 +90,7 @@
     "pa23/tests/hosted-object-send-lifetime-reject.json",
     "pa23/tests/hosted-objects-before-their-types.json",
     "pa23/tests/hosted-opaque-object-items.json",
+    "pa23/tests/hosted-open-slices-and-objects.json",
     "pa23/tests/hosted-projected-supertrait-objects.json",
     "pa23/tests/hosted-shortened-object-arms.json",
     "pa24/tests/hosted-attributed-field-captures.json",
@@ -1229,6 +1230,7 @@
     "pa16/tests/hosted-targets-replaced-in-a-loop.json",
     "pa18/tests/hosted-aliases-of-unsized-parameters.json",
     "pa19/tests/hosted-copy-without-clone-reject.json",
+    "pa19/tests/hosted-impl-method-clauses.json",
     "pa19/tests/hosted-lifetimes-beside-late-bound.json",
     "pa19/tests/hosted-lifetimes-given-to-methods.json",
     "pa19/tests/hosted-overlap-of-arrays.json",
@@ -1242,6 +1244,7 @@
     "pa21/tests/hosted-family-argument-bounds-reject.json",
     "pa21/tests/hosted-family-argument-bounds.json",
     "pa21/tests/hosted-family-arguments-of-stores.json",
+    "pa21/tests/hosted-family-lifetimes-from-supertraits.json",
     "pa21/tests/hosted-family-results-by-clause-reject.json",
     "pa21/tests/hosted-family-results-by-clause.json",
     "pa21/tests/hosted-projected-output-reject.json",
@@ -1314,6 +1317,7 @@
     "pa41/tests/hosted-drop-and-derive-lints.json",
     "pa41/tests/hosted-forced-keywords.json",
     "pa20/tests/hosted-quantified-assoc-lifetimes.json",
+    "pa20/tests/hosted-repeated-associated-constants.json",
     "pa20/tests/hosted-composite-copy-fields.json",
     "pa20/tests/hosted-const-supertrait-outlives.json",
     "pa20/tests/hosted-supertrait-gat-and-coherence.json",
@@ -1388,6 +1392,7 @@
     "pa24/tests/hosted-captures-need-mutable-bindings.json",
     "pa24/tests/hosted-captures-of-passed-references.json",
     "pa24/tests/hosted-closure-type-tests.json",
+    "pa24/tests/hosted-closures-for-pointer-parameters.json",
     "pa24/tests/hosted-deferred-closure-captures.json",
     "pa24/tests/hosted-if-let-captures.json",
     "pa24/tests/hosted-impls-chosen-for-closures.json",
@@ -1473,6 +1478,7 @@
     "pa13/tests/hosted-scrutinees-without-a-value.json",
     "pa13/tests/hosted-trait-constants-of-the-input.json",
     "pa14/tests/hosted-assigned-values-have-a-size.json",
+    "pa14/tests/hosted-assignments-in-lazy-conditions.json",
     "pa14/tests/hosted-copies-at-one-lifetime.json",
     "pa14/tests/hosted-idle-mut.json",
     "pa15/tests/hosted-attributed-parameters.json",
@@ -1626,6 +1632,7 @@
     "pa31/tests/hosted-specialized-impls-inherit-by-equality.json",
     "pa32/tests/hosted-room-beside-niches.json",
     "pa21/tests/hosted-anonymous-types-in-bounds.json",
-    "pa41/tests/hosted-bare-objects-through-macros.json"
+    "pa41/tests/hosted-bare-objects-through-macros.json",
+    "pa43/tests/hosted-anonymous-lifetimes-in-async-inputs.json"
   ]
 }

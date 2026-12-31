@@ -446,7 +446,10 @@ impl Cx<'_> {
             .map(|p| self.instantiate_ref(p, &args, &regions))
             .collect();
         let written: Vec<TraitRef> = o.trefs(&self.out.traits.preds);
-        let sides = self.family_outlives_sides((&d, &o), (&args, &regions));
+        let mut sides = self.family_outlives_sides((&d, &o), (&args, &regions));
+        // `type Of<R: Role> = To<R>` with `trait Role: 'static` is `'static`.
+        self.implied_pairs(&written, &mut sides.written_assumed);
+        self.implied_pairs(&declared, &mut sides.declared_assumed);
         let under_own: Vec<TraitRef> = header.iter().chain(&written).copied().collect();
         if let Some(m) = self.family_goals_fail(
             under_own.clone(),

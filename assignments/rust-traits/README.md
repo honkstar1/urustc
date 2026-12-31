@@ -86,6 +86,9 @@ kinds, safety, return types or lifetime contracts are errors. Method-own type an
 const parameters remain rigid during conformance. An impl method cannot require
 stronger conditions than the trait promises, except requirements already proved
 from the impl environment or other applicable impls.
+The clauses of an impl method also hold [for its own signature](../../validation/suite/rust-traits/tests/spec/hosted-impl-method-clauses/main.rs):
+under `where T: Element` with `trait Element: Clone`, the result may be a `Row<T>`
+of `struct Row<T: Clone>`.
 
 Compare an impl method with the trait method instantiated for the impl. The
 trait signature's late-bound lifetimes are placeholders, and the

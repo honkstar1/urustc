@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-lifetimes-from-supertraits/main.rs",
+  "source_sha256": "a97fa973ea7ef30881e3ac8ee831d749062113c6957f63fa4c80d583a6fa595d",
+  "opponents": [
+    {
+      "cfg": "no_bound",
+      "oracle": "associated family lifetime contract is not satisfied: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "1/one\n6/5/two\n"
+}

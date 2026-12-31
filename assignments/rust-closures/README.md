@@ -402,6 +402,10 @@ LowIR instances.
   by a name or by what its body does with the input, all calls share it.
   The type of a cast is an expected type as well: in `(|x| x) as fn(&u8) ->
   &u8` the closure [takes its signature from the cast](../../validation/suite/rust-closures/tests/spec/hosted-cast-closures/main.rs).
+  So is [the type of a parameter](../../validation/suite/rust-closures/tests/spec/hosted-closures-for-pointer-parameters/main.rs)
+  `op: fn(&Input<'text>) -> &'text str`. Its `'text` belongs to the function that
+  is called. Give the closure the lifetime that this call has for it, not one of
+  the calling function.
 - For a [borrowed collection](../../validation/suite/rust-closures/tests/spec/borrowed-producers/), follow the
   associated type of the iterator or producer that visits its elements.
   A callback can assign through a mutable element reference and thereby

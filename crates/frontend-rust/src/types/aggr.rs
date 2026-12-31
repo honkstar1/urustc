@@ -699,8 +699,10 @@ impl Body<'_, '_> {
         self.head_mismatch(node, Head::Array(None), expect)?;
         let elem = self.expected_elem(expect)?;
         let before = self.div;
+        let facts = self.facts.len();
         let t = self.expr(value, Expect::Has(elem))?;
         self.coerce(value, t, elem)?;
+        let inserted = self.is_constant_path(value) || self.is_associated_constant(value, facts);
         let after = std::mem::replace(&mut self.div, before);
         let constant = after.is_always() && !before.is_always() && self.is_constant_value(value);
         let mut length = count;
@@ -709,7 +711,7 @@ impl Body<'_, '_> {
         }
         // `[value; _]`: the length is inferred.
         if let Kind::Wildcard = self.ast.node(length).kind {
-            if !self.is_constant_path(value) {
+            if !inserted {
                 self.require_copy(node, elem)?;
             }
             // (The inferred length may be zero.)
@@ -728,7 +730,7 @@ impl Body<'_, '_> {
         if len == Some(0) && self.resolve(elem).is_none() {
             self.fact(node, PFact::OpenElement);
         }
-        if len.is_none_or(|len| len > 1) && !self.is_constant_path(value) {
+        if len.is_none_or(|len| len > 1) && !inserted {
             self.require_copy(node, elem)?;
         }
         Ok(match len {
@@ -827,6 +829,17 @@ impl Body<'_, '_> {
                 ..
             }
         ) || self.constant_path(node).is_some()
+    }
+
+    /// Whether the facts from `first` on made repeat operand `node` a path to
+    /// an associated constant, which only typing resolves (`[T::DEFAULT; N]`).
+    fn is_associated_constant(&self, node: NodeId, first: usize) -> bool {
+        let mut inner = node;
+        while let Kind::Group(g) = self.ast.node(inner).kind {
+            inner = g;
+        }
+        (self.facts[first..].iter())
+            .any(|f| f.0 == inner.index() && matches!(f.1, PFact::Constant { .. }))
     }
 
     /// Whether an expression is a constant, a literal or a cast of one:

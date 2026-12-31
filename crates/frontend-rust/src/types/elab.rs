@@ -2007,6 +2007,13 @@ impl Cx<'_> {
             },
             None => None,
         };
+        if written.is_none() && self.k.files[file as usize].ast.has_impl_params() {
+            // An `async` function's `impl` type ([`crate::names::apit`]).
+            let at = lifetime.map_or(node, |(_, name)| name);
+            let param = self.k.files[file as usize].ast.impl_param(at);
+            let def = param.and_then(|p| self.def_at.get(&super::node_key(file, p.index())));
+            written = def.map(|&def| Name::Written(def));
+        }
         let depth = lower.frames.len();
         let quantified = match written {
             Some(Name::Written(def)) => lower.quantified(def),

@@ -129,6 +129,11 @@ existing LowIR backend contract.
   as that of `error` in `text.parse().map_err(|error| Failure(Box::new(error)))?`.
   Treat it like any other sized type that is not known. In `error as &_`, the
   pointee is what the code around the cast expects, and may be an object.
+  A slice or an object is unsized [whatever its open arguments become](../../validation/suite/rust-trait-objects/tests/spec/hosted-open-slices-and-objects/main.rs).
+  The `T` of `impl<T, U: From<T>> Into<U> for T` is sized, so `[1, 2][..].into()`
+  borrows its receiver before the type of the numbers is known. In the same way,
+  `Shared::rc(query)` with `type Shared<T> = dyn Query<T> + Send` finds the
+  function in `impl<T> dyn Query<T> + Send` while `T` is open.
 - The source can also be [an associated type](../../validation/suite/rust-trait-objects/tests/spec/hosted-pinned-associated-objects/main.rs)
   behind a smart pointer. `p.as_mut()` with `p: Pin<Box<dyn Source + Send>>`
   is a `Pin<&mut <P as Deref>::Target>`. Normalize the target before you compare

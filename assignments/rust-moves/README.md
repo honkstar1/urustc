@@ -35,6 +35,12 @@ a local freshly declared inside a loop differs from a reused outer local.
 Only reached blocks contribute, but rust-pattern-matching's imaginary ownership successors are
 included even when executable lowering omits them.
 
+The right operand of `&&` and `||` [runs on some paths only](../../validation/suite/rust-moves/tests/spec/hosted-assignments-in-lazy-conditions/main.rs).
+In `if wanted && { found = parse(text); found.is_ok() } { found } else { .. }`,
+`found` is initialized in the first arm and may not be in the second. Let each
+operand of a condition branch to the arms. If the operands join in a `bool` that
+the `if` tests, their paths are mixed.
+
 The same facts decide `unused_mut`, a warning: a binding's `mut`
 [that nothing needs](../../validation/suite/rust-moves/tests/spec/hosted-idle-mut/main.rs). It is needed if a
 write may find the binding initialized, if a part of it is written, or if it is

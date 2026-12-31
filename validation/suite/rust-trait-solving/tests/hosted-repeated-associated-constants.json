@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-repeated-associated-constants/main.rs",
+  "source_sha256": "631310a03ad8b0e69a0a4eb5dd24b0ae371f9cfb1981767d0c6708207ab39f7b",
+  "opponents": [
+    {
+      "cfg": "in_a_block",
+      "oracle": "repeated array element must implement Copy"
+    },
+    {
+      "cfg": "a_call",
+      "oracle": "repeated array element must implement Copy"
+    }
+  ],
+  "stdout": "[Some(\"\"), Some(\"second\"), None]\n[(1, [\"\", \"y\"]), (0, [\"\", \"\"])]\n[[None, None], [None, None]]\n"
+}

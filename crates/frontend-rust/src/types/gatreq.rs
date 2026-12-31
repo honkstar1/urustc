@@ -443,7 +443,7 @@ impl Cx<'_> {
 
     /// The outlives pairs trait assumptions `assumed` imply of their
     /// subjects through their traits' outlives bounds.
-    fn implied_pairs(&mut self, assumed: &[TraitRef], pairs: &mut Vec<(RNode, RNode)>) {
+    pub(super) fn implied_pairs(&mut self, assumed: &[TraitRef], pairs: &mut Vec<(RNode, RNode)>) {
         for &a in assumed {
             let Some(&subject) = self.out.types.list(a.targs).first() else {
                 continue;

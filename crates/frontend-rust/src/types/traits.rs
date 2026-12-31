@@ -1401,7 +1401,12 @@ impl Cx<'_> {
         self.intern_receiver_first(method, &frame);
         self.declare_params_after(method, &prefix)?;
         self.early_fn_bounds(method)?;
-        self.drop_signature(method, &frame)
+        // As a trait member's.
+        let own = self.own_param_bounds(method);
+        let saved = self.assume_param_bounds(&own);
+        let signed = self.drop_signature(method, &frame);
+        self.restore_param_bounds(saved);
+        signed
     }
 
     /// Declares a `no_core` crate's `clone_fn` signature with the

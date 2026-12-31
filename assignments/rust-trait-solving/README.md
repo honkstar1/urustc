@@ -469,6 +469,11 @@ method. For example, `Self::answer` denotes the constant even in the
 body of `fn answer()`. To name the method as a function item use
 `<Self as Properties>::answer`.
 
+An array `[T::VALUE; N]` [evaluates the constant for each element](../../validation/suite/rust-trait-solving/tests/spec/hosted-repeated-associated-constants/main.rs),
+as `[NONE; N]` does for a free one, so `T` need not be `Copy`. Ask for `Copy` only
+after the path is resolved. A block around it, as in `[{ T::VALUE }; N]`, is a
+value that is copied.
+
 A private inherent constant can be used from its defining module.
 Outside that module, consider a [visible trait constant](../../validation/suite/rust-trait-solving/tests/spec/constants/member-lookup/private-fallback.rs)
 of the same name. An [implementation for an unrelated type](../../validation/suite/rust-trait-solving/tests/spec/constants/member-lookup/private-unavailable.rs)

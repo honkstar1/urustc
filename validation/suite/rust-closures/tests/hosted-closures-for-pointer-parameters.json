@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closures-for-pointer-parameters/main.rs",
+  "source_sha256": "813d1a3d9b7941d7402692c226e948a58e9e45f44c4386213075585d6ac945cf",
+  "opponents": [
+    {
+      "cfg": "shorter",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "borrowed",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "some text: som\no me text\n"
+}

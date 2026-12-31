@@ -1638,6 +1638,41 @@ impl Ast {
         self.items[item.0 as usize].generics = self.push_list(&list);
     }
 
+    /// Adds a synthetic lifetime parameter to function item `item` for each
+    /// anonymous lifetime of `nodes`, a reference type without one or `'_`,
+    /// after the item's own lifetimes. [`Self::impl_param`] and
+    /// [`Self::impl_param_source`] relate the two as those of an `impl` type.
+    pub fn add_impl_lifetimes(&mut self, item: ItemId, nodes: &[NodeId]) {
+        let mut list = self.list(self.items[item.0 as usize].generics).to_vec();
+        let own = (list.iter())
+            .rposition(|&raw| {
+                let mut param = NodeId::from_index(raw);
+                while let Kind::Attributed { owned, .. } = self.node(param).kind {
+                    param = owned;
+                }
+                matches!(self.node(param).kind, Kind::Generic(id)
+                    if self.generic(id).kind == GenericKind::Lifetime)
+            })
+            .map_or(0, |at| at + 1);
+        let mut added = Vec::with_capacity(nodes.len());
+        for &node in nodes {
+            let span = self.node(node).span;
+            let generic = self.push_generic(GenericParam {
+                kind: GenericKind::Lifetime,
+                name: span,
+                ty: None,
+                bounds: ListId::EMPTY,
+                default: None,
+            });
+            let param = self.push(span, Kind::Generic(generic));
+            added.push(param.index());
+            self.impl_params.push((node.index(), param.index()));
+            self.impl_generics.push((param.index(), node.index()));
+        }
+        list.splice(own..own, added);
+        self.items[item.0 as usize].generics = self.push_list(&list);
+    }
+
     /// Sorts the `(impl node, generic node)` pairs by the impl node.
     pub fn finish_impl_params(&mut self) {
         self.impl_params.sort_unstable();

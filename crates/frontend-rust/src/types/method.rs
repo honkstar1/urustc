@@ -648,11 +648,9 @@ impl Body<'_, '_> {
             // An object's inherent members are its principal's.
             let adt_def = match self.view(step) {
                 View::Adt(adt_def, _) => adt_def,
-                View::Rigid => match self.known_canon(step).map(|s| self.cx.out.types.kind(s)) {
-                    Some(TyKind::Dynamic { shape, .. }) => {
-                        self.cx.out.types.dyn_shape(shape).principal
-                    }
-                    _ => continue,
+                View::Rigid => match self.object_shape(step) {
+                    Some(shape) => self.cx.out.types.dyn_shape(shape).principal,
+                    None => continue,
                 },
                 _ => continue,
             };
