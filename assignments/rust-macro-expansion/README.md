@@ -129,6 +129,10 @@ An `expr` fragment that holds a macro call is an expression wherever a rule puts
 it in one. But in [`$action;`](../../validation/suite/rust-macro-expansion/tests/spec/hosted-statements-from-fragments/main.rs)
 the call is the whole statement. Expand it like `add!(sum, 2);`, to as many
 statements as its rule writes.
+A pattern takes an `expr` fragment that is a literal or a negated one, and a
+path as the bound of a range. If the fragment is
+[a macro call](../../validation/suite/rust-macro-expansion/tests/spec/hosted-macro-calls-as-forwarded-patterns/main.rs),
+expand it as an expression first and then ask this of its output.
 
 Eager builtins wait for expanded argument facts; source includes cache parsed
 fragments. Keep source provenance, expansion ancestry and syntax hygiene

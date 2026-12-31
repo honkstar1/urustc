@@ -2968,7 +2968,10 @@ impl Collector {
                 let pos = match self.ast(ctx.file).macro_pos(node) {
                     Some(crate::syntax::MacroPos::Ty) => InvPos::Ty,
                     Some(crate::syntax::MacroPos::Pat) => InvPos::Pat,
-                    Some(crate::syntax::MacroPos::Expr) | None => InvPos::Expr,
+                    Some(
+                        crate::syntax::MacroPos::Expr | crate::syntax::MacroPos::Literal { .. },
+                    )
+                    | None => InvPos::Expr,
                 };
                 self.push(Task::Invocation(ctx, node, pos));
             }

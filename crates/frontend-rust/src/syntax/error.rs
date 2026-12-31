@@ -322,7 +322,7 @@ impl ErrorKind {
             RangeAttribute => "range starting with .. cannot have attributes",
             BlockFragmentAttribute => "block fragment cannot contain inner attributes",
             ExpansionTrailing => "unexpected token after macro expansion",
-            PatternExpression => "arbitrary expressions aren't allowed in patterns",
+            PatternExpression => PATTERN_EXPRESSION,
             OpaqueFragment => "opaque fragment is not allowed in this position",
             ExpectedLiteral => "expected literal",
             PatternTypeEnd => "unexpected end of expression",
@@ -378,6 +378,9 @@ impl From<TreeError> for ParseError {
         ParseError::new(error.offset, kind)
     }
 }
+
+/// An expression in a pattern that is no literal.
+pub const PATTERN_EXPRESSION: &str = "arbitrary expressions aren't allowed in patterns";
 
 impl From<ParseError> for SourceError {
     fn from(error: ParseError) -> SourceError {

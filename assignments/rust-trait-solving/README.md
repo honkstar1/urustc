@@ -384,6 +384,9 @@ So `F: Fn(<T as Wrap>::Full) -> bool` is a bound on `Option<T>` under
 [a premise names `T: Wrap`](../../validation/suite/rust-trait-solving/tests/spec/hosted-callable-bounds-on-members/main.rs).
 What an associated type declares is such a premise too. With `R: Record` and
 `trait Record { type Up: Head; }`, no impl decides `<R::Up as Head>::Family`.
+An equality that a clause states [comes before the declared one](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-before-declared-equalities/main.rs):
+under `P::IntoIter: Iterator<Item = Token>` the items are `Token`, not `P::Item`,
+and nothing says that these are equal.
 Equalities that [a trait states](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-decided-by-traits/main.rs)
 about its supertrait or its members decide a bound's projections as well.
 

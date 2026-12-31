@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-macro-calls-as-forwarded-patterns/main.rs",
+  "source_sha256": "c116baf399437238466353b54af78dab9ebcd6b65565c01208a2dc5fde3fdbdc",
+  "opponents": [
+    {
+      "cfg": "operator",
+      "oracle": "arbitrary expressions aren't allowed in patterns"
+    },
+    {
+      "cfg": "constant",
+      "oracle": "arbitrary expressions aren't allowed in patterns"
+    }
+  ],
+  "stdout": "[1, 2, 3, 4, 0]\nlow\n[false, true, true, false]\nyes\nno\n2\n"
+}
