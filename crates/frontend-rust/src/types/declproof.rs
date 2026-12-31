@@ -2028,7 +2028,11 @@ impl Cx<'_> {
         let condition = std::mem::take(&mut self.proofs.condition);
         let mut memo = FxMap::default();
         let deep = self.proofs.use_site;
-        let mut erase = |types: &mut Types, t: TyId| match deep {
+        // A lifetime an impl's header leaves free is any in a projection
+        // too (`F: Fn(<I as In<'_>>::Span)` of `impl<'s, I: In<'s>, F:
+        // Fn(I::Span)> Sealed for M<I, F>`): the match relates it.
+        let free = deep || self.projects_own_lifetime(raw);
+        let mut erase = |types: &mut Types, t: TyId| match free {
             true => erase_deep(types, t, &mut memo),
             false => erase_outer(types, t, 0, &mut memo),
         };
@@ -2855,6 +2859,21 @@ impl Cx<'_> {
             let normal = self.normalize_assuming(t, env);
             super::assoc::same_erased(&self.out.types, normal, goal)
         })
+    }
+
+    /// Whether `goal` names, inside a projection, a lifetime of the
+    /// proof's own ([`DeclProofs::existentials`]).
+    fn projects_own_lifetime(&self, goal: &[TyId]) -> bool {
+        let types = &self.out.types;
+        self.proofs.existentials > 0
+            && goal.iter().any(|&t| {
+                let mut named = Vec::new();
+                if types.has_regions(t) && types.has_projections(t) {
+                    super::semantic::regions_of(types, t, &mut named);
+                }
+                let own = |r: &Region| r.as_var() > Some(super::quantified::EXISTENTIAL);
+                named.iter().any(own)
+            })
     }
 
     /// Whether an impl of `trait_def` matching `goal` (and its region
