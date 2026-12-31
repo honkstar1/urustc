@@ -208,11 +208,11 @@ impl RTypes {
         if assumed == ty && !self.t.has_regions(ty) {
             return true;
         }
-        let lists = |x, y, found: &mut Match| {
+        let lists = |x, y, depth, found: &mut Match| {
             let (x, y) = (self.t.list(x), self.t.list(y));
             x.len() == y.len() && (x.iter().zip(y)).all(|(&x, &y)| self.agree(x, y, depth, found))
         };
-        let regions = |x, y, found: &mut Match| {
+        let regions = |x, y, depth, found: &mut Match| {
             let (x, y) = (self.t.list(x), self.t.list(y));
             let region = Region::from_raw;
             x.len() == y.len()
@@ -278,8 +278,8 @@ impl RTypes {
                     args: s,
                     targs: y,
                 },
-            ) => d == e && regions(r, s, found) && lists(x, y, found),
-            (TyKind::Tuple(x), TyKind::Tuple(y)) => lists(x, y, found),
+            ) => d == e && regions(r, s, depth, found) && lists(x, y, depth, found),
+            (TyKind::Tuple(x), TyKind::Tuple(y)) => lists(x, y, depth, found),
             (TyKind::Slice(x), TyKind::Slice(y)) => self.agree(x, y, depth, found),
             (
                 TyKind::Array {
@@ -293,8 +293,50 @@ impl RTypes {
                     len_hi: d,
                 },
             ) => (a, b) == (c, d) && self.agree(x, y, depth, found),
-            // (Another type agrees as it is written: rustc's comparison
-            // relates any, but one with a binder needs its own.)
+            (TyKind::ArrayN { elem: x, len: m }, TyKind::ArrayN { elem: y, len: n }) => {
+                self.agree(x, y, depth, found) && self.agree(m, n, depth, found)
+            }
+            (
+                TyKind::Function {
+                    binders: b,
+                    is_unsafe: u,
+                    c_abi: k,
+                    params: x,
+                    result: p,
+                },
+                TyKind::Function {
+                    binders: c,
+                    is_unsafe: v,
+                    c_abi: l,
+                    params: y,
+                    result: q,
+                },
+            ) => {
+                (b, u, k) == (c, v, l)
+                    && lists(x, y, depth + 1, found)
+                    && self.agree(p, q, depth + 1, found)
+            }
+            (
+                TyKind::Dynamic {
+                    shape: d,
+                    args: r,
+                    targs: x,
+                    region: a,
+                },
+                TyKind::Dynamic {
+                    shape: e,
+                    args: s,
+                    targs: y,
+                    region: b,
+                },
+            ) => {
+                let inner = depth + self.t.object_level(self.t.list(d));
+                d == e
+                    && found.region(a, b, depth)
+                    && regions(r, s, inner, found)
+                    && lists(x, y, inner, found)
+            }
+            // (Another type agrees as it is written.)
             _ => assumed == ty,
         }
     }
