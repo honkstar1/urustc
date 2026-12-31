@@ -87,6 +87,12 @@ is a premise for that lifetime alone. Under
 `'x == 'static`. The bounds that the trait declares, as in `type Item: Clone`,
 hold for every lifetime. Tell the two apart when a premise matches a goal.
 
+A path can pass through such a type without writing the lifetimes of its trait.
+Under `T: Shelf<'a, 'b>`, where `type Book: Read<'a, 'b>`,
+[each of `T::Book::read`, `<T::Book>::read` and `<T::Book as Read>::read`](../../validation/suite/rust-trait-solving/tests/spec/hosted-lifetimes-of-a-members-bounds/main.rs)
+is the trait's function at the caller's `'a` and `'b`. If you leave them open at
+the use, safe code can read a string after it was freed.
+
 Two clauses that are [apart in their lifetimes alone](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-apart-in-lifetimes/main.rs),
 like `T: Read<'a> + Read<'b>`, leave each other's goals undecided, and the
 declaration is an error. Compare clauses in normal form and with their

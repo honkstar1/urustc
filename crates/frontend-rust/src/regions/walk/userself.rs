@@ -270,11 +270,13 @@ impl Walk<'_, '_> {
     }
 
     /// Whether type `ty` written in a path is a user type to keep: it
-    /// names a lifetime or `Self`.
+    /// names a lifetime or `Self`, or an associated type, whose trait may
+    /// have lifetimes in its parameter's bounds.
     fn names_region(&self, ty: NodeId) -> bool {
         let text = &self.rx.k.files[self.file as usize].text[self.ast.node(ty).span.range()];
-        (names_lifetime(text) || names_self(text))
-            && super::super::node_type(self.rx.typed, self.file, ty).is_some()
+        let types = &self.rx.typed.types;
+        super::super::node_type(self.rx.typed, self.file, ty)
+            .is_some_and(|t| names_lifetime(text) || names_self(text) || types.has_projections(t))
     }
 
     /// The type written at `node` for type `item` of a use, whose parts its
