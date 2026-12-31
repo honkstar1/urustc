@@ -1674,6 +1674,14 @@ impl Body<'_, '_> {
             .unwrap_or(env.len());
         if matched.first().is_some_and(|&i| i < direct) {
             matched.retain(|&i| i < direct);
+        } else if matched.len() > 1
+            && !self.cx.semantics
+            && !targs.iter().any(|&t| self.has_vars(t))
+        {
+            // Of the bounds of one type that meet a known goal rustc takes
+            // the last one written, which the environment has first.
+            let picked = self.cx.quantified_bound(env, &matched, targs);
+            return vec![picked];
         }
         matched
     }

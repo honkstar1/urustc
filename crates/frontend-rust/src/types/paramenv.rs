@@ -772,9 +772,8 @@ impl Cx<'_> {
                 continue;
             }
             let assoc = decl.assoc.clone();
-            let mut implied: Vec<TraitRef> = Vec::new();
-            // How many of them each associated type before it states.
-            let mut stated: Vec<(u32, usize)> = Vec::new();
+            // Each with the associated type whose declaration states it.
+            let mut implied: Vec<(TraitRef, u32)> = Vec::new();
             for &d in &assoc {
                 // A family's result bounds hold for each of its
                 // applications, never as the application's assumptions
@@ -787,14 +786,13 @@ impl Cx<'_> {
                 if self.semantics {
                     self.member_equalities(d);
                 }
-                implied.extend(self.out.traits.preds_of(d).iter().map(|p| p.tref));
-                stated.push((d, implied.len()));
+                implied.extend(self.out.traits.preds_of(d).iter().map(|p| (p.tref, d)));
             }
             let formal = self.trait_of_self(t);
             for p in self.out.traits.preds_of(r.def) {
                 let subject = self.out.types.list(p.tref.targs).first().copied();
                 if subject.is_some_and(|s| self.bounds_own_member(s, &assoc, formal)) {
-                    implied.push(p.tref);
+                    implied.push((p.tref, NONE));
                 }
             }
             // Before the trait's checks record them, its quantified ones
@@ -803,7 +801,11 @@ impl Cx<'_> {
                 && self.quantifiers
                 && !self.out.traits.pred_range.contains_key(&r.def)
             {
-                implied.extend(self.quantified_assoc_refs(r.def).iter().map(|x| x.1));
+                let quantified = self.quantified_assoc_refs(r.def);
+                implied.extend(quantified.iter().map(|x| (x.1, NONE)));
+            }
+            if !self.semantics {
+                implied = self.last_bounds_first(implied);
             }
             let targs: Vec<TyId> = self.out.types.list(r.targs).to_vec();
             let regions: Vec<Region> = self
@@ -813,7 +815,7 @@ impl Cx<'_> {
                 .iter()
                 .map(|&x| Region::from_raw(x))
                 .collect();
-            for (k, s) in implied.into_iter().enumerate() {
+            for (s, stating) in implied {
                 let mut goal = self.instantiate_pred(s, &targs, Some(&regions));
                 // An associated type that an equality decides is its value,
                 // which has its own bounds: `D: DimMax<Ix0, Output = D>`
@@ -833,8 +835,7 @@ impl Cx<'_> {
                     && let normal = decisions.subject(&mut self.out.types, own)
                     && normal != own
                 {
-                    let stating = stated.iter().find(|&&(_, end)| k < end).map(|&(d, _)| d);
-                    if stating.is_some_and(|d| self.projects_from(normal, d, r.targs)) {
+                    if stating != NONE && self.projects_from(normal, stating, r.targs) {
                         goal[0] = normal;
                     } else if decisions.value(&self.out.types, own).is_some() {
                         continue;

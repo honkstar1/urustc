@@ -74,6 +74,18 @@ impl Cx<'_> {
             let goal = [first, at]
                 .into_iter()
                 .find(|&k| !self.binds_lifetimes(&clauses[k].tref));
+            // Bounds of a trait's own associated type are no assumptions of
+            // the trait: a use takes one that holds for all lifetimes beside
+            // one that does not.
+            if goal.is_some()
+                && self.declares_subject(owner, p)
+                && self.declares_subject(owner, &clauses[first])
+                && [first, at]
+                    .iter()
+                    .any(|&k| self.binds_lifetimes(&clauses[k].tref))
+            {
+                continue;
+            }
             if let Some(goal) = goal {
                 let q = clauses[goal];
                 return Err(self.error(q.file, NodeId::from_index(q.node), AMBIGUOUS));
@@ -117,6 +129,124 @@ impl Cx<'_> {
         false
     }
 
+    /// Bounds `bounds` of a trait's associated types, each with a number,
+    /// the last of those of one type that are apart in lifetimes alone
+    /// first: of `type V: A<'a> + for<'x> A<'x>` rustc takes the last one
+    /// that holds, and a use here the first one. One that a bound implies
+    /// (`for<'x> B<'x>` with `trait B<'x>: A<'x>`) is where that bound is.
+    /// Before them come those that say what an associated type is: a use of
+    /// that type has the lifetimes of the bound that says it. What the others
+    /// of one type say is left out.
+    pub(super) fn last_bounds_first(
+        &mut self,
+        bounds: Vec<(TraitRef, u32)>,
+    ) -> Vec<(TraitRef, u32)> {
+        let named = |b: &&(TraitRef, u32)| self.implies_lifetimes(&b.0);
+        if bounds.iter().filter(named).count() < 2 {
+            return bounds;
+        }
+        let mut all: Vec<(TraitRef, u32)> = Vec::with_capacity(bounds.len());
+        for &(bound, of) in &bounds {
+            all.push((bound, of));
+            if self.supers_name_lifetimes(bound.def) {
+                for implied in self.close_supers(vec![bound]).split_off(1) {
+                    if self.applies_lifetimes(&implied) {
+                        all.push((implied, of));
+                    }
+                }
+            }
+        }
+        let mut memo = FxMap::default();
+        let mut places: FxMap<(u32, Vec<TyId>), Vec<usize>> = FxMap::default();
+        for (at, (bound, _)) in all.iter().enumerate() {
+            if self.out.traits.is_equality(bound.def) || !self.applies_lifetimes(bound) {
+                continue;
+            }
+            let items: Vec<TyId> = self.out.types.list(bound.targs).to_vec();
+            let items = (items.into_iter())
+                .map(|t| erase_deep(&mut self.out.types, t, &mut memo))
+                .collect();
+            places.entry((bound.def, items)).or_default().push(at);
+        }
+        let mut turned = false;
+        let mut unused: Vec<TraitRef> = Vec::new();
+        for places in places.into_values().filter(|places| places.len() > 1) {
+            let mut order: Vec<(TraitRef, u32)> = places.iter().rev().map(|&at| all[at]).collect();
+            order.sort_by_key(|(bound, _)| !self.has_equality(bound, &bounds));
+            unused.extend(order[1..].iter().map(|b| b.0).filter(|b| *b != order[0].0));
+            for (at, bound) in places.into_iter().zip(order) {
+                turned |= all[at].0 != bound.0;
+                all[at] = bound;
+            }
+        }
+        if !turned && unused.is_empty() {
+            return bounds;
+        }
+        all.retain(|(e, _)| !unused.iter().any(|b| self.is_equality_of(e, b)));
+        all
+    }
+
+    /// Whether one of `bounds` says what an associated type of the
+    /// application `bound` is.
+    fn has_equality(&self, bound: &TraitRef, bounds: &[(TraitRef, u32)]) -> bool {
+        bounds.iter().any(|(e, _)| self.is_equality_of(e, bound))
+    }
+
+    /// Whether `e` says what an associated type of the application `bound`
+    /// is.
+    fn is_equality_of(&self, e: &TraitRef, bound: &TraitRef) -> bool {
+        let (types, traits) = (&self.out.types, &self.out.traits);
+        (traits.assoc_of.get(&e.def)).is_some_and(|&at| traits.decls[at as usize].def == bound.def)
+            && e.args == bound.args
+            && types.list(e.targs).split_last().map(|(_, inputs)| inputs)
+                == Some(types.list(bound.targs))
+    }
+
+    /// Whether the goal over `raw` at lifetimes `regions`, some of them of
+    /// its own `for<..>`, which the clause `a` of `env` meets but for these,
+    /// finds one after it that holds for all.
+    pub(super) fn holds_for_all_later(
+        &self,
+        env: &[TraitRef],
+        a: TraitRef,
+        (raw, regions): (&[TyId], &[Region]),
+    ) -> bool {
+        let types = &self.out.types;
+        let quantified = regions.iter().any(|&r| super::quantified::is_local(r))
+            || raw.iter().any(|&t| super::quantified::has_local(types, t));
+        if !quantified || self.binds_lifetimes(&a) {
+            return false;
+        }
+        let at = env
+            .iter()
+            .position(|&b| b == a)
+            .map_or(env.len(), |at| at + 1);
+        let subject = types.list(a.targs).first();
+        (env[at..].iter()).any(|b| {
+            b.def == a.def && types.list(b.targs).first() == subject && self.binds_lifetimes(b)
+        })
+    }
+
+    /// The entry of `env` among `matched` that a goal over `targs` takes: the
+    /// first one, which holds for all lifetimes where the goal is for all.
+    pub(super) fn quantified_bound(
+        &self,
+        env: &[TraitRef],
+        matched: &[usize],
+        targs: &[super::infer::T],
+    ) -> usize {
+        let types = &self.out.types;
+        let local = |t: &super::infer::T| {
+            (t.as_canon()).is_some_and(|t| super::quantified::has_local(types, t))
+        };
+        let mut picked = matched.iter().copied();
+        match targs.iter().any(local) {
+            true => picked.find(|&at| self.binds_lifetimes(&env[at])),
+            false => None,
+        }
+        .unwrap_or(matched[0])
+    }
+
     /// Whether `r` names lifetimes of a `for<..>` of its own.
     fn binds_lifetimes(&self, r: &TraitRef) -> bool {
         self.out.traits.quantified_refs.contains_key(r)
@@ -125,7 +255,8 @@ impl Cx<'_> {
 
     /// The clauses to compare in `owner`, which writes `own`: those that name
     /// lifetimes, after those of the trait or impl it is a member of if one
-    /// of its own does, and each with the supertraits that name one.
+    /// of its own does (of the trait's that bound it, for an associated type),
+    /// and each with the supertraits that name one.
     fn compared_clauses(&mut self, owner: u32, own: &[TraitPred]) -> Vec<TraitPred> {
         let traits = &self.out.traits;
         let mut clauses = match self.holder_of(owner) {
@@ -135,7 +266,15 @@ impl Cx<'_> {
                 let shared = traits.preds_of(holder).iter();
                 shared.filter(|p| !bounds_member(p)).copied().collect()
             }
-            _ => Vec::new(),
+            // The trait's clauses on an associated type are its bounds.
+            _ => match traits.assoc_of.get(&owner) {
+                Some(&at) if own.iter().any(|p| self.implies_lifetimes(&p.tref)) => {
+                    let shared = traits.preds_of(traits.decls[at as usize].def).iter();
+                    let of_owner = |p: &&TraitPred| self.declares_subject(owner, p);
+                    shared.filter(of_owner).copied().collect()
+                }
+                _ => Vec::new(),
+            },
         };
         clauses.extend_from_slice(own);
         for at in 0..clauses.len() {
@@ -205,6 +344,18 @@ impl Cx<'_> {
         let types = &self.out.types;
         let subject = types.list(p.tref.targs).first();
         subject.is_some_and(|&t| matches!(types.kind(t), TyKind::Projection { .. }))
+    }
+
+    /// Whether the clause `p` of `owner` bounds an associated type that it
+    /// declares: a trait's, or the type itself.
+    fn declares_subject(&self, owner: u32, p: &TraitPred) -> bool {
+        let types = &self.out.types;
+        let traits = &self.out.traits;
+        let subject = types.list(p.tref.targs).first().map(|&t| types.kind(t));
+        matches!(subject, Some(TyKind::Projection { def, .. })
+            if def == owner
+                || (traits.assoc_of.get(&def))
+                    .is_some_and(|&at| traits.decls[at as usize].def == owner))
     }
 
     /// Whether something decides `r` before any clause does: `Sized`, and
