@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-items-at-open-pointers/main.rs",
+  "source_sha256": "15e5aba0825f7a2ab1144f91f9ff4a99df74fee83cae1f37eb6d51c36c514184",
+  "opponents": [
+    {
+      "cfg": "one_lifetime",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "number 3 4\ntwo 5\n"
+}

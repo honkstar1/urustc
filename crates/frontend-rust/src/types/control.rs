@@ -2603,9 +2603,15 @@ impl Body<'_, '_> {
                 } => self.inf.as_unsafe(sig, &mut self.cx.out.types),
                 _ => sig,
             };
-            self.unify(value, sig, target)?;
-            if self.cx.semantics {
-                self.sem.casts.push((node, tv, sig));
+            match self.cx.semantics {
+                true => {
+                    self.unify(value, sig, target)?;
+                    self.sem.casts.push((node, tv, sig));
+                }
+                false => {
+                    let opened = self.opened_item(value, (def, sig), target);
+                    self.unify(value, opened.unwrap_or(sig), target)?;
+                }
             }
         }
         // A reference or raw pointer cast to a raw pointer is that

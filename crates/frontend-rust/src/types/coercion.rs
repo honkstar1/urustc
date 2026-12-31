@@ -907,6 +907,30 @@ impl<'c, 'a> Body<'c, 'a> {
         Ok(true)
     }
 
+    /// Signature `sig` of item `def` as a pointer type `to` that still
+    /// holds a variable (`let p: fn(_) = take;`) meets it: with its
+    /// late-bound lifetimes opened at the item, `fn(&'1 u8)`, not the
+    /// binder's region. Outside the semantic view the signature names its
+    /// early lifetimes the same way (`r as fn(u8) -> _` for `fn r<'a>(_: u8)
+    /// -> R<'a>`), and the region check gives all of them.
+    pub(super) fn opened_item(&mut self, node: NodeId, (def, sig): (u32, T), to: T) -> Option<T> {
+        let binders = self.inf.binders(sig, &self.cx.out.types);
+        let lifetimes = match self.cx.semantics {
+            true => binders,
+            false => binders.max(self.cx.out.generics_of(def).0.len() as u32),
+        };
+        if lifetimes == 0 || !self.inf.holds_unbound(to, &self.cx.out.types) {
+            return None;
+        }
+        let vars: Vec<Region> = (0..lifetimes)
+            .map(|_| match self.cx.semantics {
+                true => self.fresh_region(node, "inference"),
+                false => Region::AUTOREF,
+            })
+            .collect();
+        Some(self.instantiate_late(sig, &vars))
+    }
+
     /// A function item `from` (`def` with signature `sig` under `targs`)
     /// reified to the function pointer type `to`, with the semantic
     /// view's coercion record ([`Body::coerce_at`]).
@@ -929,19 +953,7 @@ impl<'c, 'a> Body<'c, 'a> {
             }
             false => sig,
         };
-        // A target still holding a variable (`let p: fn(_) =
-        // take;`) meets the item's signature with its late-bound
-        // lifetimes opened at the item: `fn(&'1 u8)`, not the
-        // binder's region.
-        let open = self.cx.semantics
-            && self.inf.binders(sig, &self.cx.out.types) > 0
-            && self.inf.holds_unbound(to, &self.cx.out.types);
-        if open {
-            let binders = self.inf.binders(sig, &self.cx.out.types);
-            let vars: Vec<Region> = (0..binders)
-                .map(|_| self.fresh_region(node, "inference"))
-                .collect();
-            let opened = self.instantiate_late(sig, &vars);
+        if let Some(opened) = self.opened_item(node, (def, sig), to) {
             self.unify(node, opened, to)?;
         } else {
             self.reify_item(node, (from, targs), sig, to)?;

@@ -301,6 +301,10 @@ type cannot meet rejects (`tests/spec/projections/member-inference/`).
 A literal of open type selects an implementation in the same way, if
 [only one can apply to an integer](../../validation/suite/rust-trait-solving/tests/spec/hosted-open-literal-projections/main.rs)
 or a float. Its type may stay open in the member, as in `Vec<{integer}>`.
+A function may fill [the open parts of a pointer type](../../validation/suite/rust-trait-solving/tests/spec/hosted-items-at-open-pointers/main.rs),
+as in `label as fn(u8) -> _`. Give its signature fresh lifetimes first: a
+parameter of `label` inside the `_` has no meaning in the body, and would keep a
+projection of the pointer type from its implementation.
 
 In [nested pairs](../../validation/suite/rust-trait-solving/tests/spec/projections/nested-pairs/), the rule
 `A: Sequence, B: Sequence<Item = A::Item>` uses the left input twice.
