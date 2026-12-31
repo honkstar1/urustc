@@ -250,6 +250,7 @@ impl Cx<'_> {
         let key = node_key(file, expr.index());
         let given = self.anon.env.take();
         self.force_items()?;
+        self.ready_copies();
         // The scope it appears in names its module (resolution records it
         // by file: a guest's units are numbered apart from its files); a
         // literal's is the module whose syntax holds it (`const _: [();
@@ -531,9 +532,9 @@ impl Cx<'_> {
             return Ok(());
         }
         self.adt_declaration(def)?;
-        // The semantic view checks them after the impl headers
-        // (`declaration-default-lifetime-impl`).
-        if self.semantics && !self.anon.headers_done {
+        // After the impl headers (`declaration-default-lifetime-impl`),
+        // whose impls a constant default may select.
+        if !self.anon.headers_done {
             return Ok(());
         }
         self.check_defaults(def)

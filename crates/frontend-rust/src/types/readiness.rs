@@ -101,6 +101,9 @@ struct InherentOwners {
 pub struct Readiness {
     /// Whether the impl check has begun (every impl is indexed there).
     pub indexed: bool,
+    /// Once an early evaluation asked for the `Copy` impls: those whose
+    /// headers were not declared then ([`Cx::ready_copies`]).
+    copies: Option<Vec<u32>>,
     /// Whether a semantic signature normalizes (impls are made ready on
     /// demand as for an early evaluation).
     pub signature: bool,
@@ -231,7 +234,7 @@ pub struct Readiness {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Readiness {
-    guarded: prefix_owner indexed signature by_trait traits partial impls order order_under header_stack
+    guarded: prefix_owner indexed copies signature by_trait traits partial impls order order_under header_stack
         declaring inherent owners fields_open definitions_open functions_open initializers counted
         reads early_fields deferred_members bound_extents storage storage_deferred fields_deferred
         storage_dry structure_done structure_args_done declared_log elaborated_log
@@ -391,9 +394,73 @@ impl Cx<'_> {
     }
 
     /// Makes `trait_def`'s impls ready for a goal an early evaluation
-    /// selects.
+    /// selects. An impl whose header names a generic default that this
+    /// evaluation is to find stays pending: only a goal of its own head,
+    /// or of an unknown one, makes that a cycle.
     pub(super) fn ready_trait(&mut self, trait_def: u32) -> TResult<()> {
-        self.ready_trait_for(trait_def, None)
+        self.ready_trait_impls(trait_def, None, true)
+    }
+
+    /// Makes the crate's `Copy` impls known to an early evaluation, whose
+    /// bodies move or copy values before every header is declared. (The
+    /// semantic views, of crates whose derives say it, keep the reference's
+    /// declaration order.)
+    pub(super) fn ready_copies(&mut self) {
+        if self.ready.indexed || self.semantics {
+            return;
+        }
+        if let Some(mut left) = self.ready.copies.take() {
+            let before = left.len();
+            left.retain(|&at| !self.is_header_declared(at));
+            if left.len() != before {
+                self.source_copy_impls();
+            }
+            self.ready.copies = Some(left);
+            return;
+        }
+        // An evaluation within this one counts with what is declared so far.
+        self.ready.copies = Some(Vec::new());
+        let Some(copy) = self.out.traits.lang_trait(super::traits::Lang::Copy) else {
+            return;
+        };
+        // First those of types without const arguments, whose evaluation
+        // may need the others. A header that fails here is declared again in
+        // its turn, which reports the error.
+        let impls = self.impls_naming(copy);
+        let (plain, others): (Vec<u32>, Vec<u32>) =
+            (impls.into_iter()).partition(|&at| self.is_of_plain_type(at));
+        let mut left = Vec::new();
+        for impls in [plain, others] {
+            for at in impls {
+                let self_def = self.out.traits.impls[at as usize].self_def;
+                let open = self.ready.declaring.contains_key(&self_def);
+                if open || self.declare_impl_header(self_def).is_err() {
+                    left.push(at);
+                }
+            }
+            self.source_copy_impls();
+        }
+        self.ready.copies = Some(left);
+    }
+
+    fn is_header_declared(&self, at: u32) -> bool {
+        let self_def = self.out.traits.impls[at as usize].self_def;
+        self.impl_frames.contains_key(&self_def)
+    }
+
+    /// Whether impl `at` names an aggregate without const parameters.
+    fn is_of_plain_type(&self, at: u32) -> bool {
+        let self_def = self.out.traits.impls[at as usize].self_def;
+        let (file, _, item) = self.item_of(self_def);
+        let ItemKind::Impl { ty: target, .. } = item.kind else {
+            return false;
+        };
+        self.reference(file, target, Ns::Type).is_some_and(|def| {
+            matches!(
+                self.k.defs[def as usize].kind,
+                crate::names::DefKind::Struct | crate::names::DefKind::Enum
+            ) && self.params_of(def).iter().all(|param| !param.is_const())
+        })
     }
 
     /// [`Cx::ready_trait`] for a goal whose `Self` type has head `head`:
@@ -402,6 +469,26 @@ impl Cx<'_> {
     /// not `impl D for U`, `lookup-readiness/two-traits-one-compatible`);
     /// the trait is ready once all of them are.
     pub(super) fn ready_trait_for(&mut self, trait_def: u32, head: Option<u64>) -> TResult<()> {
+        self.ready_trait_impls(trait_def, head, false)
+    }
+
+    /// Declares impl `at`'s header. False if the header needs a generic
+    /// default under evaluation, which `may_wait`.
+    fn declare_ready_header(&mut self, at: u32, may_wait: bool) -> TResult<bool> {
+        let self_def = self.out.traits.impls[at as usize].self_def;
+        match self.declare_impl_header(self_def) {
+            Ok(()) => Ok(true),
+            Err(error) if may_wait && error.message == super::generics::DEFAULT_CYCLE => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn ready_trait_impls(
+        &mut self,
+        trait_def: u32,
+        head: Option<u64>,
+        may_wait: bool,
+    ) -> TResult<()> {
         let lazy = std::mem::take(&mut self.ready.lazy_definitions);
         // A demand outside an alias probe completes what the probe left
         // lazy ([`Readiness::probe_lazy`]); a lazy demand keeps it lazy,
@@ -452,8 +539,7 @@ impl Cx<'_> {
                 let w = self.written_head(at);
                 written.push(w);
                 if head.is_none() || w.is_none_or(|w| Some(w) == head) {
-                    let self_def = self.out.traits.impls[at as usize].self_def;
-                    self.declare_impl_header(self_def)?;
+                    self.declare_ready_header(at, may_wait)?;
                 }
             }
             // A nested demand made the trait (partly) ready meanwhile.
@@ -488,9 +574,18 @@ impl Cx<'_> {
             }
             !open
         });
+        let mut waiting = Vec::new();
         for &at in &todo {
-            let self_def = self.out.traits.impls[at as usize].self_def;
-            self.declare_impl_header(self_def)?;
+            if !self.declare_ready_header(at, may_wait)? {
+                waiting.push((at, self.written_head(at)));
+            }
+        }
+        todo.retain(|&at| waiting.iter().all(|&(w, _)| w != at));
+        if let Some(pending) = self.ready.partial.get_mut(&trait_def) {
+            for (at, head) in waiting {
+                pending.listed.remove(&at);
+                pending.add_head(at, head);
+            }
         }
         if self
             .ready

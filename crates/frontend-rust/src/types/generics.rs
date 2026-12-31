@@ -40,7 +40,7 @@ const PARAM_TY_CHILD: &str =
 const PARAM_TY_SOURCE: &str =
     "aggregate const parameters require actual source marker declarations";
 const PARAM_TY_MISSING: &str = "const parameter type requires actual ConstParamTy";
-const DEFAULT_CYCLE: &str = "recursive generic default";
+pub(super) const DEFAULT_CYCLE: &str = "recursive generic default";
 const MISSING: &str = "missing required generic argument";
 pub(super) const EXTRA: &str = "too many generic arguments";
 pub(super) const VALUE_COUNT: &str = "incorrect number of type and const arguments";

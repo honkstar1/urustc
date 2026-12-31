@@ -81,6 +81,14 @@ A default can name a type [declared later](../../validation/suite/rust-generics/
 together with its lifetimes. Record every nominal type's lifetime
 parameters before you resolve the first default.
 
+The default of a const parameter can name a constant whose value
+[needs impls](../../validation/suite/rust-generics/tests/spec/hosted-defaults-from-constants/main.rs):
+`Copy` of what it copies, or a trait it calls. Evaluate the defaults after the
+headers of the impls. If a header needs a default earlier, declare the impls that
+its evaluation asks for on demand. A header among them can name the type whose
+default you are computing, as in `impl Copy for Buffer {}`. This is a cycle only if
+the evaluation needs that impl itself.
+
 A [tuple variant](../../validation/suite/rust-generics/tests/spec/constructors/defaults/enum.rs) uses the
 enum's trailing defaults when a caller supplies an explicit prefix of
 arguments. This also applies when the [constructor is stored](../../validation/suite/rust-generics/tests/spec/constructors/defaults/stored.rs)

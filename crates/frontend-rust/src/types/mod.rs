@@ -3403,12 +3403,10 @@ fn check_items(
             cx.trait_assoc_bounds(def)?;
         }
     }
-    if cx.semantics {
-        cx.anon.headers_done = true;
-        for def in k.own_defs().filter(|&def| sourced(def)) {
-            if matches!(k.defs[def as usize].kind, DefKind::Struct | DefKind::Enum) {
-                cx.check_defaults(def)?;
-            }
+    cx.anon.headers_done = true;
+    for def in k.own_defs().filter(|&def| sourced(def)) {
+        if matches!(k.defs[def as usize].kind, DefKind::Struct | DefKind::Enum) {
+            cx.check_defaults(def)?;
         }
     }
     cx.check_header_conflicts()?;
