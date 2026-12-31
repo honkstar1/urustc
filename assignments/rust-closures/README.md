@@ -201,6 +201,13 @@ LowIR instances.
   From the base of `S { n: 1, ..base }` take only
   [the fields that are not written](../../validation/suite/rust-closures/tests/spec/hosted-updates-in-closures/main.rs),
   each by its own type: a `Copy` field is borrowed even if `S` is not `Copy`.
+  A shared reference that is coerced is reborrowed, so the closure captures
+  `*key`, which outlives the variable `key`. Each use of a generic struct has
+  lifetimes of its own, so the
+  [fields of a literal](../../validation/suite/rust-closures/tests/spec/hosted-literals-reborrow-their-operands/main.rs)
+  are coerced to them: `|| Entry { key, value }` may be returned. In
+  `|| (key, value)` and `|| Entry::<&'a str, u8> { .. }` the types are equal,
+  and the closure borrows the variable `key`.
   A closure may be stored in the struct
   [whose other field it captures](../../validation/suite/rust-closures/tests/spec/hosted-closures-in-what-they-capture/main.rs).
   One that captures a value whose type names the closure itself, directly or

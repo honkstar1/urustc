@@ -554,6 +554,12 @@ pub enum Fact {
     /// still open when it coerced (`W(V(&n))` for `W<A>(V<&A>)`): it
     /// reborrows into that input, where one of a known type moves.
     OpenReferent,
+    /// In a closure, a struct expression whose arguments an expected type
+    /// gave (a bit for each such parameter), or an array expression of
+    /// which no element type is expected: shared references meet the
+    /// fields of those parameters, or the elements after the first, with
+    /// fresh lifetimes ([`capturearg`]).
+    FreshOperands(u32),
     /// A zero-length repeat whose element type was still open (an
     /// unresolved numeric variable: `[&x; 0]` for `let x = 0`) when it was
     /// typed: the reference interns the repeat's type again once known,
@@ -670,6 +676,7 @@ impl Fact {
             | Fact::Inherited { .. }
             | Fact::Uncoerced
             | Fact::OpenReferent
+            | Fact::FreshOperands(_)
             | Fact::OpenElement
             | Fact::FreeElement
             | Fact::WrittenArgs(_)

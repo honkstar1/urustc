@@ -120,6 +120,8 @@ pub enum PFact {
     Uncoerced,
     /// An argument expected as a reference to a type still open.
     OpenReferent,
+    /// A struct or array expression whose operands meet fresh lifetimes.
+    FreshOperands(u32),
     /// A zero-length repeat whose element was still open when typed.
     OpenElement,
     /// A tuple element typed without an expected type.
@@ -2783,6 +2785,7 @@ impl<'c, 'a> Body<'c, 'a> {
             PFact::AutoDeref(count) => Fact::AutoDeref(count),
             PFact::Uncoerced => Fact::Uncoerced,
             PFact::OpenReferent => Fact::OpenReferent,
+            PFact::FreshOperands(given) => Fact::FreshOperands(given),
             PFact::OpenElement => Fact::OpenElement,
             PFact::FreeElement => Fact::FreeElement,
             PFact::WrittenArgs(written) => Fact::WrittenArgs(written),
