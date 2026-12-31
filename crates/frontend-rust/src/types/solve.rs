@@ -1641,7 +1641,9 @@ impl Body<'_, '_> {
     /// written assumptions and their supertraits) win over an alias's
     /// item bounds: core's `try_collect` infers `try_process`'s `U` from
     /// its `Self::Item: Try<Residual: Residual<B>>`, not `Try`'s `type
-    /// Residual: Residual<Self::Output>`.
+    /// Residual: Residual<Self::Output>`. A global one (`u64: From<bool>`,
+    /// written or the bound of an associated type that is `u64`) tells an
+    /// open goal nothing, as an implementation beside others.
     pub(super) fn env_matches(
         &mut self,
         env: &[TraitRef],
@@ -1650,7 +1652,10 @@ impl Body<'_, '_> {
     ) -> Vec<usize> {
         let mut matched: Vec<usize> = Vec::new();
         for (i, a) in env.iter().enumerate() {
-            if a.def != trait_def {
+            if a.def != trait_def
+                || self.cx.out.types.is_global(a.args, a.targs)
+                    && targs.iter().any(|&t| self.has_vars(t))
+            {
                 continue;
             }
             self.inf.probe();

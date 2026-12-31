@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-about-known-types/main.rs",
+  "source_sha256": "b28fc6b1d79373d12309b0af2eed1c33d086faf81e3313eeeba7d08ec7a182b9",
+  "opponents": [
+    {
+      "cfg": "source",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "argument",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "operand",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "303\n[\"7 small\", \"7 large\"]\n(9, 1)\n3\n"
+}
