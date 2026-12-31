@@ -1327,11 +1327,18 @@ impl<'a, 'ctx> FieldMoves<'a, 'ctx> {
             || high_load.op != Opcode::Load
             || !Self::narrow(&low_load)
             || !Self::narrow(&high_load)
-            || !Self::beside(
-                &self.place_of(low_load.ops[0]),
-                &self.place_of(high_load.ops[0]),
-                4,
-            )
+        {
+            return Ok(kNoId);
+        }
+        // Do not undo the separate reads of a popped record. A previous
+        // push through the moving end pointer may have stored the halves
+        // individually, which prevents forwarding to a wide load.
+        let from = self.place_of(low_load.ops[0]);
+        if !Self::beside(&from, &self.place_of(high_load.ops[0]), 4)
+            || (from.offset < 0
+                && self
+                    .producer(from.root)
+                    .is_some_and(|i| i.op == Opcode::Phi))
         {
             return Ok(kNoId);
         }

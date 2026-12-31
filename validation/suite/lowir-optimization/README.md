@@ -1521,6 +1521,12 @@ instruction. Count them as one when you price a body for inlining, as you do for
 an address that is folded into a load. The shifts in `mix_apart` do not add up
 to the width of the word.
 
+In `600-popped-record` under `tests/driver/o3`, each push writes
+individual 32-bit fields. The next pop can read those fields immediately.
+Keep the reads separate when splitting the record and when combining
+adjacent moves. A single 64-bit load spanning two recent stores may
+have to wait for both stores to reach the cache.
+
 In `600-selected-values` under `tests/driver/o3`, the inner comparison
 chooses a reference. When both possible values are known at the read,
 choose between those values directly. In `bounds`, preserve the order
