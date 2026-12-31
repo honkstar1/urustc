@@ -185,3 +185,66 @@ function @rotr64_mem_u8(%x : i64, %sp : ptr) -> i64 [no_inline=yes] {
         );
     }
 }
+
+#[test]
+fn avx2_functions_copy_and_clear_32_bytes_at_once() {
+    let source = r#"
+function @copy_24(%to : ptr, %from : ptr) -> void [avx2=yes, no_inline=yes] {
+  block ^entry:
+    copyobj 24x8 %from, %to
+    return void
+}
+function @copy_56(%to : ptr, %from : ptr) -> void [avx2=yes, no_inline=yes] {
+  block ^entry:
+    copyobj 56x8 %from, %to
+    return void
+}
+function @copy_496(%to : ptr, %from : ptr) -> void [avx2=yes, no_inline=yes] {
+  block ^entry:
+    copyobj 496x8 %from, %to
+    return void
+}
+function @clear_80(%to : ptr) -> void [avx2=yes, no_inline=yes] {
+  block ^entry:
+    zeroinit 80x8 %to
+    return void
+}
+function @clear_words(%to : ptr) -> void [avx2=yes, no_inline=yes] {
+  block ^entry:
+    store i64 0, %to
+    %p8 = index u8 %to, 8
+    store i64 0, %p8
+    %p16 = index u8 %to, 16
+    store i64 0, %p16
+    %p24 = index u8 %to, 24
+    store i64 0, %p24
+    return void
+}
+function @without(%to : ptr, %from : ptr) -> void [no_inline=yes] {
+  block ^entry:
+    copyobj 64x8 %from, %to
+    return void
+}
+"#;
+    let out = compile_lowir_o3(source, false);
+    let count = |name: &str, pattern: [u8; 3]| {
+        let code = sym_bytes(&out, name.as_bytes());
+        code.windows(3).filter(|w| *w == pattern).count()
+    };
+    // (Loads and stores of 32 bytes and of 16, and how often the upper halves
+    // are cleared. 496 bytes are a loop over 64 and a rest of 48.)
+    for (name, wide, narrow, clears) in [
+        ("copy_24", [0, 0], [1, 1], 0),
+        ("copy_56", [1, 1], [1, 1], 1),
+        ("copy_496", [3, 3], [1, 1], 1),
+        ("clear_80", [0, 2], [0, 1], 1),
+        ("clear_words", [0, 1], [0, 0], 1),
+        ("without", [0, 0], [0, 0], 0),
+    ] {
+        for (k, op) in [0x10, 0x11].into_iter().enumerate() {
+            assert_eq!(count(name, [0xc5, 0xfc, op]), wide[k], "{name} {op:x}");
+            assert_eq!(count(name, [0xc5, 0xf8, op]), narrow[k], "{name} {op:x}");
+        }
+        assert_eq!(count(name, [0xc5, 0xf8, 0x77]), clears, "{name}");
+    }
+}

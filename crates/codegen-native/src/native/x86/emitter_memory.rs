@@ -71,7 +71,7 @@ struct RecentWrite {
     first: i32,
     past: i32,
     width: u32,
-    steps: bool,
+    step: u32,
 }
 
 #[derive(Default)]
@@ -92,7 +92,10 @@ impl RecentWrites {
     fn delays(&self, offset: u32, width: u32) -> bool {
         let (first, past) = (offset as i32, (offset + width) as i32);
         let one_step = |w: &RecentWrite| {
-            w.steps && w.first <= first && past <= w.past && (first - w.first) % 16 == 0
+            w.step >= width
+                && w.first <= first
+                && past <= w.past
+                && (first - w.first) % (w.step as i32) == 0
         };
         self.writes[..self.count]
             .iter()
@@ -101,6 +104,36 @@ impl RecentWrites {
 }
 
 impl<'q> Emitting<'q> {
+    /// Whether block copies and fills take 32 bytes at a time. The registers
+    /// for it are AVX2's, and `wide_vectors` has their upper halves cleared
+    /// before code that knows nothing of them.
+    fn wide_steps(&self) -> bool {
+        let function = self.function();
+        !self.i386()
+            && self.code_options_.sse2
+            && function.vex
+            && function.wide_vectors
+            && function.assembly.is_null()
+    }
+
+    fn vector_load(&mut self, x: Reg, from: &RM, width: u32) -> Result<(), Error> {
+        match width {
+            32 => self
+                .asm_
+                .with_wide(|asm| asm.sse(0, 0x10, x, from, false))?,
+            _ => self.asm_.sse(0, 0x10, x, from, false)?,
+        }
+        Ok(())
+    }
+
+    fn vector_store(&mut self, to: &RM, x: Reg, width: u32) -> Result<(), Error> {
+        match width {
+            32 => self.asm_.with_wide(|asm| asm.sse_store(0, 0x11, to, x))?,
+            _ => self.asm_.sse_store(0, 0x11, to, x)?,
+        }
+        Ok(())
+    }
+
     /// What the instructions just before a copy of `bytes` bytes wrote into
     /// its source. The processor hands a store's bytes to a load that reads
     /// no more than the store wrote; a wider one waits until the store has
@@ -160,11 +193,16 @@ impl<'q> Emitting<'q> {
             };
             let extent = if bulk { prior.aux as i32 } else { width as i32 };
             if at.disp < disp + bytes as i32 && disp < at.disp + extent {
+                let step = match bulk && direct_copy(u64::from(prior.aux), 1, true) {
+                    true if prior.aux >= 32 && self.wide_steps() => 32,
+                    true => 16,
+                    false => 0,
+                };
                 recent.push(RecentWrite {
                     first: at.disp - disp,
                     past: at.disp - disp + extent,
                     width: width.max(4),
-                    steps: bulk && direct_copy(u64::from(prior.aux), 1, true),
+                    step,
                 });
             }
         }
@@ -233,10 +271,12 @@ impl<'q> Emitting<'q> {
                 4
             } else if !self.code_options_.sse2 {
                 8
+            } else if self.wide_steps() {
+                32
             } else {
                 16
             };
-            let recent = if limit == 16 && self.function().wide_bulk {
+            let recent = if limit >= 16 && self.function().wide_bulk {
                 self.recent_writes(src, bytes)
             } else {
                 RecentWrites::default()
@@ -251,14 +291,14 @@ impl<'q> Emitting<'q> {
                 while width > bytes - offset || recent.delays(offset, width) {
                     width /= 2;
                 }
-                if width == 16 {
+                if width >= 16 {
                     if x == kNoReg {
                         x = self.bulk_register();
                     }
                     let from = from.displaced(offset as i32);
-                    crate::compat::cpp_try!(self.asm_.sse(0, 0x10, x, &from, false));
                     let to = to.displaced(offset as i32);
-                    crate::compat::cpp_try!(self.asm_.sse_store(0, 0x11, &to, x));
+                    self.vector_load(x, &from, width)?;
+                    self.vector_store(&to, x, width)?;
                     offset += width;
                     continue;
                 }
@@ -321,14 +361,15 @@ impl<'q> Emitting<'q> {
     // flags go too, as they do in the string form of a zero fill.
     fn copy_loop(&mut self, bytes: u32) -> Result<(), Error> {
         let x = self.bulk_register();
+        let width = if self.wide_steps() { 32 } else { 16 };
         let from = RM::m(RSI, 0, kNoReg, 1);
         let to = RM::m(RDI, 0, kNoReg, 1);
         crate::compat::cpp_try!(self.asm_.mov_ri(RCX, i64::from(bytes / 64)));
         let top = crate::compat::cpp_try!(self.asm_.new_label());
         self.asm_.bind(top);
-        for step in 0..4 {
-            crate::compat::cpp_try!(self.asm_.sse(0, 0x10, x, &from.displaced(16 * step), false));
-            crate::compat::cpp_try!(self.asm_.sse_store(0, 0x11, &to.displaced(16 * step), x));
+        for at in (0..64).step_by(width as usize) {
+            self.vector_load(x, &from.displaced(at), width)?;
+            self.vector_store(&to.displaced(at), x, width)?;
         }
         crate::compat::cpp_try!(self.asm_.alu_ri(0, &RM::r(RSI), 64, 8));
         crate::compat::cpp_try!(self.asm_.alu_ri(0, &RM::r(RDI), 64, 8));
@@ -336,10 +377,12 @@ impl<'q> Emitting<'q> {
         crate::compat::cpp_try!(self.asm_.jcc_short(CC_NE, top));
         let rest = (bytes % 64) as i32;
         let mut offset = 0;
-        while rest - offset >= 16 {
-            crate::compat::cpp_try!(self.asm_.sse(0, 0x10, x, &from.displaced(offset), false));
-            crate::compat::cpp_try!(self.asm_.sse_store(0, 0x11, &to.displaced(offset), x));
-            offset += 16;
+        for width in [width, 16] {
+            while rest - offset >= width as i32 {
+                self.vector_load(x, &from.displaced(offset), width)?;
+                self.vector_store(&to.displaced(offset), x, width)?;
+                offset += width as i32;
+            }
         }
         if offset < rest {
             // The last bytes travel with the sixteen that end the object;
@@ -418,14 +461,11 @@ impl<'q> Emitting<'q> {
                 crate::compat::cpp_try!(self.asm_.sse(0, 0x57, x, &RM::r(x), false));
             }
             let mut offset = 0;
-            while bytes - offset >= 16 {
-                crate::compat::cpp_try!(self.asm_.sse_store(
-                    0,
-                    0x11,
-                    &to.displaced(offset as i32),
-                    x,
-                ));
-                offset += 16;
+            for width in [if self.wide_steps() { 32 } else { 16 }, 16] {
+                while bytes - offset >= width {
+                    self.vector_store(&to.displaced(offset as i32), x, width)?;
+                    offset += width;
+                }
             }
             let widths = [8, 4, 2, 1];
             for width_entry in widths.iter() {

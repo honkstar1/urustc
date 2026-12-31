@@ -362,6 +362,13 @@ No call preserves the upper half of a register. A `v256` that is live over one
 needs a home of 32 bytes in the frame. Clear the upper halves with `vzeroupper`
 before a call and before a return if the function has a `v256`.
 
+A copy or a clear of an object can use these registers as well, and the function
+then has to clear the upper halves too. In `551-copies-of-32-bytes-at-once`
+(`tests/behavior/o2`) each size ends with smaller steps, and the bytes behind the
+object keep their value. Don't let the last step overlap the one before: a value
+that a function returned is mostly copied on at once, with the same steps, and a
+load that needs bytes from two stores waits until both have reached the cache.
+
 The fact holds for one function. In `532-plain-code-after-avx` (`tests/o1`) the
 function before the one with `avx2=yes` and the one after it have the same body,
 and the program compares their machine code. A processor without AVX must be able

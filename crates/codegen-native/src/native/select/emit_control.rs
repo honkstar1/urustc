@@ -565,6 +565,10 @@ impl<'q> Selecting<'q> {
         }
         crate::compat::cpp_try!(self.finish_frame());
         crate::compat::cpp_try!(self.simplify_machine_blocks());
+        if self.output().vex {
+            let sse2 = self.state_.sse2_;
+            self.out().wide_vectors = super::allocation_cpp::uses_wide_vectors(self.output(), sse2);
+        }
         if self.state_.level_ >= 2 && !self.state_.i386_ {
             crate::compat::cpp_try!(narrow_variable_divides(self.out()));
         }
