@@ -135,6 +135,10 @@ can name the associated type of its parameter. In
 element of `Rows<[_; 1]>` when `[T; 1]` implements `Array<Item = T>`.
 Check the resulting implementation and all its bounds. A different
 array length still needs its own implementation.
+Match such an argument last, wherever you look for an impl: for the
+[value of an associated constant](../../validation/suite/rust-trait-solving/tests/spec/hosted-constants-below-projecting-headers/main.rs)
+of `Bits<Mode, u16>` in `impl<F: Flag> Type for Bits<F, F::Raw>`, `Mode` gives
+`F` first, and then `<Mode as Flag>::Raw` has to be `u16`.
 
 When the first argument fixes `S` in a [call](../../validation/suite/rust-trait-solving/tests/spec/projections/borrow-arguments/)
 to `fn accept<S: Values>(&S, &S::Item)`, use that choice to check the
