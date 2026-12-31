@@ -362,9 +362,12 @@ impl Cx<'_> {
         let equalities = self.decided(&out);
         let written = out.len();
         let mut out = self.close_supers_deciding(out, &equalities);
-        // `T: A` with `trait A: B<Out = u32>` decides `F: C<T::Out>`.
+        // `T: A` with `trait A: B<Out = u32>` decides `F: C<T::Out>`, and
+        // what a supertrait asks of it: `trait A: Same<Self::Of, Is: Copy>`
+        // with `trait Same<X>: Is0<X, Is = X>` assumes `T::Of: Copy`.
         if let Some(equalities) = self.decide_results(&mut out, written) {
-            self.decide_written(&mut out, written, &equalities);
+            let all = out.len();
+            self.decide_written(&mut out, all, &equalities);
         }
         // `T: B<K>` with `trait B<X: Own>: A<X::In>` assumes `T: A<u32>` for
         // `<K as Own>::In = u32`; the semantic view prints the written form.
@@ -913,7 +916,7 @@ impl Cx<'_> {
     }
 
     /// Normalizes each of the first `written` applications of `out` that an
-    /// associated type's own bound decides, as rustc normalizes the
+    /// associated type's own bound or a supertrait's equality decides, as rustc normalizes the
     /// environment under its item bounds: `F: Call<<Self::K as J>::I>` with
     /// `type K: J<I = A>` is `F: Call<A>`. One that is about another type
     /// then, `<Self::K as J>::I: Clone`, is added with its supertraits
@@ -1531,6 +1534,21 @@ impl Cx<'_> {
                 let own = matches!(self.out.types.kind(subject), TyKind::Projection { owner, .. } if owner == def);
                 subject != term && !own
             })
+            .collect()
+    }
+
+    /// The supertraits of trait `def` that have arguments or state an
+    /// associated type.
+    pub(super) fn applied_supertraits(&self, def: u32) -> Vec<TraitRef> {
+        let traits = &self.out.traits;
+        let Some(&at) = traits.of_def.get(&def) else {
+            return Vec::new();
+        };
+        let term = traits.decls[at as usize].self_term;
+        (traits.preds_of(def).iter().map(|p| p.tref))
+            .filter(
+                |p| matches!(self.out.types.list(p.targs), [subject, _, ..] if *subject == term),
+            )
             .collect()
     }
 

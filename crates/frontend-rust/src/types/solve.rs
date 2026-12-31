@@ -281,6 +281,12 @@ impl Body<'_, '_> {
                 || self.known_object(targs[0]).is_some();
             let own = match unproved {
                 true => self.cx.trait_clauses(trait_def),
+                // What its supertraits ask decides its open arguments where
+                // one assumption answers: `Self::insert(..)` for `trait
+                // Batch<M>: Mutate<M>` under `Self: Mutate<T>`.
+                false if targs[1..].iter().any(|&t| self.resolve(t).is_none()) => {
+                    self.cx.applied_supertraits(trait_def)
+                }
                 false => Vec::new(),
             };
             self.push_goal(Goal {

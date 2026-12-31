@@ -448,6 +448,14 @@ you know of `T`, then `T::from(x)` takes a `u8`. A clause [without
 parameters](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-about-known-types/main.rs)
 such as `u64: From<bool>` decides nothing. It holds anyway, and `u64::from(x)`
 may use any implementation.
+So `trait Config: Same<Self::Call, Is: Describe>`, where `Same<T>` states `Is =
+T`, lets each user of `Config`
+[assume `Self::Call: Describe`](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-on-supertrait-results/main.rs).
+
+The supertraits also decide what a path leaves open. `Self::add(..)` in an impl of
+`trait Batch<M>: Mutate<M>` doesn't name `M`. If the clauses there have
+[one `Self: Mutate<M>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-arguments-by-supertraits/main.rs),
+it is that one.
 
 The receiver can also be an array, tuple or reference. For example,
 if `impl<T: Element> Element for [T; 2]` defines `Word = T::Word`, a

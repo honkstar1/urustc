@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-arguments-by-supertraits/main.rs",
+  "source_sha256": "b054754211ca78ffe73435da277c508cb3620b2fabff9ded27d8f425780f84df",
+  "opponents": [
+    {
+      "cfg": "two_clauses",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "start of 2\n[\"balance 1\", \"balance 2\"]\n"
+}
