@@ -281,6 +281,12 @@ a field `&'a fn(R::Value)` requires `R::Value: 'a`.
 The bound holds of [what the projection is](../../validation/suite/rust-trait-solving/tests/spec/hosted-implied-bounds-on-values/main.rs)
 as well.
 
+The trait's own clauses count too. With `trait AsArray<D: 'static>`, the result
+`T::Sql` of a function under `T: AsArray<D>` [implies `D: 'static`](../../validation/suite/rust-trait-solving/tests/spec/hosted-signatures-imply-static-bounds/main.rs).
+Look for such projections inside function pointers and objects as well. The
+clause by itself implies nothing, and neither does a `T::Sql` that an equality
+makes a `String`.
+
 An implementation can require `S::Item: 'static`. Where it is
 [used](../../validation/suite/rust-trait-solving/tests/spec/hosted-projected-lifetime-conditions/main.rs),
 normalize the projection and apply the requirement to the result: a stream
