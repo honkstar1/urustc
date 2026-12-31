@@ -200,6 +200,8 @@ pub mod vector_lanes_cpp;
 pub mod vector_lanes_h;
 #[path = "opt/vector_literals.rs"]
 pub mod vector_literals_cpp;
+#[path = "opt/vector_tests.rs"]
+mod vector_tests;
 #[path = "opt/virtual_calls.rs"]
 pub mod virtual_calls_cpp;
 #[path = "opt/wide_integers.rs"]

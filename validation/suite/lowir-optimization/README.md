@@ -1282,6 +1282,15 @@ says so itself (`skip_zeros`). Where the mask is read again, keep it
 (`first_set`). Do this last, since few other passes have use for the type, and
 do not inline such a function into one without the fact.
 
+In `845-every-word-of-a-vector` (`tests/regression/o3`), a program stores a
+vector and compares an `or` of all its words with zero, because that is how the
+library writes such a test. With `avx2=yes`, `ptestz` asks the vector itself, and
+the store goes if nothing else reads the slot (`nothing`, `kept`). Follow the
+words from the store to the comparison: every one has to be there
+(`three_words`), and nothing may write in between (`changed`). `ptestz` finds the
+bits that two vectors have in common, so it needs no `pand`. In `first` these bits
+are read after a hit. Compute them there and not in each round.
+
 In `783-a-block-that-clears-upper-halves`, an assembly block with the only
 instruction `vzeroupper` stands in the loop. A frontend puts one behind a block
 on wide registers, which is right as long as every other vector has 16 bytes. If

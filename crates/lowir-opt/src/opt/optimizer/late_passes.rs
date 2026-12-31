@@ -7,6 +7,7 @@ use super::super::shared_literals::SHARE_LITERALS;
 use super::super::sign_tests::TEST_SIGNS;
 use super::super::target_model_h::{is_aarch64, is_wasm, is_x86_64};
 use super::super::vector_halves_cpp::JOIN_VECTOR_HALVES;
+use super::super::vector_tests::{DROP_UNREAD_SLOTS, TEST_COMMON_BITS, TEST_VECTORS};
 use super::*;
 
 /// A pair of 32-bit words in one `i64`, as two values where pointers have 32
@@ -105,8 +106,8 @@ pub(super) fn count_from_next(context: &mut FunctionContext) -> Result<bool, Str
     Ok(counted)
 }
 
-/// Vectors of 32 bytes, in the functions that may use AVX2. No pass after
-/// this one looks into them.
+/// Vectors of 32 bytes, in the functions that may use AVX2, and tests of whole
+/// vectors. No pass after these looks into them.
 pub(super) fn join_vector_halves(context: &mut FunctionContext) -> Result<bool, StringError> {
     let facts = &context.program().symbols[context.symbol as usize]
         .metadata
@@ -115,10 +116,18 @@ pub(super) fn join_vector_halves(context: &mut FunctionContext) -> Result<bool, 
         return Ok(false);
     }
     let joined = run_pass(context, &JOIN_VECTOR_HALVES, c"join_vector_halves")?;
-    if joined {
+    let tested = run_pass(context, &TEST_VECTORS, c"test_vectors")?;
+    if joined || tested {
         run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
     }
-    Ok(joined)
+    if tested && run_pass(context, &DROP_UNREAD_SLOTS, c"drop_unread_slots")? {
+        run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
+    }
+    let common = run_pass(context, &TEST_COMMON_BITS, c"test_common_bits")?;
+    if common {
+        run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
+    }
+    Ok(joined || tested || common)
 }
 
 /// Comparisons with constants that need no register if one looks at the sign.

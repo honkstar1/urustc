@@ -1,0 +1,14 @@
+# explicit-outcomes
+
+# One test asks for all four words, and the slot is gone where only it was read.
+count(/vector v256 ptestz/) == 1 in @nothing
+none(/slot|store|pand/) in @nothing
+count(/vector v256 ptestz/) == 1 in @first
+none(/slot|store/) in @first
+count(/vector v256 ptestz/) == 1 in @kept
+# The common bits of the vectors are computed after a hit.
+instructions <= 16 in @first
+instructions <= 6 in @nothing
+none(/ptestz/) in @three_words
+none(/ptestz/) in @changed
+none(/ptestz/) in @halves
