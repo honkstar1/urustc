@@ -1478,6 +1478,7 @@
     "pa23/tests/hosted-supertrait-equalities.json",
     "pa24/tests/hosted-captured-projections-outlive.json",
     "pa24/tests/hosted-captures-need-mutable-bindings.json",
+    "pa24/tests/hosted-captures-of-decided-operands.json",
     "pa24/tests/hosted-captures-of-passed-references.json",
     "pa24/tests/hosted-closure-type-tests.json",
     "pa24/tests/hosted-closures-asked-about-open-items.json",

@@ -562,6 +562,12 @@ pub enum Fact {
     /// fields of those parameters, or the elements after the first, with
     /// fresh lifetimes ([`capturearg`]).
     FreshOperands(u32),
+    /// An operand of a closure whose target a pending goal decides before
+    /// it is coerced to it, and as what ([`capturearg`]).
+    FreshTarget(TyId),
+    /// An operand of a closure whose own type was open where it was coerced:
+    /// it is its target's, and taken as it is.
+    OpenOperand,
     /// A zero-length repeat whose element type was still open (an
     /// unresolved numeric variable: `[&x; 0]` for `let x = 0`) when it was
     /// typed: the reference interns the repeat's type again once known,
@@ -684,6 +690,8 @@ impl Fact {
             | Fact::Uncoerced
             | Fact::OpenReferent
             | Fact::FreshOperands(_)
+            | Fact::FreshTarget(_)
+            | Fact::OpenOperand
             | Fact::OpenElement
             | Fact::FreeElement
             | Fact::WrittenArgs(_)

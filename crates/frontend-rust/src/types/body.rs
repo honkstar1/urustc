@@ -127,6 +127,10 @@ pub enum PFact {
     OpenReferent,
     /// A struct or array expression whose operands meet fresh lifetimes.
     FreshOperands(u32),
+    /// An operand whose target a goal decides, and as what.
+    FreshTarget(TyId),
+    /// An operand whose own type was open where it was coerced.
+    OpenOperand,
     /// A zero-length repeat whose element was still open when typed.
     OpenElement,
     /// A tuple element typed without an expected type.
@@ -1714,6 +1718,7 @@ impl<'c, 'a> Body<'c, 'a> {
         };
         self.sem.argument_of = self.cx.semantics.then(|| (self.ungrouped(node), arguments));
         let t = self.expr(node, Expect::Has(target))?;
+        let opened = self.open_target(target);
         let mut own_input = match member {
             Some((method, callee)) => self.open_trait_input(method, callee, target),
             None => None,
@@ -1740,6 +1745,7 @@ impl<'c, 'a> Body<'c, 'a> {
         {
             self.progress_goals_window(own, vec![t])?;
         }
+        self.note_given(node, target, opened);
         self.sem.formal_proved = false;
         if self.cx.records_uses() {
             self.note_opening(node, t, target);
@@ -2816,6 +2822,8 @@ impl<'c, 'a> Body<'c, 'a> {
             PFact::Uncoerced => Fact::Uncoerced,
             PFact::OpenReferent => Fact::OpenReferent,
             PFact::FreshOperands(given) => Fact::FreshOperands(given),
+            PFact::FreshTarget(given) => Fact::FreshTarget(given),
+            PFact::OpenOperand => Fact::OpenOperand,
             PFact::OpenElement => Fact::OpenElement,
             PFact::FreeElement => Fact::FreeElement,
             PFact::WrittenArgs(written) => Fact::WrittenArgs(written),

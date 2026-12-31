@@ -1743,8 +1743,10 @@ impl Body<'_, '_> {
             let (raw, formal) = (fixed[at], formals[at]);
             let arg = self.site_item_argument(node, NodeId::from_index(raw));
             let goals = (self.goals.len(), self.inf.goal_serial);
+            let opened = self.open_target(formal);
             self.bound_inputs(Some((method, callee)), formal)?;
             self.trait_argument(arg, (method, callee), formal)?;
+            self.note_given(arg, formal, opened);
             // A goal that decided the input lets the expectation say more
             // of it (`Z.mk(&s)` for `E<dyn Tr>` with `impl<T: ?Sized>
             // Mk<&T, E<T>> for Z` takes `&dyn Tr`).

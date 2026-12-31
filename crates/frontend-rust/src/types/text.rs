@@ -308,6 +308,8 @@ fn has_row(fact: Fact) -> bool {
             | Fact::Uncoerced
             | Fact::OpenReferent
             | Fact::FreshOperands(_)
+            | Fact::FreshTarget(_)
+            | Fact::OpenOperand
             | Fact::OpenElement
             | Fact::FreeElement
             | Fact::WrittenArgs(_)
@@ -722,6 +724,8 @@ fn write_fact(
         | Fact::Uncoerced
         | Fact::OpenReferent
         | Fact::FreshOperands(_)
+        | Fact::FreshTarget(_)
+        | Fact::OpenOperand
         | Fact::OpenElement
         | Fact::FreeElement
         | Fact::WrittenArgs(_)

@@ -3434,9 +3434,11 @@ impl Body<'_, '_> {
         self.reach_closure(args, 0)?;
         for at in argument_order(ast, &args[..args.len().min(param_types.len())]) {
             let (raw, param) = (args[at], param_types[at]);
+            let opened = self.open_target(param);
             self.bound_inputs(member, param)?;
             self.called_member = member;
             let arg = self.site_item_argument(node, NodeId::from_index(raw));
+            self.note_given(arg, param, opened);
             // A reference argument's reborrow knows its call
             // ([`Body::reborrow`]).
             let outer = std::mem::replace(

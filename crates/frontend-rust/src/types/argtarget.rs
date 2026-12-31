@@ -28,6 +28,14 @@ enum Decision {
     Goal,
 }
 
+/// What an operand asks of the type that a pick or goal gives its target.
+enum Asks {
+    /// What it is, once known.
+    Given(Option<TyId>),
+    /// Whether an operand of this type has to be coerced to it.
+    Of(T),
+}
+
 /// What decides an open argument target or the referent it borrows
 /// ([`Body::deciding`]).
 #[derive(Clone, Copy)]
@@ -103,7 +111,9 @@ impl Body<'_, '_> {
             self.argument_target(target)?;
             return Ok(None);
         }
-        let Some((decision, assumed)) = self.bare_decision(t, target)? else {
+        let mut asks = t.map_or(Asks::Given(None), Asks::Of);
+        let Some((decision, assumed)) = self.bare_decision(&mut asks, target, self.arg_mark)?
+        else {
             return Ok(None);
         };
         let own = t.is_some_and(|t| self.double_reference(t));
@@ -144,7 +154,7 @@ impl Body<'_, '_> {
             };
             self.inf.probe();
             let fixed = self.unify_list(env[assumed].targs, &goal.targs)
-                && self.coerces_to(Some(t), target);
+                && self.answers(&mut Asks::Of(t), target);
             self.inf.rollback();
             if !fixed {
                 return Ok(None);
@@ -461,12 +471,85 @@ impl Body<'_, '_> {
         self.cx.out.openings.push((key, opening));
     }
 
+    /// Records of an operand `node` of a closure, of type `from`, whether a
+    /// pick or a pending goal decides its open target `to`: `s` of `|| m[s]`
+    /// where one implementation of `Index` is `m`'s, for `&K`. rustc selects
+    /// it before it coerces the operand, a shared reference by a reborrow
+    /// ([`super::capturearg`]).
+    pub(super) fn note_decided(&mut self, node: NodeId, from: T, to: T) {
+        if self.closure_context.inner.is_none() {
+            return;
+        }
+        if self.open(from) {
+            self.fact(node, super::body::PFact::OpenOperand);
+        }
+        let holds = matches!(
+            self.view(from),
+            View::Reference(false, ..)
+                | View::Tuple(_)
+                | View::Array(..)
+                | View::ArrayN(..)
+                | View::Adt(..)
+        );
+        if holds && let Some(given) = self.decided(to) {
+            self.fact(node, super::body::PFact::FreshTarget(given));
+        }
+    }
+
+    /// The type that a pick or a pending goal gives open type `t`, the target
+    /// of an operand of a closure ([`NONE`] if it is not known as a whole).
+    pub(super) fn decided(&mut self, t: T) -> Option<TyId> {
+        if self.closure_context.inner.is_none() || !self.open(t) {
+            return None;
+        }
+        let View::Var(var) = self.view(t) else {
+            return None;
+        };
+        let since = self.inf.born(var);
+        let mut asks = Asks::Given(None);
+        match (self.bare_decision(&mut asks, t, since), asks) {
+            (Ok(Some(_)), Asks::Given(given)) => Some(given.unwrap_or(NONE)),
+            _ => None,
+        }
+    }
+
+    /// If `t` is the open target of an operand of a closure, what decides it
+    /// ([`Self::decided`]).
+    pub(super) fn open_target(&mut self, t: T) -> Option<Option<TyId>> {
+        let opened = self.closure_context.inner.is_some() && self.open(t);
+        opened.then(|| self.decided(t))
+    }
+
+    /// Records of an operand `node` of a closure that its target `to`, which
+    /// was `opened` ([`Self::open_target`]), is known by now: as what decides it, or
+    /// as the type that an object's own gives (`t.n(m)` for `t: &dyn P<&'x
+    /// u8>`).
+    pub(super) fn note_given(&mut self, node: NodeId, to: T, opened: Option<Option<TyId>>) {
+        if let Some(decided) = opened
+            && !matches!(self.view(to), View::Var(_))
+        {
+            let given = decided.or_else(|| self.complete(to)).unwrap_or(NONE);
+            self.fact(node, super::body::PFact::FreshTarget(given));
+        }
+    }
+
+    /// Records of an operand `node` of a closure that the goal of its
+    /// operator has decided its target `to` ([`Self::note_decided`]).
+    pub(super) fn note_known(&mut self, node: NodeId, to: T) {
+        if self.closure_context.inner.is_some() && !matches!(self.view(to), View::Var(_)) {
+            let given = self.complete(to).unwrap_or(NONE);
+            self.fact(node, super::body::PFact::FreshTarget(given));
+        }
+    }
+
     /// The pick or goal that decides open variable `target` as a type
-    /// `t` does not unify with, and an assumption's use.
+    /// `t` does not unify with, and an assumption's use; a goal pushed
+    /// before serial `since` does not.
     fn bare_decision(
         &mut self,
-        t: Option<T>,
+        asks: &mut Asks,
         target: T,
+        since: u32,
     ) -> TResult<Option<(Decision, Option<NodeId>)>> {
         let var = self.inf.shallow(target);
         let env = self.env();
@@ -479,13 +562,13 @@ impl Body<'_, '_> {
             let targs = targs.clone();
             self.inf.probe();
             let decided = self.unify_assumption(&targs, env[assume].targs, false)
-                && self.coerces_to(t, target);
+                && self.answers(asks, target);
             self.inf.rollback();
             return Ok(decided.then_some((Decision::Pin(at), Some(site))));
         }
         for at in (0..self.goals.len()).rev() {
             let goal = &self.goals[at];
-            if goal.serial < self.arg_mark {
+            if goal.serial < since {
                 break;
             }
             if !goal.targs[1..].iter().any(|&a| self.inf.shallow(a) == var) {
@@ -495,7 +578,7 @@ impl Body<'_, '_> {
             if matches!(self.view(goal.targs[0]), View::Var(_)) {
                 continue;
             }
-            let decided = self.goal_decides(&goal.targs, goal.def, t, target)?;
+            let decided = self.goal_decides(&goal.targs, goal.def, asks, target)?;
             return Ok(decided.map(|assumed| (Decision::Goal, assumed.then_some(goal.node))));
         }
         Ok(None)
@@ -511,9 +594,18 @@ impl Body<'_, '_> {
         &mut self,
         targs: &[T],
         trait_def: u32,
-        t: Option<T>,
+        asks: &mut Asks,
         target: T,
     ) -> TResult<Option<bool>> {
+        let var = self.inf.shallow(target);
+        let input = targs.iter().position(|&a| self.inf.shallow(a) == var);
+        if let Asks::Given(given) = asks
+            && let Some(at) = input
+            && let Some(own) = self.object_input(trait_def, targs[0], at)
+        {
+            *given = Some(own);
+            return Ok(Some(true));
+        }
         let env = self.env();
         let matched = self.env_matches(&env, trait_def, targs);
         if !matched.is_empty() {
@@ -521,7 +613,7 @@ impl Body<'_, '_> {
                 return Ok(None);
             };
             self.inf.probe();
-            let decided = self.unify_list(env[at].targs, targs) && self.coerces_to(t, target);
+            let decided = self.unify_list(env[at].targs, targs) && self.answers(asks, target);
             self.inf.rollback();
             return Ok(decided.then_some(true));
         }
@@ -530,8 +622,11 @@ impl Body<'_, '_> {
             self.inf.probe();
             let gives = self
                 .match_impl(imp, targs)
-                .map(|_| self.coerces_to(t, target));
+                .map(|_| self.answers(asks, target));
             self.inf.rollback();
+            if let Asks::Given(given) = asks {
+                *given = input.and_then(|at| self.fixed_input(imp, at));
+            }
             met.extend(gives.map(|gives| (imp, gives)));
         }
         if met.len() > 1 {
@@ -554,24 +649,50 @@ impl Body<'_, '_> {
         Ok(met.first().is_some_and(|m| m.1).then_some(false))
     }
 
+    /// Argument `at` that the type of object `on` gives `trait_def`, its own
+    /// trait or a supertrait.
+    fn object_input(&mut self, trait_def: u32, on: T, at: usize) -> Option<TyId> {
+        self.object_shape(on)?;
+        let on = self.complete(on)?;
+        let refs = self.cx.out.object_refs_in(on, true);
+        let mut inputs = (refs.iter().filter(|r| r.def == trait_def))
+            .map(|r| self.cx.out.types.list(r.targs)[at]);
+        let first = inputs.next()?;
+        inputs.all(|t| t == first).then_some(first)
+    }
+
+    /// Argument `at` of the trait that implementation `imp` writes, if it is
+    /// the same at each use: the lifetimes that it declares are fresh there.
+    fn fixed_input(&self, imp: u32, at: usize) -> Option<TyId> {
+        let types = &self.cx.out.types;
+        let input = types.list(self.cx.out.traits.impls[imp as usize].tref.targs)[at];
+        (!types.has_params(input) && !types.has_regions(input)).then_some(input)
+    }
+
     /// Whether `t` is an open variable of no literal.
     pub(super) fn open(&mut self, t: T) -> bool {
         matches!(self.view(t), View::Var(v) if self.inf.var_kind(v) == VarKind::General)
     }
 
-    /// Whether `target` is known, and not as a type `t` already has. A
-    /// mutable reference is reborrowed for one of its own type, too: the
-    /// caller keeps it.
-    fn coerces_to(&mut self, t: Option<T>, target: T) -> bool {
+    /// Whether `target` is known, and not as a type the operand that `asks`
+    /// already has. A mutable reference is reborrowed for one of its own type,
+    /// too: the caller keeps it.
+    fn answers(&mut self, asks: &mut Asks, target: T) -> bool {
         let reference = match self.view(target) {
             View::Var(_) => return false,
             View::Reference(..) => true,
             _ => false,
         };
-        t.is_none_or(|t| {
-            reference && matches!(self.view(t), View::Reference(true, ..))
-                || self.inf.unify(t, target, &self.cx.out.types).is_err()
-        })
+        match asks {
+            Asks::Given(given) => {
+                *given = self.complete(target);
+                true
+            }
+            &mut Asks::Of(t) => {
+                reference && matches!(self.view(t), View::Reference(true, ..))
+                    || self.inf.unify(t, target, &self.cx.out.types).is_err()
+            }
+        }
     }
 
     /// Whether a pending bound of the call on a known callable has open

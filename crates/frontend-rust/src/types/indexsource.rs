@@ -114,6 +114,7 @@ impl Body<'_, '_> {
             }
             false => {
                 let key = self.key_input(node, member.0, base, input)?;
+                self.note_known(index, key);
                 self.coerce(index, ti, key)?;
                 self.key_call(node, member, (base, derefs), key)?
             }

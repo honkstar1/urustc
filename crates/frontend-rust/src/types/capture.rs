@@ -1182,6 +1182,11 @@ impl Walk<'_, '_> {
         Some(def)
     }
 
+    /// The variable of the place that `node` is.
+    pub(super) fn place_root(&self, node: NodeId) -> Option<u32> {
+        self.place(node).map(|p| p.root)
+    }
+
     /// The place expression `node` evaluates, if it is one rooted at an
     /// upvar (with its field autoderefs).
     fn place(&self, node: NodeId) -> Option<PlaceExpr> {
@@ -1351,6 +1356,7 @@ impl Walk<'_, '_> {
         if !self.step() {
             return;
         }
+        self.meets_decided(node);
         if let Some(mut p) = self.place(node) {
             // A coercion through overloaded `Deref` steps borrows the
             // place its first step dereferences.
