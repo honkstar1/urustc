@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-variables-shorten-written-lifetimes/main.rs",
+  "source_sha256": "e9ee76bb46f5882991db3e08b0575b31d2696c2b129e1d1aa19e275842a34f27",
+  "opponents": [
+    {
+      "cfg": "returned",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "invariant",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "3 words\nstatic local, static later\n[\"static\"]\n[\"two three\"]\n"
+}

@@ -1545,6 +1545,7 @@
     "pa18/tests/hosted-polymorphic-recursion-reject.json",
     "pa15/tests/hosted-turbofish-inferred-lifetime.json",
     "pa15/tests/hosted-turbofish-static-reject.json",
+    "pa15/tests/hosted-variables-shorten-written-lifetimes.json",
     "pa24/tests/hosted-closure-array-higher-ranked.json",
     "pa24/tests/hosted-reunsized-callable-object.json",
     "pa13/tests/hosted-bindings-in-place.json",

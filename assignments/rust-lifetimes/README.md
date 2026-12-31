@@ -33,6 +33,10 @@ A method's type arguments can be written in part. In `names.collect::<Vec<_>>()`
 [the `_` is inferred with its lifetimes](../../validation/suite/rust-lifetimes/tests/spec/hosted-turbofish-inferred-lifetime/main.rs).
 A [written `'static`](../../validation/suite/rust-lifetimes/tests/spec/hosted-turbofish-static-reject/main.rs)
 is not: hold the call's values to it.
+A variable that gets the call's result has lifetimes of its own again.
+`let mut all = Vec::<&'a str>::new();`
+[accepts shorter borrows](../../validation/suite/rust-lifetimes/tests/spec/hosted-variables-shorten-written-lifetimes/main.rs),
+as long as no later use needs a `Vec<&'a str>`. A `Cell<&'a str>` cannot shorten.
 
 A [struct update](../../validation/suite/rust-lifetimes/tests/spec/contracts/record-update/) takes the
 unwritten fields from the base value. Check their lifetimes against
