@@ -21,6 +21,7 @@ use super::native_asm_operands_h::{
 };
 use super::native_asm_tile_forms_h::encode_tile_form;
 use super::native_asm_vex_forms_h::{encode_bmi_form, encode_vex_form};
+use super::native_asm_x87_forms_h::{encode_x87_form, waits};
 use crate::compat::vector;
 
 fn symbol_immediate(
@@ -785,7 +786,10 @@ pub fn encode_instruction(out: &mut Assembler, inst: &Instruction) -> Result<(),
     }
     let mut suffix = 0;
     let Some(form) = assembly_form(inst, &mut suffix)? else {
-        if encode_bmi_form(out, inst)? || encode_tile_form(out, inst)? {
+        if encode_bmi_form(out, inst)?
+            || encode_tile_form(out, inst)?
+            || encode_x87_form(out, inst)?
+        {
             return Ok(());
         }
         return fail(inst, b"instruction form is not implemented");
@@ -1157,6 +1161,9 @@ fn encode_with_jumps(
                     return fail(&inst, b"decorator requires an EVEX instruction form");
                 }
             }
+        }
+        if waits(inst.mnemonic.as_bytes()) {
+            out.byte(0x9b)?;
         }
         if segment != 0 {
             for _ in 0..inst.segment_count.max(1) {
