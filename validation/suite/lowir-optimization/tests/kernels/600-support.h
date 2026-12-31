@@ -122,6 +122,34 @@ static unsigned oracle(QualityData* d, unsigned n) {
         for (unsigned lane = 0; lane < 2; ++lane) d->z[lane] *= scale;
         sum += *observed > 0.0;
     }
+#elif QUALITY_CASE == 13
+    unsigned offset = d->alias ? d->alias - 1 : 16;
+    for (unsigned r = 0; r < n; ++r) {
+        for (unsigned j = 0; j < 16; ++j) {
+            unsigned a = d->bytes[j], b = d->bytes[j + offset];
+            sum += a > b ? a - b : b - a;
+        }
+        d->bytes[r & 15u] ^= static_cast<unsigned char>(r + 1);
+    }
+#elif QUALITY_CASE == 14
+    for (unsigned r = 0; r < n; ++r) {
+        float totals[4] = {};
+        for (unsigned j = 0; j < d->length; ++j) {
+            for (unsigned k = 0; k < 4; ++k) {
+                float delta = float(d->x[j]) - float(d->x[j + k + 1]);
+                totals[k] += delta * delta;
+            }
+        }
+        for (unsigned k = 0; k < 4; ++k) d->z[k] = totals[k];
+        d->x[r & 15u] += 0.125;
+    }
+#elif QUALITY_CASE == 15
+    unsigned x = d->values[d->alias];
+    for (unsigned r = 0; r < n; ++r) {
+        unsigned first = (x | 1u) + 1u;
+        x = first + 2u;
+        sum += first + x;
+    }
 #endif
     return sum;
 }
@@ -156,6 +184,15 @@ int main(int argc, char** argv) {
         d.y[i] = (i % 7) * 0.125; d.z[i] = -0.0;
     }
     d.state[0] = 17; d.state[1] = 43; d.state[2] = 71; d.state[3] = 99;
+#if QUALITY_CASE == 13
+    for (unsigned i = 0; i < 16; ++i) {
+        d.bytes[i] = static_cast<unsigned char>(17 * i);
+        d.bytes[i + 16] = static_cast<unsigned char>(255 - 17 * i);
+    }
+#elif QUALITY_CASE == 14
+    // Start with a large square so combining small terms first can change the sum.
+    d.x[0] = 8192;
+#endif
 #if QUALITY_CASE == 12
     d.z[0] = 0.75; d.z[1] = -1.25;
 #endif

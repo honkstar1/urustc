@@ -1,5 +1,12 @@
 [
   {
+    "test": "lowir-optimization/tests/improvements/600-byte-distance.t",
+    "path": "lowir-optimization/tests/kernels/600-support.h",
+    "before": "271b9bf0a04f715828a0e8173bcc2a5a8a06c240",
+    "after": "afbb753f30b33942c796323e5630c55aa0a9e317",
+    "reason": "Add independent scalar results and inputs for the optional byte distance, ordered lag sums and even pair exercises. Only the new QUALITY_CASE values 13 through 15 select the added code. The original twelve cases retain their inputs, outputs and measurement limits."
+  },
+  {
     "test": "multiple-inheritance/tests/general/310-callback-enclosing-parameter-pack.t",
     "path": "multiple-inheritance/tests/general/310-callback-enclosing-parameter-pack.ref",
     "before": null,

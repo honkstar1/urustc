@@ -1,0 +1,6 @@
+case=15
+level=3
+iterations=65536
+scenarios=0,1,2,3
+lowir_limit=3.0
+native_limit=2.0

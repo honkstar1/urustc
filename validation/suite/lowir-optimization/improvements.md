@@ -65,6 +65,9 @@ imposed on this optional target. Correctness covers every published scenario.
 | `600-strided-matrix.t` | Would a different traversal improve memory access? | Each cell's ordered floating sum and final output. |
 | `600-ordered-floating-sum.t` | Can independent work be packed while preserving reduction order? | Cancellation, signed zero, tails and repeated rounds. |
 | `600-independent-math.t` | Can independent divisions and roots overlap? | Positive square-root arguments, dependent consumers and changing inputs. |
+| `600-byte-distance.t` | Can one packed operation sum absolute differences between two rows of 16 unsigned bytes? | Differences of both signs up to 255, identical rows and overlapping rows. |
+| `600-lag-sums.t` | Can four lag comparisons run in parallel while keeping each sum in sample order? | Empty windows, short tails and small squares after a large one. |
+| `600-even-pairs.t` | Can a filtered iterator advance directly from one pair of even values to the next? | Zero pairs, odd and even starts and unsigned wraparound. |
 
 The shared scalar driver is in `tests/kernels/600-support.h`. Arithmetic NaNs
 are compared by classification, without demanding one payload. The separate
