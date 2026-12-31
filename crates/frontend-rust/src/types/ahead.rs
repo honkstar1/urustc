@@ -323,6 +323,7 @@ impl Row for (u64, Fact) {
             | Fact::AutoDeref(_)
             | Fact::Uncoerced
             | Fact::OpenReferent
+            | Fact::FreshOperands(_)
             | Fact::OpenElement
             | Fact::FreeElement
             | Fact::WrittenArgs(_) => {}

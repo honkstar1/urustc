@@ -104,6 +104,14 @@ impl Body<'_, '_> {
         }
     }
 
+    /// The bits of the first 32 of type arguments `targs` that are unknown.
+    fn open_arguments(&mut self, targs: &[T]) -> u32 {
+        let mut open = |at: usize| matches!(self.view(targs[at]), View::Var(_));
+        (0..targs.len().min(32))
+            .filter(|&at| open(at))
+            .fold(0, |bits, at| bits | 1 << at)
+    }
+
     pub(super) fn head_mismatch(
         &mut self,
         node: NodeId,
@@ -394,6 +402,9 @@ impl Body<'_, '_> {
             && matches!(self.view(t), View::Var(_))
         {
             self.fact(node, PFact::Uncoerced);
+        }
+        if self.closure_context.inner.is_some() && !expected && items.len() > 1 {
+            self.fact(node, PFact::FreshOperands(u32::MAX));
         }
         // The elements so far: their own types and their coercions' facts.
         let mut earlier: Vec<(NodeId, T, std::ops::Range<usize>)> = Vec::new();
@@ -1075,7 +1086,15 @@ impl Body<'_, '_> {
             let ok = self.inf.unify(adt_ty, t, &self.cx.out.types).is_ok();
             self.inf.rollback();
             if ok {
+                let own = match self.closure_context.inner {
+                    Some(_) => self.open_arguments(&targs),
+                    None => 0,
+                };
                 let _ = self.inf.unify(adt_ty, t, &self.cx.out.types);
+                let given = own & !self.open_arguments(&targs);
+                if given != 0 {
+                    self.fact(node, PFact::FreshOperands(given));
+                }
                 // The semantic view interns the instance before its field
                 // types (`-> S<'a, T> { S { v: x } }`: `S<'1, T>` before
                 // `&'1 T`), after the instances of projection fields

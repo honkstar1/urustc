@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-literals-reborrow-their-operands/main.rs",
+  "source_sha256": "c85acae1d695c62e1f65c4345facbc0887ec7c193d16d0202fcf98b1b45f7236",
+  "opponents": [
+    {
+      "cfg": "tuple",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "written",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "first_element",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "key 7\nat 7\nnowhere\n[[1, 2, 3], [1, 2, 3]] 1\n9\n"
+}

@@ -348,7 +348,7 @@ impl Extent {
 /// The walk of one closure body.
 pub(super) struct Walk<'w, 'a> {
     pub(super) cx: &'w mut Cx<'a>,
-    file: u32,
+    pub(super) file: u32,
     pub(super) ast: &'a Ast,
     extent: Extent,
     uses: Vec<Use>,
@@ -358,9 +358,9 @@ pub(super) struct Walk<'w, 'a> {
     /// The patterns of constants that are not evaluated yet, sorted.
     constants: &'w [u32],
     budget: u32,
-    /// The operand being consumed if its call or struct expression takes it
-    /// with fresh lifetimes ([`super::capturearg`]), or [`NONE`].
-    pub(super) argument: u32,
+    /// The operands that meet types with fresh lifetimes
+    /// ([`super::capturearg`]).
+    pub(super) fresh: FxMap<u32, ()>,
 }
 
 /// The uses' paths as a trie, the indexed path representation capture
@@ -776,7 +776,7 @@ impl Cx<'_> {
             call_keys,
             constants,
             budget: 1 << 20,
-            argument: NONE,
+            fresh: FxMap::default(),
         };
         match ast.node(NodeId::from_index(body)).kind {
             // An async or `gen` block's own statements.
@@ -1608,7 +1608,8 @@ impl Walk<'_, '_> {
                     self.consume(owned);
                 }
             }
-            Kind::Tuple(items) | Kind::Array(items) => self.list(items),
+            Kind::Tuple(items) => self.list(items),
+            Kind::Array(items) => self.elements(node, items),
             Kind::Repeat { value, .. } => self.consume(value),
             Kind::Unary { op, operand } => match op {
                 UnOp::Borrow => self.borrow(operand, CaptureMode::Shared),
@@ -1721,7 +1722,7 @@ impl Walk<'_, '_> {
                 let written: Vec<u32> = (inits.iter())
                     .filter_map(|&(init, _)| self.facts(init).iter().find_map(field))
                     .collect();
-                self.field_values(path, &inits);
+                self.field_values(node, path, &inits);
                 if let Some(b) = base {
                     self.update(b, &written);
                 }
