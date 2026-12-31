@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-annotated-family-inputs/main.rs",
+  "source_sha256": "6962b67aad5de7e76ad4425f95a2518e008122d8f93993e6f1f1236dadbccdd2",
+  "opponents": [
+    {
+      "cfg": "static_input",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "outlives_the_book",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "Some(3) None\n4\n"
+}

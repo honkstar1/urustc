@@ -1110,9 +1110,10 @@ impl Walk<'_, '_> {
         let mut items: Vec<RTy> = self.rx.rt.list(params).to_vec();
         if !rec.unexpected {
             for (at, item) in items.iter_mut().enumerate() {
-                if annotations.get(at).copied().flatten().is_none() {
-                    *item = self.fresh_universals(*item);
-                }
+                *item = match annotations.get(at).copied().flatten() {
+                    None => self.fresh_universals(*item),
+                    Some(ty_node) => self.annotated_input(ty_node).unwrap_or(*item),
+                };
             }
             let result = match rec.inferred_result {
                 true => self.fresh_universals(result),
@@ -1134,6 +1135,22 @@ impl Walk<'_, '_> {
             .rt
             .t
             .function_abi(binders, &items, result, is_unsafe, c_abi)
+    }
+
+    /// The type of annotation `node` of an expected closure's input whose
+    /// projections type checking resolved, as another inferred position, to
+    /// what they met (`|e: &V::Elem<'_>|` to a lifetime of the method that
+    /// gave the value): its elided lifetimes are inferred ones.
+    fn annotated_input(&mut self, node: NodeId) -> Option<RTy> {
+        let ty = self.annotation_norm(node)?;
+        let inferred = &mut self.inferred;
+        self.rx.rt.visit(ty, 0, &mut |r, _| {
+            let rg = rty::rg(r).filter(|&rg| rg != crate::regions::graph::STATIC);
+            if let Some(rg) = rg.filter(|&rg| !super::is_universal(rg)) {
+                inferred.insert(rg, ());
+            }
+        });
+        Some(ty)
     }
 
     /// Signature `sig` of closure `id` as its calls and callable bounds

@@ -3486,20 +3486,16 @@ impl<'r, 'a> Walk<'r, 'a> {
                 // An inferred argument's regions are the value's own in
                 // type checking (a moved parameter's universal, a
                 // literal's `'static`); rustc's user type takes fresh
-                // ones, one per region type checking unified.
+                // ones, each its own.
                 if let Some(written) = &inferred {
                     if r == Region::AUTOREF {
                         return rty::region(g.var());
                     }
-                    let key = match r.as_bound() {
-                        Some((at, index)) if at == d + depth && !written.contains(&index) => {
-                            Some(index)
-                        }
-                        _ if r == Region::STATIC && !written.contains(&u32::MAX) => Some(u32::MAX),
-                        _ => None,
+                    let unwritten_one = match r.as_bound() {
+                        Some((at, index)) => at == d + depth && !written.contains(&index),
+                        None => r == Region::STATIC && !written.contains(&u32::MAX),
                     };
-                    if let Some(key) = key {
-                        let _ = key;
+                    if unwritten_one {
                         let rg = g.var();
                         unwritten.insert(rg, ());
                         return rty::region(rg);

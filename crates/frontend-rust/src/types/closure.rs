@@ -424,8 +424,10 @@ impl Body<'_, '_> {
                 Some(ty_node) => {
                     annotated = true;
                     written |= 1 << at.min(31);
+                    let first = self.inf.projections.len() as u32;
                     let a = self.closure_annotation(ty_node)?;
                     if let Some(&e) = exp_params.get(at) {
+                        self.record_user_type(ty_node, a, first);
                         self.unify(param, a, e)
                             .map_err(|error| self.refused_input(error, expect, e))?;
                     }

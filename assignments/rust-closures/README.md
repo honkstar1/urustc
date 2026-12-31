@@ -282,6 +282,10 @@ LowIR instances.
   [borrow's lifetime](../../validation/suite/rust-closures/tests/spec/hosted-inferred-input-outlives-reject/main.rs)
   still limits what the closure keeps. This does not change when the closure
   [writes the types of its other inputs](../../validation/suite/rust-closures/tests/spec/hosted-written-and-inferred-inputs/main.rs).
+  In a written type such as [`B::Line<'_>`](../../validation/suite/rust-closures/tests/spec/hosted-annotated-family-inputs/main.rs)
+  the elided lifetime is inferred as well. It may be that of a borrow inside
+  the function, so never take one of the function's own for it. A `'static`
+  written in its place is a demand on the argument.
   A [returned `impl Fn`](../../validation/suite/rust-closures/tests/spec/hosted-returned-callable-lifetimes/main.rs)
   gives the closure its inputs too. A lifetime of the function in it stays
   the function's; only one that the bound binds is chosen by each call.

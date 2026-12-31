@@ -1,6 +1,7 @@
 //! Region-keeping normal forms of body annotations (lowir).
 //!
-//! A `let` annotation's projections are inference variables the body
+//! The projections of a `let` annotation, or of an expected closure's
+//! parameter's, are inference variables the body
 //! normalizes with regions erased (selection matches up to regions), so
 //! its node type loses what the selected impls say of its regions:
 //! `for<'a> fn(<W<u8> as A<'a>>::Out)` reads `for<'a> fn(&'static u8)`,
@@ -43,7 +44,7 @@ pub enum NeedRegion {
     Placeholder { group: u32, level: u32, index: u32 },
 }
 
-/// A `let` annotation's region-keeping normal form
+/// An annotation's region-keeping normal form
 /// ([`super::Typed::annotation_norms`]).
 #[derive(Clone, Debug)]
 pub struct AnnotationNorm {
@@ -108,7 +109,7 @@ impl Keep<'_> {
 }
 
 impl Body<'_, '_> {
-    /// Records `let` annotation `node`, lowered to `t`, whose lowering
+    /// Records annotation `node` of a `let` or a closure parameter, lowered to `t`, whose lowering
     /// pushed the pending projections from `first` (lowir only).
     pub(super) fn record_user_type(&mut self, node: NodeId, t: T, first: u32) {
         let end = self.inf.projections.len() as u32;
