@@ -1,0 +1,7 @@
+# explicit-outcomes
+none(/cmp\.[iu]16/) in @below
+none(/cmp\.[iu]16/) in @masked
+none(/cmp\.[iu]16/) in @signed
+count(/cmp\.u16/) == 1 in @parameter
+count(/cmp\.i16/) == 1 in @wrapped
+instructions <= 9 in @masked

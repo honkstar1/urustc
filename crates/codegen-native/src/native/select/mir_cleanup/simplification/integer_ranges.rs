@@ -258,6 +258,69 @@ fn filter_integer_interval(value: IntegerInterval, bits: u32, lo: i64, hi: i64) 
         IntegerInterval::default()
     }
 }
+/// Whether every reader of the flags that the instruction before `at` sets has
+/// a condition for which `allowed` holds.
+fn flag_readers_ask(insts: &[Inst], at: u32, allowed: impl Fn(Cond) -> bool) -> bool {
+    for k in at..insts.len() as u32 {
+        let reader = &insts[k as usize];
+        let op = opcode(reader);
+        if matches!(op, Op::Jcc | Op::Setcc | Op::Cmov) {
+            if !allowed(Cond(reader.sub)) {
+                return false;
+            }
+            continue;
+        }
+        let keeps = matches!(
+            op,
+            Op::Nop | Op::Load | Op::Store | Op::Lea | Op::Movzx | Op::Sext
+        ) || (op == Op::Zext && reader.r#type != TypeKind::I1)
+            || (op == Op::Mov
+                && !(reader.ops[1].kind == OperandKind::Imm && reader.ops[1].imm == 0));
+        if !keeps {
+            return flags_dead_after(insts, k - 1, k + 1);
+        }
+    }
+    true
+}
+/// The comparison of 16 bits at `i` as one of 32, if the register holds the
+/// number in 32 bits already. A prefix that shortens the constant of an
+/// instruction stalls the decoder.
+fn longer_comparison(
+    insts: &[Inst],
+    i: u32,
+    end: u32,
+    state: &IntegerState,
+) -> Option<(TypeKind, i64)> {
+    let compare = &insts[i as usize];
+    if compare.nops != 2
+        || !matches!(compare.r#type, TypeKind::I16 | TypeKind::U16)
+        || !plain_gpr(&compare.ops[0])
+        || compare.ops[1].kind != OperandKind::Imm
+    {
+        return None;
+    }
+    let value = state[compare.ops[0].reg as usize];
+    let signed = i64::from(compare.ops[1].imm as i16);
+    let unsigned = signed & 0xffff;
+    let insts = &insts[..end as usize];
+    if !value.known || value.lo < -0x8000 || value.hi > 0xffff {
+        return None;
+    }
+    if value.lo < 0 {
+        // The order of the numbers is the same with and without a sign.
+        let overflow = |cond| [CC_O, CC_NO, CC_S, CC_NS].contains(&cond);
+        let same = value.hi <= 0x7fff && flag_readers_ask(insts, i + 1, |cond| !overflow(cond));
+        return same.then_some((TypeKind::I32, signed));
+    }
+    // One byte is enough for a small negative constant of 16 bits.
+    if (-0x80..0).contains(&signed) {
+        return None;
+    }
+    let small = value.hi <= 0x7fff && unsigned <= 0x7fff;
+    let order = |cond| [CC_E, CC_NE, CC_B, CC_AE, CC_BE, CC_A].contains(&cond);
+    let same = small || flag_readers_ask(insts, i + 1, order);
+    same.then_some((TypeKind::U32, unsigned))
+}
 struct GuardedIntegerRanges<'a> {
     f_: &'a mut Function,
     inputs_: Vec<IntegerState>,
@@ -544,37 +607,9 @@ impl<'a> GuardedIntegerRanges<'a> {
                         let value = state[r as usize];
                         let max_val = (1i64 << (8 * bytes)) - 1;
                         if value.known && value.lo >= 0 && value.hi <= max_val {
-                            let mut only_zf = true;
-                            let mut k = i + 1;
-                            while k < end {
-                                let reader = &self.f_.insts[k as usize];
-                                let rop = opcode(reader);
-                                if matches!(rop, Op::Jcc | Op::Setcc | Op::Cmov) {
-                                    let cond = Cond(reader.sub);
-                                    if cond != CC_E && cond != CC_NE {
-                                        only_zf = false;
-                                        break;
-                                    }
-                                    k += 1;
-                                    continue;
-                                }
-                                if matches!(
-                                    rop,
-                                    Op::Nop | Op::Load | Op::Store | Op::Lea | Op::Movzx | Op::Sext
-                                ) || (rop == Op::Zext && reader.r#type != TypeKind::I1)
-                                    || (rop == Op::Mov
-                                        && !(reader.ops[1].kind == OperandKind::Imm
-                                            && reader.ops[1].imm == 0))
-                                {
-                                    k += 1;
-                                    continue;
-                                }
-                                if flags_dead_after(&self.f_.insts, k - 1, k + 1) {
-                                    break;
-                                }
-                                only_zf = false;
-                                break;
-                            }
+                            let equality = |cond| cond == CC_E || cond == CC_NE;
+                            let only_zf =
+                                flag_readers_ask(&self.f_.insts[..end as usize], i + 1, equality);
                             if only_zf {
                                 let mut drop_test = false;
                                 if i > block.first {
@@ -628,6 +663,15 @@ impl<'a> GuardedIntegerRanges<'a> {
                             }
                         }
                     }
+                } else if o3_layout
+                    && word_bytes == 8
+                    && op == Op::Cmp
+                    && let Some((kind, imm)) = longer_comparison(&self.f_.insts, i, end, &state)
+                {
+                    let compare = &mut self.f_.insts[i as usize];
+                    compare.r#type = kind;
+                    compare.ops[1].imm = imm;
+                    removed = removed.wrapping_add(1);
                 }
                 transfer_integer_interval(&self.f_.insts[i as usize], &mut state, word_bytes);
             }

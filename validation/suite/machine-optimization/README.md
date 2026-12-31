@@ -368,6 +368,14 @@ operation width, wrapped bits, live intermediate values and any observed flags.
 Include both the base and index when considering reuse at a scalar load;
 values still needed after that load must remain available.
 
+The prefix for 16 bits makes the constant of an instruction shorter, and many
+processors stop decoding for some cycles when they find one that does. In
+`544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they
+fill their registers and can be compared in 32 bits (`below`, `masked`,
+`signed`). Leave the comparison alone if you do not know the upper bits
+(`parameter`), or if it takes a number with a sign that was loaded without one
+(`wrapped`).
+
 A register that still holds a literal can supply it again, in a comparison, a
 select or a store. Check that nothing wrote the register on the way, a call
 included, and that the register holds every bit that the new reader needs. The
