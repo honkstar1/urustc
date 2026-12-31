@@ -1159,6 +1159,13 @@ impl Types {
     /// The value term of aggregate type `ty` with `variant` (`NONE` for a
     /// tuple or array) and field value bits `fields`.
     pub fn const_aggregate(&mut self, ty: TyId, variant: u32, fields: Box<[u128]>) -> TyId {
+        let index = self.aggregate_index(variant, fields);
+        self.const_value(ty, u128::from(index))
+    }
+
+    /// The index of the aggregate of `variant` and field value bits
+    /// `fields`, interned.
+    pub fn aggregate_index(&mut self, variant: u32, fields: Box<[u128]>) -> u32 {
         let next = self.aggregates.len() as u32;
         let index = *self
             .aggregate_map
@@ -1167,7 +1174,7 @@ impl Types {
         if index == next {
             self.aggregates.push((variant, fields));
         }
-        self.const_value(ty, u128::from(index))
+        index
     }
 
     /// The [`TyKind::Pattern`] pattern of inclusive ranges `ranges`

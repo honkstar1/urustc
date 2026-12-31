@@ -23,7 +23,9 @@ use super::library::LIBRARY_PRIVATE;
 use super::ty::{self, List, Region, TyId, TyKind};
 use super::{Cx, LifetimeParam, TResult, TypeError};
 use crate::literal::FloatTy;
-use crate::metadata::{Binder, Decl, DeclKind, PredRecord, TypeRecord, value};
+use crate::metadata::{
+    Binder, ConstField, ConstFields, Decl, DeclKind, PredRecord, TypeRecord, value,
+};
 use crate::names::{DEF_OPEN, FxMap, NONE, PUBLIC, Target};
 use crate::syntax::Shape;
 
@@ -861,6 +863,40 @@ impl Cx<'_> {
         }
     }
 
+    /// The index of the aggregate const value `value` of crate `c`, of a
+    /// struct or enum `nominal` or else a tuple or array, among the
+    /// client's ([`super::ty::Types::aggregate`]).
+    fn import_fields(&mut self, c: u32, nominal: Option<u32>, value: &ConstFields) -> TResult<u32> {
+        let variant = match (value.position, nominal) {
+            (NONE, None) => NONE,
+            (position, Some(def)) if position != NONE => {
+                let &at = self.out.records.of_def.get(&def).ok_or_else(bad_import)?;
+                let adt = self.out.records.adts[at as usize];
+                if position >= adt.count {
+                    return Err(bad_import());
+                }
+                adt.first + position
+            }
+            _ => return Err(bad_import()),
+        };
+        let mut fields = Vec::with_capacity(value.fields.len());
+        for field in &value.fields {
+            fields.push(match field {
+                &ConstField::Bits(bits) => bits,
+                ConstField::Aggregate(nominal, value) => {
+                    let nominal = nominal.map(|(krate, ordinal)| {
+                        let def = self.k.imported.def_in(c, krate, ordinal);
+                        self.reserve_nominal(def);
+                        def
+                    });
+                    u128::from(self.import_fields(c, nominal, value)?)
+                }
+            });
+        }
+        let fields = fields.into_boxed_slice();
+        Ok(self.out.types.aggregate_index(variant, fields))
+    }
+
     /// Reserves imported enum `def`: its identity, parameters, variants
     /// with their constructors and discriminants, and inherent members;
     /// its fields are filled with the structs'.
@@ -1581,23 +1617,16 @@ impl Cx<'_> {
                 let ty = self.import_type(c, ty)?;
                 self.out.types.const_value(ty, bits)
             }
-            // A fieldless aggregate value by its variant's position
-            // (version 28), interned in the client's aggregates.
-            TypeRecord::ConstAggregate { ty, position } => {
+            // An aggregate value by its variant's position (version 28) and
+            // fields, interned in the client's aggregates.
+            TypeRecord::ConstAggregate { ty, value } => {
                 let ty = self.import_type(c, ty)?;
-                let variant = match (position, self.out.types.kind(ty)) {
-                    (NONE, _) => NONE,
-                    (position, TyKind::Adt { def, .. }) => {
-                        let &at = self.out.records.of_def.get(&def).ok_or_else(bad_import)?;
-                        let adt = self.out.records.adts[at as usize];
-                        if position >= adt.count {
-                            return Err(bad_import());
-                        }
-                        adt.first + position
-                    }
-                    _ => return Err(bad_import()),
+                let nominal = match self.out.types.kind(ty) {
+                    TyKind::Adt { def, .. } => Some(def),
+                    _ => None,
                 };
-                self.out.types.const_aggregate(ty, variant, Box::new([]))
+                let index = self.import_fields(c, nominal, &value)?;
+                self.out.types.const_value(ty, u128::from(index))
             }
             TypeRecord::ArrayN { elem, len } => {
                 let (elem, len) = (self.import_type(c, elem)?, self.import_type(c, len)?);

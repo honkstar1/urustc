@@ -208,6 +208,10 @@ Design the artifact and reader so separate compilation scales to `core`:
   policies, and field templates needed to normalize associated-type projections
   on concrete aggregates without forcing uninstantiated types behind raw
   pointers or references.
+  A const argument can be a struct with fields, as in the library's
+  `TransmuteFrom<_, { Assume::SAFETY }>`. Publish its variant and the value of
+  each field. The bound of a [method that only the lookup meets](../../validation/suite/rust-crate-metadata/tests/spec/hosted-trait-beside-a-library-method/main.rs)
+  is enough to need it.
 
 Publish each `impl Trait` result, and the future of each `async fn`, as an
 opaque declaration with its bounds, its captures and its hidden type. A

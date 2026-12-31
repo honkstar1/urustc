@@ -116,6 +116,17 @@ impl Graph {
             }
             return Ok(());
         }
+        // The nominal types of an aggregate const value's fields (version
+        // 55).
+        if let TypeRecord::ConstAggregate { value, .. } = &record {
+            return value.each_nominal(&mut |(krate, ordinal)| {
+                let head = self.target(c, krate).published(ordinal);
+                match head.is_some_and(|h| matches!(h.kind, DeclKind::Struct | DeclKind::Enum)) {
+                    true => Ok(()),
+                    false => Err(BAD_TYPE),
+                }
+            });
+        }
         let (krate, ordinal, kinds) = match record {
             TypeRecord::Adt { krate, ordinal, .. } => {
                 (krate, ordinal, &[DeclKind::Struct, DeclKind::Enum][..])

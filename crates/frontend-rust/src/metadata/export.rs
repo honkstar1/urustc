@@ -991,6 +991,14 @@ fn listed(kinds: &[DefKind], kind: DefKind) -> u8 {
     at.expect("a listed definition kind") as u8
 }
 
+/// The type arguments that the parameters in an aggregate's field types
+/// stand for, each named where the aggregate is.
+#[derive(Clone, Copy, Default)]
+struct Arguments<'a> {
+    targs: &'a [TyId],
+    under: Option<&'a Arguments<'a>>,
+}
+
 /// Whether a constant of type `ty` is a scalar whose value image is its
 /// bits: `()`, `bool`, `char`, an integer, `f32` or `f64`.
 pub(super) fn scalar_const(ty: TyId) -> bool {
@@ -1755,6 +1763,70 @@ impl Encoder<'_> {
         super::template::write(w, &view, self)
     }
 
+    /// What the aggregate const value `bits` of type `ty` holds, a type
+    /// parameter in `ty` being what `under` says.
+    fn const_fields(
+        &self,
+        ty: TyId,
+        bits: u128,
+        under: Option<&Arguments<'_>>,
+        depth: u32,
+    ) -> Result<super::ConstFields, Refused> {
+        const AGGREGATE: Refused = "aggregate const values in crate metadata";
+        let types = &self.typed.types;
+        let index = u32::try_from(bits).map_err(|_| AGGREGATE)?;
+        if depth > super::ConstFields::DEPTH {
+            return Err(AGGREGATE);
+        }
+        let (variant, values) = types.aggregate(index);
+        let mut position = NONE;
+        let mut of_fields = Arguments::default();
+        let (tys, under) = match types.kind(ty) {
+            TyKind::Tuple(items) => (types.list(items).to_vec(), under),
+            TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. } => {
+                (vec![elem; values.len()], under)
+            }
+            TyKind::Adt { targs, .. } if variant != NONE => {
+                let adts = &self.typed.adts;
+                let v = adts.variants[variant as usize];
+                position = variant - adts.adts[v.adt as usize].first;
+                let fields = &adts.fields[v.first as usize..(v.first + v.count) as usize];
+                of_fields.targs = types.list(targs);
+                of_fields.under = under;
+                (fields.iter().map(|f| f.ty).collect(), Some(&of_fields))
+            }
+            _ => return Err(AGGREGATE),
+        };
+        if tys.len() != values.len() {
+            return Err(AGGREGATE);
+        }
+        let mut fields = Vec::with_capacity(values.len());
+        for (mut ty, &bits) in tys.into_iter().zip(values) {
+            let mut under = under;
+            while let TyKind::Param { index, .. } = types.kind(ty) {
+                let known = under.ok_or(AGGREGATE)?;
+                ty = *known.targs.get(index as usize).ok_or(AGGREGATE)?;
+                under = known.under;
+            }
+            let nominal = match types.kind(ty) {
+                TyKind::Prim(_) => {
+                    fields.push(super::ConstField::Bits(bits));
+                    continue;
+                }
+                TyKind::Adt { def, .. } => {
+                    if let Some(missing) = self.opaque_of(def) {
+                        return Err(missing);
+                    }
+                    Some(self.identity_of(def).ok_or(AGGREGATE)?)
+                }
+                _ => None,
+            };
+            let value = self.const_fields(ty, bits, under, depth + 1)?;
+            fields.push(super::ConstField::Aggregate(nominal, value));
+        }
+        Ok(super::ConstFields { position, fields })
+    }
+
     /// The `(crate, ordinal)` identity of a definition the artifact
     /// publishes or imports.
     fn identity_of(&self, def: u32) -> Option<(u32, u32)> {
@@ -1817,15 +1889,9 @@ impl Encoder<'_> {
             let sized = !typed.types.is_unsized_param(p.def);
             let bits = typed.adts.param_bounds.get(&p.def).copied().unwrap_or(0);
             // A parameter's elaborated default (version 25), a const
-            // parameter's as a const term. One of a struct or enum type,
-            // whose values have no record, is left out: a use in another
-            // crate writes the argument.
+            // parameter's as a const term.
             let default = match typed.param_defaults.get(first + at) {
-                Some(&ty)
-                    if p.default != NONE && ty < NONE - 1 && const_prim != super::CONST_TYPED =>
-                {
-                    self.encode(ty)?
-                }
+                Some(&ty) if p.default != NONE && ty < NONE - 1 => self.encode(ty)?,
                 _ => super::NO_DEFAULT,
             };
             records.push(super::ParamRecord {
@@ -2910,31 +2976,20 @@ impl Encoder<'_> {
                 self.types[side].vu32(index);
                 self.part(ty);
             }
-            // An aggregate's value is its interned index: a fieldless one
-            // travels as its variant's position (version 28: core's `{
-            // AO::Relaxed }`); one with fields does not.
+            // An aggregate's value is its interned index: it travels as its
+            // variant's position (version 28: core's `{ AO::Relaxed }`) and
+            // its fields' values (version 55).
             TyKind::ConstValue { ty, value }
                 if matches!(
                     self.typed.types.kind(ty),
                     TyKind::Adt { .. } | TyKind::Tuple(_) | TyKind::Array { .. }
                 ) =>
             {
-                const AGGREGATE: Refused = "aggregate const values in crate metadata";
-                let (variant, fields) = self.typed.types.aggregate(
-                    u32::try_from(self.typed.types.value(value)).map_err(|_| AGGREGATE)?,
-                );
-                if !fields.is_empty() {
-                    return Err(AGGREGATE);
-                }
-                let adts = &self.typed.adts;
-                let position = match variant {
-                    NONE => NONE,
-                    v => v - adts.adts[adts.variants[v as usize].adt as usize].first,
-                };
+                let value = self.const_fields(ty, self.typed.types.value(value), None, 0)?;
                 let ty = self.type_ref(ty)?;
                 self.record(tag::CONST_AGGREGATE);
                 self.part(ty);
-                self.types[side].vu32_opt(position);
+                value.write(&mut self.types[side]);
             }
             TyKind::ConstValue { ty, value } => {
                 let bits = self.typed.types.value(value);
