@@ -973,7 +973,10 @@ impl super::Typed {
             if out.contains(&NONE) {
                 self.bind_equalities(self_def, &params, &mut out);
             }
-            if out.contains(&NONE) || !self.deferred_match(&deferred, &out) {
+            if out.contains(&NONE)
+                || !self.deferred_match(&deferred, &out)
+                || self.leaks_output(self_def, &out)
+            {
                 continue;
             }
             // An implicitly sized type parameter takes no unsized argument

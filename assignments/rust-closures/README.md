@@ -385,6 +385,11 @@ LowIR instances.
   pointer cannot. Check the call trait and signature supplied by a
   callable object before declaring an overlap
   (`tests/spec/callable-coherence/`).
+  In `impl<F: Fn(&str) -> R, R> Check for F`, `R` is
+  [one type for every lifetime of the input](../../validation/suite/rust-closures/tests/spec/hosted-callables-apart-by-their-results/main.rs).
+  `fn(&str) -> &str` has no such result. The impl is none for it, and another one
+  can be. Keep this apart from `fn(&str) -> &'static str` when you choose the
+  impl for concrete types too, where lifetimes are erased.
 - Coerce noncapturing closures to compatible function pointers through the
   existing calling convention. Check inputs, result and callable safety. A
   captured closure must not silently discard its environment during coercion.

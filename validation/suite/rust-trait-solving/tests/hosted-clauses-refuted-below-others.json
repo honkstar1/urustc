@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-refuted-below-others/main.rs",
+  "source_sha256": "c7270646d00611310bcbbd3fefc884698ed18f610a539d23667d7e8cb5143bea",
+  "opponents": [
+    {
+      "cfg": "holds",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    },
+    {
+      "cfg": "one_level",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "50\nno document\n7\nSome(1)\n6\na list and an element\n1 and 2\n"
+}

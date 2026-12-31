@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callables-apart-by-their-results/main.rs",
+  "source_sha256": "050f0bac510148cff17bbc41e9f09cadba0e4c3e3162b5315d2b7221bf0a9876",
+  "opponents": [
+    {
+      "cfg": "one_result",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    },
+    {
+      "cfg": "no_impl",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "all read, left \"text\"\nfine, 9\nfine, 9\nprovided string was not `true` or `false`, provided string was not `true` or `false`\npart ne, value 3\n"
+}

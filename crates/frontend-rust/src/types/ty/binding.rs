@@ -409,6 +409,11 @@ impl Types {
         }
     }
 
+    /// The places of the lifetimes of `ty`'s binder.
+    pub fn places(&self, ty: TyId) -> Places<u32> {
+        Places::read(&self.binding(ty))
+    }
+
     /// [`Types::binding`] of callable type `ty` with its regions, whose
     /// binder is `word`.
     pub(super) fn found_binding<'w>(

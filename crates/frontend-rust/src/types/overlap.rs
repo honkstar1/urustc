@@ -13,6 +13,7 @@ use super::ty::{List, Region, Subst, TyId, TyKind, Types};
 use super::{Cx, TResult};
 use crate::names::{FxMap, NONE};
 use crate::short::Short;
+use std::cell::Cell;
 
 impl Cx<'_> {
     /// Rejects two impls of one trait whose headers unify.
@@ -327,14 +328,16 @@ impl Cx<'_> {
     /// Alignment` beside `impl<T, U: Into<T>> TryFrom<U> for T`, `ov_*`).
     /// A parameter left unbound and a projection match anything.
     pub(super) fn where_disjoint(&mut self, impls: [u32; 2], subst: &FxMap<u32, TyId>) -> bool {
+        let work = Cell::new(REFUTE_WORK);
+        let depth = Depth { at: 0, work: &work };
         impls
             .into_iter()
-            .any(|self_def| self.preds_refuted(self_def, subst, 0))
+            .any(|self_def| self.preds_refuted(self_def, subst, depth))
     }
 
     /// Whether a where-clause of item `self_def` cannot hold under
     /// `subst`, `depth` impls deep.
-    fn preds_refuted(&mut self, self_def: u32, subst: &FxMap<u32, TyId>, depth: u32) -> bool {
+    fn preds_refuted(&mut self, self_def: u32, subst: &FxMap<u32, TyId>, depth: Depth<'_>) -> bool {
         let Some(&(start, end)) = self.out.traits.pred_range.get(&self_def) else {
             return false;
         };
@@ -352,7 +355,7 @@ impl Cx<'_> {
         preds: Vec<TraitRef>,
         callables: &[super::callable::Callable],
         subst: &FxMap<u32, TyId>,
-        depth: u32,
+        depth: Depth<'_>,
     ) -> bool {
         let traits = &self.out.traits;
         let (equal, goals): (Vec<TraitRef>, Vec<TraitRef>) =
@@ -494,6 +497,12 @@ impl Cx<'_> {
                 let args = args.to_vec();
                 let traits = &self.out.traits;
                 let owner = traits.decls[traits.assoc_of[&p.def] as usize].def;
+                if self.out.is_quantified_equality(&p) {
+                    let subject = self.resolve_deep(args[0], now, 0);
+                    if self.out.leaked_output(&p, subject) {
+                        return None;
+                    }
+                }
                 // An impl that may still come says what the type is.
                 let mut goal = args.clone();
                 self.close_projections(&mut goal, now);
@@ -510,7 +519,7 @@ impl Cx<'_> {
                 let Some(known) = self.closed_normal(projection, now) else {
                     // What is open may show already that the two differ.
                     let [a, b] = [projection, value].map(|t| self.open_normal(t, now));
-                    if !may_unify(&self.out.types, a, b, &|t| self.resolve_param(t, now)) {
+                    if !self.may_meet(a, b, now) {
                         return None;
                     }
                     open.push(p);
@@ -524,6 +533,14 @@ impl Cx<'_> {
                 if !self.unify_templates(known, value, &mut next, &|_| true) {
                     return None;
                 }
+                // No parameter is a type that names a lifetime of the clause's
+                // own binder (`dyn Fn(&str) -> &str` is no `Fn(&str) -> R`).
+                let types = &self.out.types;
+                if (next.iter())
+                    .any(|(d, &t)| !now.contains_key(d) && super::quantified::has_local(types, t))
+                {
+                    return None;
+                }
                 if next.len() > now.len() {
                     (bound, settled) = (Some(next), true);
                 }
@@ -531,6 +548,32 @@ impl Cx<'_> {
             equal = open;
         }
         Some(bound)
+    }
+
+    /// Whether `a` and `b` may be one type under `subst` ([`may_unify`]): not
+    /// a parameter and a type made of it, but by what a projection gives
+    /// (`T: IntoIterator<IntoIter = I>` of a `T` that is the iterator
+    /// `Peek<I>` itself).
+    fn may_meet(&self, a: TyId, b: TyId, subst: &FxMap<u32, TyId>) -> bool {
+        let resolve = |t: TyId| self.resolve_param(t, subst);
+        let types = &self.out.types;
+        let endless = |a: TyId, b: TyId| {
+            let TyKind::Param { def, .. } = types.kind(a) else {
+                return false;
+            };
+            let mut stack = vec![b];
+            while let Some(t) = stack.pop() {
+                let t = resolve(t);
+                match types.kind(t) {
+                    TyKind::Param { def: d, .. } if d == def => return t != b,
+                    TyKind::Projection { .. } | TyKind::Opaque { .. } => {}
+                    _ => ty_children(types, t, &mut stack),
+                }
+            }
+            false
+        };
+        let (a, b) = (resolve(a), resolve(b));
+        !endless(a, b) && !endless(b, a) && may_unify(types, a, b, &resolve)
     }
 
     /// The normal form of `t` under `subst` when that leaves neither a
@@ -557,7 +600,7 @@ impl Cx<'_> {
     /// What `t` is under `subst`, as far as it is a projection that
     /// [`Self::sole_definition`] knows, another perhaps in turn.
     fn open_normal(&mut self, mut t: TyId, subst: &FxMap<u32, TyId>) -> TyId {
-        for _ in 0..REFUTE_DEPTH {
+        for _ in 0..MOST_DEFINITIONS {
             t = self.resolve_param(t, subst);
             match self.sole_definition(t, subst) {
                 Some(known) => t = known,
@@ -687,7 +730,7 @@ impl Cx<'_> {
     }
 
     /// Whether trait goal `p` cannot hold under `subst`.
-    fn goal_refuted(&mut self, p: TraitRef, subst: &FxMap<u32, TyId>, depth: u32) -> bool {
+    fn goal_refuted(&mut self, p: TraitRef, subst: &FxMap<u32, TyId>, depth: Depth<'_>) -> bool {
         let mut goal: Vec<TyId> = self.out.types.list(p.targs).to_vec();
         self.close_projections(&mut goal, subst);
         if let Some(refuted) = self.declared_call_refuted(p.def, &goal, subst) {
@@ -762,7 +805,7 @@ impl Cx<'_> {
         def: u32,
         goal: &[TyId],
         subst: &FxMap<u32, TyId>,
-        depth: u32,
+        depth: Depth<'_>,
     ) -> bool {
         let supers: Vec<TraitRef> = self.out.traits.supers_of(def).map(|p| p.tref).collect();
         if supers.is_empty() {
@@ -781,7 +824,12 @@ impl Cx<'_> {
     /// parts do, of which one that is not known ([`Self::goal_known`]) refutes
     /// nothing: the crate of `*const u8` may still make it `Send`. A goal met
     /// again holds, as auto traits are coinductive.
-    fn auto_refuted(&mut self, goal: (u32, TyId), subst: &FxMap<u32, TyId>, depth: u32) -> bool {
+    fn auto_refuted(
+        &mut self,
+        goal: (u32, TyId),
+        subst: &FxMap<u32, TyId>,
+        depth: Depth<'_>,
+    ) -> bool {
         let autos = self.out.traits.library_autos;
         let mut stack = vec![goal];
         let mut seen: FxMap<(u32, TyId), ()> = FxMap::default();
@@ -834,7 +882,7 @@ impl Cx<'_> {
         def: u32,
         goal: &[TyId],
         subst: &FxMap<u32, TyId>,
-        depth: u32,
+        depth: Depth<'_>,
     ) -> bool {
         let matching = self.matching_impls(def, goal, subst);
         !matching.into_iter().any(|(c, binds)| {
@@ -846,9 +894,11 @@ impl Cx<'_> {
             // A matching impl whose own where-clause cannot hold does not
             // apply (bounded: past the depth it may).
             let nested = self.out.traits.impls[c as usize].self_def;
-            if depth >= REFUTE_DEPTH || self.out.traits.reserved.contains_key(&c) {
+            let work = depth.work.get();
+            if depth.at >= REFUTE_DEPTH || work == 0 || self.out.traits.reserved.contains_key(&c) {
                 return true;
             }
+            depth.work.set(work - 1);
             // A `Sized` parameter meets no unsized type (alloc's `impl<E:
             // Error> Error for Box<E>` is none of `Box<dyn Error>`'s).
             let types = &self.out.types;
@@ -862,7 +912,11 @@ impl Cx<'_> {
             let Some(inner) = self.closed_binds(binds, subst) else {
                 return true;
             };
-            !self.preds_refuted(nested, &inner, depth + 1)
+            let below = Depth {
+                at: depth.at + 1,
+                ..depth
+            };
+            !self.preds_refuted(nested, &inner, below)
         })
     }
 
@@ -894,14 +948,13 @@ impl Cx<'_> {
             return false;
         }
         let apps = self.out.object_refs_in(subject, true);
-        let resolve = |t: TyId| self.resolve_param(t, subst);
         let types = &self.out.types;
         let every = |&raw: &u32| local_slot(Region::from_raw(raw), 0).is_some();
         apps.iter().filter(|app| app.def == def).any(|app| {
             (types.list(app.args).iter().zip(types.list(asked)))
                 .all(|(given, want)| every(given) || !every(want))
                 && (types.list(app.targs)[1..].iter().zip(wanted))
-                    .all(|(&given, &want)| may_unify(types, given, want, &resolve))
+                    .all(|(&given, &want)| self.may_meet(given, want, subst))
         })
     }
 
@@ -1017,9 +1070,22 @@ const MOST_ROUNDS: u32 = 8;
 /// How long the types may get in the course of that ([`Cx::outgrows`]).
 const MOST_PARTS: u32 = 256;
 
+/// How many definitions [`Cx::open_normal`] goes through.
+const MOST_DEFINITIONS: u32 = 4;
+
 /// How many matching impls deep [`Cx::where_disjoint`] refutes a
-/// where-clause through their own where-clauses.
-const REFUTE_DEPTH: u32 = 4;
+/// where-clause through their own where-clauses (each of two blanket
+/// conversions on the way takes two: `Into` and its `From`), and how many
+/// it looks at in all.
+const REFUTE_DEPTH: u32 = 16;
+const REFUTE_WORK: u32 = 256;
+
+/// How deep a refutation is, and how many impls it may still look at.
+#[derive(Clone, Copy)]
+struct Depth<'a> {
+    at: u32,
+    work: &'a Cell<u32>,
+}
 
 /// Outcome of unifying an impl header against a trait goal.
 #[derive(Debug, PartialEq, Eq)]

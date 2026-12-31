@@ -729,6 +729,14 @@ A clause that cannot hold keeps two impls apart. `Paper: Render<T>` may hold for
 and only this crate could, no one can write the impl. When a goal is open to other
 crates, ask for the supertraits of its trait before you count it as possible.
 
+What can't hold may lie [some impls further down](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-refuted-below-others/main.rs).
+`impl TryFrom<Json> for Document` can stand beside the library's `impl<T, U:
+Into<T>> TryFrom<U> for T` if `Json: Into<Document>` is impossible. With
+`impl<T: Into<Feature>> From<T> for Document` that depends on `Json:
+Into<Feature>`, and so on. Follow the clauses of every impl that matches, and
+limit how many you look at. A clause is impossible too if it makes a parameter a
+part of itself: `Vec<T>: Inner<Of = Vec<T>>`, where `Of` of a `Vec<T>` is `T`.
+
 That no impl exists refutes a clause only where someone would have to write one.
 The language decides [who implements `Sized`](../../validation/suite/rust-trait-solving/tests/spec/hosted-overlaps-the-language-decides/main.rs):
 `str` and structs that end in a slice do not, but every other struct does.

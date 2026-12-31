@@ -2954,6 +2954,22 @@ impl Cx<'_> {
             if !self.aside_holds(&aside, &out, env) {
                 continue;
             }
+            if self.out.quantifies_output(self_def) {
+                let mut types = Short::<TyId, 16>::new(NONE);
+                types.extend(std::iter::repeat_n(NONE, params.len()));
+                let items = Short::<TyId, 16>::of(self.out.types.list(tref.targs), NONE);
+                for (&t, &g) in items.iter().zip(goal) {
+                    self.relate(t, g, &params, &mut types, None);
+                }
+                for (t, &o) in types.iter_mut().zip(out.iter()) {
+                    if *t == NONE {
+                        *t = o;
+                    }
+                }
+                if self.out.leaks_output(self_def, &types) {
+                    continue;
+                }
+            }
             // Headers can match impls their where-clauses keep disjoint
             // (`rigid-candidate-headers`): a failed one leaves the next
             // to try.

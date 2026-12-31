@@ -45,6 +45,7 @@ mod callable;
 pub mod callee;
 mod calleeplace;
 pub mod callobj;
+mod callresult;
 mod callsource;
 mod callsugar;
 mod callvalue;

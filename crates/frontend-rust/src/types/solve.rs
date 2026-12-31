@@ -2733,7 +2733,10 @@ impl Body<'_, '_> {
             .map(|p| p.tref)
             .collect();
         // (Before a condition gives a closure's open input a type.)
-        if preds.iter().any(|p| self.outlived_inputs(p, vars)) {
+        let refuted = |this: &mut Self, p: &TraitRef| {
+            this.outlived_inputs(p, vars) || this.leaked_output(p, vars)
+        };
+        if preds.iter().any(|p| refuted(self, p)) {
             return Ok(Outcome::Failed);
         }
         preds.extend(self.cx.impl_callables(self_def));
