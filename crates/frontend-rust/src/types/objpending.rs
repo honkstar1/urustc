@@ -415,7 +415,7 @@ impl Body<'_, '_> {
             return Ok(false);
         }
         let types = &self.cx.out.types;
-        let (Some((a, own)), Some((b, wanted))) = (
+        let (Some((a, own)), Some((b, mut wanted))) = (
             self.inf.object_targs(x, types),
             self.inf.object_targs(y, types),
         ) else {
@@ -423,21 +423,25 @@ impl Body<'_, '_> {
         };
         let (a, b) = (types.dyn_shape(a), types.dyn_shape(b));
         let (principal, assoc) = (b.principal, b.assoc.to_vec());
+        let (same, values) = (a.principal == principal, a.assoc.to_vec());
+        // (No argument is `y`'s own lifetime.)
+        let opened = vec![Region::AUTOREF; b.binders as usize];
         if principal == NONE {
             return Ok(false);
         }
+        if !opened.is_empty() {
+            let types = &mut self.cx.out.types;
+            for t in &mut wanted {
+                *t = self.inf.instantiate_bound(types, *t, &opened, 0);
+            }
+        }
         let first = wanted.len() - assoc.len();
         let mut pairs: Vec<(T, T)> = Vec::new();
-        if a.principal == principal && a.binders == b.binders {
-            let given = own.len() - a.assoc.len();
-            pairs.extend(
-                own[..given]
-                    .iter()
-                    .copied()
-                    .zip(wanted[..first].iter().copied()),
-            );
+        if same {
+            let given = own.len() - values.len();
+            pairs.extend((own[..given].iter().copied()).zip(wanted[..first].iter().copied()));
             for (at, def) in assoc.iter().enumerate() {
-                if let Some(k) = a.assoc.iter().position(|d| d == def) {
+                if let Some(k) = values.iter().position(|d| d == def) {
                     pairs.push((own[given + k], wanted[first + at]));
                 }
             }

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-upcast-lifetimes-behind-boxes/main.rs",
+  "source_sha256": "ba31ea79dbf4204d5a3d44cd2df8d7e93d2fb7d8c9ed224b0dc6493d730fb9f6",
+  "opponents": [
+    {
+      "cfg": "shorter",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "longer",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "decided_by_a_call",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[\"static\"]\n10\n"
+}

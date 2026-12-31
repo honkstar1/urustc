@@ -454,8 +454,13 @@ impl Body<'_, '_> {
         if let Some((pairs, xt, yc)) = self.object_tail(x, y) {
             match self.resolve(xt) {
                 Some(xc) if matches!(self.cx.out.types.kind(xc), TyKind::Dynamic { .. }) => {
-                    if !self.same_shape(T::canon(xc), T::canon(yc)) {
+                    // (One quantifying other lifetimes is an upcast.)
+                    let types = &self.cx.out.types;
+                    if types.dyn_binders(xc) != types.dyn_binders(yc)
+                        || !self.same_shape(T::canon(xc), T::canon(yc))
+                    {
                         self.object_upcast(node, xc, yc)?;
+                        source = Some((T::canon(xc), yc));
                     }
                 }
                 _ => {

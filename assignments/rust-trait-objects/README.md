@@ -294,6 +294,12 @@ The source of an upcast can be open as well. If a call returns a `Box<dyn
 Source<T> + Send>` and a `Box<dyn Source<u32>>` is expected,
 [the expected object decides `T`](../../validation/suite/rust-trait-objects/tests/spec/hosted-upcast-decides-open-objects/main.rs).
 
+An upcast relates all lifetimes of the two objects, also
+[behind a smart pointer](../../validation/suite/rust-trait-objects/tests/spec/hosted-upcast-lifetimes-behind-boxes/main.rs).
+Dropping `Send` alone is an upcast. If a `Box<dyn for<'a> Take<&'a &'static str> +
+Send>` could become a `Box<dyn for<'a> Take<&'a &'a str>>`, safe code would hand a
+short borrow to something that keeps it forever.
+
 Before unsizing a shared reference, a covariant field can use a
 [shorter borrow](../../validation/suite/rust-trait-objects/tests/spec/lifetimes/shorten-view-inline.rs). Check
 [mutable storage](../../validation/suite/rust-trait-objects/tests/spec/lifetimes/shorten-view-mutable.rs) and
