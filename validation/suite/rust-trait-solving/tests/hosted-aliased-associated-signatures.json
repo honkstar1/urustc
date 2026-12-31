@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-aliased-associated-signatures/main.rs",
+  "source_sha256": "f3c8bcb50e142ca5965898dae7cd80e7072c58635cc7655642e3a06fab5fc31a",
+  "opponents": [
+    {
+      "cfg": "one_lifetime",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "result_lives_on",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[4, 2, 1, 20]\none ONE one two \"ne two\"\n"
+}

@@ -2262,7 +2262,7 @@ impl super::Typed {
             } => {
                 let targs = self.normalize_list(targs, nx, w, depth);
                 let kept = args == List::EMPTY && self.keeps_value((def, owner), targs, nx);
-                if kept && let Some(value) = self.types.known_value(def, targs) {
+                if kept && let Some(value) = self.types.known_value(def, targs, nx.regions) {
                     return value;
                 }
                 if depth >= self.types.recursion_limit {
@@ -2278,7 +2278,7 @@ impl super::Typed {
                     Some(t) => {
                         let value = self.normalize_at(t, nx, w, depth + 1);
                         if kept && !self.normalize_overflow && self.types.is_steady(value) {
-                            self.types.set_known_value(def, targs, value);
+                            self.types.set_known_value(def, targs, nx.regions, value);
                         }
                         value
                     }

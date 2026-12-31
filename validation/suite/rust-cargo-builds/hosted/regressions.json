@@ -1666,6 +1666,7 @@
     "pa32/tests/hosted-room-beside-niches.json",
     "pa21/tests/hosted-anonymous-types-in-bounds.json",
     "pa41/tests/hosted-bare-objects-through-macros.json",
-    "pa43/tests/hosted-anonymous-lifetimes-in-async-inputs.json"
+    "pa43/tests/hosted-anonymous-lifetimes-in-async-inputs.json",
+    "pa20/tests/hosted-aliased-associated-signatures.json"
   ]
 }
