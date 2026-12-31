@@ -1175,10 +1175,15 @@ impl Cx<'_> {
     }
 
     /// Rejects clause `p` of `owner` if it names no parameter and does not
-    /// hold: `where Range<u8>: Iterator<Item = u16>`.
+    /// hold: `where Range<u8>: Iterator<Item = u16>`. One below a binder is
+    /// for its uses to prove, also if it names none of the binder's lifetimes
+    /// (`impl Unpin for S where for<'a> [()]: Never {}` states that `S` isn't).
     pub(super) fn check_closed_clause(&mut self, owner: u32, p: &TraitPred) -> TResult<()> {
         let goal: Vec<TyId> = self.out.types.list(p.tref.targs).to_vec();
-        if !self.is_closed(&goal, p.tref.args) {
+        let key = crate::names::node_key(p.file, p.node);
+        if !self.is_closed(&goal, p.tref.args)
+            || (self.out.traits.quantified.get(&key)).is_some_and(|&count| count > 0)
+        {
             return Ok(());
         }
         let node = NodeId::from_index(p.node);
