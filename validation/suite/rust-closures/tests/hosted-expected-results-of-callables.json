@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-expected-results-of-callables/main.rs",
+  "source_sha256": "e326a6fbde112dca15a49fda9615c7bbb54e44e29556be203ae101ef99ff7897",
+  "opponents": [
+    {
+      "cfg": "closure_argument",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "5 1\n6 2\n"
+}

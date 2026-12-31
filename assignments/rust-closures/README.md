@@ -673,6 +673,10 @@ LowIR instances.
   its input type from the next call and its remaining type arguments
   from the expected result. Check the public `Fn`, `FnMut` or `FnOnce`
   signature and enforce the corresponding borrow or move of the receiver.
+  The expected result also says what the arguments
+  [coerce to](../../validation/suite/rust-closures/tests/spec/hosted-expected-results-of-callables/main.rs),
+  as it does for a function: `let (same, tag): (&Coin, u8) = tagged(1)(&coin);`
+  may pass a `&&Coin`.
   A [captured parser](../../validation/suite/rust-closures/tests/spec/captured-opaque-receivers/process.rs)
   can also get its error type from the method result inside a closure.
   Use the receiver's public equality and check the method's full bounds.
