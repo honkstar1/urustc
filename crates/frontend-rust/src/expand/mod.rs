@@ -604,6 +604,8 @@ pub struct State {
     textual_cache: FxMap<u64, (u32, u32)>,
     /// The lint chain ([`imported::LintLink`]).
     pub(crate) lint_chain: Vec<imported::LintLink>,
+    /// The link around each item of a body, by its `node_key`.
+    pub(crate) body_items: FxMap<u64, u32>,
     /// The link of each attributed node, once the crate is expanded.
     links: OnceLock<FxMap<u64, u32>>,
     /// The lint levels of the command line, for the edition of its crate.
@@ -1975,6 +1977,7 @@ pub fn expand_crate_with_threads(
         def_epoch: FxMap::default(),
         textual_cache: FxMap::default(),
         lint_chain: Vec::new(),
+        body_items: FxMap::default(),
         links: OnceLock::new(),
         own_levels: OnceLock::new(),
         deprecated: FxMap::default(),

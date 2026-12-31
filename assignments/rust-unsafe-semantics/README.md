@@ -32,7 +32,8 @@ validity requirements.
   edition 2024, which is `unsafe_attr_outside_unsafe`. The edition is that of the
   attribute's name, which a macro may have taken from its caller. A lint level
   counts for any node below it, and code that another crate's macro wrote is not
-  reported.
+  reported. So [an item of a function's body](../../validation/suite/rust-unsafe-semantics/tests/spec/hosted-lint-levels-inside-bodies/main.rs)
+  is also under the attributes of the blocks, statements and arms around it.
 - Some mistakes with pointers and with library calls [show in one body](../../validation/suite/rust-unsafe-semantics/tests/spec/hosted-pointer-and-call-lints/main.rs)
   and are errors by default: a write or a `&mut` through a pointer made from a
   `&T`, a larger type than the reference was made from, a dereferenced or passed
