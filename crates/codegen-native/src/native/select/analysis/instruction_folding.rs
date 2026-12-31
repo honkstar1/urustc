@@ -946,7 +946,8 @@ impl<'q> Selecting<'q> {
                         if ctx.level >= 2
                             && inst.op == Opcode::Binary
                             && BinaryOp(inst.sub) == BinaryOp::And
-                            && user.op == Opcode::Select
+                            && (user.op == Opcode::Select
+                                || (user.op == Opcode::Branch && user_pos != id_pos + 1))
                             && ctx.resolve(user.ops[0]) == myself
                             && ctx.resolve(user.ops[1]) != myself
                             && ctx.resolve(user.ops[2]) != myself

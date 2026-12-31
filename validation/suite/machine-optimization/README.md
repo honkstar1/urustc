@@ -368,6 +368,12 @@ operation width, wrapped bits, live intermediate values and any observed flags.
 Include both the base and index when considering reuse at a scalar load;
 values still needed after that load must remain available.
 
+`test` computes a mask only for the flags. In `545-masks-far-from-their-branch`
+(`tests/o3`) other instructions stand between the mask and the only branch that
+reads it (`far`, `loaded`), so make the test at the branch and keep the number
+until then. A 32-bit `and` clears the upper half of its register: its zero flag
+also answers a test of the whole word (`other_block`), but its sign flag does not.
+
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
 `544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they

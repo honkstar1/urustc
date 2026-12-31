@@ -1,0 +1,6 @@
+# explicit-outcomes
+count(/test\.u32/) == 1 in @far
+none(/and|zext/) in @far
+count(/test\.u32/) == 1 in @loaded
+none(/and|zext/) in @loaded
+none(/cmp|test/) in @other_block

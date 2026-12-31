@@ -1,0 +1,166 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+function @far
+  abi
+    param %x -> rdi : i64
+    param %p -> rsi : ptr
+    param %q -> rdx : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    store.i64 [rsi], rdi
+    test.u32 rdi, 2147483648
+    jne ^yes
+
+  block ^no
+    mov rax, 0
+    ret rax
+
+  block ^yes
+    store.i64 [rsi], rdx
+    mov rax, 1
+    ret rax
+
+function @loaded
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    store.i64 [rdi], 0
+    test.u32 rax, 1073741824
+    jne ^yes
+
+  block ^no
+    mov rax, 0
+    ret rax
+
+  block ^yes
+    store.i64 [rsi], rax
+    mov rax, 1
+    ret rax
+
+function @other_block
+  abi
+    param %x -> rdi : u32
+    param %p -> rsi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rax, rdi
+    and.u32 rax, 2415919104
+    je ^no
+
+  block ^yes
+    store.i64 [rsi], rax
+    ret rax
+
+  block ^no
+    mov rax, 0
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    slot $a -> [rbp-<off0>] : i64
+    slot $b -> [rbp-<off1>] : i64
+    temp %kept -> [rbp-<off2>] : i64
+    temp %o1 -> [rbp-<off3>] : i64
+    temp %o2 -> [rbp-<off4>] : i64
+
+  block ^entry
+    mov rdi, 2147483649
+    lea rsi, [rbp-<off0>]
+    lea rdx, [rbp-<off1>]
+    call @far [args=(rdx,rsi,rdi)]
+    zext.i32 <gpr0>, rax
+    mov rdi, 2147483647
+    lea rsi, [rbp-<off0>]
+    lea rdx, [rbp-<off1>]
+    call @far [args=(rdx,rsi,rdi)]
+    zext.i32 <gpr3>, rax
+    mov rdi, 4294967296
+    lea rsi, [rbp-<off0>]
+    lea rdx, [rbp-<off1>]
+    call @far [args=(rdx,rsi,rdi)]
+    zext.i32 <gpr4>, rax
+    store.i64 [rbp-<off0>], 1073741827
+    lea rdi, [rbp-<off0>]
+    lea rsi, [rbp-<off1>]
+    call @loaded [args=(rsi,rdi)]
+    zext.i32 <gpr2>, rax
+    lea rdi, [rbp-<off0>]
+    lea rsi, [rbp-<off1>]
+    call @loaded [args=(rsi,rdi)]
+    zext.i32 <gpr1>, rax
+    load.i64 <gpr5>, [rbp-<off1>]
+    store.i64 [rbp-<off2>], <gpr5>
+    mov rdi, 2147483648
+    lea rsi, [rbp-<off1>]
+    call @other_block [args=(rsi,rdi)]
+    store.i64 [rbp-<off3>], rax
+    mov rdi, 268435456
+    lea rsi, [rbp-<off1>]
+    call @other_block [args=(rsi,rdi)]
+    store.i64 [rbp-<off4>], rax
+    mov rdi, 1879048191
+    lea rsi, [rbp-<off1>]
+    call @other_block [args=(rsi,rdi)]
+    shl.u32 <gpr3>, 1
+    shl.u32 <gpr4>, 2
+    shl.u32 <gpr2>, 3
+    shl.u32 <gpr1>, 4
+    or.i32 <gpr0>, <gpr3>
+    or.i32 <gpr4>, <gpr2>
+    or.i32 <gpr0>, <gpr4>
+    or.i32 <gpr0>, <gpr1>
+    cmp.i32 <gpr0>, 9
+    setne rcx
+    movzx rcx, rcx
+    mov <gpr6>, 0
+    cmp.i64 [rbp-<off2>], 1073741827
+    mov rdx, 2
+    cmove rdx, <gpr6>
+    cmp.i64 [rbp-<off3>], 2147483648
+    mov <gpr6>, 0
+    mov rsi, 4
+    cmove rsi, <gpr6>
+    cmp.i64 [rbp-<off4>], 268435456
+    mov rdi, 8
+    cmove rdi, <gpr6>
+    cmp.i64 rax, 0
+    mov rax, 16
+    cmove rax, <gpr6>
+    or.i32 rcx, rdx
+    or.i32 rsi, rdi
+    or.i32 rcx, rsi
+    or.i32 rax, rcx
+    ret rax

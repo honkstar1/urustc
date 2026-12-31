@@ -1056,6 +1056,16 @@ pub fn drop_redundant_tests(function: &mut Function, signed_zero: bool) -> u32 {
                     zero_only = true;
                 }
             }
+            // A result of 32 bits clears the upper half, so it is zero as a word
+            // too. Its sign is not that of the word.
+            if width == 4
+                && tested == 8
+                && function.word_bytes == 8
+                && matches!(opcode(&prior), Op::And | Op::Or | Op::Xor)
+            {
+                width = 8;
+                zero_only = true;
+            }
             if width == 0 || width != register_bytes(test.r#type) {
                 continue;
             }
