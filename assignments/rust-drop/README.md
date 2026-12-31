@@ -93,6 +93,10 @@ Where the associated type is known, ask that type. A `Cow<'a, Name<'a>>` may own
 `Name<'a>`, whose field may own a `String`: nothing in it needs `'a`, so
 [the value may outlive what it borrows](../../validation/suite/rust-drop/tests/spec/hosted-owned-forms-in-owned-forms/main.rs).
 Follow the owned forms through every level before you answer.
+A `Peekable<Map<I, F>>` owns [what the closure `F` returned](../../validation/suite/rust-drop/tests/spec/hosted-closure-results-in-destructors/main.rs).
+If that is a `Loud<'_>` with a destructor, the destruction needs its lifetime,
+though no part of the value's type names it. Otherwise the destructor of `louds`
+could read a string that is gone.
 
 A value in a generic function can
 [name a parameter and still hold known types](../../validation/suite/rust-drop/tests/spec/hosted-fields-that-name-parameters/main.rs).

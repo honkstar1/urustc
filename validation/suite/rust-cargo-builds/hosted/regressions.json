@@ -28,6 +28,7 @@
     "pa16/tests/hosted-guard-assignments.json",
     "pa16/tests/hosted-unread-never-places.json",
     "pa17/tests/hosted-borrowed-variant-plans.json",
+    "pa17/tests/hosted-closure-results-in-destructors.json",
     "pa17/tests/hosted-tested-variants.json",
     "pa17/tests/hosted-variant-plans.json",
     "pa18/tests/hosted-byte-arguments.json",
