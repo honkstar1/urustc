@@ -20,6 +20,9 @@ receiver selection, `Unpin` requirements, and projection legality. Keep
 storage and cleanup obligations valid at each suspension, resumption, and
 exit. Include self-referential state, async closures, and async trait
 methods. An async closure's body result is not its call's returned future.
+That body is [no coercion site](../../validation/suite/rust-async-ownership/tests/spec/hosted-async-closure-results/main.rs)
+either, unlike the body of an `async fn`. The future's output has the body's own
+type, so `async || -> Box<dyn Fn()> { Box::new(|| ()) }` is an error.
 For a lending call, retain the receiver borrow until the returned future is
 finished or dropped. A consuming call owns its captured environment instead.
 A call whose body uses captures only
