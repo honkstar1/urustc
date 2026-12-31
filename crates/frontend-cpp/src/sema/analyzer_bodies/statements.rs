@@ -747,8 +747,11 @@ impl<'a> Analyzer<'a> {
         if self.c_before_c99_.get() {
             return self.statement(stmt, scope);
         }
+        // A C substatement can hide a name from its controlling statement.
+        // Only C++ extends the redeclaration check into the body's outer block.
+        let guarded = !self.c_source_.get() && !stmt.selection_init;
         if let Some(compound) = stmt.downcast::<CompoundStmt>() {
-            return self.compound(compound, scope, !stmt.selection_init, false);
+            return self.compound(compound, scope, guarded, false);
         }
         let block = crate::compat::cpp_try!(self.new_scope_node(
             ScopeKind::Block,
@@ -757,7 +760,7 @@ impl<'a> Analyzer<'a> {
             None,
             None,
         ));
-        Scope::set_guarded(block.as_ref(), true);
+        Scope::set_guarded(block.as_ref(), guarded);
         self.statement(stmt, block)
     }
     #[inline(never)]

@@ -136,7 +136,11 @@ A selection or iteration statement in those editions uses its enclosing
 block's scope. A compound substatement still has its own scope. Starting
 in C99, both the control statement and each substatement have block scope.
 Resolve tags and typedef names using those scopes while parsing a statement
-and when checking the types it refers to.
+and when checking the types it refers to. In C, the body of a `for` loop
+can declare a variable with the same name as the loop counter. The test
+and increment still use the counter. C++ rejects this declaration in the
+outermost block of the loop body. Both languages reject a redeclaration of
+a parameter in the outermost block of its function.
 
 For C90 and C95, apply pedantic diagnostics to C99 type specifiers such as
 `long long`, `_Bool`, and `_Complex`. Also diagnose compound literals,
