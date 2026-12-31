@@ -3684,11 +3684,13 @@ fn check_declarations(cx: &mut Cx<'_>) -> TResult<()> {
     cx.check_inherent_constrained()?;
     let declared = cx.out.types.len() as u32;
     cx.check_trait_impls()?;
+    cx.check_declared_clauses()?;
     cx.declared_field_values(declared);
     cx.intern_family_definition_wf();
     cx.check_late_receivers()?;
     cx.check_static_sync(true)?;
     cx.register_source_drops();
+    cx.check_early_casts()?;
     cx.check_async_drops()?;
     cx.check_deferred_wheres()?;
     cx.collect_fn_bounds()?;

@@ -1300,6 +1300,7 @@ impl Cx<'_> {
                 // A negative impl defines nothing; a specializing impl's
                 // may be its ancestor's.
                 None if self.out.traits.negative.contains_key(&at) => {}
+                None if self.may_leave_out(at, d) => {}
                 None if self.defer_missing(at, d, super::specialize::Item::Assoc, MISSING) => {}
                 None => {
                     // The definitions before the missing one elaborate

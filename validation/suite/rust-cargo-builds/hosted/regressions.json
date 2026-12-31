@@ -1288,6 +1288,7 @@
     "pa21/tests/hosted-family-argument-bounds-reject.json",
     "pa21/tests/hosted-family-argument-bounds.json",
     "pa21/tests/hosted-family-arguments-of-stores.json",
+    "pa21/tests/hosted-family-clauses-on-own-types.json",
     "pa21/tests/hosted-family-lifetimes-from-supertraits.json",
     "pa21/tests/hosted-family-results-by-clause-reject.json",
     "pa21/tests/hosted-family-results-by-clause.json",
@@ -1586,6 +1587,7 @@
     "pa20/tests/hosted-clauses-of-generic-impls.json",
     "pa20/tests/hosted-clauses-of-other-types.json",
     "pa20/tests/hosted-clauses-on-borrowed-known-types.json",
+    "pa20/tests/hosted-clauses-on-known-types.json",
     "pa20/tests/hosted-clauses-over-impls-in-definitions.json",
     "pa20/tests/hosted-clauses-prove-clauses.json",
     "pa20/tests/hosted-clauses-refuted-below-others.json",
@@ -1663,6 +1665,7 @@
     "pa25/tests/hosted-destructors-in-lengths.json",
     "pa25/tests/hosted-empty-types-in-constants.json",
     "pa25/tests/hosted-ended-temporaries.json",
+    "pa25/tests/hosted-enum-casts-in-lengths.json",
     "pa25/tests/hosted-enum-tags.json",
     "pa25/tests/hosted-faults-in-provider-bodies.json",
     "pa25/tests/hosted-freeze-bounds.json",
@@ -1729,6 +1732,7 @@
     "pa41/tests/hosted-bare-objects-through-macros.json",
     "pa43/tests/hosted-anonymous-lifetimes-in-async-inputs.json",
     "pa20/tests/hosted-aliased-associated-signatures.json",
-    "pa8/tests/hosted-attribute-values-across-files.json"
+    "pa8/tests/hosted-attribute-values-across-files.json",
+    "pa22/tests/hosted-members-of-sized-types.json"
   ]
 }

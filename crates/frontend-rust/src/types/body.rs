@@ -2734,6 +2734,16 @@ impl<'c, 'a> Body<'c, 'a> {
             PFact::Cast { source, target } => {
                 let source = self.resolved(source)?;
                 let target = self.resolved(target)?;
+                // An early evaluation's enum may not have its variants yet.
+                if let TyKind::Adt { def, .. } = self.cx.out.types.kind(source) {
+                    self.cx.ready_fields(def)?;
+                    if self.cx.anon.depth > 0
+                        && let Some(&adt) = self.cx.out.records.of_def.get(&def)
+                    {
+                        let cast = (self.file, node, adt);
+                        self.cx.anon.enum_casts.push(cast);
+                    }
+                }
                 let kind = match self.classify_cast(source, target) {
                     Ok(kind) => kind,
                     Err(message) => return Err(self.cast_error(node, source, message)),
