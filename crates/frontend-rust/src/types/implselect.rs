@@ -7,7 +7,7 @@
 
 use super::overlap::{HeaderMatch, impl_binds, may_match_impl, names_unbound};
 use super::settled::Lifetimes;
-use super::traits::{Lang, TraitRef, match_concrete, match_deferring};
+use super::traits::{Lang, TraitRef, match_deferring};
 use super::ty::{List, TyId, TyKind, Types};
 use crate::names::{Crate, FxMap, NONE};
 
