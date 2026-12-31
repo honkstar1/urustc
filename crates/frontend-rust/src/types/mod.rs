@@ -1202,6 +1202,10 @@ pub struct Typed {
     /// The normalized projection fields of aggregate instances, slots as
     /// [`Typed::use_sigs`]'.
     pub field_norm_sets: Vec<FieldNorm>,
+    /// Per body owner and aggregate type (regions erased) that names the
+    /// owner's type parameters, whose storage holds projections, its field
+    /// types there, regions erased ([`body::Body::settle_drops`]).
+    pub settled_fields: FxMap<(u32, TyId), Vec<TyId>>,
     /// Per item use, the offsets among its function's predicates of the
     /// outlives predicates type checking normalized at the use, their
     /// needs among [`Typed::use_needs`] ([`useneeds`]): the region
@@ -1351,7 +1355,7 @@ census!(Typed {
         impl_callables fn_callables callable_members revealed operand_ints
         inline_sites inline_types body_needs implied_outlives header_outlives directives
         object_needs capture_needs capture_copies copy_needs local_needs
-        use_callable_sigs field_norms field_norm_sets use_outlives annotation_norms
+        use_callable_sigs field_norms field_norm_sets settled_fields use_outlives annotation_norms
         inherent_headers inherent_impls trait_segments on_move callable_rows callable_objects
         normalize_overflow open_questions equality_probe selections semantic_values region_eqs region_impls
         fresh_base fresh_family bound_owner fresh_quiet open_candidates unassumed closure_outputs
@@ -2319,6 +2323,7 @@ impl Typed {
             use_sigs: FxMap::default(),
             use_callable_sigs: FxMap::default(),
             field_norms: FxMap::default(),
+            settled_fields: FxMap::default(),
             field_norm_sets: Vec::new(),
             use_outlives: FxMap::default(),
             openings: Vec::new(),

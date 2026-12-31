@@ -443,13 +443,7 @@ impl Dropck {
                     }
                     if need.fields && holds(typed, ty) && opened.insert(ty, ()).is_none() {
                         // The instance states what its projections are.
-                        let Some(adt) = typed.adts.of_ty(types, ty) else {
-                            return true;
-                        };
-                        let a = typed.adts.adts[adt as usize];
-                        let variants = a.first..a.first + a.count;
-                        let fields = variants.flat_map(|v| typed.adts.variant_fields(v));
-                        stack.extend(fields.map(|f| f.ty));
+                        stack.extend(instance_fields(typed, adt, ty));
                     }
                     stack.extend(need.owned.iter().filter_map(|&at| targs.get(at as usize)));
                 }
@@ -686,29 +680,40 @@ fn field_types(rt: &mut RTypes, typed: &Typed, (pty, ty): (TyId, RTy), out: &mut
     let Some(&adt) = adts.of_def.get(&def) else {
         return;
     };
-    let instance = match pty {
-        NONE => None,
-        // (Its record may be that of the type without its regions.)
-        pty => (typed.types.find_erased(pty))
-            .filter(|erased| adts.inst_of.contains_key(erased))
-            .and_then(|erased| adts.of_ty(&typed.types, erased))
-            .or_else(|| adts.of_ty(&typed.types, pty)),
-    };
+    let known = instance_fields(typed, adt, pty);
     let args: Vec<u32> = (rt.list(args).iter())
         .filter_map(|&raw| rty::rg(Region::from_raw(raw)))
         .collect();
     let a = adts.adts[adt as usize];
-    for at in 0..a.count {
-        let concrete: &[_] = match instance.map(|i| adts.adts[i as usize]) {
-            Some(i) if at < i.count => adts.variant_fields(i.first + at),
-            _ => &[],
-        };
-        for (i, field) in adts.variant_fields(a.first + at).iter().enumerate() {
-            let known = concrete.get(i).map_or(NONE, |f| f.ty);
-            if may_drop(typed, known) || typed.types.has_projections(known) {
-                let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
-                out.push((known, rt.substitute_all(template, &args, targs)));
-            }
+    let declared = (a.first..a.first + a.count).flat_map(|v| adts.variant_fields(v));
+    for (at, field) in declared.enumerate() {
+        let known = known.get(at).copied().unwrap_or(NONE);
+        if may_drop(typed, known) || typed.types.has_projections(known) {
+            let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
+            out.push((known, rt.substitute_all(template, &args, targs)));
         }
     }
+}
+
+/// The field types of a value of type checking type `ty` ([`NONE`]:
+/// unknown), an instance of declaration `adt`, in variant and field order:
+/// its record's, the entered body's for a type of its own parameters
+/// ([`Typed::settled_fields`]), else as they are declared.
+fn instance_fields(typed: &Typed, adt: u32, ty: TyId) -> Vec<TyId> {
+    let adts = &typed.adts;
+    if ty == NONE {
+        return Vec::new();
+    }
+    if !typed.settled_fields.is_empty()
+        && typed.types.has_params(ty)
+        && let Some(owner) = adts.member()
+        && let Some(erased) = typed.types.find_erased(ty)
+        && let Some(fields) = typed.settled_fields.get(&(owner, erased))
+    {
+        return fields.clone();
+    }
+    let a = adts.adts[adts.of_ty(&typed.types, ty).unwrap_or(adt) as usize];
+    let variants = a.first..a.first + a.count;
+    let fields = variants.flat_map(|v| adts.variant_fields(v));
+    fields.map(|f| f.ty).collect()
 }

@@ -1015,7 +1015,7 @@ impl Adts {
     }
 
     /// The function whose own clauses hold ([`Scope::member`]).
-    pub(super) fn member(&self) -> Option<u32> {
+    pub(crate) fn member(&self) -> Option<u32> {
         SCOPE.with(|s| s.member.get())
     }
 
