@@ -223,6 +223,10 @@ Add these last, and [pass over one that can't be known yet](../../validation/sui
 It is often the constant that the length is a part of, as in
 `const DOC: &str = { const LEN: usize = total(..); .. }`. If the machine does
 come to such a constant, report the cycle there. A fault of the
+only once the headers are done. [A header may wait for the value](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-that-headers-wait-for/main.rs)
+that you evaluate, like `From<Digits<<Small as Curve>::Size>>`. Its impl is no
+candidate for what this value selects. Ask for the header again afterwards. A
+dependency that needs this very value is a cycle. A fault of the
 machine is the program's; only what the machine does not know either leaves the
 first error. An expression that names a parameter of the function around it has
 no value, so it never goes there.

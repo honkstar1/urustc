@@ -546,7 +546,17 @@ impl Cx<'_> {
         match self.declare_impl_header(self_def) {
             Ok(()) => Ok(true),
             Err(error) if may_wait && error.message == super::generics::DEFAULT_CYCLE => Ok(false),
-            Err(error) => Err(error),
+            Err(error) => self.leave_out(error).map(|()| false),
+        }
+    }
+
+    /// The error of an impl that is being made ready. A constant evaluated
+    /// alone does without the impl: its header or its definitions may need
+    /// that constant, or another one, which is not evaluated for it.
+    fn leave_out(&self, error: super::TypeError) -> TResult<()> {
+        match self.anon.alone {
+            true => Ok(()),
+            false => Err(error),
         }
     }
 
@@ -649,7 +659,7 @@ impl Cx<'_> {
         }
         todo.retain(|&at| waiting.iter().all(|&(w, _)| w != at));
         if let Some(pending) = self.ready.partial.get_mut(&trait_def) {
-            for (at, head) in waiting {
+            for (at, head) in waiting.into_iter().filter(|_| !self.anon.alone) {
                 pending.listed.remove(&at);
                 pending.add_head(at, head);
             }
@@ -665,14 +675,19 @@ impl Cx<'_> {
         }
         todo.retain(|at| !self.ready.impls.contains_key(at));
         for &at in &todo {
-            self.ready_impl(at, trait_def)?;
+            if let Err(error) = self.ready_impl(at, trait_def) {
+                self.leave_out(error)?;
+            }
         }
         // The impls' associated type definitions, once every impl is
         // indexed (a definition's const argument may select one).
         // An impl is validated once its definitions are (the traits their
         // bounds ready come first, `projected-member-result-bound`).
         for &at in &todo {
-            self.map_assoc(at, trait_def, lazy)?;
+            if let Err(error) = self.map_assoc(at, trait_def, lazy) {
+                self.leave_out(error)?;
+                continue;
+            }
             if lazy {
                 self.ready.lazy_impls.insert(at, trait_def);
                 if self.ready.lazy_probe {
@@ -1663,7 +1678,10 @@ impl Cx<'_> {
             self.ready_selected_bounds(&selected)?;
         }
         if normal.iter().any(|&t| self.out.types.has_projections(t)) {
-            if !early || generic {
+            // A constant evaluated alone may be what the header waits for
+            // (`impl From<Bytes<<P as Params>::Size>> for F` where `type
+            // Size = Len<{ P::MODULUS.len() }>`): it selects no such impl.
+            if !early || generic || self.anon.alone {
                 return Ok(false);
             }
             if overflow {
