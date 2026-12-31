@@ -1610,6 +1610,7 @@
     "pa24/tests/hosted-literals-reborrow-their-operands.json",
     "pa24/tests/hosted-loops-over-keyed-items.json",
     "pa24/tests/hosted-parenthesized-patterns.json",
+    "pa24/tests/hosted-picked-parts-of-inputs.json",
     "pa24/tests/hosted-single-name-patterns.json",
     "pa24/tests/hosted-types-that-implement-fn.json",
     "pa24/tests/hosted-updates-in-closures.json",
