@@ -3153,10 +3153,7 @@ impl Body<'_, '_> {
             _ => {}
         }
         let (expected, unsized_hints) = match expect {
-            // (Of an item's call only: a closure's or function pointer's
-            // expected type says nothing of its arguments, as in rustc: `let
-            // c: &C = &(|b| b)(r)` for `r: &C` dereferences the result.)
-            Expect::Has(e) if generic => (
+            Expect::Has(e) if generic || self.gives_inputs(place, result, closure.is_some()) => (
                 self.decided_inputs((result, e), &param_types)?,
                 std::mem::take(&mut self.unsized_hints),
             ),
@@ -3484,6 +3481,20 @@ impl Body<'_, '_> {
             self.variadic_arg(NodeId::from_index(raw))?;
         }
         Ok(())
+    }
+
+    /// Whether the type expected of a call of the value `callee`, whose
+    /// result is `result`, says something of its arguments, as an item's
+    /// does: `let (x, y): (u16, u8) = make(2)(40u8);` of an `impl Fn(I) ->
+    /// (I, u8)`. A closure's does not (`let c: &C = &(|b| b)(r)` for `r:
+    /// &C` dereferences the result), nor does that of a pointer or object
+    /// whose result is a variable: rustc keeps it apart from the input in
+    /// `let p: fn(_) -> _ = id;`.
+    fn gives_inputs(&mut self, callee: T, result: T, closure: bool) -> bool {
+        if closure || result.as_canon().is_some() {
+            return false;
+        }
+        !matches!(self.view(result), View::Var(_)) || self.inf.local_opaque(callee).is_some()
     }
 
     /// The callable bound a call of a `callee` value takes and the
