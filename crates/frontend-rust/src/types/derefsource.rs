@@ -644,7 +644,8 @@ impl Body<'_, '_> {
         while let crate::syntax::Kind::Block {
             tail: Some(inner), ..
         }
-        | crate::syntax::Kind::Group(inner) = self.ast.node(node).kind
+        | crate::syntax::Kind::Group(inner)
+        | crate::syntax::Kind::Attributed { owned: inner, .. } = self.ast.node(node).kind
         {
             outer.push(node);
             node = inner;

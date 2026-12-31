@@ -42,6 +42,10 @@ When a target crate invokes a function-like macro:
 
 A `$crate` that a declarative macro wrote into the input is one identifier. A
 macro may return it, and it [still names the crate of that declarative macro](../../validation/suite/rust-proc-macro-host/tests/native/crate-marker.rs).
+`#[macro_export(local_inner_macros)]` adds `$crate::` to the calls that a
+declarative macro writes. It does not change those in
+[the output of a procedural macro](../../validation/suite/rust-cargo-builds/tests/direct/inner_macros_user.rs)
+that it uses: `assert!` there is the standard library's.
 `Span::resolved_at` gives a token the location of one span and the hygiene of
 another. Only its hygiene decides [which binding a name means](../../validation/suite/rust-proc-macro-host/tests/native/located-names.rs).
 Keep every expansion of that hygiene when declarative macros wrote the tokens.

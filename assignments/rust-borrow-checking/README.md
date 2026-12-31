@@ -188,6 +188,11 @@ reborrow through a block tail merely because it appeared as a call argument.
 A field of a struct expression can carry [attributes](../../validation/suite/rust-borrow-checking/tests/spec/hosted-attributed-field-values/main.rs),
 as in `Server { #[cfg(unix)] length: length(&client), client }`. Its value
 follows the same borrow, move and temporary rules as one without them.
+So does [a block with attributes](../../validation/suite/rust-borrow-checking/tests/spec/hosted-attributed-tails/main.rs)
+at the end of a body, as in `#[cfg(unix)] { self.bytes }`. Wherever you look
+through blocks and parentheses for the expression that gives the value, look
+through attributes too. If the coercion stops at the outer block, the tail is
+borrowed mutably first.
 
 For the pinned compiler's `super let` syntax, the name remains lexical but
 its storage follows the containing expression's temporary scope. The loans

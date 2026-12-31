@@ -986,7 +986,7 @@ impl Body<'_, '_> {
                 Kind::Block {
                     tail: Some(tail), ..
                 } => node = tail,
-                Kind::Group(inner) => node = inner,
+                Kind::Group(inner) | Kind::Attributed { owned: inner, .. } => node = inner,
                 _ => return node,
             }
         }

@@ -927,8 +927,9 @@ impl<'c, 'a> Body<'c, 'a> {
             let template = self.cx.alias_target(alias)?;
             let TyKind::Adt { def, .. } = self.cx.out.types.kind(template) else {
                 // `type A = <u8 as P>::Out`: the struct its normal form is.
-                let projection = self.cx.out.types.has_projections(template);
-                return if projection {
+                // `type Id<T> = T`: the struct its argument is.
+                let param = matches!(self.cx.out.types.kind(template), TyKind::Param { .. });
+                return if param || self.cx.out.types.has_projections(template) {
                     self.annotated_constructor(path)
                 } else {
                     Ok(None)
@@ -990,10 +991,46 @@ impl<'c, 'a> Body<'c, 'a> {
     /// as an annotation's. `None` when it stays abstract or is no struct.
     pub(super) fn projected_constructor(&mut self, path: NodeId) -> TResult<Option<(u32, T)>> {
         let key = crate::names::node_key(self.file, path.index());
-        if !self.cx.self_paths.contains_key(&key) && !self.cx.param_paths.contains_key(&key) {
+        let base = self.cx.self_paths.get(&key);
+        let Some(&base) = base.or_else(|| self.cx.param_paths.get(&key)) else {
             return Ok(None);
+        };
+        match self.projected_variant(path, base, Ns::Type)? {
+            Some(found) => Ok(Some(found)),
+            None => self.annotated_constructor(path),
         }
-        self.annotated_constructor(path)
+    }
+
+    /// The variant path `path` names in the enum that an associated type of
+    /// `base`, `Self` or a type parameter, is (`Self::Error::Missing { .. }`,
+    /// `Self::Item::Name(n)` as a pattern), and the enum type. `None` for a
+    /// path of another length and for one whose type stays abstract, is no
+    /// enum or has no such variant.
+    pub(super) fn projected_variant(
+        &mut self,
+        path: NodeId,
+        base: u32,
+        ns: Ns,
+    ) -> TResult<Option<(u32, T)>> {
+        let Kind::Path { segments, .. } = self.ast.node(path).kind else {
+            return Ok(None);
+        };
+        let &[_, middle, last] = self.ast.list(segments) else {
+            return Ok(None);
+        };
+        let (middle, last) = (NodeId::from_index(middle), NodeId::from_index(last));
+        let (name, applied) = match self.ast.node(last).kind {
+            Kind::Name => (last, false),
+            Kind::Applied { base, .. } => (base, true),
+            _ => return Ok(None),
+        };
+        let t = self.projected_type(path, base, middle)?;
+        let found = self.enum_member_in(path, t, name, ns);
+        // `Self::Error::V::<A>`: rustc's E0109 on the variant segment.
+        if applied && found.is_some() {
+            return Err(self.error(last, super::pattern::QUALIFIED_ARGS));
+        }
+        Ok(found.map(|(def, _)| (def, t)))
     }
 
     /// The struct type path `path` names once its projections settle, and

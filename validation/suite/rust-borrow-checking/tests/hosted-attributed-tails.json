@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-attributed-tails/main.rs",
+  "source_sha256": "04e76a68c28f1df2b74340d69849b4099cf6eba41156a69cb64804fdeaed8027",
+  "opponents": [
+    {
+      "cfg": "shared_source",
+      "oracle": "cannot mutably borrow shared or static storage"
+    },
+    {
+      "cfg": "moved_by_value",
+      "oracle": "cannot move a non-Copy value out of a reference"
+    }
+  ],
+  "stdout": "2 [2, 2, 3]\n[2, 2, 3] [2, 3]\n[4, 5]\n"
+}

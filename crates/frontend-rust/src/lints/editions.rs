@@ -153,13 +153,17 @@ fn bare_object(linter: &mut Linter<'_>, bare: &Bare, parents: &Parents) -> LResu
     let at = k.files[bare.file as usize].ast.node(node).span.lo;
     // The edition of the tokens' origin decides (rustc's span edition:
     // a 2018 crate's macro writes a bare object a 2024 crate expands,
-    // the edition rules's hosted `shape_reader`), and another crate's
-    // macro's object is not linted (rustc's lints in external macros).
+    // the edition rules's hosted `shape_reader`; for a `$x:path` the
+    // macro's), and another crate's macro's object is not linted (rustc's
+    // lints in external macros).
     let state = &linter.expanded.state;
-    if state.edition_at(k, bare.file, at).at_least_2021() {
+    if state.type_edition_2021(k, bare.file, at) {
         return Err(LintError::new(bare.file, at, BARE_2021));
     }
-    if state.in_foreign_macro(k, (bare.file, at)) {
+    // (In a crate of a later edition only another's macro can make one, of a
+    // path the crate itself wrote too.)
+    let later = k.edition_of(bare.file).at_least_2021();
+    if later || state.in_foreign_macro(k, (bare.file, at)) {
         return Ok(());
     }
     let levels = match parents.get(&bare.file) {

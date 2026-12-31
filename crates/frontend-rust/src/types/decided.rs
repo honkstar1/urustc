@@ -77,6 +77,7 @@ impl Body<'_, '_> {
     /// tails of blocks.
     fn innermost(&self, mut node: NodeId) -> NodeId {
         while let Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. }
         | Kind::Block {
             tail: Some(inner), ..
         } = self.ast.node(node).kind
@@ -508,6 +509,7 @@ impl Body<'_, '_> {
     /// Whether a block that starts at `at` gives `node`'s value.
     fn enclosed_block(&self, mut node: NodeId, at: u32) -> bool {
         while let Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. }
         | Kind::Block {
             tail: Some(inner), ..
         } = self.ast.node(node).kind
@@ -556,6 +558,7 @@ impl Body<'_, '_> {
         }
         let mut value = node;
         while let Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. }
         | Kind::Block {
             tail: Some(inner), ..
         } = self.ast.node(value).kind
@@ -574,6 +577,7 @@ impl Body<'_, '_> {
     pub(super) fn is_returned_call(&self, call: u32) -> bool {
         let mut value = self.root;
         while let Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. }
         | Kind::Block {
             tail: Some(inner), ..
         } = self.ast.node(value).kind
@@ -590,6 +594,7 @@ impl Body<'_, '_> {
             Kind::Call { callee, .. } if of(callee) => true,
             _ if of(node) => true,
             Kind::Group(inner)
+            | Kind::Attributed { owned: inner, .. }
             | Kind::Unary {
                 op: UnOp::Borrow | UnOp::BorrowMut,
                 operand: inner,

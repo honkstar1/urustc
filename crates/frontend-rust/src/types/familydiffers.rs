@@ -97,6 +97,7 @@ impl Body<'_, '_> {
         loop {
             node = match self.ast.node(node).kind {
                 Kind::Group(inner)
+                | Kind::Attributed { owned: inner, .. }
                 | Kind::Unary {
                     op: UnOp::Borrow | UnOp::BorrowMut,
                     operand: inner,

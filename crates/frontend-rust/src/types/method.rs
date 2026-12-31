@@ -3528,14 +3528,26 @@ impl Body<'_, '_> {
             Kind::Applied { base: inner, .. } => (inner, Some(last)),
             _ => return Ok(None),
         };
-        let name = self.projected_name(mid);
-        let t = self.projected_prefix(node, mid, |cx, lower| {
-            cx.shorthand_named(lower, node, base, name)
-        })?;
-        // The prefix settles before its members are probed.
-        self.normalize_projections()?;
+        let t = self.projected_type(node, base, mid)?;
         self.member_of_prefix(node, t, (last, name_node, generic), mid)
             .map(Some)
+    }
+
+    /// The associated type of `base`, a parameter or `Self`, that segment
+    /// `segment` of path `node` names, settled before its members are
+    /// probed.
+    pub(super) fn projected_type(
+        &mut self,
+        node: NodeId,
+        base: u32,
+        segment: NodeId,
+    ) -> TResult<T> {
+        let name = self.projected_name(segment);
+        let t = self.projected_prefix(node, segment, |cx, lower| {
+            cx.shorthand_named(lower, node, base, name)
+        })?;
+        self.normalize_projections()?;
+        Ok(t)
     }
 }
 

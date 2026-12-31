@@ -17,6 +17,13 @@ Apply edition-dependent rules to parsing, paths and preludes, fragment
 matching, captures, and temporary destruction scopes. Check mixed-edition
 macro and crate boundaries using the edition at the deciding location.
 
+From 2021 on, a trait object needs `dyn`, also
+[as a generic argument](../../validation/suite/rust-editions/tests/spec/hosted-bare-objects-through-macros/main.rs)
+as in `Box<Shape>`. The edition is that of the token where the type starts. In a
+macro's `&$x`, this token is `$x` itself if it stands for a `path` or an `ident`.
+A macro of a 2018 crate can therefore make a bare object of a trait in a 2024
+crate. A `ty` and a `tt` keep the edition of the tokens that the caller wrote.
+
 Preserve the library attribute `#[rustc_deprecated_safe_2024(...)]` in
 the declaration metadata. Before 2024 a direct call to a marked item such
 as `std::env::set_var` is allowed in safe code. From 2024 on, require an

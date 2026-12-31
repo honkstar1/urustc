@@ -205,7 +205,9 @@ contract.
 ## Built-in macros
 
 This assignment implements `cfg!`, `line!`, `column!`, `file!` and `module_path!`
-using typed literals. Location builtins accept no arguments. `file!` follows the
+using typed literals. `cfg!` takes one predicate and, like `#[cfg]`,
+[a comma after it](../../validation/suite/rust-macro-expansion/tests/spec/hosted-predicates-with-a-comma/main.rs).
+Location builtins accept no arguments. `file!` follows the
 physical invocation cause and retains the requested source path, including
 symlink aliases, leading `./` and `..`; redundant interior `.` components are
 normalized. Stdin is named `<anon>`. `module_path!` uses the module receiving the

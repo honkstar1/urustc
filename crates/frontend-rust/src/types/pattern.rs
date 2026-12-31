@@ -1441,11 +1441,23 @@ impl Body<'_, '_> {
         if let Some(def) = self.alias_pattern(pat, path, input, ns)? {
             return Ok(Some(def));
         }
-        // A record pattern's associated type (`Self::Record { .. }`).
-        if ns != Ns::Type {
-            return Ok(None);
-        }
-        let Some((def, t)) = self.projected_constructor(path)? else {
+        // An associated type's variant (`Self::Item::Name(n)`), or the
+        // struct a record pattern names (`Self::Record { .. }`).
+        let found = if ns == Ns::Type {
+            self.projected_constructor(path)?
+        } else {
+            let key = node_key(self.file, path.index());
+            let base = self.cx.drops.associated.get(&key).copied();
+            let base = base.filter(|&def| {
+                let kind = self.cx.k.defs[def as usize].kind;
+                matches!(kind, DefKind::Generic | DefKind::SelfType)
+            });
+            match base {
+                Some(base) => self.projected_variant(path, base, ns)?,
+                None => None,
+            }
+        };
+        let Some((def, t)) = found else {
             return Ok(None);
         };
         self.unify(pat, input, t)?;

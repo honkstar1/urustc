@@ -457,12 +457,19 @@ impl Qualif<'_> {
             // A named constant has its value's qualification where the
             // types phase recorded it (rustc's `mir_const_qualif`).
             Rvalue::Constant(def) => needs && self.typed.const_needs_drop(self.k, def),
+            // An inherent impl's too (`..Self::EMPTY`), whatever its
+            // arguments; a trait's has its type's.
+            Rvalue::Assoc { def, .. } => {
+                needs
+                    && (!self.typed.inherent.members.contains_key(&def)
+                        || self.typed.const_needs_drop(self.k, def))
+            }
             // A tuple constructor's call is its aggregate (rustc's MIR
             // builds `E::B(1)` as an aggregate).
             Rvalue::Call { callee, args, .. } if self.is_constructor(callee) => {
                 needs && self.aggregate(value.ty, args)
             }
-            Rvalue::Assoc { .. } | Rvalue::Call { .. } => needs,
+            Rvalue::Call { .. } => needs,
             Rvalue::Constrain(v)
             | Rvalue::Unary { operand: v, .. }
             | Rvalue::Cast { value: v, .. }

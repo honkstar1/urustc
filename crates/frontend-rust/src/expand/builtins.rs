@@ -211,7 +211,14 @@ impl Session<'_> {
                     .demanding(state.checks_options());
                 let range = capture.forest.children(0);
                 let value = match evaluator.predicate(range.start, range.end, 1) {
-                    Ok((value, after)) if after == range.end => Ok(value),
+                    // One trailing comma may follow (`cfg!(unix,)`).
+                    Ok((value, after))
+                        if after == range.end
+                            || (after + 1 == range.end
+                                && capture.forest.node(after).is_punct(Punct::Comma)) =>
+                    {
+                        Ok(value)
+                    }
                     Ok((_, after)) => Err(SourceError::new(
                         capture.forest.offset(after),
                         "cfg requires exactly one predicate",

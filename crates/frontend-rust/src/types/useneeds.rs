@@ -1638,6 +1638,7 @@ const STEP_REIFIED: u8 = 0x7d;
 /// block or group that gives its value.
 pub fn reified_key(ast: &Ast, file: u32, mut node: NodeId) -> u64 {
     while let Kind::Group(inner)
+    | Kind::Attributed { owned: inner, .. }
     | Kind::Block {
         tail: Some(inner), ..
     } = ast.node(node).kind

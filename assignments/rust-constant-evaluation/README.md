@@ -99,6 +99,11 @@ evaluating checked constant bodies, and inspecting the resulting values.
   an owned result to its caller. A value that needs runtime destruction
   cannot be discarded during constant evaluation. Check the source rule
   even for a zero-length repeat that evaluates an operand.
+  For a named constant, look at its value and not at its type:
+  [`Cell { text, ..Self::EMPTY }`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-updates-from-inherent-constants/main.rs)
+  discards the `text` of `EMPTY`, which is fine if that is `None`. This holds for
+  free constants and for those of inherent impls. A trait's constant can have
+  another value in each impl, so its type decides.
   A const call may borrow a [temporary enum variant](../../validation/suite/rust-constant-evaluation/tests/spec/initializer-call-borrows/borrowed-drop.rs)
   whose fields need no destruction, including one nested in a tuple.
   Check the constructed fields and the enum's own destructor. A function

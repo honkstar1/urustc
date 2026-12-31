@@ -1164,7 +1164,8 @@ impl<'c, 'a> Body<'c, 'a> {
             Kind::Block {
                 tail: Some(inner), ..
             }
-            | Kind::Group(inner) => {
+            | Kind::Group(inner)
+            | Kind::Attributed { owned: inner, .. } => {
                 self.coerce(inner, from, to)?;
                 self.record(node, to);
                 Ok(())
@@ -1189,7 +1190,7 @@ impl<'c, 'a> Body<'c, 'a> {
         // (A block's tail or a group's operand takes it, as there.)
         let place = matches!(
             self.ast.node(node).kind,
-            Kind::Block { tail: Some(_), .. } | Kind::Group(_)
+            Kind::Block { tail: Some(_), .. } | Kind::Group(_) | Kind::Attributed { .. }
         );
         if known || place {
             return self.reborrow_at(node, from, to, mutable, referents);

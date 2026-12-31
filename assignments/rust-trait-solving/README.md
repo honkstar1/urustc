@@ -401,6 +401,9 @@ its struct through a supertrait's `Self::Record` or a parameter's
 annotation. Check field values against the resulting type arguments
 and lifetimes. If the associated type stays abstract, the field names
 alone cannot determine the struct.
+One more name selects [a variant of an enum](../../validation/suite/rust-trait-solving/tests/spec/hosted-variants-of-associated-types/main.rs):
+`Self::Error::Empty` and `Self::Error::Long { .. }` are values and patterns. The
+alias `type Same<T> = T` names a struct as well, the one that its argument is.
 
 Inside a generic trait implementation, `Self::Member` normally resolves to
 the implementation's selected type. A trait method's bound can imply the

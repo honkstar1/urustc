@@ -1007,6 +1007,11 @@ both the expression and the call signature. Check the
 and [a producer without a closure](../../validation/suite/rust-closures/tests/spec/opaque-callback-results/opaque-forward.rs)
 independently.
 
+What a call runs may stand
+[behind a reference of a type still unknown](../../validation/suite/rust-closures/tests/spec/hosted-callees-behind-references/main.rs).
+In `(shared.as_ref())(1)`, the implementation of `AsRef<T>` tells `T`. Settle what
+is pending before you ask whether the callee can be called.
+
 ### Attributes of a closure
 
 A closure that is a call's argument can have `#[inline]`, `#[cold]` and

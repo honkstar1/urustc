@@ -2906,7 +2906,10 @@ impl Body<'_, '_> {
             Some((_, _, targs)) => targs.into_iter().any(|t| self.has_vars(t)),
             None => false,
         };
-        if (open || matches!(self.view(callee), View::Var(_))) && self.has_pending_work() {
+        // (One behind references too: `(shared.as_ref())()` for an `Arc<dyn
+        // Fn() -> u8>`, whose `AsRef<?T>` impl tells `?T`.)
+        let behind = self.behind_callee(callee).map_or(callee, |(t, _)| t);
+        if (open || matches!(self.view(behind), View::Var(_))) && self.has_pending_work() {
             self.progress_pending()?;
         }
         // A callee whose projection is still pending, even one a

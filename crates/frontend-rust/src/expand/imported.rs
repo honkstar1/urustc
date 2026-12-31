@@ -230,13 +230,17 @@ impl State {
     /// macro's unit, else the source macro whose expansion wrote the path
     /// (rustc's `outer_expn_data().local_inner_macros`: serde_core's
     /// `forward_to_deserialize_any!` in serde_json), whose crate root is
-    /// `$crate`.
+    /// `$crate`. A path that a procedural macro it calls spelled is that
+    /// macro's (`debug_assert!` in the output of foreign-types' macro).
     pub(super) fn local_inner_scope(
         &self,
         k: &crate::names::Crate,
         file: u32,
         offset: u32,
     ) -> Option<u32> {
+        if self.is_made(file, offset) {
+            return None;
+        }
         let unit = physical(&self.files, file, offset).0;
         if let Some(&(c, mac)) = self.imported_units.get(&unit) {
             let MacroKind::Rules {

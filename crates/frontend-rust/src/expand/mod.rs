@@ -239,6 +239,10 @@ pub struct FileInfo {
     /// The metavariable each substituted fragment, identifier and
     /// lifetime of an image stands for, by the fragment's offset.
     pub metavars: Vec<MetaVar>,
+    /// Whether a type that starts with the `path` fragment or identifier
+    /// at an offset is one of edition 2021 or later, where its macro's
+    /// edition says other than its tokens' ([`State::type_edition_2021`]).
+    pub type_editions: Vec<(u32, bool)>,
     /// The offsets of the image tokens a procedural macro spelled with
     /// def-site spans: items they name are hidden from paths.
     pub def_site: Vec<u32>,
@@ -2071,8 +2075,8 @@ impl Expanded {
         self.state.exported = Vec::new();
         self.state.macro_use_prelude = FxMap::default();
         self.state.helper_scopes = FxMap::default();
+        self.state.settle_type_editions(&self.krate);
         for info in &mut self.state.files {
-            info.metavars = Vec::new();
             info.def_site = Vec::new();
             info.spelled = Vec::new();
             info.forwards = Vec::new();

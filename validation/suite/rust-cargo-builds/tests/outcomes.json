@@ -2253,6 +2253,49 @@
       ]
     },
     {
+      "name": "inner-macros",
+      "files": [
+        "inner_macros_host.rs",
+        "inner_macros.rs",
+        "inner_macros_user.rs"
+      ],
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=proc-macro",
+            "inner_macros_host.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=lib",
+            "inner_macros.rs",
+            "--extern",
+            "inner_macros_host=libinner_macros_host.so"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "inner_macros_user.rs",
+            "-L",
+            "dependency=.",
+            "--extern",
+            "inner_macros=libinner_macros.rlib"
+          ],
+          "status": 0
+        }
+      ],
+      "run": {
+        "program": "inner_macros_user",
+        "status": 0
+      }
+    },
+    {
       "name": "checked-constants",
       "base": "diagnostics",
       "files": [

@@ -472,6 +472,7 @@ impl super::body::Body<'_, '_> {
         (self.cx).item_lang_as(poll, |role| (role == "poll").then_some(()))?;
         let mut value = self.root;
         while let Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. }
         | Kind::Block {
             tail: Some(inner), ..
         } = self.ast.node(value).kind

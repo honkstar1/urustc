@@ -16,7 +16,7 @@ use crate::edition::Edition;
 use crate::lexer::{Punct, keyword};
 use crate::lints::{Level, Lint};
 use crate::names::{Crate, NONE};
-use crate::syntax::NodeId;
+use crate::syntax::{Fragment, NodeId};
 use crate::tree::{Delim, ident_name};
 
 const TRAILING_SEMI: &str = "trailing semicolon in macro used in expression position";
@@ -54,6 +54,27 @@ impl State {
         }
     }
 
+    /// Whether a procedural macro spelled the token at `offset` of unit
+    /// `file` with the span of one of its own sites.
+    pub(super) fn is_made(&self, mut file: u32, mut at: u32) -> bool {
+        loop {
+            let info = &self.files[file as usize];
+            if at < info.src_len {
+                return false;
+            }
+            if info.made_edition(at).is_some() {
+                return true;
+            }
+            match find_origin(info, at) {
+                Some(origin) if origin.context == INHERIT => {
+                    let within = (at - origin.lo).min(origin.src_hi - origin.src_lo);
+                    (file, at) = (origin.file, origin.src_lo + within);
+                }
+                _ => return false,
+            }
+        }
+    }
+
     /// Where the edition of a token of unit `file` with hygiene context
     /// `context` comes from.
     fn context_edition(&self, mut file: u32, mut context: u32) -> Source {
@@ -88,6 +109,57 @@ impl State {
     /// The edition of position `offset` of unit `file`.
     pub fn edition_at(&self, k: &Crate, file: u32, offset: u32) -> Edition {
         self.edition_of_source(k, self.edition_source(file, offset))
+    }
+
+    /// Whether the edition of the type that starts at `offset` of unit
+    /// `file` is 2021 or later: a type that macro parameter `$x` of kind
+    /// `path` or `ident` starts begins at the `$x`, so it is the macro's
+    /// (`Option<&$x>` of a 2018 crate's `assert_obj_safe!` may name a bare
+    /// trait object in any crate); a `ty` or `tt` keeps its tokens'.
+    pub fn type_edition_2021(&self, k: &Crate, file: u32, offset: u32) -> bool {
+        let (mut unit, mut at) = (file, offset);
+        loop {
+            let info = &self.files[unit as usize];
+            if let Ok(found) = info.type_editions.binary_search_by_key(&at, |e| e.0) {
+                return info.type_editions[found].1;
+            }
+            match find_origin(info, at) {
+                Some(origin) if at >= info.src_len && origin.context == INHERIT => {
+                    let within = (at - origin.lo).min(origin.src_hi - origin.src_lo);
+                    (unit, at) = (origin.file, origin.src_lo + within);
+                }
+                _ => return self.edition_at(k, file, offset).at_least_2021(),
+            }
+        }
+    }
+
+    /// Reads what [`State::type_edition_2021`] needs of the metavariables of
+    /// every unit, which end with expansion.
+    pub(super) fn settle_type_editions(&mut self, k: &Crate) {
+        let own = k.edition_of(0).at_least_2021();
+        let mut crates = 0..k.imported.graph.crates.len() as u32;
+        let mixed = !own || crates.any(|c| !k.imported.artifact(c).edition.at_least_2021());
+        for file in 0..self.files.len() {
+            let vars = std::mem::take(&mut self.files[file].metavars);
+            if !mixed {
+                continue;
+            }
+            let info = &self.files[file];
+            let mut found = Vec::new();
+            for var in vars {
+                let at = info.opaques.partition_point(|r| r.lo < var.lo);
+                let kind = info.opaques.get(at).filter(|r| r.lo == var.lo);
+                if var.fragment && !kind.is_some_and(|r| r.fragment == Fragment::Path) {
+                    continue;
+                }
+                let source = self.context_edition(var.unit, var.context);
+                let edition = self.edition_of_source(k, source).at_least_2021();
+                if edition != self.edition_at(k, file as u32, var.lo).at_least_2021() {
+                    found.push((var.lo, edition));
+                }
+            }
+            self.files[file].type_editions = found;
+        }
     }
 
     fn unit_edition(&self, k: &Crate, unit: u32) -> Edition {

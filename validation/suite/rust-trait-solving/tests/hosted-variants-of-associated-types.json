@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-variants-of-associated-types/main.rs",
+  "source_sha256": "c9ec2559e4d57e2c819e8fe28f0ac85902562a04b9603e21ad03ba03855fe3ac",
+  "opponents": [
+    {
+      "cfg": "no_such_variant",
+      "oracle": "aggregate path requires a resolved constructor"
+    },
+    {
+      "cfg": "abstract_type",
+      "oracle": "pattern requires a resolved constructor"
+    },
+    {
+      "cfg": "argument_on_variant",
+      "oracle": "qualified variant does not accept generic arguments"
+    }
+  ],
+  "stdout": "7\n3 to 12\nall\nEmpty 1\nLetter('x') 120\nLong { length: 5, allowed: 4 } 1\n[2, 3]\n"
+}

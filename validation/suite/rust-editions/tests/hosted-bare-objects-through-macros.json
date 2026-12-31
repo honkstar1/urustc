@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-bare-objects-through-macros/main.rs": "e832913681bc2b54a7e5d9ae2a65c825c1b23eb3f08876f6fa36151be300e9c8",
+    "spec/hosted-bare-objects-through-macros/shapes.rs": "054244a95ea49d66d04f688926d8a7e6c37e6f24202d39c847043ee63a783c28"
+  },
+  "guests": [
+    {
+      "name": "shapes",
+      "edition": "2018",
+      "source": "spec/hosted-bare-objects-through-macros/shapes.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-bare-objects-through-macros/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "argument",
+      "oracle": "trait object types require `dyn` in this edition"
+    },
+    {
+      "cfg": "argument_of_a_path",
+      "oracle": "trait object types require `dyn` in this edition"
+    },
+    {
+      "cfg": "type_fragment",
+      "oracle": "trait object types require `dyn` in this edition"
+    },
+    {
+      "cfg": "own_macro",
+      "oracle": "trait object types require `dyn` in this edition"
+    }
+  ],
+  "stdout": "4\n4\n4\n4\n4\n4 4\n"
+}

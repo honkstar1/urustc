@@ -19,6 +19,7 @@
     "pa15/tests/hosted-function-pointer-cast-reject.json",
     "pa15/tests/hosted-function-pointer-casts.json",
     "pa16/tests/hosted-attributed-field-values.json",
+    "pa16/tests/hosted-attributed-tails.json",
     "pa16/tests/hosted-borrows-from-boxes.json",
     "pa16/tests/hosted-borrows-from-boxes-reject.json",
     "pa16/tests/hosted-boxed-pattern-borrow-reject.json",
@@ -92,6 +93,7 @@
     "pa24/tests/hosted-attributed-field-captures.json",
     "pa24/tests/hosted-callable-supertrait-bounds.json",
     "pa24/tests/hosted-callable-supertrait-objects.json",
+    "pa24/tests/hosted-callees-behind-references.json",
     "pa24/tests/hosted-captured-literal-borrows.json",
     "pa24/tests/hosted-captured-literal-returned-reject.json",
     "pa24/tests/hosted-captured-literal-thread-reject.json",
@@ -1434,6 +1436,7 @@
     "pa8/tests/hosted-exported-macros-of-macros.json",
     "pa8/tests/hosted-include-one-expression.json",
     "pa8/tests/hosted-modules-of-included-macros.json",
+    "pa8/tests/hosted-predicates-with-a-comma.json",
     "pa8/tests/hosted-macro-use-names.json",
     "pa8/tests/hosted-macros-after-module-attributes.json",
     "pa8/tests/hosted-private-names.json",
@@ -1511,6 +1514,7 @@
     "pa20/tests/hosted-levels-of-a-recursion-limit.json",
     "pa20/tests/hosted-overlaps-the-language-decides.json",
     "pa20/tests/hosted-supertraits-keep-impls-apart.json",
+    "pa20/tests/hosted-variants-of-associated-types.json",
     "pa21/tests/hosted-arguments-under-quantified-lifetimes.json",
     "pa21/tests/hosted-binders-in-constraints.json",
     "pa21/tests/hosted-clauses-below-binders.json",
@@ -1581,6 +1585,7 @@
     "pa25/tests/hosted-unreached-constants.json",
     "pa25/tests/hosted-unusable-scalars.json",
     "pa25/tests/hosted-unused-const-blocks.json",
+    "pa25/tests/hosted-updates-from-inherent-constants.json",
     "pa25/tests/hosted-variant-count.json",
     "pa25/tests/hosted-wide-float-methods-const.json",
     "pa27/tests/hosted-asm-labels.json",
@@ -1605,6 +1610,7 @@
     "pa31/tests/hosted-constants-as-assignees.json",
     "pa31/tests/hosted-specialized-impls-inherit-by-equality.json",
     "pa32/tests/hosted-room-beside-niches.json",
-    "pa21/tests/hosted-anonymous-types-in-bounds.json"
+    "pa21/tests/hosted-anonymous-types-in-bounds.json",
+    "pa41/tests/hosted-bare-objects-through-macros.json"
   ]
 }

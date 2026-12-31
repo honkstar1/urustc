@@ -2173,7 +2173,7 @@ impl Resolver<'_> {
                     return self
                         .anon_body(ctx, (node, false), |this| this.path(ctx, node, Ns::Value));
                 }
-                self.path(ctx, node, Ns::Type)
+                self.type_path(ctx, node)
             }
             Kind::Constraint { target, eq, bounds } => {
                 // A generic associated type's arguments (`Out<'a, U> =

@@ -861,7 +861,9 @@ impl Body<'_, '_> {
     pub fn note_operand_constant(&mut self, mut node: NodeId) {
         loop {
             match self.ast.node(node).kind {
-                Kind::Group(inner) | Kind::Cast { value: inner, .. } => node = inner,
+                Kind::Group(inner)
+                | Kind::Attributed { owned: inner, .. }
+                | Kind::Cast { value: inner, .. } => node = inner,
                 Kind::Block {
                     tail: Some(tail), ..
                 } => node = tail,

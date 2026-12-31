@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-predicates-with-a-comma/main.rs",
+  "source_sha256": "c6a8f44bdf7f55e4d778c71fe0eb17fbee16d399fe6e8b870ba42a5856facadc",
+  "opponents": [
+    {
+      "cfg": "two_commas",
+      "oracle": "cfg requires exactly one predicate"
+    },
+    {
+      "cfg": "second_predicate",
+      "oracle": "cfg requires exactly one predicate"
+    },
+    {
+      "cfg": "comma_alone",
+      "oracle": "expected cfg predicate"
+    }
+  ],
+  "stdout": "true true\nno yes\nfirst Shown\n"
+}

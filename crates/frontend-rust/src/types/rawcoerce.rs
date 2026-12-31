@@ -70,7 +70,8 @@ impl Body<'_, '_> {
         if let Kind::Block {
             tail: Some(inner), ..
         }
-        | Kind::Group(inner) = self.ast.node(node).kind
+        | Kind::Group(inner)
+        | Kind::Attributed { owned: inner, .. } = self.ast.node(node).kind
         {
             self.coerce(inner, from, to)?;
             self.record(node, to);
