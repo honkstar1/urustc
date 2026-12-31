@@ -154,9 +154,15 @@ Support explicit control, debug and segment register transfers, descriptor-table
 operations, port I/O, state save/restore and non-temporal memory forms. Inspect privileged
 instructions in the object; execute only the user-mode paths in test drivers.
 Load the x87 control word with `fldcw` and store control and status words
-with `fnstcw` and `fnstsw`. The status form also accepts `%ax`. The
-`fstcw` and `fstsw` forms wait before storing. Support the supplied x87
-stack, arithmetic and floating memory-transfer forms in both dialects.
+with `fnstcw` and `fnstsw`. The status form also accepts `%ax`. Support all
+instructions of the x87 unit in both dialects: constants and functions of
+`ST(0)`, arithmetic with a register, a real number or an integer in memory,
+comparisons, conditional moves, decimal numbers and the saved environment.
+`finit`, `fclex`, `fstcw`, `fstsw`, `fstenv` and `fsave` wait first. The wait
+is an instruction of its own, so its byte `0x9b` stands before an address-size
+or segment prefix of the store. In AT&T syntax, `s` and `l` are 32 and 64 bits
+of a real number but 16 and 32 of an integer, and subtractions and divisions
+that write another register than `ST(0)` have each other's Intel names.
 Non-temporal forms include the scalar SSE4a stores and VEX or EVEX
 `vmovntdqa` loads. These loads require memory and have no write mask.
 The VEX form tables in `x86_asm_model.h` add XMM/YMM moves, packed and scalar

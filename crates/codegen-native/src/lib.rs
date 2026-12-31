@@ -404,6 +404,10 @@ pub mod native_asm_vector_operands_h;
 pub mod native_asm_vex_forms_cpp;
 #[path = "native/asm/vex_forms.rs"]
 pub mod native_asm_vex_forms_h;
+#[path = "native/asm/x87_forms/encoding.rs"]
+pub mod native_asm_x87_forms_cpp;
+#[path = "native/asm/x87_forms.rs"]
+pub mod native_asm_x87_forms_h;
 #[path = "native/object/object_compiler/compilation.rs"]
 pub mod object_compiler_cpp;
 #[path = "native/object/object_compiler.rs"]
