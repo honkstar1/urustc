@@ -2669,21 +2669,71 @@ impl Cx<'_> {
                 })
                 .collect()
         });
-        let saved_regions = lower.path_regions.replace(regions);
+        let (regions, targs) =
+            self.trait_type_args(lower, (path, trait_def), &written, regions, subject)?;
+        let raws: Vec<u32> = regions.iter().map(|r| r.raw()).collect();
+        Ok((self.out.types.intern_list(&raws), targs))
+    }
+
+    /// The lifetime arguments `regions` of trait `trait_def` at `path` and
+    /// its type arguments, `subject` its `Self` and `written` those the path
+    /// writes. A default it omits has the path's lifetimes (`<W as
+    /// Lend<'a>>::Out` of `trait Lend<'t, O = &'t u8>` is `<W as Lend<'a, &'a
+    /// u8>>::Out`).
+    pub(super) fn trait_type_args(
+        &mut self,
+        lower: &mut Lower<'_>,
+        (path, trait_def): (NodeId, u32),
+        written: &[NodeId],
+        regions: Vec<super::ty::Region>,
+        subject: T,
+    ) -> TResult<(Vec<super::ty::Region>, Vec<T>)> {
+        let saved = lower.path_regions.replace(regions);
         lower.path_lifetimes = Some((path, trait_def));
-        let targs_res = self.type_args_with(
+        let targs = self.type_args_with(
             lower,
             path,
-            &written,
+            written,
             trait_def,
             Omitted::Default,
             &[subject],
         );
         let regions = lower.path_regions.take().unwrap_or_default();
-        lower.path_regions = saved_regions;
-        let targs = targs_res?;
-        let raws: Vec<u32> = regions.iter().map(|r| r.raw()).collect();
-        Ok((self.out.types.intern_list(&raws), targs))
+        lower.path_regions = saved;
+        Ok((regions, targs?))
+    }
+
+    /// [`Cx::type_args_with`] of trait `trait_def` in a value path, whose
+    /// segment or path `node` writes the arguments `written` (`<W as
+    /// Lend<'a>>::lend`, `Lend::<'a, W>::lend`): an omitted default that
+    /// names the trait's lifetimes has the written ones, or fresh ones.
+    pub(super) fn value_trait_args(
+        &mut self,
+        lower: &mut Lower<'_>,
+        (node, trait_def): (NodeId, u32),
+        written: &[NodeId],
+        omitted: Omitted,
+        subject: T,
+    ) -> TResult<Vec<T>> {
+        let types = self.positional_args(lower.file, written).len();
+        let params = self.params_of(trait_def);
+        let left = params.iter().skip(1 + types).filter(|p| p.default != NONE);
+        let left: Vec<ParamDecl> = left.copied().collect();
+        let mut regional = false;
+        for param in &left {
+            let default = self.param_default(trait_def, param)?;
+            regional |= self.out.types.has_regions(default);
+        }
+        let saved = lower.path_regions.take();
+        if regional {
+            let count = self.trait_lifetimes(trait_def) as usize;
+            let regions = self.family_lifetimes(lower, node, count, written.to_vec())?;
+            lower.path_regions = Some(regions);
+            lower.path_lifetimes = Some((node, trait_def));
+        }
+        let targs = self.type_args_with(lower, node, written, trait_def, omitted, &[subject]);
+        lower.path_regions = saved;
+        targs
     }
 
     /// The lifetime arguments a trait path writes, or fresh ones.
@@ -2693,23 +2743,10 @@ impl Cx<'_> {
         path: NodeId,
         trait_def: u32,
     ) -> TResult<Vec<super::ty::Region>> {
-        // An imported trait's are its provider's (version 12).
-        if self.k.imported.contains(trait_def) {
-            let count = self
-                .out
-                .traits
-                .of_def
-                .get(&trait_def)
-                .map_or(0, |&at| self.out.traits.decls[at as usize].lifetimes);
-            return self.lifetime_list(lower, path, count as usize);
-        }
-        if self.stated_trait(trait_def) {
+        if !self.k.imported.contains(trait_def) && self.stated_trait(trait_def) {
             return Ok(Vec::new());
         }
-        let count = {
-            let (tf, _, titem) = self.item_of(trait_def);
-            self.declared_lifetimes(tf, &titem).len()
-        };
+        let count = self.trait_lifetimes(trait_def) as usize;
         self.lifetime_list(lower, path, count)
     }
 

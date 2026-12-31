@@ -1623,6 +1623,8 @@
     "pa20/tests/hosted-conditions-that-spread.json",
     "pa20/tests/hosted-const-conditions-of-families.json",
     "pa20/tests/hosted-declared-bounds-of-held-values.json",
+    "pa20/tests/hosted-defaults-that-borrow-self.json",
+    "pa20/tests/hosted-defaults-with-the-traits-lifetimes.json",
     "pa20/tests/hosted-definitions-before-the-impl-they-need.json",
     "pa20/tests/hosted-definitions-name-later-impls.json",
     "pa20/tests/hosted-definitions-outlive-by-projection.json",

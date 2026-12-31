@@ -2807,16 +2807,10 @@ impl Body<'_, '_> {
                     // Only lifetimes written: the trait's arguments are
                     // inferred; otherwise omitted ones take defaults.
                     if has_types {
-                        let prefix = [vars[0]];
+                        let omitted = super::generics::Omitted::Default;
                         let targs = self.in_body_lower_pub(seg, |cx, lower| {
-                            cx.type_args_with(
-                                lower,
-                                seg,
-                                &written,
-                                trait_def,
-                                super::generics::Omitted::Default,
-                                &prefix,
-                            )
+                            let path = (seg, trait_def);
+                            cx.value_trait_args(lower, path, &written, omitted, vars[0])
                         })?;
                         trait_targs = targs;
                     }
@@ -3327,7 +3321,7 @@ impl Body<'_, '_> {
             false => super::generics::Omitted::Infer,
         };
         let targs = self.in_body_lower_pub(node, |cx, lower| {
-            cx.type_args_with(lower, path, &written, trait_def, omitted, &[self_ty])
+            cx.value_trait_args(lower, (path, trait_def), &written, omitted, self_ty)
         })?;
         let own_args = self.member_segment_args(node);
         let regions = self.member_regions(node, method, &written, &own_args);
