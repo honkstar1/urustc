@@ -805,7 +805,19 @@ impl Cx<'_> {
         for p in self.out.generics_of(declared).1.to_vec() {
             let subject = match p.subject {
                 Subject::Region(r) => Subject::Region(region(r)),
-                Subject::Type(t) => Subject::Type(self.out.types.subst(t, s)),
+                // (`T: 'static` for `where Self::Target: 'static` in the
+                // impl that defines `type Target = T`; of `type Target =
+                // Vec<T>` rustc concludes nothing about `T`.)
+                Subject::Type(t) => {
+                    let written = self.out.types.subst(t, s);
+                    let t = kept(self, written);
+                    let t = settled(self, t);
+                    let rigid = matches!(
+                        self.out.types.kind(t),
+                        TyKind::Param { .. } | TyKind::Projection { .. }
+                    );
+                    Subject::Type(if rigid { t } else { written })
+                }
             };
             assumptions.push(Predicate {
                 subject,

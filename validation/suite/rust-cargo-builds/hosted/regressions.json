@@ -1436,6 +1436,7 @@
     "pa20/tests/hosted-members-bound-twice.json",
     "pa20/tests/hosted-members-of-associated-types.json",
     "pa20/tests/hosted-method-clauses-on-projections-with-lifetimes.json",
+    "pa20/tests/hosted-method-outlives-clauses.json",
     "pa20/tests/hosted-mutual-impls-reject.json",
     "pa21/tests/hosted-bounds-of-bounded-types.json",
     "pa21/tests/hosted-constraint-lifetime-bounds.json",
