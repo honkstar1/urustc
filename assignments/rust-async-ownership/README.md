@@ -97,6 +97,11 @@ across an await. `unsafe impl Send for Request<'_> {}` and
 `Request { bytes: &bytes, .. }` too, although its lifetime is known only to the
 region check.
 
+The same holds for [the result of a future](../../validation/suite/rust-async-ownership/tests/spec/hosted-results-of-borrowing-tasks/main.rs).
+If its body ends in `Page { title, first, rest }`, compare this type with the
+`Page<'a, S::Cursor>` of a bound without their lifetimes. Then let the region
+check relate the lifetimes: a result that borrows from a local is an error.
+
 No one outside the future can name the lifetimes of [what it holds across an
 await](../../validation/suite/rust-async-ownership/tests/spec/hosted-lifetimes-held-in-futures/main.rs).
 Prove `Send` for such a value with each of them a placeholder of its own. `unsafe
