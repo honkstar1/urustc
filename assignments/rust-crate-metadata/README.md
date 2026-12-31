@@ -21,6 +21,9 @@ consume the original `core` crate.
   in the same crate root through a local `extern crate` and a re-export,
   the name is unambiguous. Changing the disambiguator on one path
   [makes the same use ambiguous](../../validation/suite/rust-crate-metadata/tests/spec/extern-globs/distinct.rs).
+  A symbol names all that the definition is in, functions too. Two functions may
+  [each declare a `mod table`](../../validation/suite/rust-crate-metadata/tests/spec/hosted-modules-in-functions/main.rs)
+  with a static `WEIGHTS`, and neither is the crate's own `table::WEIGHTS`.
 - Keep the defining crate of `$crate` when parsing the arguments of an
   eager builtin in an exported macro. In [this client](../../validation/suite/rust-crate-metadata/tests/spec/eager-arguments/accepted.rs),
   `concat!` must resolve the nested `$crate::label!()` in the provider

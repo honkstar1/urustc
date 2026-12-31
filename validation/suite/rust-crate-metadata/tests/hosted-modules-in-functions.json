@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-modules-in-functions/library.rs": "91d1566d3beb762dd74d378a32e204d47278ac835936bee07d95976702d369ad",
+    "spec/hosted-modules-in-functions/main.rs": "f35fcebbeeff120c151d02bb19d705a683e49c45629f5861de4f91b77526ac88"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-modules-in-functions/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-modules-in-functions/main.rs"
+    }
+  ],
+  "stdout": "31 68\n[1]\n[\"library::names::table::Row\", \"library::names::table::inner::Cell\"]\n"
+}

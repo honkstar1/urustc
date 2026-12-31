@@ -192,16 +192,25 @@ pub fn static_is_mut(k: &Crate, def: u32) -> bool {
 }
 
 /// Whether `def` is a free item of a module, which has a
-/// [`defining_path`]: not an item of a block, impl or trait.
-pub fn module_level(k: &Crate, def: u32) -> bool {
-    let scope = k.scopes[k.defs[def as usize].scope as usize];
-    // A foreign item's own scope is its extern block.
-    let foreign = scope.kind == ScopeKind::Rib && scope.parent != NONE;
-    let kind = match foreign {
-        true => k.scopes[scope.parent as usize].kind,
-        false => scope.kind,
-    };
-    kind == ScopeKind::Module
+/// [`defining_path`]: not an item of a block, impl or trait, nor one of a
+/// module that a block declares (two functions may each have a `mod m`).
+pub fn module_level(k: &Crate, mut def: u32) -> bool {
+    loop {
+        let scope = k.scopes[k.defs[def as usize].scope as usize];
+        // A foreign item's own scope is its extern block.
+        let foreign = scope.kind == ScopeKind::Rib && scope.parent != NONE;
+        let kind = match foreign {
+            true => k.scopes[scope.parent as usize].kind,
+            false => scope.kind,
+        };
+        if kind != ScopeKind::Module {
+            return false;
+        }
+        match k.modules.get(scope.module as usize) {
+            Some(module) if module.parent != NONE => def = module.def,
+            _ => return true,
+        }
+    }
 }
 
 /// A free item's defining module path from the crate root, as
