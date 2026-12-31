@@ -1133,26 +1133,12 @@ impl Rx<'_> {
     }
 
     /// Assumes what the trait assumptions of body `def` imply (`T: A`
-    /// with `trait A: 'static`); their subjects' formation is the
-    /// bounds' own.
+    /// with `trait A: 'static`, `T: for<'a> A<'a>` with `trait A<'a>:
+    /// 'a`); their subjects' formation is the bounds' own.
     fn assume_implied(&mut self, def: u32, universals: &[Rg], pairs: &mut Vec<(Rg, Rg)>) {
-        let typed = self.typed;
-        let mut universal = |r: Region, depth: u32| match r.as_bound() {
-            Some((d, index)) if d == depth => rty::region(graph::universal(index)),
-            _ => r,
-        };
-        for p in typed
-            .implied_outlives
-            .get(&def)
-            .map_or(&[][..], Vec::as_slice)
-        {
-            let (Subject::Type(ty), Some(bound)) =
-                (p.subject, Self::param_region(p.bound, universals))
-            else {
-                continue;
-            };
-            let ty = self.rt.import(&typed.types, ty, &mut universal);
-            self.assume_outlives(ty, bound, pairs);
+        let implied = self.typed.implied_outlives.get(&def);
+        for p in implied.map_or(&[][..], Vec::as_slice) {
+            self.assume_predicate(p, universals, pairs);
         }
     }
 

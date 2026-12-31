@@ -1655,6 +1655,7 @@
     "pa21/tests/hosted-quantified-associated-types.json",
     "pa21/tests/hosted-quantified-clauses-decide-types.json",
     "pa21/tests/hosted-trait-results-under-clauses.json",
+    "pa21/tests/hosted-types-that-outlive-every-lifetime.json",
     "pa22/tests/hosted-pointees-assumed-sized.json",
     "pa22/tests/hosted-tails-that-ask-for-themselves.json",
     "pa22/tests/hosted-written-unsize-bounds.json",

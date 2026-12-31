@@ -70,6 +70,11 @@ When a quantified bound's trait has a supertrait with a binder of its own,
 `T: for<'a, 'b> Joins<'a, 'b>`. Numbering the lifetimes of each binder from
 zero would give `Joins<'x, 'x>` instead.
 
+A supertrait can also be a lifetime. With `trait Value<'heap>: 'heap`, the bound
+`T: for<'heap> Value<'heap>` says that `T` outlives every lifetime, so
+[`T: 'static` holds](../../validation/suite/rust-generic-bounds/tests/spec/hosted-types-that-outlive-every-lifetime/main.rs).
+`T: Value<'x>` gives only `T: 'x`.
+
 The same care applies when a clause of an implementation
 [has a binder below the goal's](../../validation/suite/rust-generic-bounds/tests/spec/hosted-clauses-below-binders/main.rs).
 `F: for<'kept> Picks<'kept>` asks an implementation with the clause `F: for<'now>

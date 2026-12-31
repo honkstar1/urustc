@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-types-that-outlive-every-lifetime/main.rs",
+  "source_sha256": "cc1707d1f00503ffecd816ff6300daebd1e36ea06319ce4f3f1e05aa3ba410c6",
+  "opponents": [
+    {
+      "cfg": "one_lifetime",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "by_reference",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "borrowed_value",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "count 3 count 7\ncount 5\nword local\n"
+}
