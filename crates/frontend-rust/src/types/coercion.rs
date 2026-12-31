@@ -211,7 +211,7 @@ impl<'c, 'a> Body<'c, 'a> {
     }
 
     /// Whether type `t`, as far as it is known, is an associated type.
-    fn projected(&mut self, t: T) -> bool {
+    pub(super) fn projected(&mut self, t: T) -> bool {
         match (t.as_canon(), self.view(t)) {
             (Some(ty), _) => matches!(self.cx.out.types.kind(ty), TyKind::Projection { .. }),
             (None, View::Var(var)) => self.inf.pending_projection_of(var).is_some(),

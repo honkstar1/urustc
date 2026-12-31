@@ -281,6 +281,9 @@ LowIR instances.
   `trait Rule: Fn(&u32) -> bool`. Each elided lifetime in that bound is the
   signature's own, chosen by each call
   ([example](../../validation/suite/rust-closures/tests/spec/hosted-callable-supertrait-objects/main.rs)).
+  The signature is known before [the trait's arguments](../../validation/suite/rust-closures/tests/spec/hosted-closures-for-traits-with-callable-supertraits/main.rs)
+  are: for `dyn Update<_>` with `trait Update<V>: Fn(V) -> Vec<V>`, the
+  closure's parameter is that `_`.
   A `&mut dyn FnMut(u32, u32) -> u32` can be called itself, so a reference to it
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of
