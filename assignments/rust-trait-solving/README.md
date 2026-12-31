@@ -932,6 +932,10 @@ A method's extra clause is local to that method. Check
 [its sibling](../../validation/suite/rust-trait-solving/tests/spec/associated-types/sibling-copy-reject.rs) in the
 sibling's own environment. A bound on an associated type
 is a promise to every user of that projection.
+A call proves the clause for its own lifetimes. `where Self::Span: 'b` can come
+down to `<P as Parser<'a>>::Span: 'b`, and a
+[lifetime within the projection](../../validation/suite/rust-trait-solving/tests/spec/hosted-method-clauses-on-projections-with-lifetimes/main.rs)
+is then one of the calling function's.
 
 A clause without parameters, `where (): Named`, must hold where it is written.
 Decide this before you normalize. In `impl<T> Marked for Vec<T>`, whose `Mark` is

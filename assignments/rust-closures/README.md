@@ -1021,6 +1021,10 @@ For a closure that moves a captured mutable reference out of its environment,
 compare a single consuming call, a second call and a call through a shared
 reference. Repeat with a closure that only reborrows the referent.
 Check which value remains owned after each call.
+A method with `self: &mut Vec<u32>` reborrows too, and leaves the captured
+reference where it is. When a [`Deref` impl gives that reference](../../validation/suite/rust-closures/tests/spec/hosted-by-value-methods-through-deref/main.rs),
+count the call's dereferences from the impl's target, not from the type of the
+receiver as written.
 
 For a [closure parameter with an open field](../../validation/suite/rust-closures/tests/spec/closures/aggregate-inputs/),
 apply the enclosing type's bounds to reads and writes in the body.
