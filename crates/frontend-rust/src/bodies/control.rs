@@ -172,44 +172,10 @@ impl Builder<'_> {
     }
 
     /// Whether a condition is a let chain: a let operand, or a `&&`
-    /// with one among its operands. One that assigns in an operand not always
-    /// evaluated branches the same way, as every condition does in rustc.
+    /// with one among its operands. One whose lazy operators decide what is
+    /// initialized branches the same way ([`Self::branches_lazily`]).
     pub(super) fn is_chain(&self, cond: NodeId) -> bool {
-        self.has_let_operand(cond) || self.assigns_lazily(cond)
-    }
-
-    /// Whether a lazy operator of condition `cond` has an assignment in its
-    /// right operand. What it initializes is so on the edges that evaluated it
-    /// only (`if a && { b = 1; true } { b } else { 0 }`), which joining the
-    /// operators' values in a local would hide.
-    fn assigns_lazily(&self, cond: NodeId) -> bool {
-        let mut stack = vec![(cond, false)];
-        let mut kids = Vec::new();
-        while let Some((node, lazy)) = stack.pop() {
-            match self.ast.node(node).kind {
-                Kind::Group(inner)
-                | Kind::Unary {
-                    op: UnOp::Not,
-                    operand: inner,
-                } if !lazy => stack.push((inner, false)),
-                Kind::Binary {
-                    op: BinOp::And | BinOp::Or,
-                    left,
-                    right,
-                } if !lazy => stack.extend([(right, true), (left, false)]),
-                Kind::Binary {
-                    op: BinOp::Assign, ..
-                } if lazy => return true,
-                Kind::Closure { .. } | Kind::Item(_) => {}
-                _ if lazy => {
-                    kids.clear();
-                    crate::names::walk::children(self.ast, node, &mut kids);
-                    stack.extend(kids.iter().map(|&kid| (kid, true)));
-                }
-                _ => {}
-            }
-        }
-        false
+        self.has_let_operand(cond) || self.branches_lazily(cond)
     }
 
     fn has_let_operand(&self, cond: NodeId) -> bool {
@@ -233,8 +199,8 @@ impl Builder<'_> {
     /// a block for its right one, allocated first; a boolean operand
     /// fails through a block of its own and a let operand through its
     /// decision's failure block, each ending the chain's bindings. A `||` and
-    /// a `!`, which hold no let operand, branch on their own only for an
-    /// assignment ([`Self::assigns_lazily`]).
+    /// a `!`, which hold no let operand, branch on their own only where
+    /// [`Self::branches_lazily`] says.
     pub(super) fn chain(&mut self, node: NodeId, then: u32, els: u32, depth: u32) {
         match self.ast.node(node).kind {
             Kind::Binary {
@@ -266,7 +232,7 @@ impl Builder<'_> {
                 });
                 self.operand_place(value);
             }
-            Kind::Group(inner) if self.assigns_lazily(inner) => {
+            Kind::Group(inner) if self.branches_lazily(inner) => {
                 self.chain(inner, then, els, depth);
             }
             // Its left operand's failure ends no binding: the right one's does.
@@ -274,7 +240,7 @@ impl Builder<'_> {
                 op: BinOp::Or,
                 left,
                 right,
-            } if self.assigns_lazily(node) => {
+            } if self.branches_lazily(node) => {
                 let mid = self.block_if_live();
                 self.push(Task::ChainRight {
                     node: right,
@@ -294,7 +260,7 @@ impl Builder<'_> {
             Kind::Unary {
                 op: UnOp::Not,
                 operand,
-            } if self.assigns_lazily(operand) => {
+            } if self.branches_lazily(operand) => {
                 let holds = self.block_if_live();
                 self.push(Task::ChainFail {
                     node,
