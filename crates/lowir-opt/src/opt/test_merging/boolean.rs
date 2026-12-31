@@ -47,6 +47,16 @@ impl TestMerging<'_, '_> {
         if !cond.is(ValueKind::Temp) {
             return false;
         }
+        // A signed byte copy of the selected unsigned byte tests the same
+        // bits. Require the usual zero-or-one proof on the original below.
+        if kind == TypeKind::U8
+            && self.body().temps[cond.index as usize].r#type.kind() == TypeKind::I8
+            && let Some(copy) = self.producer(cond)
+            && copy.op == Opcode::Copy
+            && copy.ops[0].is(ValueKind::Temp)
+        {
+            cond = copy.ops[0];
+        }
         if self.body().temps[cond.index as usize].r#type.kind() != kind {
             // A short-circuit expression can select the truncated form of
             // its own comparison. Only a proven 0/1 word survives truncation.

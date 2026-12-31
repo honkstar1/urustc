@@ -1,0 +1,4 @@
+# explicit-outcomes
+
+count(cmp) <= 1 in @either
+none(select) in @either

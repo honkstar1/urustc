@@ -1,0 +1,4 @@
+# explicit-outcomes
+
+count(cmp) <= 1 in @inside
+none(load) in @inside

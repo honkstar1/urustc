@@ -1393,6 +1393,17 @@ as the low bit of a word, one of its arms. Follow the arm back through that bit
 to see that they are one answer, and make one range test of the two comparisons.
 In `arbitrary` the word is not a comparison: it can be true with a low bit of 0.
 
+In `840-boolean-byte-loads` (`tests/o1`), every store to the two
+slots in `inside` writes one bit. Reading that bit as a byte gives 0 or 1.
+Keep that fact across the branches so that the tests for 1, 2 and 3 become
+one range test. In `byte` a store writes a whole byte to a slot declared
+`i1`. Reading the byte back must preserve all eight bits.
+
+In `841-boolean-byte-select` (`tests/o3`), a signed copy of a byte
+tests the same bits as the unsigned byte in the first arm. When both arms
+can only be 0 or 1, this select acts as an `or`. In `raw` the first arm can
+be 2. The select then gives 2, but an `or` with 1 would give 3.
+
 In `741-loops-that-take-one-way`, the values that go round a loop start as
 constants, and all its tests ask about them alone. Then nothing is left to
 decide when the program runs. Follow the loop from its entry with these

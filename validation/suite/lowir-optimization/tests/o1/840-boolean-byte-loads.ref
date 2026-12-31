@@ -1,0 +1,40 @@
+function @inside(%x : i32) -> i32 [no_inline=yes] {
+  block ^entry:
+    %t1 = binary sub i32 %x, 1
+    %t2 = cmp ult i32 %t1, 3
+    %t3 = select i32 %t2, 7, 11
+    return i32 %t3
+}
+function @byte(%x : u8) -> u8 [no_inline=yes] {
+  block ^entry:
+    %bit = convert trunc i1 u8 %x
+    %low = convert zext u8 i1 %bit
+    %high = binary xor u8 %x, %low
+    return u8 %high
+}
+function @main() -> i32 [role=entry] {
+  block ^entry:
+    %high = call u8 @byte(255)
+    %kept = cmp eq u8 %high, 254
+    branch %kept, ^loop, ^fail
+
+  block ^loop:
+    %x = phi i32 [^entry: -128, ^step: %next]
+    %got = call i32 @inside(%x)
+    %offset = binary sub i32 %x, 1
+    %hit = cmp ult i32 %offset, 3
+    %want = select i32 %hit, 7, 11
+    %ok = cmp eq i32 %got, %want
+    branch %ok, ^step, ^fail
+
+  block ^step:
+    %next = binary add i32 %x, 1
+    %more = cmp lt i32 %next, 128
+    branch %more, ^loop, ^pass
+
+  block ^pass:
+    return i32 0
+
+  block ^fail:
+    return i32 1
+}
