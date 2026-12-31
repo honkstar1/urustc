@@ -1666,7 +1666,7 @@ impl Body<'_, '_> {
                 continue;
             }
             self.inf.probe();
-            let ok = self.unify_list(a.targs, targs) && self.list_binders(a.targs, targs);
+            let ok = self.meets_clause(a.targs, targs) && self.list_binders(a.targs, targs);
             self.inf.rollback();
             if ok {
                 matched.push(i);
@@ -2305,7 +2305,7 @@ impl Body<'_, '_> {
         // universal aliases (`trait-binder-infer-outer`).
         match self.aliases.is_empty() {
             true => {
-                self.unify_list(env[first].targs, targs);
+                self.meets_clause(env[first].targs, targs);
             }
             false => {
                 let aliased = self.aliased_env();

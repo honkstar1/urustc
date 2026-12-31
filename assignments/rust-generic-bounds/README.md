@@ -272,6 +272,13 @@ For `fn store<P: Place, S>(_: &mut P::Store<S>, _: S)`, a first argument of type
 `&mut P::Store<&Key>` makes `S` a `&Key`. Settle this before you look at the next
 argument: a `&mut Key` is then coerced and does not become `S` itself.
 
+A clause can determine whose family is meant. If a call needs
+`S: for<'a> Stores<X::Row<'a>>` with an open `X` and the caller has just
+`S: for<'a> Stores<B::Row<'a>>`, [`X` is `B`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-quantified-clauses-decide-types/main.rs):
+compare the two projections argument by argument. Do so only for a projection
+that names a lifetime of the binder. Any other may have a value that says
+nothing of its owner, so `S: Stores<B::Flat>` leaves the `X` of `X::Flat` open.
+
 Compare an impl method's signature with the trait's
 [after every impl header is read](../../validation/suite/rust-generic-bounds/tests/spec/hosted-later-blanket-impls/main.rs). The trait may say
 `<Self::Service as Call>::Future`, and the impl that gives this type may stand

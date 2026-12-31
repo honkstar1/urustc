@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-quantified-clauses-decide-types/main.rs",
+  "source_sha256": "a8ddf961a82425192555a8796627429fec83aaaeb9d2173df8558bbaa7ccaaca",
+  "opponents": [
+    {
+      "cfg": "other_batch",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "two_clauses",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "words: 8\npairs: 27\n"
+}
