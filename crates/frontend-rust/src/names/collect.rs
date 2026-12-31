@@ -1297,6 +1297,14 @@ impl Collector {
             // A statement, expression or other syntax in an item list.
             return self.expr(ctx, node);
         };
+        // A body's item is under the attributes around it there.
+        if ctx.lint != NONE
+            && self.krate.scopes[ctx.scope as usize].kind == ScopeKind::Block
+            && let Some(state) = self.pa8.as_deref_mut()
+        {
+            let key = node_key(ctx.file, node.index());
+            state.body_items.insert(key, ctx.lint);
+        }
         let item = *self.ast(ctx.file).item(id);
         let span = self.ast(ctx.file).node(node).span;
         let source = Some((ctx.file, node.index()));

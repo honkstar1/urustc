@@ -946,6 +946,50 @@ impl<'a> Linter<'a> {
         Ok(self.kept[levels as usize])
     }
 
+    /// `around`, the levels of the function that definition `def` is in,
+    /// under the attributes of the blocks, statements and arms between the
+    /// two (`#[allow(unsafe_code)] { unsafe fn f() {} }`).
+    fn body_levels(&mut self, around: u32, def: u32) -> LResult<u32> {
+        let d = self.k.defs[def as usize];
+        let state = &self.expanded.state;
+        let Some(&link) = state.body_items.get(&node_key(d.file, d.node)) else {
+            return Ok(around);
+        };
+        let owner = self.lint_parent(def);
+        let owner = (self.k.defs.get(owner as usize)).filter(|o| o.kind == DefKind::Function);
+        let body = owner.and_then(|o| Some((o.file, self.fn_body(self.lint_parent(def))?)));
+        let mut links = Vec::new();
+        for at in state.lint_links(link) {
+            let ast = &self.k.files[at.file as usize].ast;
+            let mut owned = at.node;
+            while let Kind::Attributed { owned: inner, .. } = ast.node(owned).kind {
+                owned = inner;
+            }
+            if at.file == d.file && owned.index() == d.node {
+                continue;
+            }
+            // The function's own attributes, and those around it, are its.
+            if matches!(ast.node(owned).kind, Kind::Item(_) | Kind::Crate(_))
+                || body == Some((at.file, at.node))
+            {
+                break;
+            }
+            links.push(at);
+        }
+        if links.is_empty() {
+            return Ok(around);
+        }
+        let mut levels = self.kept[around as usize];
+        // The body's scopes keep what these expect ([`Linter::scope_levels`]).
+        let mut touched = Vec::new();
+        for at in links.iter().rev() {
+            for effect in self.node_attrs(at.file, at.node)?.iter() {
+                self.apply(&mut levels, at.file, effect, &mut touched)?;
+            }
+        }
+        Ok(self.keep(levels))
+    }
+
     fn keep(&mut self, levels: Levels) -> u32 {
         self.kept.push(levels);
         self.kept.len() as u32 - 1
@@ -954,6 +998,7 @@ impl<'a> Linter<'a> {
     /// Applies a definition's lint attributes over its parent's levels,
     /// `around`, and memoizes the result.
     fn apply_all(&mut self, around: u32, def: u32, attrs: &[AttrEffect]) -> LResult<u32> {
+        let around = self.body_levels(around, def)?;
         // An `extern` block's attributes count for its items.
         let foreign = self.k.foreign.contains_key(&def);
         let plain = |e: &AttrEffect| matches!(e.attr.kind, AttrKind::Doc(_));

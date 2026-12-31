@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lint-levels-inside-bodies/main.rs",
+  "source_sha256": "49ee91f3deee2bb47588d7599922052b24fbd3387449a9e87e87de956b221899",
+  "opponents": [
+    {
+      "cfg": "after",
+      "oracle": "declaration of an `unsafe` function"
+    },
+    {
+      "cfg": "stricter",
+      "oracle": "declaration of an `unsafe` function"
+    },
+    {
+      "cfg": "unfulfilled",
+      "oracle": "this lint expectation is unfulfilled"
+    }
+  ],
+  "stdout": "1 2 3 4\n"
+}

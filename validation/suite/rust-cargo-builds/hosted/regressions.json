@@ -1352,6 +1352,7 @@
     "pa27/tests/hosted-interior-union-shared-field.json",
     "pa27/tests/hosted-interior-union.json",
     "pa27/tests/hosted-interior-writes.json",
+    "pa27/tests/hosted-lint-levels-inside-bodies.json",
     "pa27/tests/hosted-raw-byte-ranges-bounds.json",
     "pa27/tests/hosted-raw-byte-ranges-fragment.json",
     "pa27/tests/hosted-raw-byte-ranges-unaligned.json",
