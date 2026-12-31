@@ -61,6 +61,125 @@ fn has_subslice(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 #[test]
+fn popcnt_tzcnt_lzcnt_emit_hardware_opcodes_and_preserve_zero_semantics() {
+    let source = r#"
+function @pop32(%x : u32) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary popcount u32 %x
+    return u32 %c
+}
+function @pop64(%x : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary popcount i64 %x
+    %t = convert trunc u32 i64 %c
+    return u32 %t
+}
+function @tz32(%x : u32) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary tzcnt u32 %x
+    return u32 %c
+}
+function @tz64(%x : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary tzcnt i64 %x
+    %t = convert trunc u32 i64 %c
+    return u32 %t
+}
+function @lz32(%x : u32) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary lzcnt u32 %x
+    return u32 %c
+}
+function @lz64(%x : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary lzcnt i64 %x
+    %t = convert trunc u32 i64 %c
+    return u32 %t
+}
+function @clz64_portable(%x : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary clz i64 %x
+    %t = convert trunc u32 i64 %c
+    return u32 %t
+}
+function @tz_zero_const() -> u32 [no_inline=yes] {
+  block ^entry:
+    %c = unary tzcnt u32 0
+    return u32 %c
+}
+function @lz_zero_const64() -> i64 [no_inline=yes] {
+  block ^entry:
+    %c = unary lzcnt i64 0
+    return i64 %c
+}
+function @tz64_can_be_64(%x : i64) -> i1 [no_inline=yes] {
+  block ^entry:
+    %c = unary tzcnt i64 %x
+    %eq = cmp eq i64 %c, 64
+    return i1 %eq
+}
+function @lz32_can_be_32(%x : u32) -> i1 [no_inline=yes] {
+  block ^entry:
+    %c = unary lzcnt u32 %x
+    %eq = cmp eq u32 %c, 32
+    return i1 %eq
+}
+"#;
+    let out = compile_lowir_o3(source, true);
+
+    // 32-bit and 64-bit popcnt: F3 0F B8 /r and F3 48 0F B8 /r
+    assert!(has_subslice(sym_bytes(&out, b"pop32"), &[0xf3, 0x0f, 0xb8]));
+    assert!(has_subslice(
+        sym_bytes(&out, b"pop64"),
+        &[0xf3, 0x48, 0x0f, 0xb8]
+    ));
+
+    // 32-bit and 64-bit tzcnt: F3 0F BC /r and F3 48 0F BC /r
+    assert!(has_subslice(sym_bytes(&out, b"tz32"), &[0xf3, 0x0f, 0xbc]));
+    assert!(has_subslice(
+        sym_bytes(&out, b"tz64"),
+        &[0xf3, 0x48, 0x0f, 0xbc]
+    ));
+
+    // 32-bit and 64-bit lzcnt: F3 0F BD /r and F3 48 0F BD /r, WITHOUT xor $31/$63
+    let lz32 = sym_bytes(&out, b"lz32");
+    assert!(has_subslice(lz32, &[0xf3, 0x0f, 0xbd]), "{lz32:02x?}");
+    assert!(!has_subslice(lz32, &[0x83, 0xf0, 0x1f]), "{lz32:02x?}");
+    let lz64 = sym_bytes(&out, b"lz64");
+    assert!(has_subslice(lz64, &[0xf3, 0x48, 0x0f, 0xbd]), "{lz64:02x?}");
+    assert!(!has_subslice(lz64, &[0x83, 0xf0, 0x3f]), "{lz64:02x?}");
+    assert!(
+        !has_subslice(lz64, &[0x48, 0x83, 0xf0, 0x3f]),
+        "{lz64:02x?}"
+    );
+
+    // Portable clz still emits BSR (0F BD without F3) + XOR $63.
+    let clz_port = sym_bytes(&out, b"clz64_portable");
+    assert!(
+        has_subslice(clz_port, &[0x48, 0x0f, 0xbd]),
+        "{clz_port:02x?}"
+    );
+    assert!(!has_subslice(clz_port, &[0xf3, 0x48, 0x0f, 0xbd]));
+
+    // Constant folding on 0 returns operand width (32 and 64): `movl $32/$64, %eax; ret`.
+    assert_eq!(
+        sym_bytes(&out, b"tz_zero_const"),
+        &[0xb8, 32, 0, 0, 0, 0xc3]
+    );
+    assert_eq!(
+        sym_bytes(&out, b"lz_zero_const64"),
+        &[0xb8, 64, 0, 0, 0, 0xc3]
+    );
+
+    // `value_simplify` must know `tzcnt` / `lzcnt` can return 64 / 32 on zero
+    // (must NOT fold `tzcnt(x) == 64` or `lzcnt(x) == 32` to `xor %eax, %eax`).
+    let eq64 = sym_bytes(&out, b"tz64_can_be_64");
+    assert!(has_subslice(eq64, &[0xf3, 0x48, 0x0f, 0xbc]), "{eq64:02x?}");
+    let eq32 = sym_bytes(&out, b"lz32_can_be_32");
+    assert!(has_subslice(eq32, &[0xf3, 0x0f, 0xbd]), "{eq32:02x?}");
+}
+
+#[test]
 fn variable_rotates_fold_across_u8_u16_u32_i64_and_negated_counts() {
     let source = r#"
 function @rotl8(%x : u8, %s : u32) -> u8 [no_inline=yes] {

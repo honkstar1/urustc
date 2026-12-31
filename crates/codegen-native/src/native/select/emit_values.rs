@@ -1939,7 +1939,13 @@ impl<'q> Selecting<'q> {
                 crate::compat::cpp_try!(self.emit2(Op::Popcnt, kind, Operand::make_reg(d), src));
                 return self.finish_result(inst, d);
             }
-            if op == UnaryOp::CountTrailingZeros || op == UnaryOp::CountLeadingZeros {
+            if matches!(
+                op,
+                UnaryOp::CountTrailingZeros
+                    | UnaryOp::CountLeadingZeros
+                    | UnaryOp::Tzcnt
+                    | UnaryOp::Lzcnt
+            ) {
                 let d = crate::compat::cpp_try!(self.result_reg(
                     inst,
                     self.dying_reg(inst.ops[0]),
@@ -1951,16 +1957,16 @@ impl<'q> Selecting<'q> {
                     crate::compat::cpp_try!(self.load_into(self.state_.select_scratch_, src, kind));
                     src = Operand::make_reg(self.state_.select_scratch_);
                 }
-                crate::compat::cpp_try!(self.emit2(
-                    if op == UnaryOp::CountTrailingZeros {
-                        Op::Bsf
-                    } else {
-                        Op::Bsr
-                    },
+                let trailing = matches!(op, UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt);
+                let scan = crate::compat::cpp_try!(self.emit2(
+                    if trailing { Op::Bsf } else { Op::Bsr },
                     kind,
                     Operand::make_reg(d),
                     src,
                 ));
+                if op == UnaryOp::Lzcnt {
+                    scan.sub = 0xf3;
+                }
                 if op == UnaryOp::CountLeadingZeros {
                     crate::compat::cpp_try!(self.emit2(
                         Op::Xor,

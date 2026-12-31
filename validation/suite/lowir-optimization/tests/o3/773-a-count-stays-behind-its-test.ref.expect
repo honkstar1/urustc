@@ -1,0 +1,21 @@
+# explicit-outcomes
+
+# budget from 773-a-count-stays-behind-its-test.ref: the course solution's count, widened by 10% and rounded up, plus one, and at least three more than the count
+instructions <= 120
+blocks <= 20
+count(call) <= 8
+count(load) <= 13
+count(store) <= 6
+count(phi) <= 17
+instructions <= 87 in @looped
+instructions <= 8 in @chosen
+instructions <= 6 in @trailing
+instructions <= 26 in @main
+
+# The count is where the test sends the program: no choice between two values that
+# are both computed.
+count(unary popcount) >= 1 in @looped
+none(select) in @looped
+count(unary popcount) == 1 in @chosen
+none(select) in @chosen
+count(branch) >= 1 in @chosen

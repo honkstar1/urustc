@@ -49,6 +49,7 @@ in a build that has two targets, and Cargo makes such builds.
 | Conversion of a float that is out of range | needs a comparison | is what `as` requires |
 | `mul_add` | needs the feature `fma`, or calls `fma` | [has an instruction](../../validation/suite/rust-aarch64/tests/spec/floats/main.rs) |
 | `floor`, `ceil`, `trunc`, `round_ties_even` | need `sse4.1`, or call the C library | have instructions |
+| `count_ones`, and `leading_zeros` of a zero | need `popcnt` and `lzcnt`, or some steps | [have instructions](../../validation/suite/rust-aarch64/tests/spec/counts/main.rs) |
 
 [`target`](../../validation/suite/rust-aarch64/tests/spec/target/main.rs) prints most
 of them. Don't let your compiler compute a NaN's sign as the host does.

@@ -3,7 +3,7 @@
 /* urustc retains the complete ABI 2–5 construction and compilation API. */
 #include "lowir_abi5.h"
 #undef CPPGM_LOWIR_ABI_VERSION
-#define CPPGM_LOWIR_ABI_VERSION 8u
+#define CPPGM_LOWIR_ABI_VERSION 9u
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +47,20 @@ enum
 	CPPGM_UNARY_CEIL = 10,
 	CPPGM_UNARY_TRUNCATE = 11,
 	CPPGM_UNARY_NEAREST = 12
+};
+
+/* Since ABI 9. CPPGM_OP_UNARY takes these operations on an i32, u32 or i64. They
+ * count as CPPGM_UNARY_COUNT_TRAILING_ZEROS and CPPGM_UNARY_COUNT_LEADING_ZEROS
+ * do, and give the width of the type for a zero operand.
+ *
+ * On x86-64 they need BMI1 and LZCNT, as CPPGM_UNARY_COUNT_ONES needs POPCNT.
+ * Reach such an instruction only after a test for it. An older processor runs
+ * the first two as other instructions, with other results. The optimizer does
+ * not move a count of ones ahead of a branch. */
+enum
+{
+	CPPGM_UNARY_TZCNT = 13,
+	CPPGM_UNARY_LZCNT = 14
 };
 
 /* Since ABI 6. Same ownership, error and single-use rules as cppgm_lowir_compile.

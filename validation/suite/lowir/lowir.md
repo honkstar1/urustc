@@ -1666,6 +1666,13 @@ them, an operand narrower than 32 bits widened to `u32` first and, for
 x86-64 lowers them to `bsf`, and to `bsr` followed by an `xor` with the
 width less one.
 
+The optional target-feature extension adds `unary tzcnt` and `unary lzcnt` for
+the same types. They count as `ctz` and `clz` do, and the result for a zero
+operand is the width. The reference x86-64 form is the instruction of that name,
+so a frontend may select them only where the program's processor has BMI1 or
+LZCNT. An older one runs `tzcnt` as `bsf` and `lzcnt` as `bsr`, which answer
+otherwise. Arm64 and WebAssembly count this way in their base instruction sets.
+
 The optional target-feature extension adds `unary popcount` for `i32`, `u32`
 and `i64`. It counts set bits within the operand width, returning zero for
 zero; unlike `ctz` and `clz`, every operand is defined. Source lowering may

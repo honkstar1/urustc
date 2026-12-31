@@ -1674,11 +1674,20 @@ impl<'q> Emitting<'q> {
         } else {
             0x0f40u32 + (inst.sub as u32 & 15)
         };
+        let prefix = if inst.opcode() == Op::Bsr {
+            inst.sub
+        } else {
+            0
+        };
         let wide = inst.opcode() == Op::Cmov || self.operand_bytes(inst.r#type) == 8;
-        crate::compat::cpp_try!(
-            self.asm_
-                .op(0, wide, (opcode, 2), a.reg as u32, &loc, (false, 0),)
-        );
+        crate::compat::cpp_try!(self.asm_.op(
+            prefix,
+            wide,
+            (opcode, 2),
+            a.reg as u32,
+            &loc,
+            (false, 0),
+        ));
 
         Ok(())
     }

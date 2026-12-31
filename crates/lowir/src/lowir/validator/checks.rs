@@ -1715,9 +1715,13 @@ impl<'a> Validator<'a> {
                 if UnaryOp(inst.sub) == UnaryOp::ByteSwap && !is_bswap_type(inst.r#type) {
                     return self.fail(c"invalid bswap type", 0);
                 }
-                if (UnaryOp(inst.sub) == UnaryOp::CountTrailingZeros
-                    || UnaryOp(inst.sub) == UnaryOp::CountLeadingZeros)
-                    && !is_bit_scan_type(inst.r#type)
+                if matches!(
+                    UnaryOp(inst.sub),
+                    UnaryOp::CountTrailingZeros
+                        | UnaryOp::CountLeadingZeros
+                        | UnaryOp::Tzcnt
+                        | UnaryOp::Lzcnt
+                ) && !is_bit_scan_type(inst.r#type)
                 {
                     return self.fail(c"invalid ctz/clz type", 0);
                 }

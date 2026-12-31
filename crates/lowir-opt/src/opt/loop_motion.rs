@@ -208,6 +208,7 @@ impl LoopMotion<'_, '_> {
         inst: &Instruction,
     ) -> bool {
         if (inst.op == Opcode::FusedMultiplyAdd
+            || inst.op == Opcode::Unary && UnaryOp(inst.sub) == UnaryOp::CountOnes
             || inst.op == Opcode::Vector && !vector_is_baseline(VectorOp(inst.sub)))
             && target_model_h::is_x86_64(target)
         {

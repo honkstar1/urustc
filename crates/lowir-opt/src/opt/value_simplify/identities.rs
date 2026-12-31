@@ -794,7 +794,10 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             return Ok(false);
         }
         if self.c.level >= 2
-            && UnaryOp(inst.sub) == UnaryOp::CountTrailingZeros
+            && matches!(
+                UnaryOp(inst.sub),
+                UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt
+            )
             && inst.r#type.is_integer()
             && inst.r#type.kind() != TypeKind::I128
         {

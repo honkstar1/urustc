@@ -249,10 +249,10 @@ impl Selector<'_> {
                 self.out_
                     .emit(if wide { Op::I64Xor } else { Op::I32Xor }, &[])?;
             }
-            UnaryOp::CountLeadingZeros => self
+            UnaryOp::CountLeadingZeros | UnaryOp::Lzcnt => self
                 .out_
                 .emit(if wide { Op::I64Clz } else { Op::I32Clz }, &[])?,
-            UnaryOp::CountTrailingZeros => self
+            UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt => self
                 .out_
                 .emit(if wide { Op::I64Ctz } else { Op::I32Ctz }, &[])?,
             UnaryOp::CountOnes => self

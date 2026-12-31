@@ -48,6 +48,7 @@
       "pa42/cache-flush-opt",
       "pa42/carry",
       "pa42/checksum-state",
+      "pa42/counting-instructions",
       "pa42/crypto",
       "pa42/custom-call-reject",
       "pa42/custom-convention",

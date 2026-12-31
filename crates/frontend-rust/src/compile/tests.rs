@@ -131,6 +131,16 @@ fn mapped_library(
     graph: Graph,
     level: u32,
 ) -> Result<(Vec<u8>, String, String), String> {
+    mapped_library_with((name, text), source, graph, level, None)
+}
+
+fn mapped_library_with(
+    (name, text): (&str, String),
+    source: SourceRole,
+    graph: Graph,
+    level: u32,
+    features: Option<crate::isa::features::Features>,
+) -> Result<(Vec<u8>, String, String), String> {
     // (A core is an installed library.)
     let client = matches!(source, SourceRole::Client { .. });
     let path = PathBuf::from("lib.rs");
@@ -146,7 +156,7 @@ fn mapped_library(
     let request = Request {
         view: View::LowIr,
         platform: Default::default(),
-        features: None,
+        features: features.map(|f| (f, false)),
         cfg: Vec::new(),
         edition: crate::edition::Edition::E2024,
         crate_name: Some(name.into()),
@@ -623,4 +633,120 @@ fn one_byte_all_over_an_array_is_one_fill() {
         );
         assert_eq!(text.contains("cmp ult"), !fill, "{element}:\n{text}");
     }
+}
+
+#[test]
+fn popcnt_bmi1_and_lzcnt_select_hardware_ops_or_portable_fallbacks() {
+    use crate::isa::features::{Features, Table};
+    let table = Table::of(Default::default());
+    let src = format!(
+        r#"{CORE}
+#[rustc_intrinsic] pub const fn ctpop<T>(x: T) -> u32;
+#[rustc_intrinsic] pub const fn ctlz<T>(x: T) -> u32;
+#[rustc_intrinsic] pub const fn cttz<T>(x: T) -> u32;
+#[rustc_intrinsic] pub const unsafe fn ctlz_nonzero<T>(x: T) -> u32;
+#[rustc_intrinsic] pub const unsafe fn cttz_nonzero<T>(x: T) -> u32;
+#[unsafe(no_mangle)] pub extern "C" fn pop_u8(x: u8) -> u32 {{ ctpop(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn pop_i16(x: i16) -> u32 {{ ctpop(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn pop_u32(x: u32) -> u32 {{ ctpop(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn pop_u64(x: u64) -> u32 {{ ctpop(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn pop_u128(x: u128) -> u32 {{ ctpop(x) }}
+#[target_feature(enable = "popcnt")]
+#[unsafe(no_mangle)] pub unsafe extern "C" fn pop_attr(x: u64) -> u32 {{ ctpop(x) }}
+impl i64 {{
+    pub const fn count_ones(self) -> u32 {{ ctpop(self) }}
+    pub const fn trailing_ones(self) -> u32 {{ cttz(self) }}
+}}
+#[target_feature(enable = "popcnt")]
+#[unsafe(no_mangle)] pub unsafe extern "C" fn pop_method(x: i64) -> u32 {{ x.count_ones() }}
+#[target_feature(enable = "bmi1")]
+#[unsafe(no_mangle)] pub unsafe extern "C" fn tz_method(x: i64) -> u32 {{ x.trailing_ones() }}
+#[target_feature(enable = "popcnt")]
+#[unsafe(no_mangle)] pub unsafe extern "C" fn other_method(x: i64) -> u32 {{ x.trailing_ones() }}
+#[unsafe(no_mangle)] pub extern "C" fn plain_method(x: i64) -> u32 {{ x.count_ones() }}
+#[unsafe(no_mangle)] pub extern "C" fn tz_u8(x: u8) -> u32 {{ cttz(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn tz_u32(x: u32) -> u32 {{ cttz(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn tz_u64(x: u64) -> u32 {{ cttz(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn lz_u8(x: u8) -> u32 {{ ctlz(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn lz_u32(x: u32) -> u32 {{ ctlz(x) }}
+#[unsafe(no_mangle)] pub extern "C" fn lz_u64(x: u64) -> u32 {{ ctlz(x) }}
+#[unsafe(no_mangle)] pub unsafe extern "C" fn lz_nz64(x: u64) -> u32 {{ unsafe {{ ctlz_nonzero(x) }} }}
+"#
+    )
+    .replacen("no_core,", "no_core, intrinsics, rustc_attrs,", 1)
+    .replacen("#![no_core]", "#![no_core]\n#![rustc_coherence_is_core]", 1);
+    let lower_with = |names: &[&str]| {
+        let role = SourceRole::Core {
+            profile: Some(HOSTED_CORE_PROFILE.into()),
+        };
+        let set = if names.is_empty() {
+            Features::default()
+        } else {
+            table.usual().union(table.set(names.iter().copied()))
+        };
+        mapped_library_with(("core", src.clone()), role, Graph::default(), 0, Some(set))
+            .expect("bitops core lowers")
+            .1
+    };
+    let fn_body = |ir: &str, name: &str| -> String {
+        let needle = format!("function @{name}(");
+        let start = ir
+            .lines()
+            .position(|l| l.starts_with(&needle))
+            .unwrap_or_else(|| panic!("missing {needle} in:\n{ir}"));
+        ir.lines()
+            .skip(start)
+            .take_while(|l| *l != "}")
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let base = lower_with(&[]);
+    assert!(!fn_body(&base, "pop_u64").contains("unary popcount"));
+    assert!(fn_body(&base, "pop_u32").contains("1431655765"));
+    assert!(fn_body(&base, "pop_attr").contains("unary popcount i64"));
+    assert!(fn_body(&base, "tz_u64").contains("cmp eq i64"));
+    assert!(fn_body(&base, "tz_u64").contains("unary ctz i64"));
+    assert!(fn_body(&base, "lz_u64").contains("cmp eq i64"));
+    assert!(fn_body(&base, "lz_u64").contains("unary clz i64"));
+
+    // A method of core is the instruction in a function that has the feature, and
+    // in no other.
+    assert!(fn_body(&base, "pop_method").contains("unary popcount i64"));
+    assert!(fn_body(&base, "tz_method").contains("unary bitnot i64"));
+    assert!(fn_body(&base, "tz_method").contains("unary tzcnt i64"));
+    assert!(fn_body(&base, "other_method").contains("call "));
+    assert!(fn_body(&base, "plain_method").contains("call "));
+
+    let with_pop = lower_with(&["popcnt"]);
+    assert!(fn_body(&with_pop, "pop_u8").contains("unary popcount u32"));
+    assert!(fn_body(&with_pop, "pop_i16").contains("unary popcount u32"));
+    assert!(fn_body(&with_pop, "pop_u32").contains("unary popcount u32"));
+    assert!(!fn_body(&with_pop, "pop_u32").contains("1431655765"));
+    assert!(fn_body(&with_pop, "pop_u64").contains("unary popcount i64"));
+    assert_eq!(
+        fn_body(&with_pop, "pop_u128")
+            .matches("unary popcount i64")
+            .count(),
+        2
+    );
+
+    let with_bmi1 = lower_with(&["bmi1"]);
+    assert!(fn_body(&with_bmi1, "tz_u8").contains("256"));
+    assert!(fn_body(&with_bmi1, "tz_u8").contains("unary tzcnt u32"));
+    assert!(fn_body(&with_bmi1, "tz_u32").contains("unary tzcnt u32"));
+    assert!(!fn_body(&with_bmi1, "tz_u32").contains("4294967296"));
+    assert!(fn_body(&with_bmi1, "tz_u64").contains("unary tzcnt i64"));
+    assert!(!fn_body(&with_bmi1, "tz_u64").contains("cmp eq i64"));
+    assert!(fn_body(&with_bmi1, "lz_u64").contains("unary clz i64"));
+
+    let with_lzcnt = lower_with(&["lzcnt"]);
+    assert!(fn_body(&with_lzcnt, "lz_u8").contains("unary lzcnt u32"));
+    assert!(fn_body(&with_lzcnt, "lz_u8").contains("24"));
+    assert!(fn_body(&with_lzcnt, "lz_u32").contains("unary lzcnt u32"));
+    assert!(!fn_body(&with_lzcnt, "lz_u32").contains("binary sub"));
+    assert!(fn_body(&with_lzcnt, "lz_u64").contains("unary lzcnt i64"));
+    assert!(!fn_body(&with_lzcnt, "lz_u64").contains("cmp eq i64"));
+    assert!(fn_body(&with_lzcnt, "lz_nz64").contains("unary lzcnt i64"));
+    assert!(fn_body(&with_lzcnt, "tz_u64").contains("unary ctz i64"));
 }

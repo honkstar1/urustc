@@ -163,7 +163,8 @@ A `relaxed` one may give any of a few results at the edges, so it needs no such 
 or return a vector, and their calls, need `simd128` in their own function.
 
 `f32::floor`, `ceil`, `trunc` and `round_ties_even` are single instructions. Rust's `as`
-and `i32.trunc_sat_f64_s` agree on every input.
+and `i32.trunc_sat_f64_s` agree on every input. `i32.clz` and `i32.ctz` give 32 for a zero,
+as `leading_zeros` and `trailing_zeros` do, so don't test for one.
 
 ## Linking
 

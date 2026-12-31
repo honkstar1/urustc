@@ -550,10 +550,8 @@ impl<'q> Selecting<'q> {
                             Opcode::Unary => {
                                 let op = UnaryOp(inst.sub);
                                 // A count has an instruction for words of 32 bits.
-                                let counts = op == UnaryOp::CountTrailingZeros
-                                    || op == UnaryOp::CountLeadingZeros
-                                    || op == UnaryOp::CountOnes;
-                                low = same && (op == UnaryOp::Neg || (counts && bits == 32));
+                                let counts = op.counts_bits() && bits == 32;
+                                low = same && (op == UnaryOp::Neg || counts);
                                 passes = same && op == UnaryOp::BitNot;
                             }
                             Opcode::Call => {
@@ -1109,7 +1107,10 @@ impl<'q> Selecting<'q> {
                         }
                         Opcode::Compare => r = 1,
                         Opcode::Unary => {
-                            if UnaryOp(inst.sub) == UnaryOp::CountOnes {
+                            if matches!(
+                                UnaryOp(inst.sub),
+                                UnaryOp::CountOnes | UnaryOp::Tzcnt | UnaryOp::Lzcnt
+                            ) {
                                 r = if width == 64 { 7 } else { 6 };
                             }
                             if UnaryOp(inst.sub) == UnaryOp::CountTrailingZeros

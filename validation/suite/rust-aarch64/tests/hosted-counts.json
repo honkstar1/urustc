@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "target": "aarch64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/counts/main.rs",
+  "source_sha256": "0aed0bc699ff5a1d4879b08771323601eabe68f6cb56293b76a7c2e6ce31d5d9",
+  "stdout": "[0, 64, 64] [0, 8, 8]\n[1, 63, 0] [1, 7, 0]\n[1, 56, 7] [1, 0, 7]\n[1, 0, 63] [0, 8, 8]\n[64, 0, 0] [8, 0, 0]\n[0, 128, 128, 0]\n[1, 63, 64, 0]\n[1, 64, 63, 0]\n[128, 0, 0, 128]\n[1, 0, 127, 1]\n",
+  "lowir_checks": [
+    "@counted reaches unary popcount i64",
+    "@counted reaches unary lzcnt i64",
+    "@counted reaches unary tzcnt i64",
+    "@counted_in_bytes reaches unary lzcnt u32",
+    "@counted lacks cmp eq"
+  ]
+}

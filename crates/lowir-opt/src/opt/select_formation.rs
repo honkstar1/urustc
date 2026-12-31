@@ -55,6 +55,8 @@ fn speculatable(body: &FunctionBody, inst: &Instruction, floats: bool) -> bool {
     }
     match inst.op {
         Opcode::Copy | Opcode::Index | Opcode::Addr => true,
+        // A program reaches the instruction that counts bits by testing for it.
+        Opcode::Unary if UnaryOp(inst.sub) == UnaryOp::CountOnes => false,
         Opcode::Unary | Opcode::Compare | Opcode::Select => selectable(inst.r#type),
         Opcode::Binary => {
             let op = BinaryOp(inst.sub);

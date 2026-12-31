@@ -409,6 +409,12 @@ are done in 32 bits, where a count of 9 moves each bit out of a byte
 shifts where the counts add up to less (`one_short`), where they are added
 instead of joined (`sum`) and where they move two values (`two_words`).
 
+A count of bits is one instruction on a processor that has it. In
+`552-counts-of-bits` (`tests/behavior/o2`) `popcount`, `tzcnt` and `lzcnt` get every
+kind of operand, among them the zero, for which the last two answer 32 or 64. So
+don't add the `xor` that `clz` has after `bsr`, and don't assume in a comparison
+that the answer is below the width (`is_zero`).
+
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
 `544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they

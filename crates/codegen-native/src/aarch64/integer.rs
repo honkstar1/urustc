@@ -1657,9 +1657,12 @@ impl Selector<'_> {
                 0,
                 0,
             )?,
-            UnaryOp::CountTrailingZeros | UnaryOp::CountLeadingZeros => {
+            UnaryOp::CountTrailingZeros
+            | UnaryOp::CountLeadingZeros
+            | UnaryOp::Tzcnt
+            | UnaryOp::Lzcnt => {
                 let width = if bits == 64 { 1 << 31 } else { 0 };
-                if op == UnaryOp::CountTrailingZeros {
+                if matches!(op, UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt) {
                     self.out_.emit(Op::Rbit, 10, src, 0, width)?;
                     src = 10;
                 }

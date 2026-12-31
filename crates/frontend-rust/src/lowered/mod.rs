@@ -649,6 +649,12 @@ pub enum UnOp {
     Ctz,
     /// The zero bits above the highest set bit, as [`UnOp::Ctz`].
     Clz,
+    /// The zero bits below the lowest set bit, or the operand width for zero.
+    Tzcnt,
+    /// The zero bits above the highest set bit, or the operand width for zero.
+    Lzcnt,
+    /// The set bits of a `u32` or `i64`.
+    Popcnt,
     /// The bytes of a 16-, 32- or 64-bit integer in reverse order.
     Bswap,
     /// The square root of a float, without the C library's `errno`.

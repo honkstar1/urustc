@@ -206,3 +206,53 @@ function @search_i64_lt(%a : ptr, %b : ptr, %n : i64, %key : u32) -> i32 [no_inl
         );
     }
 }
+
+#[test]
+fn a_count_of_bits_stays_behind_its_test() {
+    // The loop does not change the count, but a program may run the instruction
+    // only where its test found the processor to have it.
+    let output = optimize(
+        r#"
+function @looped(%n : i64, %y : i64, %has : i1, %p : ptr) -> i64 [no_inline=yes] {
+  block ^entry:
+    jump ^each
+  block ^each:
+    %i = phi i64 [^entry: 0, ^next: %i1]
+    %sum = phi i64 [^entry: 0, ^next: %sum1]
+    %at = index i64 %p, %i
+    %v = load volatile i64 %at
+    branch %has, ^with, ^next
+  block ^with:
+    %c = unary popcount i64 %y
+    jump ^next
+  block ^next:
+    %k = phi i64 [^each: 1000, ^with: %c]
+    %a = binary add i64 %sum, %k
+    %sum1 = binary add i64 %a, %v
+    %i1 = binary add i64 %i, 1
+    %more = cmp ult i64 %i1, %n
+    branch %more, ^each, ^done
+  block ^done:
+    return i64 %sum1
+}
+function @chosen(%y : i64, %has : i1) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %has, ^with, ^join
+  block ^with:
+    %c = unary popcount i64 %y
+    jump ^join
+  block ^join:
+    %k = phi i64 [^entry: 7, ^with: %c]
+    return i64 %k
+}
+"#,
+    );
+    for name in ["looped", "chosen"] {
+        let body = body_of(&output, name);
+        assert!(!body.contains("select"), "{body}");
+        let entry = body.split("block ^").nth(1).unwrap();
+        assert!(!entry.contains("popcount"), "{body}");
+        assert!(entry.contains("branch %has"), "{body}");
+        assert!(body.contains("popcount"), "{body}");
+    }
+}

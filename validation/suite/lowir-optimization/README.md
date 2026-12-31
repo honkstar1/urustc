@@ -1475,6 +1475,12 @@ In `771-copies-of-a-known-size`, a call of `memcpy` for as many bytes as a regis
 has is a load and a store. A later load of the same bytes then has its value
 already (`word`, `half`).
 
+An operation that cannot trap may still have to stay where it is. In
+`773-a-count-stays-behind-its-test`, `popcount` is an instruction that only some of
+the target's processors have, and the program asks for it first. Neither move it
+out of a loop over the test nor make it an operand of a `select`, which computes
+both. `ctz` may go anywhere.
+
 In `764-lanes-of-a-stored-vector`, straight-line code shifts the eight numbers of a
 stored vector one at a time. Once `758-eight-lanes` turns this into one shift, it
 loads what was just stored whole. Forward memory again after that pass, and the

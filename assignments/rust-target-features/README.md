@@ -59,6 +59,10 @@ shows where the set counts:
 - every function has the registers of the set, for `asm!` and for the vectors of C functions
 - an operation such as `mul_add` may use an instruction of the set. `floor` and its relatives
   have [one from SSE4.1 on](../../validation/suite/rust-target-features/tests/spec/hosted-rounding-instructions/main.rs)
+- a [count of bits](../../validation/suite/rust-target-features/tests/spec/hosted-counting-instructions/main.rs)
+  is one instruction with `popcnt`, `lzcnt` or `bmi1`, which unlike `bsf` and `bsr` counts the
+  bits of a zero too. Look at the features of the function that calls `count_ones`: the
+  method is a function of its own, and has only those of the crate
 - a call of a function with `#[target_feature]` is still safe only in a function that lists
   its features
 
