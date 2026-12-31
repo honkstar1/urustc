@@ -1565,6 +1565,7 @@
     "pa20/tests/hosted-trait-paths-through-modules.json",
     "pa20/tests/hosted-variants-of-associated-types.json",
     "pa21/tests/hosted-arguments-under-quantified-lifetimes.json",
+    "pa21/tests/hosted-auto-traits-of-opaque-results.json",
     "pa21/tests/hosted-binders-in-constraints.json",
     "pa21/tests/hosted-clauses-below-binders.json",
     "pa21/tests/hosted-clauses-on-associated-types.json",

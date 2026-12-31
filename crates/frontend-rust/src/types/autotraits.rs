@@ -285,10 +285,10 @@ impl Cx<'_> {
         id: u32,
         (args, targs): (super::ty::List, super::ty::List),
     ) -> Leaked {
-        let decl = &self.out.opaques.decls[id as usize];
-        if decl.refs.iter().any(|r| r.def == trait_def) {
+        if self.out.publishes_auto(id, trait_def) {
             return Leaked::Holds;
         }
+        let decl = &self.out.opaques.decls[id as usize];
         if decl.trait_result {
             let owner = decl.owner;
             let types = &self.out.types;
@@ -900,10 +900,10 @@ impl super::Typed {
                     }
                 }
                 TyKind::Opaque { id, targs, .. } => {
-                    let decl = &self.opaques.decls[id as usize];
-                    if decl.refs.iter().any(|r| r.def == def) {
+                    if self.publishes_auto(id, def) {
                         continue;
                     }
+                    let decl = &self.opaques.decls[id as usize];
                     // A trait result: its impl's implementation, else the
                     // default body's hidden type.
                     let items: Vec<TyId> = self.types.list(targs).to_vec();
