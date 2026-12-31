@@ -44,6 +44,13 @@ place and carry every borrowed lifetime in the future. Reject conflicting
 access while the future can still use a borrow. Dropping a pending future
 releases the borrow and leaves the caller's value in its last written state.
 
+The type of [what a future gives](../../validation/suite/rust-async-ownership/tests/spec/hosted-lifetimes-of-what-futures-give/main.rs)
+has lifetimes of its own, which an expression like `(Word { text }, rest)` does
+not write. Number them all, in the order of the type, before you relate the
+future's `Output` to its body. If you forget one, the next lifetime takes its
+number: a valid program is then rejected, and `Output` may promise a longer
+borrow than the body returned.
+
 ## Cancellation and destruction
 
 Pair the [rust-async-lowering loop](../../validation/suite/rust-async-lowering/tests/spec/hosted-pending-drop/main.rs)

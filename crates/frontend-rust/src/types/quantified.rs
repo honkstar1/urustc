@@ -1579,10 +1579,19 @@ impl Cx<'_> {
 /// lifetime arguments its erasure dropped from aggregates restored as
 /// `'static` too.
 pub(super) fn fill_static(out: &mut super::Typed, ty: TyId) -> TyId {
+    fill_lifetimes(out, ty, Region::STATIC)
+}
+
+/// `ty` with each lifetime argument that typing left out of an aggregate
+/// (`St { data }`) as `given`.
+pub(super) fn fill_lifetimes(out: &mut super::Typed, ty: TyId, given: Region) -> TyId {
     let kind = match out.types.kind(ty) {
         TyKind::Tuple(items) => {
             let items: Vec<TyId> = out.types.list(items).to_vec();
-            let items: Vec<TyId> = items.into_iter().map(|t| fill_static(out, t)).collect();
+            let items: Vec<TyId> = items
+                .into_iter()
+                .map(|t| fill_lifetimes(out, t, given))
+                .collect();
             return out.types.tuple(&items);
         }
         TyKind::Array {
@@ -1590,22 +1599,22 @@ pub(super) fn fill_static(out: &mut super::Typed, ty: TyId) -> TyId {
             len_lo,
             len_hi,
         } => TyKind::Array {
-            elem: fill_static(out, elem),
+            elem: fill_lifetimes(out, elem, given),
             len_lo,
             len_hi,
         },
         TyKind::ArrayN { elem, len } => TyKind::ArrayN {
-            elem: fill_static(out, elem),
+            elem: fill_lifetimes(out, elem, given),
             len,
         },
-        TyKind::Slice(elem) => TyKind::Slice(fill_static(out, elem)),
+        TyKind::Slice(elem) => TyKind::Slice(fill_lifetimes(out, elem, given)),
         TyKind::Pattern { base, pat } => TyKind::Pattern {
-            base: fill_static(out, base),
+            base: fill_lifetimes(out, base, given),
             pat,
         },
         TyKind::Pointer { mutable, pointee } => TyKind::Pointer {
             mutable,
-            pointee: fill_static(out, pointee),
+            pointee: fill_lifetimes(out, pointee, given),
         },
         TyKind::Reference {
             mutable,
@@ -1614,16 +1623,17 @@ pub(super) fn fill_static(out: &mut super::Typed, ty: TyId) -> TyId {
         } => TyKind::Reference {
             mutable,
             region,
-            referent: fill_static(out, referent),
+            referent: fill_lifetimes(out, referent, given),
         },
         TyKind::Adt { def, args, targs } => {
             let items: Vec<TyId> = out.types.list(targs).to_vec();
-            let items: Vec<TyId> = items.into_iter().map(|t| fill_static(out, t)).collect();
+            let items: Vec<TyId> = items
+                .into_iter()
+                .map(|t| fill_lifetimes(out, t, given))
+                .collect();
             let lifetimes = out.generics_of(def).0.len();
             let args = match args == super::ty::List::EMPTY && lifetimes > 0 {
-                true => out
-                    .types
-                    .intern_list(&vec![Region::STATIC.raw(); lifetimes]),
+                true => out.types.intern_list(&vec![given.raw(); lifetimes]),
                 false => args,
             };
             TyKind::Adt {

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lifetimes-of-what-futures-give/main.rs",
+  "source_sha256": "5d8681f5e104d00bf467d12d21526ed4ac269cb6b11729279943eabb02fc7c62",
+  "opponents": [
+    {
+      "cfg": "block",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "closure",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "beside",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "short Some(7)\n(\"long text\", \"short\")\n(\"long text\", \"short\")\n2 text\n"
+}

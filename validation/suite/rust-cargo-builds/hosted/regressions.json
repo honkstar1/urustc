@@ -1224,6 +1224,7 @@
     "pa44/tests/hosted-futures-hold-no-results.json",
     "pa44/tests/hosted-lending-async.json",
     "pa44/tests/hosted-lending-capture-input.json",
+    "pa44/tests/hosted-lifetimes-of-what-futures-give.json",
     "pa6/tests/hosted-crate-before-globs.json",
     "pa6/tests/hosted-crate-or-glob-reject.json",
     "pa6/tests/hosted-crates-named-core-and-std.json",
