@@ -304,8 +304,11 @@ impl Cx<'_> {
         {
             lower.nodes.push((segments[0], T::canon(term)));
         }
-        let written = (segment, super::generics::Omitted::Default);
-        let saved = self.member_args.replace(written);
+        let omitted = match std::mem::take(&mut self.names_struct) {
+            true => super::generics::Omitted::Infer,
+            false => super::generics::Omitted::Default,
+        };
+        let saved = self.member_args.replace((segment, omitted));
         let lowered = self.shorthand_named(lower, node, base, last);
         self.member_args = saved;
         lowered

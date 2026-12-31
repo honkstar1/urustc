@@ -1956,6 +1956,10 @@ pub(crate) struct Cx<'a> {
     /// builds takes its family arguments from it ([`family`]), those it
     /// leaves out as said here.
     pub member_args: Option<(NodeId, generics::Omitted)>,
+    /// While set, the next associated type path lowered names the struct of
+    /// a literal or pattern, which leaves family arguments to inference:
+    /// `Self::Out { x }` for `type Out<T> = S<T>`.
+    pub names_struct: bool,
     /// The families whose parameters are declared ([`family`]: a trait's
     /// after every trait's parameters, an impl's after every header).
     pub family_params: FxMap<u32, ()>,
@@ -2082,7 +2086,7 @@ census!(Cx<'_> {
         member_preds field_uses field_sizes signature_sizes late_sizes open_definitions
          late_field_uses semantics own_projections late_receivers rust_calls constants_view
          types_view patterns_view assign_typed names_projection fields_projected impl_frames
-         early_bounds early_adts declaration_dry probed opaque_owner member_args family_params
+         early_bounds early_adts declaration_dry probed opaque_owner member_args names_struct family_params
          family_parents deferred_contracts quantifier carried_elision captured quantifiers
          generic_semantics
         canonical_quantifier unconstrained_late family_aliases family_lifetime
@@ -2494,6 +2498,7 @@ impl<'a> Cx<'a> {
             opaque_owner: NONE,
             taits: Default::default(),
             member_args: None,
+            names_struct: false,
             family_params: FxMap::default(),
             family_parents: FxMap::default(),
             deferred_contracts: None,
