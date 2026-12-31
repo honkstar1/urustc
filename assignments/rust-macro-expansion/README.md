@@ -125,6 +125,11 @@ without a semicolon, show it as the tail, including when it came through
 a [forwarded statement](../../validation/suite/rust-macro-expansion/tests/spec/expansion/fragment-forwarded-starts.rs).
 Keep the original invocation records for both expansions.
 
+An `expr` fragment that holds a macro call is an expression wherever a rule puts
+it in one. But in [`$action;`](../../validation/suite/rust-macro-expansion/tests/spec/hosted-statements-from-fragments/main.rs)
+the call is the whole statement. Expand it like `add!(sum, 2);`, to as many
+statements as its rule writes.
+
 Eager builtins wait for expanded argument facts; source includes cache parsed
 fragments. Keep source provenance, expansion ancestry and syntax hygiene
 distinct. Every library I/O or environment dependency is an explicit provider

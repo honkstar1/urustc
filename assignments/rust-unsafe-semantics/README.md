@@ -97,6 +97,13 @@ the unsafe code's responsibility to choose disjoint elements. If the loop
 instead reuses [one safe reference](../../validation/suite/rust-unsafe-semantics/tests/spec/native/repeated-safe-borrow.rs),
 ordinary loan conflicts apply across iterations and within each iteration.
 
+With `let entry = unsafe { &*new };` the code chooses how long `entry` lives. A
+function may return [`&entry.value` as `&'g V`](../../validation/suite/rust-unsafe-semantics/tests/spec/hosted-fields-behind-raw-pointers/main.rs).
+That needs `V: 'g`, which the result's type promises, but nothing of `entry.key`.
+So borrowing from `*new` does not by itself require that all of `Entry<K, V>`
+outlives the reference. Writing the type does: `let entry: &'g Entry<K, V>` needs
+`K: 'g`.
+
 A slice or `str` built from a data pointer and a length has that length, even
 when the pointer starts a longer allocation. Indexing, patterns and later
 reborrows use it, as in the

@@ -460,6 +460,12 @@ impl Cx<'_> {
         if !self.feature(file, super::features::Feature::ConstDestruct) {
             return false;
         }
+        self.destructs(self.node_type(file, node), false)
+    }
+
+    /// Whether constant evaluation can destroy a value of type `ty`: with
+    /// `strict` because that runs nothing, else also by a `const` destructor.
+    fn destructs(&self, ty: TyId, strict: bool) -> bool {
         let out = &self.out;
         let inert = |t: TyId| out.records.is_copy(&out.types, t);
         super::constdestroy::Destruct {
@@ -467,11 +473,11 @@ impl Cx<'_> {
             adts: &out.records,
             traits: &out.traits,
             bounded: Vec::new(),
-            strict: false,
+            strict,
             inert: &inert,
             opened: Default::default(),
         }
-        .holds(self.node_type(file, node))
+        .holds(ty)
     }
 
     /// The error of a pattern that tests text, at the constant tested or,
@@ -670,7 +676,10 @@ impl Cx<'_> {
         // A place's base shares its temporary scope.
         let base = PLACE | ctx & (EXTENDED | MATCHED);
         let extended = ctx & EXTENDING;
-        let needs = |ty: TyId| ty != NONE && layouts.get(ty).needs_drop();
+        // (A parameter's `Copy` bound holds here: `match T::LAST { .. }` of
+        // `const LAST: Option<Self>` destroys nothing.)
+        let needs =
+            |ty: TyId| ty != NONE && layouts.get(ty).needs_drop() && !self.destructs(ty, true);
         let typed = needs(self.node_type(file, node));
         let list = |list| ast.list(list).iter().map(|&raw| NodeId::from_index(raw));
         match kind {

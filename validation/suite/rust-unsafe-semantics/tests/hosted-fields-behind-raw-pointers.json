@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-fields-behind-raw-pointers/main.rs",
+  "source_sha256": "bb7be9999858c0c85f48c48597ffa86463b6ade87713e1d539c7577b360d4e62",
+  "opponents": [
+    {
+      "cfg": "whole",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "own_part",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "placed 1\nplaced 2\na: 1, not 3\n"
+}

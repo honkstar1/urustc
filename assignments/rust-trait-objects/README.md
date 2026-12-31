@@ -135,6 +135,12 @@ existing LowIR backend contract.
   `Shared::rc(query)` with `type Shared<T> = dyn Query<T> + Send` finds the
   function in `impl<T> dyn Query<T> + Send` while `T` is open.
 - The source can also be [an associated type](../../validation/suite/rust-trait-objects/tests/spec/hosted-pinned-associated-objects/main.rs)
+R:- In its own body, a function's `impl Display` is
+  [the type that the body returns](../../validation/suite/rust-trait-objects/tests/spec/hosted-own-results-as-objects/main.rs).
+  A recursive call gives a sized value, so `&show(part)` converts to `&dyn
+  Display`. Only the declared bounds count: `&dyn Debug` is an error, although
+  the returned `String` implements `Debug`.
+- The source can also be [an associated type](../../validation/suite/rust-trait-objects/tests/spec/hosted-pinned-associated-objects/main.rs)
   behind a smart pointer. `p.as_mut()` with `p: Pin<Box<dyn Source + Send>>`
   is a `Pin<&mut <P as Deref>::Target>`. Normalize the target before you compare
   the pointers, else it takes the expected `dyn Source` without a conversion.
@@ -192,6 +198,10 @@ existing LowIR backend contract.
   arguments stay unchanged. Keep a parameter fixed when an
   [invariant prefix](../../validation/suite/rust-trait-objects/tests/spec/lifetimes/object-tail/invariant-prefix.rs)
   also uses it.
+  A `&'a (dyn Shape + 'static)` and a `&'a (dyn Shape + 'a)` can
+  [meet in one variable](../../validation/suite/rust-trait-objects/tests/spec/hosted-variables-over-shorter-objects/main.rs).
+  The `'static` of the first is no demand of the variable. A method called on it
+  needs the shorter lifetime alone. Behind `&mut` the two lifetimes must be equal.
 - Support shared/mutable references and raw-pointer metadata, nominal unsized
   tails, constants and promotions. Compute dynamic tail alignment from the
   selected table without changing the established packing and validity checks.

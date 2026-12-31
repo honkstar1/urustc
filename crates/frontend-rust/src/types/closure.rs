@@ -337,7 +337,7 @@ impl Body<'_, '_> {
             || nodes
                 .iter()
                 .any(|&p| matches!(ast.node(p).kind, Kind::Parameter { ty: Some(_), .. }));
-        let (exp_params, exp_result, exp_sig) = match expected {
+        let (mut exp_params, exp_result, exp_sig) = match expected {
             Some(sig) => {
                 // Outside the semantic view an annotated closure's own
                 // signature takes the expectation's late-bound lifetimes
@@ -396,6 +396,13 @@ impl Body<'_, '_> {
             self.decide_projections(&exp_params)?;
             if self.inf.has_projection_work() {
                 self.normalize_projections()?;
+            }
+            // The normal form of `Self::Child<'c>` names the bound's own `'c`
+            // again.
+            if !self.cx.semantics {
+                for t in &mut exp_params {
+                    *t = self.unquantified(*t);
+                }
             }
         }
         // A pointer type's result is what its annotation normalizes to
@@ -977,7 +984,7 @@ impl Body<'_, '_> {
     /// local object `e` over pending arguments ([`super::callobj`]'s
     /// `source_object_sig` of a known one: std's `run_with_cstr(bytes,
     /// &|k| ..)` for `&dyn Fn(&CStr) -> io::Result<T>`).
-    fn local_object_sig(&mut self, e: T) -> Option<(u8, T, usize)> {
+    pub(super) fn local_object_sig(&mut self, e: T) -> Option<(u8, T, usize)> {
         let types = &self.cx.out.types;
         let (shape, children) = self.inf.object_targs(e, types)?;
         let s = types.dyn_shape(shape);
@@ -1528,9 +1535,25 @@ impl Body<'_, '_> {
     }
 
     /// `fn(params..) -> result` of types whose lifetimes lie outside the
-    /// signature's binder (`F: Fn(&'x u8) -> &'x u8`).
+    /// signature's binder (`F: Fn(&'x u8) -> &'x u8`). Those of a quantified
+    /// bound stay in its environment form, for a result still open (`trait
+    /// Key<T, K>: Fn(&T) -> K` at `F: Key<u8, ?K>`).
     pub(super) fn outer_sig(&mut self, params: &[T], result: T) -> T {
+        use super::quantified::{canonical_region, has_local, local_slot};
+        let outer = |r: super::ty::Region, depth: u32| match local_slot(r, depth) {
+            Some(_) => r,
+            None => canonical_region(r, depth),
+        };
         let mut below = |t: T| match self.resolve(t) {
+            Some(c) if has_local(&self.cx.out.types, c) => {
+                T::canon(super::declproof::map_outer::<true, true>(
+                    &mut self.cx.out.types,
+                    c,
+                    0,
+                    &outer,
+                    &mut FxMap::default(),
+                ))
+            }
             Some(c) => T::canon(self.cx.out.types.shift(c, 1)),
             None => t,
         };

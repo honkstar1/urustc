@@ -2958,9 +2958,13 @@ impl Cx<'_> {
                 let mut types = Short::<TyId, 16>::new(NONE);
                 types.extend(std::iter::repeat_n(NONE, params.len()));
                 let items = Short::<TyId, 16>::of(self.out.types.list(tref.targs), NONE);
+                // (Only for the types: what the header needs is recorded
+                // below, when the implementation applies.)
+                let needs = self.proofs.needs.take();
                 for (&t, &g) in items.iter().zip(goal) {
                     self.relate(t, g, &params, &mut types, None);
                 }
+                self.proofs.needs = needs;
                 for (t, &o) in types.iter_mut().zip(out.iter()) {
                     if *t == NONE {
                         *t = o;

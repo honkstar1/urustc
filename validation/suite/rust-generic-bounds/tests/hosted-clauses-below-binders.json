@@ -17,7 +17,7 @@
     },
     {
       "cfg": "one_result",
-      "oracle": "required lifetime does not outlive its target"
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
     }
   ],
   "stdout": "outlives\n value\njoined\n4\n"

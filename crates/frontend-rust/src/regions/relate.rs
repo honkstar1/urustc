@@ -1039,6 +1039,36 @@ impl Rx<'_> {
         self.g.quiet(from);
     }
 
+    /// What a borrow of type `ty` at `source` of a value in `place` requires:
+    /// that the value outlives it, as [`Rx::require_known_wf`] does, but not
+    /// what the value's own type needs. Of one behind a dereference only the
+    /// dereferenced lifetimes do: nothing says that the `K` of a `p: *mut
+    /// Entry<K, V>` outlives the `&(*p).value` that a function returns.
+    pub fn require_borrowed(&mut self, ty: RTy, source: u32, place: super::walk::Place) {
+        self.require_bindings(ty, source);
+        let TyKind::Reference {
+            region, referent, ..
+        } = self.rt.kind(ty)
+        else {
+            return;
+        };
+        let Some(r) = rty::rg(region) else {
+            return;
+        };
+        if matches!(place, super::walk::Place::Derefs(..)) || self.escapes(ty) {
+            return;
+        }
+        let from = self.g.edges.len();
+        let mut pairs = std::mem::take(&mut self.pairs);
+        pairs.clear();
+        self.outlives(referent, r, &mut pairs);
+        for &(long, short) in &pairs {
+            self.g.require_as(long, short, source, false);
+        }
+        self.pairs = pairs;
+        self.g.quiet(from);
+    }
+
     /// Whether type `ty`'s well-formedness may require an outlives
     /// relation: it holds a reference, an object, or an application of an
     /// aggregate or family declaring one (most written types, `*const T`,

@@ -289,6 +289,26 @@ impl Body<'_, '_> {
         met && (!commit || self.unify_pairs(&pairs))
     }
 
+    /// Whether `t` is an object over pending arguments whose own lifetimes
+    /// make a goal of `trait_def`, which its closure applies, wait for them
+    /// (`dyn for<'a> FnMut(&'a mut dyn Parser<?I>)`).
+    pub(super) fn awaits_object(&mut self, t: T, trait_def: u32) -> bool {
+        let t = self.inf.shallow(t);
+        if t.as_canon().is_some() {
+            return false;
+        }
+        let types = &self.cx.out.types;
+        let Some((shape, _)) = self.inf.object_targs(t, types) else {
+            return false;
+        };
+        let s = types.dyn_shape(shape);
+        let (binders, principal) = (s.binders, s.principal);
+        binders > 0
+            && principal != NONE
+            && (principal == trait_def
+                || (self.cx.object_closure(principal).apps.iter()).any(|a| a.def == trait_def))
+    }
+
     pub(super) fn unify_pairs(&mut self, pairs: &[(T, T)]) -> bool {
         (pairs.iter()).all(|&(a, b)| self.inf.unify(a, b, &self.cx.out.types).is_ok())
     }

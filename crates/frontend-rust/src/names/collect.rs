@@ -2857,11 +2857,15 @@ impl Collector {
                     self.push(Task::Leave(self.textual));
                 }
             }
-            Kind::Statement { expr: inner, .. } => {
+            Kind::Statement { expr: inner, semi } => {
                 // An attributed macro statement is still a statement macro
-                // (rustc's `StmtKind::MacCall` keeps its attributes).
+                // (rustc's `StmtKind::MacCall` keeps its attributes). So is
+                // a call from an `expr` fragment before a `;` (its
+                // `StmtKind::Semi` of a call): `$do;` of `cond!(c, emit!())`
+                // may expand to several statements.
                 if let Some(mac) = self.active(ctx.file, inner)
-                    && self.stmt_macro(ctx.file, mac)
+                    && (self.stmt_macro(ctx.file, mac)
+                        || semi && matches!(self.ast(ctx.file).node(mac).kind, Kind::Macro { .. }))
                 {
                     self.krate.scopes[ctx.scope as usize].pending = true;
                     if self.pa8.is_some() {

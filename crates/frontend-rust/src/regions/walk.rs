@@ -2258,7 +2258,7 @@ impl<'r, 'a> Walk<'r, 'a> {
         // an annotated object's binding at a later `&x` after `loop
         // {}`).
         match self.reachable {
-            true => self.rx.require_known_wf(ty, node.index()),
+            true => self.rx.require_borrowed(ty, node.index(), place),
             false => self.rx.require_bindings(ty, node.index()),
         }
         Val {

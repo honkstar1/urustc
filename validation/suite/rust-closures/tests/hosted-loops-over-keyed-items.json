@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-loops-over-keyed-items/main.rs",
+  "source_sha256": "6dee3a8283d59405c55aec7c3b1e8981dd7a4a90223a70728096639bed98891f",
+  "opponents": [
+    {
+      "cfg": "short",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "0 red\n1 blue\n2 red\n10\n3\n"
+}

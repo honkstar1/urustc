@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closures-under-derived-bounds/main.rs",
+  "source_sha256": "72dcddff0647d77983ad8fb11b4b60e6ad9574dec0ab66ad5a076e23be766bfa",
+  "opponents": [
+    {
+      "cfg": "two_lifetimes",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "1 -3\n1 7\n2 1\n4\n"
+}

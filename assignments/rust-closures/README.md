@@ -283,6 +283,16 @@ LowIR instances.
   these traits, and calls through the inner object with them.
   A closure passed where a [bound by such a trait](../../validation/suite/rust-closures/tests/spec/hosted-callable-supertrait-bounds/main.rs)
   is expected takes its parameter types, result and kind from the supertrait.
+  In `trait Key<T, K>: Fn(&T) -> K`,
+  [`K` can still be open](../../validation/suite/rust-closures/tests/spec/hosted-closures-under-derived-bounds/main.rs)
+  then, as in `sorted(points, |p| p.x)`. The closure's body decides it. If a
+  parameter's type is an associated type such as `Self::Child<'c>`, its normal
+  form names the `'c` of the bound. Open it there again, so that the whole body
+  sees one type.
+  A parameter can also be a callable object with open arguments, as in
+  [`|apply: &mut dyn FnMut(&dyn Rule<_, Out = _>)|`](../../validation/suite/rust-closures/tests/spec/hosted-calls-of-open-callable-objects/main.rs).
+  Check `apply(&Double)` against the object's own signature, and let the call
+  decide what is open.
   An output of `Fn(&'static str, u8) -> &str` elides the one lifetime that its
   inputs name, [as a function's does](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-outputs/main.rs).
   With [a second input](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-output-reject/main.rs)
@@ -390,6 +400,9 @@ LowIR instances.
   `fn(&str) -> &str` has no such result. The impl is none for it, and another one
   can be. Keep this apart from `fn(&str) -> &'static str` when you choose the
   impl for concrete types too, where lifetimes are erased.
+  To find out is a question about types. Where items are references, a
+  [loop over `&keyed(row.iter(), |item| *item)`](../../validation/suite/rust-closures/tests/spec/hosted-loops-over-keyed-items/main.rs)
+  must not require more of their lifetimes because you asked it.
 - Coerce noncapturing closures to compatible function pointers through the
   existing calling convention. Check inputs, result and callable safety. A
   captured closure must not silently discard its environment during coercion.

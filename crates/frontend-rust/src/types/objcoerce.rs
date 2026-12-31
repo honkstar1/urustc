@@ -1282,9 +1282,10 @@ impl Body<'_, '_> {
         commit: Option<Commit>,
     ) -> Option<Outcome> {
         let Some(s) = self.known_object(*targs.first()?) else {
-            return self
-                .pending_object_meets(trait_def, targs, commit.is_some())
-                .then_some(Outcome::Proved);
+            if self.pending_object_meets(trait_def, targs, commit.is_some()) {
+                return Some(Outcome::Proved);
+            }
+            return (self.awaits_object(targs[0], trait_def)).then_some(Outcome::Ambiguous);
         };
         let o = open_object(&mut self.cx.out.types, s)?;
         if o.autos.contains(&trait_def) {

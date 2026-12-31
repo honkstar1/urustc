@@ -139,10 +139,9 @@ impl Destruct<'_> {
             | TyKind::Prim(_)
             | TyKind::Never
             | TyKind::Foreign { .. } => true,
-            TyKind::Projection { .. }
-            | TyKind::Opaque { .. }
-            | TyKind::Closure { .. }
-            | TyKind::Dynamic { .. } => false,
+            // A field `value: C::Base` under `type Base: Copy`.
+            TyKind::Projection { .. } => (self.inert)(t),
+            TyKind::Opaque { .. } | TyKind::Closure { .. } | TyKind::Dynamic { .. } => false,
         }
     }
 }

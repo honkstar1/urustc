@@ -48,18 +48,28 @@ impl Body<'_, '_> {
         callee: T,
         arity: usize,
     ) -> TResult<Option<(T, super::callee::CallForm)>> {
-        let Some((subject, derefs)) = self.open_callee_subject(callee) else {
-            return Ok(None);
+        let (subject, derefs, own) = match self.open_callee_subject(callee) {
+            Some((subject, derefs)) => (subject, derefs, None),
+            None => match self.open_object_callee(callee, arity) {
+                Some((subject, derefs, own)) => (subject, derefs, Some(own)),
+                None => return Ok(None),
+            },
         };
         for (at, (lang, name)) in CALL_TRAITS.into_iter().enumerate() {
             let (is_async, kind) = (at >= 3, at % 3);
+            if own.is_some_and(|(own, _)| is_async || own != kind as u8) {
+                continue;
+            }
             let Some((trait_def, method)) = self.cx.lang_member(lang, name) else {
                 continue;
             };
             let args = self.inf.new_var(VarKind::General);
             let targs = [subject, args];
             self.inf.probe();
-            let outcome = self.select_goal(trait_def, &targs, 0, None);
+            let outcome = match own {
+                Some(_) => Ok(Outcome::Proved),
+                None => self.select_goal(trait_def, &targs, 0, None),
+            };
             self.inf.rollback();
             if !matches!(outcome?, Outcome::Proved | Outcome::Ambiguous) {
                 continue;
@@ -78,6 +88,10 @@ impl Body<'_, '_> {
             let View::Function { result, .. } = self.view(signature) else {
                 return Err(self.error(node, UNSUPPORTED));
             };
+            if let Some((kind, sig)) = own {
+                self.meet_object_sig(node, sig, (args, result))?;
+                return Ok(Some((sig, (kind, derefs, subject))));
+            }
             // The assumption decides the inputs, then the output
             // normalizes ([`Body::trait_method_call_at`]'s order).
             self.progress_goals_for(args)?;
@@ -120,6 +134,44 @@ impl Body<'_, '_> {
             return Ok(Some((sig, (kind as u8, derefs, subject))));
         }
         Ok(None)
+    }
+
+    /// What `callee` is behind its references, their count, and its kind and
+    /// signature where that is an object of a callable trait whose binder has
+    /// lifetimes and whose arguments are still open: `|f: &dyn Fn(&dyn
+    /// Parser<_>)| f(&mut p)`.
+    fn open_object_callee(&mut self, callee: T, arity: usize) -> Option<(T, u8, (u8, T))> {
+        let (subject, derefs) = self.behind_callee(callee)?;
+        let subject = self.inf.shallow(subject);
+        let (kind, sig, count) = self.local_object_sig(subject)?;
+        (count == arity).then_some((subject, derefs, (kind, sig)))
+    }
+
+    /// Has the goal's inputs `args` and the method's output `result` of call
+    /// `node` meet those of an object's signature `sig` (their regions are
+    /// the region checker's).
+    fn meet_object_sig(&mut self, node: NodeId, sig: T, (args, result): (T, T)) -> TResult<()> {
+        let View::Function {
+            params,
+            result: output,
+            ..
+        } = self.view(sig)
+        else {
+            return Err(self.error(node, UNSUPPORTED));
+        };
+        let binders = self.inf.binders(sig, &self.cx.out.types);
+        let opened = vec![Region::STATIC; binders as usize];
+        let types = &mut self.cx.out.types;
+        let inputs: Vec<T> = (0..self.inf.child_count(params, types))
+            .map(|at| self.inf.child(params, types, at))
+            .collect();
+        let inputs: Vec<T> = (inputs.into_iter())
+            .map(|t| self.inf.instantiate_bound(types, t, &opened, 0))
+            .collect();
+        let output = self.inf.instantiate_bound(types, output, &opened, 0);
+        let inputs = self.inf.tuple(&inputs);
+        self.unify(node, args, inputs)?;
+        self.unify(node, result, output)
     }
 
     /// The signature of call `node` of kind `kind` on object `subject`

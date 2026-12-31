@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-calls-of-open-callable-objects/main.rs",
+  "source_sha256": "8e03e1b229e272aa820533ef9b721ccbdfd9b34d3d4ecca65e2456536f3cb77b",
+  "opponents": [
+    {
+      "cfg": "kept",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "count",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "[8, 8]\n[4]\n3 None;5 Some(3);\n"
+}

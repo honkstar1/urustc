@@ -1180,7 +1180,7 @@ pub(crate) struct Unfit {
 
 /// The grammar position of a type or pattern macro invocation, or of a
 /// call forwarded through an `expr` fragment, which stays an expression
-/// even in statement position.
+/// even in statement position unless a `;` follows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MacroPos {
     Ty,

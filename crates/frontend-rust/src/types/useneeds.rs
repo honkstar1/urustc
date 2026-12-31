@@ -1571,8 +1571,8 @@ pub fn writes_argument(written: u32, at: usize) -> bool {
 /// receiver's: `C.contains(&name)` for `C: &[&'static str]` and `name:
 /// &'a str` takes `T = &'a str`). Written arguments keep them
 /// (`collect::<Result<_, &'static str>>()`), and so does one that is a
-/// closure or an object, whose signature closure typing relates through
-/// its own regions; one that only holds such a type does not
+/// closure, whose signature closure typing relates through its own
+/// regions; one that only holds such a type does not
 /// (`Chain<Map<I, {closure}>, IntoIter<&'static str>>`). Function items
 /// freshen their inferred arguments (e.g. `OsString::from` in
 /// `bindgen_params.iter().map(OsString::from)`), while explicit written
@@ -1580,7 +1580,7 @@ pub fn writes_argument(written: u32, at: usize) -> bool {
 pub fn fresh_statics(types: &super::ty::Types, ty: TyId) -> bool {
     !matches!(
         types.kind(ty),
-        TyKind::Closure { .. } | TyKind::Dynamic { .. } | TyKind::Pattern { .. }
+        TyKind::Closure { .. } | TyKind::Pattern { .. }
     )
 }
 

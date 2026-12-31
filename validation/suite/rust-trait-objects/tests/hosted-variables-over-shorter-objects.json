@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-variables-over-shorter-objects/main.rs",
+  "source_sha256": "e5bf4bc6089de6dafeb6db23541b6cc51b643ceaeb580d392ed4a48e2058f481",
+  "opponents": [
+    {
+      "cfg": "mutable",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "longer",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "area 9, true\narea 7, false\n7\n"
+}

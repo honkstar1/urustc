@@ -516,7 +516,13 @@ impl<'c, 'a> Body<'c, 'a> {
                 .as_canon()
                 .is_some_and(|c| matches!(self.cx.out.types.kind(c), TyKind::Dynamic { .. }));
             let derefs = if object { 0 } else { self.deref_depth(x, y) };
-            let x = self.dereferenced(x, derefs);
+            // A result of the opaque type that the body itself defines unsizes
+            // as that type, by its bounds (`&show(n - 1)` as `&dyn Display`
+            // in `show() -> impl Display`).
+            let x = match object {
+                true => self.defining_receiver(x),
+                false => self.dereferenced(x, derefs),
+            };
             // An inferred array referent unsizes to a slice of its
             // element, which unifies (rustc's `[T; N]: Unsize<[T]>`;
             // `wide-native/slice-return`: `&a` of `[3,7,9]` as
