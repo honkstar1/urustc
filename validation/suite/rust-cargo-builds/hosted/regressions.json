@@ -1558,6 +1558,7 @@
     "pa20/tests/hosted-const-conditions-of-families.json",
     "pa20/tests/hosted-declared-bounds-of-held-values.json",
     "pa20/tests/hosted-definitions-name-later-impls.json",
+    "pa20/tests/hosted-definitions-outlive-by-projection.json",
     "pa20/tests/hosted-headers-that-meet-in-a-projection.json",
     "pa20/tests/hosted-headers-that-project-themselves.json",
     "pa20/tests/hosted-headers-with-later-definitions.json",

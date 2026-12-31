@@ -258,6 +258,12 @@ that borrows an array satisfies it if its items borrow nothing. If the items are
 the use is an error. The normal form can be a projection of a
 parameter. If `Counted<B>` defines `Data = B::Data`, a call that requires
 `<Counted<B> as Body>::Data: 'static` is valid where `B::Data: 'static` is known.
+the use is an error.
+An [associated type's declared bound](../../validation/suite/rust-trait-solving/tests/spec/hosted-definitions-outlive-by-projection/main.rs)
+can hold by such an implementation too. For `type Service = Boxed<Vec<T>>` the
+requirement is then `T: 'static`, and the impl around the definition has to
+say so. It is checked after the proof: if you drop the types that a proof made,
+keep those that its requirements name.
 
 A default argument can be a projection in the impl's
 [receiver type](../../validation/suite/rust-trait-solving/tests/spec/projections/default-receivers/). For

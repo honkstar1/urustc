@@ -997,6 +997,7 @@ impl Cx<'_> {
         let callables = self.callable_env(self_def);
         let callables = std::mem::replace(&mut self.out.use_callables, callables);
         let mut failed = None;
+        let mut names_made = false;
         for g in goals {
             let mark = self.out.types.mark();
             let goal = match g.template {
@@ -1009,10 +1010,22 @@ impl Cx<'_> {
                 }
                 None => g.goal.clone(),
             };
+            let recorded = needs.len();
             let saved = self.proofs.needs.replace(std::mem::take(needs));
             let held = self.proves(&closed, g.def, &goal, &g.regions, 0, g.file, g.node);
             *needs = std::mem::replace(&mut self.proofs.needs, saved).unwrap_or_default();
-            self.out.types.rollback(mark);
+            // What the proof requires is checked after every goal's: a type
+            // it made for that (`<Vec<T> as A>::Out: 'static`) stays.
+            let made = |n: &RNode| match *n {
+                RNode::Param(t) | RNode::Held(t) => t as usize >= mark.types(),
+                RNode::Region(_) | RNode::Meets(_) => false,
+            };
+            let recorded = needs.get(recorded..).unwrap_or_default();
+            if recorded.iter().any(|n| made(&n.long) || made(&n.short)) {
+                names_made = true;
+            } else {
+                self.out.types.rollback(mark);
+            }
             match held {
                 Ok(true) => {}
                 Ok(false) => failed = Some(Ok(g)),
@@ -1023,7 +1036,9 @@ impl Cx<'_> {
             }
         }
         self.out.use_callables = callables;
-        self.out.types.rollback(outer);
+        if !names_made {
+            self.out.types.rollback(outer);
+        }
         match failed {
             None => Ok(()),
             Some(Ok(g)) => Err(self.error(g.file, g.node, BOUNDS)),
