@@ -1278,6 +1278,23 @@ fn visit_future(types: &Types, id: u32, budget: &mut u32, f: &mut dyn FnMut(Regi
     visit_origins(types, signature(shape.sig).1, 0, budget, f);
 }
 
+/// The places of the async closure's own regions among those [`visit_env`]
+/// calls for future `id` of it.
+pub fn held_by_future(types: &Types, id: u32) -> std::ops::Range<usize> {
+    let maker = types.closures[id as usize].maker;
+    let shape = &types.closures[maker as usize];
+    let mut from = usize::from(shape.futures.is_some_and(|both| both.called == id));
+    let mut budget = 1u32 << 16;
+    if shape.sig != crate::names::NONE
+        && let TyKind::Function { params, .. } = types.kind(shape.sig)
+    {
+        for &param in types.list(params) {
+            visit_free(types, param, 0, &mut budget, &mut |_| from += 1);
+        }
+    }
+    from..from + env_regions(types, maker)
+}
+
 /// Calls `f` on each region of closure `id`'s environment.
 fn held_origins(types: &Types, id: u32, f: &mut dyn FnMut(Region, Origin)) {
     let mut at = 0;

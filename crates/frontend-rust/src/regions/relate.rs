@@ -734,10 +734,12 @@ impl Rx<'_> {
             TyKind::Closure { id, args, targs } => {
                 let environment = self.rt.list(args);
                 let mut apart: Vec<Range<usize>> = Vec::new();
-                let named = self.closure_params(id, environment.len(), |captured, at| {
-                    let regions = environment[at.clone()].iter();
-                    let regions = regions.map(|&raw| Region::from_raw(raw)).collect();
-                    tests.captured.push((captured, regions, targs));
+                let named = self.closure_params(id, environment.len(), &mut |captured, at| {
+                    if let Some(captured) = captured {
+                        let regions = environment[at.clone()].iter();
+                        let regions = regions.map(|&raw| Region::from_raw(raw)).collect();
+                        tests.captured.push((captured, regions, targs));
+                    }
                     apart.push(at);
                 });
                 for (at, &raw) in environment.iter().enumerate() {
@@ -828,12 +830,15 @@ impl Rx<'_> {
     /// environment's fields name it: only those are the closure's
     /// components. A projection, a bounded opaque type or another closure
     /// that the fields name is a component itself, given to `captured` with
-    /// the place of its regions among the closure's `count`.
+    /// the place of its regions among the closure's `count`. The future of
+    /// an async closure's call holds that closure, whose fields are those,
+    /// and nothing of the value it gives: `captured` has the place of that
+    /// one's regions alone.
     fn closure_params(
         &self,
         id: u32,
         count: usize,
-        mut captured: impl FnMut(TyId, Range<usize>),
+        captured: &mut dyn FnMut(Option<TyId>, Range<usize>),
     ) -> Vec<bool> {
         let types = &self.typed.types;
         let Some(shape) = types.closures.get(id as usize) else {
@@ -841,6 +846,18 @@ impl Rx<'_> {
         };
         let n = types.list(shape.identity).len();
         let mut named = vec![false; n];
+        let mut fields = types.list(shape.fields);
+        if shape.is_call_future()
+            && let Some((_, inputs)) = fields.split_last()
+        {
+            let held = rty::held_by_future(types, id);
+            named = self.closure_params(shape.maker, held.len(), &mut |t, at| {
+                captured(t, held.start + at.start..held.start + at.end)
+            });
+            named.resize(n, false);
+            fields = inputs;
+            captured(None, held.end..count);
+        }
         // (An async closure's future lists its regions otherwise.)
         let placed = !shape.is_call_future() && rty::env_regions(types, id) == count;
         // The regions met, those `depth` binders down that are free there.
@@ -857,7 +874,7 @@ impl Rx<'_> {
         let push = |stack: &mut Vec<(TyId, u32)>, list: List, depth: u32| {
             stack.extend(types.list(list).iter().rev().map(|&t| (t, depth)));
         };
-        push(&mut stack, shape.fields, 0);
+        stack.extend(fields.iter().rev().map(|&t| (t, 0)));
         let mut budget = 1u32 << 16;
         while let Some((t, depth)) = stack.pop() {
             budget = budget.saturating_sub(1);
@@ -875,7 +892,7 @@ impl Rx<'_> {
                     if placed && depth == 0 && rty::all_in_order(types, targs) {
                         let from = at;
                         rty::visit_free(types, t, 0, &mut budget, &mut |_| at += 1);
-                        captured(t, from..at);
+                        captured(Some(t), from..at);
                         continue;
                     }
                     false
@@ -888,13 +905,13 @@ impl Rx<'_> {
             };
             if apart {
                 if !types.has_regions(t) {
-                    captured(t, 0..0);
+                    captured(Some(t), 0..0);
                     continue;
                 }
                 if placed && depth == 0 && rty::in_order(types, t) {
                     let from = at;
                     rty::visit_free(types, t, 0, &mut budget, &mut |_| at += 1);
-                    captured(t, from..at);
+                    captured(Some(t), from..at);
                     continue;
                 }
             }

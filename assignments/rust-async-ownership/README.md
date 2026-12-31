@@ -26,6 +26,10 @@ A call whose body uses captures only
 [through shared references](../../validation/suite/rust-async-ownership/tests/spec/hosted-futures-of-shared-captures/main.rs)
 copies these references. Its future borrows nothing of the closure and may
 outlive it.
+The future [holds no value of its output type](../../validation/suite/rust-async-ownership/tests/spec/hosted-futures-hold-no-results/main.rs).
+For `Future + 'static`, ask the captures and the arguments alone: an output of
+type `Option<&'a T>` or a captured function whose result names a shorter
+lifetime is no obstacle.
 
 Any [function whose result is a future](../../validation/suite/rust-async-ownership/tests/spec/hosted-async-callables/main.rs)
 implements the async callable traits too: an `async fn`, a method, a function
