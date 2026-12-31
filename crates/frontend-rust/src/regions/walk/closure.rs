@@ -130,8 +130,8 @@ impl Walk<'_, '_> {
             // hidden type through the closure (`formation-truncation/
             // whole-root`).
             let g = &mut self.rx.g;
-            let fresh =
-                (self.rx.rt).freshen(field, &mut || declared.next().unwrap_or_else(|| g.var()));
+            let fresh = (self.rx.rt)
+                .freshen_in_order(field, &mut || declared.next().unwrap_or_else(|| g.var()));
             self.rx.relate(
                 field,
                 fresh,

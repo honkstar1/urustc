@@ -565,6 +565,12 @@ impl RTypes {
             },
         );
         (self.fill, self.closure_args) = (fill, known);
+        self.place(marked, count, &mut || own.next().unwrap_or(Region::AUTOREF))
+    }
+
+    /// `marked` with its regions `PLACES..PLACES + count` replaced by those of
+    /// `next`, in the order of [`Self::visit`].
+    fn place(&mut self, marked: RTy, count: u32, next: &mut dyn FnMut() -> Region) -> RTy {
         let place = |r: Region| {
             rg(r)
                 .and_then(|rg| rg.checked_sub(PLACES))
@@ -573,7 +579,7 @@ impl RTypes {
         let mut placed = vec![Region::AUTOREF; count as usize];
         self.visit(marked, 0, &mut |r, _| {
             if let Some(n) = place(r) {
-                placed[n as usize] = own.next().unwrap_or(Region::AUTOREF);
+                placed[n as usize] = next();
             }
         });
         self.fold(Src::Own, marked, 0, &mut |r, _| {
@@ -704,6 +710,20 @@ impl RTypes {
             Some(_) => r,
             None => region(fresh()),
         })
+    }
+
+    /// [`Self::freshen`] in the order of [`Self::visit`], which meets an
+    /// object's bound before its arguments.
+    pub fn freshen_in_order(&mut self, ty: RTy, fresh: &mut dyn FnMut() -> Rg) -> RTy {
+        if in_order(&self.t, ty) {
+            return self.freshen(ty, fresh);
+        }
+        let mut count = 0;
+        let marked = self.freshen(ty, &mut || {
+            count += 1;
+            PLACES + count - 1
+        });
+        self.place(marked, count, &mut || region(fresh()))
     }
 
     /// The region arguments of closure `id` in a filled import, of the
