@@ -1,0 +1,16 @@
+extern "C" {
+float scaled(float, float, float);
+double chosen(double, double);
+float ones(float, float);
+float mixed(float, float);
+}
+
+int main() {
+    const float third = scaled(1, 2, 3);
+    if (third < 3.4640f || third > 3.4642f) return 1;
+    if (chosen(0.1, 2) != 2 / 0.1) return 2;
+    if (chosen(0, 2) != 2 * 0.1) return 3;
+    if (ones(2, 3) != 12) return 4;
+    if (mixed(2, 1) != 24) return 5;
+    return 37;
+}

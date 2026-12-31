@@ -428,6 +428,8 @@ sequence and register assignments to meet those budgets.
 - A copy of 24 bytes is a vector and a word. Two vectors that overlap take as many
   instructions, but a field that is read back out of both stores has to wait for
   them (`700-copies-without-overlap`).
+- A floating-point constant that several operations use has to reach a vector
+  register once (`700-one-constant-in-one-register`).
 - Which fields go together in a pair shows only when all accesses are known. Six
   loads are three pairs, whichever of them the source reads first: begin with the
   lowest one. Registers decide as well. If the first value has been read before the

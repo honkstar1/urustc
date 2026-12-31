@@ -1,0 +1,27 @@
+{
+  "source": true,
+  "units": [
+    "700-one-constant-in-one-register.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "functions": {
+      "scaled": {
+        "instructions": 9
+      },
+      "ones": {
+        "instructions": 5
+      }
+    }
+  }
+}

@@ -212,7 +212,8 @@ impl Cleanup<'_> {
             Op::Subs => self.join_largest(pc, &ins),
             Op::FmovFP => self.join_vector_copy(pc, &ins, false),
             Op::VOrr if ins.rn == ins.rm && ins.field == 0 => self.join_vector_copy(pc, &ins, true),
-            Op::FmovDX => self.join_splat(pc, &ins),
+            Op::FmovSW | Op::FmovI => self.join_same_move(pc, &ins),
+            Op::FmovDX => self.join_same_move(pc, &ins) || self.join_splat(pc, &ins),
             _ if self.touches[pc].kind == Kind::Memory => self.join_address(pc, &ins),
             _ => false,
         }
@@ -394,6 +395,23 @@ impl Cleanup<'_> {
             set_until: from + 1,
         };
         self.vectors[copied as usize].set_by = None;
+        self.gone[pc] = true;
+        true
+    }
+
+    /// A vector register need not get a number again that the same instruction
+    /// has put there and that nothing has replaced since.
+    fn join_same_move(&mut self, pc: usize, ins: &Instruction) -> bool {
+        let Some(from) = self.vector(ins.rd).set_by else {
+            return false;
+        };
+        let set = self.f.code[from as usize];
+        let same = (set.op, set.rn, set.rm, set.field) == (ins.op, ins.rn, ins.rm, ins.field)
+            && set.fixup == Fixup::None
+            && ins.fixup == Fixup::None;
+        if !same || ins.op != Op::FmovI && !self.holds(ins.rn, from) {
+            return false;
+        }
         self.gone[pc] = true;
         true
     }
