@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closure-results-in-destructors/main.rs",
+  "source_sha256": "b55e36bf92ae913596fbe619680c9246864e8c5f9f2918a7a525fef463ba64a4",
+  "opponents": [
+    {
+      "cfg": "ends_first",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "ends_first_generic",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "end of first\nend of second\nend of one\n6\n17\n"
+}

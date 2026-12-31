@@ -25,9 +25,9 @@ use crate::bodies::{Bodies, Place, StmtKind, Term};
 use crate::names::{Crate, FxMap, NONE};
 use crate::regions::rty::{self, RTy, RTypes};
 use crate::types::Typed;
-use crate::types::adt::BLIND_LIFETIME;
+use crate::types::adt::{BLIND_LIFETIME, Field};
 use crate::types::assume::Assumption;
-use crate::types::ty::{Region, TyId, TyKind, Types};
+use crate::types::ty::{List, Region, TyId, TyKind, Types};
 use std::sync::OnceLock;
 
 /// What destroying a value of a nominal type requires, by its
@@ -441,9 +441,17 @@ impl Dropck {
                     if !need.regions.is_empty() || need.live.iter().any(held) {
                         return true;
                     }
-                    if need.fields && holds(typed, ty) && opened.insert(ty, ()).is_none() {
-                        // The instance states what its projections are.
-                        stack.extend(instance_fields(typed, adt, ty));
+                    if need.fields && opened.insert(ty, ()).is_none() {
+                        // The instance states what its projections are, which
+                        // may name regions that its type does not: those of
+                        // a closure's result.
+                        match instance_fields(typed, ty) {
+                            Some(fields) => stack.extend(fields),
+                            None if holds(typed, ty) => {
+                                stack.extend(declared_fields(typed, adt).map(|f| f.ty));
+                            }
+                            None => {}
+                        }
                     }
                     stack.extend(need.owned.iter().filter_map(|&at| targs.get(at as usize)));
                 }
@@ -680,14 +688,15 @@ fn field_types(rt: &mut RTypes, typed: &Typed, (pty, ty): (TyId, RTy), out: &mut
     let Some(&adt) = adts.of_def.get(&def) else {
         return;
     };
-    let known = instance_fields(typed, adt, pty);
+    let known = instance_fields(typed, pty);
     let args: Vec<u32> = (rt.list(args).iter())
         .filter_map(|&raw| rty::rg(Region::from_raw(raw)))
         .collect();
-    let a = adts.adts[adt as usize];
-    let declared = (a.first..a.first + a.count).flat_map(|v| adts.variant_fields(v));
-    for (at, field) in declared.enumerate() {
-        let known = known.get(at).copied().unwrap_or(NONE);
+    for (at, field) in declared_fields(typed, adt).enumerate() {
+        let known = match &known {
+            Some(known) => known.get(at).copied().unwrap_or(NONE),
+            None => field.ty,
+        };
         if may_drop(typed, known) || typed.types.has_projections(known) {
             let template = rt.import(&typed.types, field.ty, &mut |r, _| r);
             out.push((known, rt.substitute_all(template, &args, targs)));
@@ -695,25 +704,32 @@ fn field_types(rt: &mut RTypes, typed: &Typed, (pty, ty): (TyId, RTy), out: &mut
     }
 }
 
-/// The field types of a value of type checking type `ty` ([`NONE`]:
-/// unknown), an instance of declaration `adt`, in variant and field order:
-/// its record's, the entered body's for a type of its own parameters
-/// ([`Typed::settled_fields`]), else as they are declared.
-fn instance_fields(typed: &Typed, adt: u32, ty: TyId) -> Vec<TyId> {
-    let adts = &typed.adts;
+/// The fields of declaration (or instance record) `adt`, in variant and
+/// field order.
+fn declared_fields(typed: &Typed, adt: u32) -> impl Iterator<Item = &Field> {
+    let a = typed.adts.adts[adt as usize];
+    (a.first..a.first + a.count).flat_map(|v| typed.adts.variant_fields(v))
+}
+
+/// The field types of a value of nominal type checking type `ty`
+/// ([`NONE`]: unknown), in variant and field order: its record's, or for a
+/// type of the entered body's parameters those the body has settled
+/// ([`Typed::settled_fields`]). `None` where only the declaration is known.
+fn instance_fields(typed: &Typed, ty: TyId) -> Option<Vec<TyId>> {
+    let (types, adts) = (&typed.types, &typed.adts);
     if ty == NONE {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    if !typed.settled_fields.is_empty()
-        && typed.types.has_params(ty)
-        && let Some(owner) = adts.member()
-        && let Some(erased) = typed.types.find_erased(ty)
-        && let Some(fields) = typed.settled_fields.get(&(owner, erased))
-    {
-        return fields.clone();
+    if types.has_params(ty) {
+        let key = (adts.member()?, types.find_erased(ty)?);
+        return typed.settled_fields.get(&key).cloned();
     }
-    let a = adts.adts[adts.of_ty(&typed.types, ty).unwrap_or(adt) as usize];
-    let variants = a.first..a.first + a.count;
-    let fields = variants.flat_map(|v| adts.variant_fields(v));
-    fields.map(|f| f.ty).collect()
+    let record = match adts.inst_of.get(&ty) {
+        Some(&record) => record,
+        None => match types.kind(ty) {
+            TyKind::Adt { targs, .. } if targs == List::EMPTY => adts.of_ty(types, ty)?,
+            _ => *adts.inst_of.get(&types.find_erased(ty)?)?,
+        },
+    };
+    Some(declared_fields(typed, record).map(|f| f.ty).collect())
 }
