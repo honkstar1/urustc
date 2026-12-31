@@ -1627,6 +1627,7 @@
     "pa25/tests/hosted-cells-in-read-only-memory.json",
     "pa25/tests/hosted-compared-bytes.json",
     "pa25/tests/hosted-const-traits-in-lengths.json",
+    "pa25/tests/hosted-constants-other-crates-may-name.json",
     "pa25/tests/hosted-constants-that-wrap.json",
     "pa25/tests/hosted-constants-without-memory.json",
     "pa25/tests/hosted-dangling-in-manually-drop.json",

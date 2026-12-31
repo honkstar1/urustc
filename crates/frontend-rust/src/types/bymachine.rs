@@ -52,6 +52,11 @@ pub struct Reach {
     /// The trait members it names, each with the impls whose own was taken.
     members: Vec<u32>,
     taken: FxMap<(u32, u32), ()>,
+    /// Whether everything that it names is found, and what is left is what
+    /// another crate's code may name ([`Cx::reach_members`]).
+    guessed: bool,
+    /// The definitions of those that cannot be known now.
+    unknown: FxMap<u32, ()>,
 }
 
 /// What is still to be looked at.
@@ -373,7 +378,7 @@ impl Cx<'_> {
             if let Some(body) = work.nodes.pop() {
                 self.reach_body(body, &mut reach, &mut work);
             } else if let Some(def) = work.defs.pop() {
-                self.reach_def(def, &mut reach, &mut work)?;
+                self.reach_named(def, &mut reach, &mut work)?;
             } else if let Some(ty) = work.types.pop() {
                 if !self.reach_type(ty, &mut reach, &mut work)? {
                     return Ok(None);
@@ -419,6 +424,26 @@ impl Cx<'_> {
         }
         work.types
             .retain(|&ty| ty != NONE && !reach.types.contains_key(&ty));
+    }
+
+    /// [`Self::reach_def`] for `def`, or what is guessed without it: the
+    /// constant that names the argument under evaluation is often one of an
+    /// impl of another crate's trait. The machine stops where it does need it.
+    fn reach_named(&mut self, def: u32, reach: &mut Reach, work: &mut Work) -> TResult<()> {
+        if !reach.guessed {
+            return self.reach_def(def, reach, work);
+        }
+        if reach.unknown.contains_key(&def) {
+            return Ok(());
+        }
+        let failed = self.anon.failed.clone();
+        if self.reach_def(def, reach, work).is_err() {
+            // What failed only for that is evaluated in its turn.
+            self.anon.failed = failed;
+            reach.bodies.remove(&def);
+            reach.unknown.insert(def, ());
+        }
+        Ok(())
     }
 
     /// Types definition `def`'s body, if it is the crate's own and may run.
@@ -560,30 +585,10 @@ impl Cx<'_> {
     }
 
     /// Notes the own members of the crate's impls that the named trait
-    /// members can select, for types the value has, and any member of an
-    /// impl of another crate's trait, whose generic code may name it;
+    /// members can select, for types the value has, and after them any member
+    /// of an impl of another crate's trait, whose generic code may name it;
     /// whether there are more.
     fn reach_members(&mut self, reach: &mut Reach, work: &mut Work) -> TResult<bool> {
-        for i in 0..self.out.traits.impls.len() as u32 {
-            let imp = &self.out.traits.impls[i as usize];
-            if self.k.imported.contains(imp.tref.def)
-                && !self.is_library_impl(i)
-                && !self.k.imported.contains(imp.self_def)
-                && !reach.taken.contains_key(&(NONE, i))
-            {
-                let (trait_def, self_def) = (imp.tref.def, imp.self_def);
-                // Its header may wait for the first goal on its trait.
-                if !self.impl_frames.contains_key(&self_def) {
-                    self.ready_trait(trait_def)?;
-                }
-                let imp = &self.out.traits.impls[i as usize];
-                if self.names_only(imp.tref.targs, reach) {
-                    reach.taken.insert((NONE, i), ());
-                    work.defs
-                        .extend(imp.defined.iter().chain(&imp.consts_defined));
-                }
-            }
-        }
         let mut at = 0;
         while at < reach.members.len() {
             let member = reach.members[at];
@@ -606,6 +611,30 @@ impl Cx<'_> {
                 let own = (imp.defined.iter().chain(&imp.consts_defined))
                     .find(|&&own| self.k.defs[own as usize].name == name);
                 work.defs.extend(own);
+            }
+        }
+        if !work.defs.is_empty() {
+            return Ok(true);
+        }
+        reach.guessed = true;
+        for i in 0..self.out.traits.impls.len() as u32 {
+            let imp = &self.out.traits.impls[i as usize];
+            if self.k.imported.contains(imp.tref.def)
+                && !self.is_library_impl(i)
+                && !self.k.imported.contains(imp.self_def)
+                && !reach.taken.contains_key(&(NONE, i))
+            {
+                let (trait_def, self_def) = (imp.tref.def, imp.self_def);
+                // Its header may wait for the first goal on its trait.
+                if !self.impl_frames.contains_key(&self_def) {
+                    self.ready_trait(trait_def)?;
+                }
+                let imp = &self.out.traits.impls[i as usize];
+                if self.names_only(imp.tref.targs, reach) {
+                    reach.taken.insert((NONE, i), ());
+                    work.defs
+                        .extend(imp.defined.iter().chain(&imp.consts_defined));
+                }
             }
         }
         Ok(!work.defs.is_empty())

@@ -74,7 +74,7 @@ pub struct AnonState {
     /// signature's types twice, ignoring the first lowering's errors, so
     /// without the bound a failing chain `fn fi() -> X<{(f{i+1},
     /// 3usize).1}>` was walked 2^n times.
-    failed: FxMap<u64, (u32, TypeError)>,
+    pub(super) failed: FxMap<u64, (u32, TypeError)>,
     /// The constants, statics and enums whose bodies are checked.
     pub checked: FxMap<u32, ()>,
     /// The selected impl constants whose types an early evaluation
