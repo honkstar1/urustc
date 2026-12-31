@@ -292,6 +292,9 @@ LowIR instances.
   A type parameter in the inputs of `&dyn Fn(&mut M)`, `Box<dyn Fn(M)>` or
   `fn(&mut M)` is decided by
   [another argument or by the type expected of the call](../../validation/suite/rust-closures/tests/spec/hosted-object-and-pointer-inputs/main.rs).
+  So is the open `W` of a `Box<dyn Fn(&mut W)>` that is
+  [passed for `D: Fn(&mut String)`](../../validation/suite/rust-closures/tests/spec/hosted-boxed-writers-of-open-types/main.rs).
+  The bound decides the type now, and the lifetimes are compared once it is known.
   The same holds for the function's lifetimes in it: a closure cannot
   [store a shorter borrow](../../validation/suite/rust-closures/tests/spec/hosted-object-input-stores-shorter-reject/main.rs) there.
   A value with a signature of its own decides it as well, such as `see` in

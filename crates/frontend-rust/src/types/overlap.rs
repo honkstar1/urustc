@@ -926,13 +926,11 @@ impl Cx<'_> {
         depth.work.set(work - 1);
         // A `Sized` parameter meets no unsized type (alloc's `impl<E:
         // Error> Error for Box<E>` is none of `Box<dyn Error>`'s).
-        let types = &self.out.types;
-        let is_unsized = |t: TyId| {
-            t == super::ty::STR
-                || matches!(types.kind(t), TyKind::Slice(_) | TyKind::Dynamic { .. })
-        };
-        if (binds.iter()).any(|(&d, &t)| is_unsized(t) && !types.is_unsized_param(d)) {
-            return false;
+        // Nor a struct that ends in one, `struct Name(str)`.
+        for (&d, &t) in &binds {
+            if !self.out.types.is_unsized_param(d) && self.tail_unsized(t) {
+                return false;
+            }
         }
         let Some(inner) = self.closed_binds(binds, subst) else {
             return true;

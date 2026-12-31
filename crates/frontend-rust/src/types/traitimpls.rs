@@ -860,8 +860,9 @@ impl Cx<'_> {
             return false;
         };
         let own = self.out.traits.decls[of as usize].self_def;
-        let sized =
-            self.out.object_optouts.contains_key(&item) || self.sized_params(item).contains(&own);
+        // (A library trait has no declaration to ask.)
+        let sized = self.out.object_optouts.contains_key(&item)
+            || self.library_trait(tref.def).is_none() && self.sized_params(item).contains(&own);
         let subject = self.out.types.list(tref.targs).first().copied();
         sized && subject.is_some_and(|ty| self.completed_tail(ty).is_unsized())
     }

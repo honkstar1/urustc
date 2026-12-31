@@ -1285,6 +1285,18 @@ impl Body<'_, '_> {
             if self.pending_object_meets(trait_def, targs, commit.is_some()) {
                 return Some(Outcome::Proved);
             }
+            // What the goal says of the arguments of `dyn for<'a> Fn(&'a mut
+            // ?F)` holds whatever its lifetimes are.
+            if let Some((own, false)) = self.open_application(targs[0], trait_def) {
+                let pairs: Vec<(T, T)> = targs[1..].iter().copied().zip(own).collect();
+                self.inf.probe();
+                let met = self.unify_pairs(&pairs);
+                self.inf.rollback();
+                if met && commit.is_some() {
+                    self.unify_pairs(&pairs);
+                }
+                return Some(Outcome::Ambiguous);
+            }
             return (self.awaits_object(targs[0], trait_def)).then_some(Outcome::Ambiguous);
         };
         let o = open_object(&mut self.cx.out.types, s)?;
