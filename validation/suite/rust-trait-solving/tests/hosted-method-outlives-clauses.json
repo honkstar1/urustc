@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-method-outlives-clauses/main.rs",
+  "source_sha256": "4fa0d21491b1c792ffca3384486721984458e28ab63eadd8cad733ae01546544",
+  "opponents": [
+    {
+      "cfg": "element",
+      "oracle": "implementation method lifetime contract does not satisfy trait: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "other_parameter",
+      "oracle": "implementation method lifetime contract does not satisfy trait: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "borrowed seven\nnumber Some(7)\nfirst 3\nboth Some([3, 4])\n"
+}

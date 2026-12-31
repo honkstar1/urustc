@@ -177,6 +177,10 @@ that requires a different item type adds an invalid restriction.
 The bound of an associated type can state such an equality too. With
 `type Cursor: Cursor<Step = Self::Step>`, an adapter's signature may name
 [either member](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-relate-members/main.rs).
+Read the trait's lifetime clauses with the impl's types too. Where the trait
+requires `Self::Value: 'static` and the impl defines `type Value = T`, its
+method may [write `T: 'static`](../../validation/suite/rust-trait-solving/tests/spec/hosted-method-outlives-clauses/main.rs).
+If it defines `type Value = Vec<T>`, the promise says nothing of `T` alone.
 
 An associated constructor can name a projection with a freshly inferred
 trait lifetime. Once that lifetime and the caller's lifetime must outlive
