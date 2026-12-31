@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-hidden-result-recipes/main.rs",
+  "source_sha256": "07733116d8a268e4c660ae91792ae5fa39f5bfae2e0889a25a05190ed893fa25",
+  "stdout": "drop steps\ndropped at once\ndrop steps\ndropped after the statement\ndrop steps\nSome(3)\ndrop failure\nNone\nsource 1 of 1 bytes, first\ndrop first\ndrop steps of a source\nsource 1 of 1 bytes, first\ndrop first\ndrop steps of a source\n3\nsource 1 of 1 bytes, first\ndrop first\nsource 2 of 8 bytes, replaced\ndrop replaced\nsource 1 of 1 bytes, first\ndrop first\nend\nsource 2 of 16 bytes, replaced\ndrop replaced\n"
+}

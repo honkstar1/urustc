@@ -444,8 +444,10 @@ struct Walk<'a> {
     /// Per closure, its body.
     closure_body: Vec<u32>,
     visited: Vec<bool>,
-    /// A destructor's `(method, aggregate identity)` to instance.
-    identity: FxMap<(u32, RTy), u32>,
+    /// A destructor's `(method, aggregate identity, erased arguments)` to
+    /// instance: an opaque identity does not tell the aggregate's
+    /// arguments ([`crate::drops::Recipes`]).
+    identity: FxMap<(u32, RTy, List), u32>,
     /// A use's identity (a function item region type) to instance.
     items: FxMap<RTy, u32>,
     /// A generic closure's erased type to instance, and whether its
@@ -2538,12 +2540,12 @@ impl Walk<'_> {
         // The aggregate's identity (its regions included) selects the
         // instance.
         let whole = self.plan.recipes.list[n as usize].ident;
-        if let Some(&i) = self.identity.get(&(method, whole)) {
+        if let Some(&i) = self.identity.get(&(method, whole, targs)) {
             self.out.drop_of.insert(n, i);
             return self.again(i);
         }
         self.identity
-            .insert((method, whole), self.out.instances.len() as u32);
+            .insert((method, whole, targs), self.out.instances.len() as u32);
         let (i, frame) = self.reserve(method, targs, NONE)?;
         self.out.drop_of.insert(n, i);
         Ok(frame)
