@@ -784,9 +784,6 @@ impl Cx<'_> {
         });
         self.out.def_ty[def as usize] = ty;
         self.out.decoding.stated_heads.push(def);
-        let at = self.out.records.adts.len() as u32;
-        self.out.records.of_def.insert(def, at);
-        let first = self.out.records.variants.len() as u32;
         let (mut derives, mut shape, mut repr, mut ctor, mut is_union) =
             (0, Shape::Record, Repr::default(), NONE, false);
         if let Some((
@@ -832,6 +829,10 @@ impl Cx<'_> {
                 ctor = def + 1;
             }
         }
+        // (A const parameter's nominal type is reserved before it.)
+        let at = self.out.records.adts.len() as u32;
+        self.out.records.of_def.insert(def, at);
+        let first = self.out.records.variants.len() as u32;
         self.out.records.adts.push(Adt {
             ty,
             is_enum: false,
@@ -928,8 +929,6 @@ impl Cx<'_> {
         self.out.def_ty[def as usize] = ty;
         self.out.decoding.stated_heads.push(def);
         self.import_regions(c, def, regions);
-        let at = self.out.records.adts.len() as u32;
-        self.out.records.of_def.insert(def, at);
         let stated = self.members_to_state(def, c, &members);
         self.out.decoding.members.extend(stated);
         if !params.is_empty() {
@@ -942,6 +941,9 @@ impl Cx<'_> {
                 .type_variances
                 .insert(def, (first, self.out.variances.len() as u32));
         }
+        // (A const parameter's nominal type is reserved before it.)
+        let at = self.out.records.adts.len() as u32;
+        self.out.records.of_def.insert(def, at);
         let first_variant = self.out.records.variants.len() as u32;
         self.out.records.adts.push(Adt {
             ty,
