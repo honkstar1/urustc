@@ -386,6 +386,12 @@ blanket impl. A different member, an unprovable condition, or a premise
 naming the wrapper's parent, which keeps the projection rigid, rejects
 (`tests/spec/projections/nominal-normalization/`).
 
+An associated type's definition is such a place as well. Under `(A, B): Range`
+[the definition](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-over-impls-in-definitions/main.rs)
+`type Key = <(A, B) as Range>::Size` stays as written, and
+`<(A, B) as Range>::Size: Copy` proves its declared bound. Through the impl of
+`Range` it would become a type that none of the clauses names.
+
 The premises that a bound gives by its supertraits are normalized as the
 written ones are. With `trait Reader<F: Format>: Parse<F::Input>`, a bound
 `T: Reader<Text>` supplies
