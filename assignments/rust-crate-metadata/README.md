@@ -217,6 +217,10 @@ and the result [keeps every captured loan](../../validation/suite/rust-crate-met
 The hidden type can [bind lifetimes of its own](../../validation/suite/rust-crate-metadata/tests/spec/hosted-library-opaque-pointers/main.rs),
 as `for<'r> fn(&'r u8)` does. Publish it with its binders: the client gives
 the captured lifetimes to the other regions only.
+A lifetime in a function pointer is one of those others
+[if the pointer does not bind it](../../validation/suite/rust-crate-metadata/tests/spec/hosted-function-pointers-in-hidden-types/main.rs).
+In `Map<Iter<'s, T>, fn(&'s T) -> usize>`, both `'s` are that of the borrowed
+receiver.
 Read the hidden type for auto traits such as `Send`, and again for layout,
 drop glue and calls once the client's bodies are checked. It may name a type
 that the client cannot, or the result of another library's function.

@@ -39,7 +39,7 @@ use super::extent::census;
 use super::infer::{T, View};
 use super::regionfold::{RegionFold, fold_regions};
 use super::traits::{TraitPred, TraitRef};
-use super::ty::{List, Region, Subst, TyId, TyKind, Types};
+use super::ty::{Binders, List, Region, Subst, TyId, TyKind, Types};
 use super::{Cx, TResult, Typed};
 use crate::names::{FxMap, NONE};
 use crate::syntax::{Kind, ListId, NodeId};
@@ -237,14 +237,42 @@ pub struct Implementation {
 /// A hidden type's free regions `'static`, the lifetimes its own function
 /// types bind kept, and an environment's or item's lifetimes unstated as
 /// [`Types::erase_regions`] leaves them.
-struct FreeErased;
+///
+/// Type checking leaves an item's own lifetime in a function pointer type
+/// that binds none (`fn(&'_ T)`, for the `'_` of the method that gave a
+/// `V<T>`). It is a free one, as the region check's types have it
+/// ([`crate::regions::rty::RTypes::fill_adts`]).
+#[derive(Default)]
+struct FreeErased {
+    /// Each function pointer around: its depth and how many lifetimes it
+    /// binds.
+    binders: Vec<(u32, u32)>,
+    /// An item's signature also names the item's early lifetimes.
+    item: bool,
+}
 
 impl RegionFold for FreeErased {
     fn region(&mut self, r: Region, depth: u32) -> Region {
+        let lacks = |(d, index): (u32, u32)| {
+            let mut around = self.binders.iter();
+            around.any(|&(at, count)| at + d + 1 == depth && index >= count)
+        };
         match r.as_bound() {
-            Some((d, _)) if d < depth => r,
+            Some(bound) if bound.0 < depth && !lacks(bound) => r,
             _ => Region::STATIC,
         }
+    }
+
+    fn enter(&mut self, types: &Types, binders: Binders, depth: u32) {
+        let count = match self.item {
+            true => u32::MAX,
+            false => types.binder_count(binders),
+        };
+        self.binders.push((depth, count));
+    }
+
+    fn leave(&mut self) {
+        self.binders.pop();
     }
 
     fn named(&self, types: &mut Types, kind: TyKind, args: List) -> List {
@@ -256,14 +284,18 @@ impl RegionFold for FreeErased {
     }
 
     fn item_signature(&self, types: &mut Types, sig: TyId, depth: u32) -> TyId {
-        fold_regions(types, sig, depth, &mut Self)
+        let mut own = FreeErased {
+            item: true,
+            ..FreeErased::default()
+        };
+        fold_regions(types, sig, depth, &mut own)
     }
 }
 
 /// `ty` as [`Opaque::bound_hidden`] holds it.
 pub(super) fn erase_free(types: &mut Types, ty: TyId) -> TyId {
     match types.has_regions(ty) {
-        true => fold_regions(types, ty, 0, &mut FreeErased),
+        true => fold_regions(types, ty, 0, &mut FreeErased::default()),
         false => ty,
     }
 }

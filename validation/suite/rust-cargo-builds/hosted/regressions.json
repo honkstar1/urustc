@@ -1752,6 +1752,7 @@
     "pa28/tests/hosted-pointer-masks.json",
     "pa28/tests/hosted-return-address.json",
     "pa29/tests/hosted-entry-of-another-crate.json",
+    "pa29/tests/hosted-function-pointers-in-hidden-types.json",
     "pa29/tests/hosted-impls-over-private-arguments.json",
     "pa29/tests/hosted-results-to-use.json",
     "pa30/tests/hosted-aligned-statics.json",
