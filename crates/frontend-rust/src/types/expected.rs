@@ -126,7 +126,10 @@ impl Body<'_, '_> {
                     // the object (rustc's `deduce_closure_signature`:
                     // `Box::new(|a, b| a + b)` under `Box<dyn Fn(i32, i32)
                     // -> i32>`).
-                    if object {
+                    // An array expression reads its elements' type from the
+                    // slice (`check_expr_array`: `Box::new([|n| n + 1])`
+                    // under `Box<[fn(u8) -> u8]>`).
+                    if object || matches!(other, View::Slice(_)) {
                         objects.push((var, e));
                     }
                     if object
@@ -237,7 +240,7 @@ impl Body<'_, '_> {
                 }
             }
         }
-        self.object_hints = params
+        self.unsized_hints = params
             .iter()
             .map(|&p| match self.view(p) {
                 View::Var(var) => objects.iter().find(|o| o.0 == var).map(|o| o.1),
@@ -268,9 +271,9 @@ impl Body<'_, '_> {
         let Some((formal, expected)) = self.expected_result.take() else {
             return false;
         };
-        let hints = std::mem::take(&mut self.object_hints);
+        let hints = std::mem::take(&mut self.unsized_hints);
         let inputs = self.expected_inputs(formal, expected, &[result]);
-        self.object_hints = hints;
+        self.unsized_hints = hints;
         inputs.iter().any(Option::is_some)
     }
 

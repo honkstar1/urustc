@@ -325,7 +325,7 @@ impl Body<'_, '_> {
             .collect();
         // A projection may be a variable whose goals say what is called:
         // `<S as G>::A<_>` for `type A<F: Fn(u8) -> u32> = F`.
-        if let Expect::Has(e) | Expect::Cast(e) = expect
+        if let Expect::Has(e) | Expect::Cast(e) | Expect::Unsized(e) = expect
             && let View::Var(var) = self.view(e)
             && self.inf.pending_projection_of(var).is_some()
         {
@@ -727,7 +727,7 @@ impl Body<'_, '_> {
         arity: usize,
         is_async: bool,
     ) -> (Option<T>, Option<u8>, u32, Option<SelectedCallable>) {
-        let (Expect::Has(e) | Expect::Cast(e)) = expect else {
+        let (Expect::Has(e) | Expect::Cast(e) | Expect::Unsized(e)) = expect else {
             return (None, None, NONE, None);
         };
         match self.view(e) {

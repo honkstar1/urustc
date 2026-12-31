@@ -477,8 +477,10 @@ impl Body<'_, '_> {
     /// written associated type (`let x: <u8 as R>::G = if c { .. }`) is its
     /// value.
     pub(super) fn for_branches(&mut self, expect: Expect) -> TResult<Expect> {
-        let Expect::Has(t) = expect else {
-            return Ok(Expect::None);
+        let t = match expect {
+            Expect::Has(t) => t,
+            Expect::Unsized(_) => return Ok(expect),
+            _ => return Ok(Expect::None),
         };
         if self.projected(t) && self.inf.has_projection_work() {
             self.normalize_projections()?;
@@ -3150,13 +3152,13 @@ impl Body<'_, '_> {
             }
             _ => {}
         }
-        let (expected, object_hints) = match expect {
+        let (expected, unsized_hints) = match expect {
             // (Of an item's call only: a closure's or function pointer's
             // expected type says nothing of its arguments, as in rustc: `let
             // c: &C = &(|b| b)(r)` for `r: &C` dereferences the result.)
             Expect::Has(e) if generic => (
                 self.decided_inputs((result, e), &param_types)?,
-                std::mem::take(&mut self.object_hints),
+                std::mem::take(&mut self.unsized_hints),
             ),
             _ => (Vec::new(), Vec::new()),
         };
@@ -3175,7 +3177,7 @@ impl Body<'_, '_> {
             (node, path, (callee, signature)),
             args,
             &param_types,
-            (&expected, &object_hints, (result, expect)),
+            (&expected, &unsized_hints, (result, expect)),
             generic,
             &declared,
         )?;
@@ -3387,7 +3389,7 @@ impl Body<'_, '_> {
         (node, path, (callee, signature)): (NodeId, NodeId, (T, T)),
         args: &[u32],
         param_types: &[T],
-        (expected, object_hints, (result, expect)): Hints<'_>,
+        (expected, unsized_hints, (result, expect)): Hints<'_>,
         generic: bool,
         declared: &(Vec<bool>, bool, bool),
     ) -> TResult<()> {
@@ -3444,7 +3446,7 @@ impl Body<'_, '_> {
                         .and_then(|value| self.unify(arg, param, input).map(|_| value))
                 }
                 None => {
-                    self.hinted_arg((node, arg), param, object_hints.get(at).copied().flatten())
+                    self.hinted_arg((node, arg), param, unsized_hints.get(at).copied().flatten())
                 }
             };
             self.sem.site.arg_call = outer;
@@ -3602,20 +3604,28 @@ impl Body<'_, '_> {
     }
 
     /// Argument `arg`'s coercion to its formal `param` with no expected
-    /// input: a closure an expected object hints (`object`) deduces its
-    /// signature from it ([`Body::expected_inputs`]).
-    fn hinted_arg(
+    /// input: a closure deduces its signature from the object that `hint` is,
+    /// an array expression its elements' type from a slice
+    /// ([`Body::expected_inputs`]).
+    pub(super) fn hinted_arg(
         &mut self,
         (call, arg): (NodeId, NodeId),
         param: T,
-        object: Option<T>,
+        hint: Option<T>,
     ) -> TResult<T> {
-        match object {
-            Some(object) if matches!(self.ast.node(arg).kind, Kind::Closure { .. }) => self
-                .expr(arg, Expect::Has(object))
-                .and_then(|value| self.coerce(arg, value, param).map(|_| value)),
-            _ => self.arg_coerce(arg, param, Some(call)),
-        }
+        let hinted = match self.ast.node(self.ungrouped(arg)).kind {
+            Kind::Closure { .. } | Kind::Array(_) | Kind::If { .. } | Kind::Match { .. } => true,
+            Kind::Block { flavor, .. } => {
+                use crate::syntax::BlockFlavor::{Plain, Unsafe};
+                matches!(flavor, Plain | Unsafe)
+            }
+            _ => false,
+        };
+        let Some(hint) = hint.filter(|_| hinted) else {
+            return self.arg_coerce(arg, param, Some(call));
+        };
+        let value = self.expr(arg, Expect::Unsized(hint))?;
+        self.coerce(arg, value, param).map(|_| value)
     }
 
     /// Records an argument whose expected input's referent is still open

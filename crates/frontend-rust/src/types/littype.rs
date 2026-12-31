@@ -19,7 +19,7 @@ impl Body<'_, '_> {
     pub(super) fn literal(&mut self, node: NodeId, lit: LitId, expect: Expect) -> TResult<T> {
         let hint = match expect {
             Expect::Has(t) | Expect::Cast(t) => self.inf.shallow(t).as_canon(),
-            Expect::None => None,
+            Expect::Unsized(_) | Expect::None => None,
         };
         let ptr_cast =
             matches!(expect, Expect::Cast(t) if matches!(self.view(t), View::Pointer(..)));

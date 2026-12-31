@@ -358,7 +358,7 @@ impl Body<'_, '_> {
     /// expectation with the pending goals first. A cast's array target
     /// expects its element too.
     fn expected_elem(&mut self, expect: Expect) -> TResult<T> {
-        if let Expect::Has(t) | Expect::Cast(t) = expect {
+        if let Expect::Has(t) | Expect::Cast(t) | Expect::Unsized(t) = expect {
             if matches!(self.view(t), View::Var(_)) {
                 self.progress_goals_for(t)?;
             }

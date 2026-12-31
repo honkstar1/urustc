@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-closures-in-boxed-tables/main.rs",
+  "source_sha256": "1f7d4326fd2a553dc6f272b81bb77b5d8be1d6fe091d66a3058dc00e65e57d99",
+  "opponents": [
+    {
+      "cfg": "early",
+      "oracle": "no applicable method for this receiver"
+    },
+    {
+      "cfg": "other_input",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "[5, 3, 4]\nlength 5\nline 30\nSome(500)\nSome(5)\nfalse true\n[1, \"two\", [3.0]]\n"
+}

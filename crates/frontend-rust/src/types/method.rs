@@ -1693,10 +1693,12 @@ impl Body<'_, '_> {
         }
         // A generic method's arguments, or a generic trait's method's, see
         // the inputs its result's expectation implies, as a call's do.
+        self.unsized_hints.clear();
         let mut expected = match expect {
             Some(e) if result.as_canon().is_none() => self.expected_inputs(result, e, &formals),
             _ => Vec::new(),
         };
+        let mut hints = std::mem::take(&mut self.unsized_hints);
         let late_callee = self.sem.late_callee.take();
         let brought = first_projection.min(self.inf.projections.len())..self.inf.projections.len();
         self.inf.bring_from(brought.start, node.index());
@@ -1749,6 +1751,7 @@ impl Body<'_, '_> {
                 && let Some(e) = expect
             {
                 expected = self.expected_inputs(result, e, &formals);
+                hints = std::mem::take(&mut self.unsized_hints);
             }
             self.sem.arguments = arguments;
             match expected.get(at).copied().flatten() {
@@ -1758,7 +1761,7 @@ impl Body<'_, '_> {
                     self.unify(arg, formal, input)?;
                 }
                 None => {
-                    self.arg_coerce(arg, formal, Some(node))?;
+                    self.hinted_arg((node, arg), formal, hints.get(at).copied().flatten())?;
                 }
             }
             self.reach_closure(fixed, at + 1)?;
