@@ -41,6 +41,9 @@ evaluating checked constant bodies, and inspecting the resulting values.
   whatever `T` is, at any depth of nesting, while a field that
   [holds a `U`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-const-parameter-may-drop-reject/main.rs)
   needs one for some instance.
+  Normalize a field that is [an associated type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-associated-fields-without-drop/main.rs)
+  under the arguments of the value first. An `AtomicPtr<T>` holds such a type,
+  which is a pointer for every `T`.
   In a const or static initializer, a call can borrow an array constructed
   by const functions for `'static`. Validate and evaluate the promoted
   array, preserving the entries and backing storage. An ordinary const

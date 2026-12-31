@@ -146,6 +146,18 @@ impl Cx<'_> {
     }
 }
 
+impl super::Typed {
+    /// What the entered body settled of the fields of aggregate type `ty`
+    /// ([`Self::settled_fields`]).
+    pub fn held_fields(&self, ty: TyId) -> Option<&SettledFields> {
+        if ty == NONE || self.settled_fields.is_empty() {
+            return None;
+        }
+        let key = (self.adts.member()?, self.types.find_erased(ty)?);
+        self.settled_fields.get(&key)
+    }
+}
+
 /// Whether an argument of `ty` is a closure, whose captures and result may
 /// hold lifetimes that `ty` does not name.
 fn names_closure(types: &Types, ty: TyId) -> bool {
@@ -232,7 +244,14 @@ impl Body<'_, '_> {
         let types = &self.cx.out.types;
         let mut values: Vec<TyId> = (self.nodes.iter())
             .filter_map(|&(node, _)| written.get(node as usize).copied())
-            .filter(|&ty| ty != NONE && matches!(types.kind(ty), TyKind::Adt { .. }))
+            .filter(|&ty| ty != NONE)
+            .filter(|&ty| {
+                let kind = types.kind(ty);
+                matches!(
+                    kind,
+                    TyKind::Adt { .. } | TyKind::Tuple(_) | TyKind::Array { .. }
+                )
+            })
             .collect();
         values.sort_unstable();
         values.dedup();

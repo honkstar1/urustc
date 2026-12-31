@@ -33,6 +33,8 @@ pub struct Destruct<'a> {
     pub types: &'a Types,
     pub adts: &'a Adts,
     pub traits: &'a Traits,
+    /// The field types that the entered body settled of an aggregate.
+    pub held: &'a dyn Fn(TyId) -> Option<&'a [TyId]>,
     /// The types the body's `[const] Destruct` bounds name
     /// ([`super::const_destruct_params`]): a parameter, or a composite
     /// (`Self: [const] Destruct`).
@@ -112,6 +114,13 @@ impl Destruct<'_> {
                 }
                 if a.is_union || def == adts.manually_drop {
                     return true;
+                }
+                // The normal forms of the fields that projections name
+                // (`AtomicPtr<T>` holds `<*mut T as AtomicPrimitive>::Storage`).
+                if args.is_none()
+                    && let Some(fields) = (self.held)(t)
+                {
+                    return fields.iter().all(|&f| self.destructs(f, None, depth - 1));
                 }
                 let inner: Vec<bool> = types
                     .list(targs)

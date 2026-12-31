@@ -750,7 +750,9 @@ fn field_types(
     let args: Vec<u32> = (rt.list(args).iter())
         .filter_map(|&raw| rty::rg(Region::from_raw(raw)))
         .collect();
-    let normal = settled(typed, pty).and_then(|s| typed.field_norm_sets.get(s.norm as usize));
+    let normal = typed
+        .held_fields(pty)
+        .and_then(|s| typed.field_norm_sets.get(s.norm as usize));
     let normal = normal.and_then(|norm| Some((norm, slots(rt, norm, &args, targs)?)));
     let a = adts.adts[adt as usize];
     let indices = (a.first..a.first + a.count).flat_map(|v| {
@@ -826,15 +828,6 @@ fn slots(rt: &RTypes, norm: &FieldNorm, args: &[u32], targs: List) -> Option<Vec
     same.then_some(slots)
 }
 
-/// What the entered body settled of the fields of aggregate type `ty`.
-fn settled(typed: &Typed, ty: TyId) -> Option<&crate::types::SettledFields> {
-    if ty == NONE || typed.settled_fields.is_empty() {
-        return None;
-    }
-    let key = (typed.adts.member()?, typed.types.find_erased(ty)?);
-    typed.settled_fields.get(&key)
-}
-
 /// The fields of declaration (or instance record) `adt`, in variant and
 /// field order.
 fn declared_fields(typed: &Typed, adt: u32) -> impl Iterator<Item = &Field> {
@@ -852,7 +845,7 @@ fn instance_fields(typed: &Typed, ty: TyId) -> Option<Vec<TyId>> {
         return Some(Vec::new());
     }
     if types.has_params(ty) {
-        return settled(typed, ty).map(|s| s.fields.clone());
+        return typed.held_fields(ty).map(|s| s.fields.clone());
     }
     let record = match adts.inst_of.get(&ty) {
         Some(&record) => record,
