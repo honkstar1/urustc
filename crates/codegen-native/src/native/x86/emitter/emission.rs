@@ -1246,9 +1246,6 @@ pub(crate) fn calls_out(function: &Function, target: Target) -> bool {
     }
     false
 }
-/// The bytes of a page of memory on Windows.
-pub(crate) const kWindowsPageBytes: u32 = 4096;
-
 /// The bytes that the calls of a function for 64-bit Windows need at the
 /// bottom of its frame: the most that one passes in memory.
 fn call_area(function: &Function) -> u32 {

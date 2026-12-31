@@ -115,6 +115,7 @@
       "pa42/xstate"
     ],
     "a program that starts itself, which an emulator does not run": [
+      "pa35/stack-overflow",
       "pa40/calls-without-cleanup"
     ],
     "the sign of the NaN that x86 computes": [

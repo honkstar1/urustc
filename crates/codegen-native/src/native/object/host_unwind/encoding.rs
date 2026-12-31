@@ -6,6 +6,8 @@ use crate::{
     },
     lowir_instruction_h::kNoId,
     machine_exception_tables_h::{ExceptionCallSite, ExceptionTables},
+    mir_h::kPageBytes,
+    registers_h::{R11, RSP},
 };
 
 const kDwarfRegs: [u8; 16] = [0, 2, 1, 3, 7, 6, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -241,6 +243,7 @@ fn encode_frameless_instructions(
     if prologues.is_empty() {
         let mut only = unwind_facts::Prologue {
             start: 0,
+            probes: facts.probes,
             reserve_end: facts.reserve_end,
             save_end: [0; 13],
         };
@@ -286,6 +289,23 @@ fn encode_frameless_instructions(
                 0,
             ));
             k += 1;
+        }
+        let probes = &at.probes;
+        if probes.pages != 0 && probes.step == 0 && probes.end != 0 {
+            // R11 stays where the last of the pages ends.
+            let whole = below + probes.pages * kPageBytes;
+            for (from, reg) in [(probes.first, R11), (probes.end, RSP)] {
+                cursor.advance(from)?;
+                vector::push(cursor.out, DW_CFA_def_cfa)?;
+                put_uleb(cursor.out, kDwarfRegs[reg as usize].into(), 0)?;
+                put_uleb(cursor.out, whole.into(), 0)?;
+            }
+        } else {
+            for page in 0..probes.pages {
+                cursor.advance(probes.first + page * probes.step)?;
+                vector::push(cursor.out, DW_CFA_def_cfa_offset)?;
+                put_uleb(cursor.out, (below + (page + 1) * kPageBytes).into(), 0)?;
+            }
         }
         below = below.wrapping_add(facts.reserve);
         if facts.reserve != 0 {

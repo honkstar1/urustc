@@ -30,6 +30,10 @@ pub struct Inst {
 /// The `aux` of a fused multiply-add ([`Op::Vector`]) whose destination is
 /// the addend, not the first factor.
 pub const kFusedAccumulates: u32 = 1;
+/// The bytes of the smallest page of memory.
+pub const kPageBytes: u32 = 4096;
+/// More pages of a frame than this are touched in a loop ([`Function::probed`]).
+pub const kProbedInLine: u32 = 4;
 impl Inst {
     /// The opcode, read by value as the C++ reads the member.
     #[inline(always)]
@@ -159,6 +163,10 @@ pub struct Function {
     pub cold: bool,
     pub omit_frame_pointer: bool,
     pub shrink_wrapped: bool,
+    /// The function touches every page of its frame in turn while it takes
+    /// them. A thread's stack ends in a page that cannot be touched, and a
+    /// larger frame would reach what is below it.
+    pub probed: bool,
     /// Values and objects that are not needed at the same time share bytes.
     pub shared_frame: bool,
     /// Vector instructions have their VEX forms.
@@ -211,6 +219,7 @@ impl Default for Function {
             cold: false,
             omit_frame_pointer: false,
             shrink_wrapped: false,
+            probed: false,
             shared_frame: false,
             vex: false,
             wide_vectors: false,
@@ -254,6 +263,7 @@ impl Function {
         self.cold = false;
         self.omit_frame_pointer = false;
         self.shrink_wrapped = false;
+        self.probed = false;
         self.vex = false;
         self.wide_vectors = false;
         self.aligned_bytes = 0;

@@ -71,10 +71,24 @@ pub mod unwind_facts {
         pub thunk_capture: u32,
         pub pop_end: [u32; 13],
     }
+    /// How a prologue without a frame pointer took the whole pages of its
+    /// frame, if it touched them.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Probes {
+        pub pages: u32,
+        /// Where the first page is taken, or the loop has its end address.
+        pub first: u32,
+        /// The bytes of code for each further page. 0 for a loop.
+        pub step: u32,
+        /// Where the loop ends.
+        pub end: u32,
+    }
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct Prologue {
         pub start: u32,
+        pub probes: Probes,
         pub reserve_end: u32,
         pub save_end: [u32; 13],
     }
@@ -94,6 +108,7 @@ pub struct UnwindFacts {
     pub frameless: bool,
     pub cold_entry: bool,
     pub reserve: u32,
+    pub probes: unwind_facts::Probes,
     pub reserve_end: u32,
     pub saves: Vec<unwind_facts::Save>,
     /// The saved vector registers, each with its distance from the stack
@@ -178,6 +193,9 @@ pub struct X86CodeOptions {
     /// of a library then takes no jump through the procedure linkage table,
     /// and a linker makes the call of the program's own functions direct.
     pub got_calls: bool,
+    /// Touch every page of a frame in turn while it is taken
+    /// ([`super::mir_h::Function::probed`]).
+    pub probed: bool,
     pub unwind_tables: bool,
     pub indirect_branch: IndirectBranch,
     pub indirect_register_only: bool,
@@ -203,6 +221,7 @@ impl Default for X86CodeOptions {
             kernel_model: false,
             loaded: false,
             got_calls: false,
+            probed: false,
             unwind_tables: true,
             indirect_branch: IndirectBranch::Keep,
             indirect_register_only: false,

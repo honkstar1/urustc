@@ -42,6 +42,9 @@
       "pa30/weak-definitions",
       "pa45/foreign-statics"
     ],
+    "a program that starts itself, which an emulator does not run": [
+      "pa35/stack-overflow"
+    ],
     "options of GNU ld": [
       "pa30/link-arguments"
     ]

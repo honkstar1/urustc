@@ -294,6 +294,7 @@ pub(super) fn compile_native_sources(
                         general_regs_only: invocation.general_regs_only,
                         loaded: false,
                         movable: invocation.movable,
+                        probed: false,
                         unwind_tables: native_unwind_tables(invocation, options),
                     },
                 )?;
@@ -409,6 +410,7 @@ pub fn compile_lowir_unit(
                 general_regs_only: invocation.general_regs_only,
                 loaded: false,
                 movable: invocation.movable,
+                probed: false,
                 unwind_tables: native_unwind_tables(invocation, &invocation.preprocessor),
             },
         );

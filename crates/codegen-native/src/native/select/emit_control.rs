@@ -456,6 +456,7 @@ impl<'q> Selecting<'q> {
         self.state_.used_callee_saved_ |= extra_preserved_gprs;
         self.out().word_bytes = self.stack_word() as u8;
         self.out().wide_bulk = !self.state_.i386_ && self.state_.level_ >= 1;
+        self.out().probed = self.state_.probed_;
         self.out().cold = self.program().symbols[symbol as usize].metadata.facts.flags
             & super::lowir_types_h::SF_COLD.0
             != 0;

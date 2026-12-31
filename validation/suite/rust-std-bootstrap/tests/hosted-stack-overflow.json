@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-stack-overflow/main.rs",
+  "source_sha256": "e69117bc60adadf49ca3d1c55804bf8c9caec2037cb8163fafb52cfa4278b0ff",
+  "stdout": "part of a page: 8, true, aborted true, nothing else true\ntwo pages: 8, true, aborted true, nothing else true\na few bytes more: 8, true, aborted true, nothing else true\nforty pages: 8, true, aborted true, nothing else true\non one way: 4, true, aborted true, nothing else true\n"
+}

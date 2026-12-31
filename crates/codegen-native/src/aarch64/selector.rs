@@ -69,6 +69,8 @@ pub struct Selector<'a> {
     pub(super) general_regs_only_: bool,
     pub(super) loaded_: bool,
     pub(super) movable_: bool,
+    /// Touch every page of a frame in turn while it is taken.
+    pub(super) probed_: bool,
     pub(super) normalized_params_: bool,
     pub(super) free_x18_: bool,
     pub(super) contract_float_: bool,

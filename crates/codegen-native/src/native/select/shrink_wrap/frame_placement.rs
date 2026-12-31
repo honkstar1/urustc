@@ -349,7 +349,9 @@ pub fn shrink_wrap(f: &mut Function, movable: bool) -> Result<bool, BadAlloc> {
         return Ok(true);
     }
     let n = f.blocks.len() as u32;
-    if !movable || !can_shrink_wrap(f, n) {
+    // A loop over the pages of a frame needs a register that is free.
+    let looped = f.probed && f.stack_size > kProbedInLine * kPageBytes;
+    if !movable || looped || !can_shrink_wrap(f, n) {
         return Ok(false);
     }
     let mut sunk = Vec::new();

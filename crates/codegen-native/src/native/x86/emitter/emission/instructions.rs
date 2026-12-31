@@ -1,4 +1,5 @@
 use super::*;
+use crate::mir_h::{kPageBytes, kProbedInLine};
 /// Whether other code, which may use SSE instructions, runs after `inst`. An
 /// assembly statement may pass 32 bytes to it in one register.
 fn leaves_function(inst: &Inst) -> bool {
@@ -58,10 +59,12 @@ impl<'q> Emitting<'q> {
             self.unwind_.cold_entry = false;
             self.unwind_.push_end = 0;
             self.unwind_.frame_end = 0;
+            self.unwind_.probes = Default::default();
             self.unwind_.reserve_end = 0;
         } else if function.shrink_wrapped && !self.unwind_.cold_entry {
             self.unwind_.saves.clear();
             self.unwind_.vectors.clear();
+            self.unwind_.probes = Default::default();
             self.unwind_.reserve_end = 0;
         }
         self.unwind_.calls.clear();
@@ -73,6 +76,7 @@ impl<'q> Emitting<'q> {
                 &mut self.unwind_.prologues,
                 unwind_facts::Prologue {
                     start: 0,
+                    probes: Default::default(),
                     reserve_end: 0,
                     save_end: [0; 13],
                 },
@@ -644,6 +648,7 @@ impl<'q> Emitting<'q> {
         let first = self.unwind_.prologues.is_empty();
         let mut at = unwind_facts::Prologue {
             start: self.asm_.size().wrapping_sub(base),
+            probes: Default::default(),
             reserve_end: 0,
             save_end: [0; 13],
         };
@@ -657,8 +662,10 @@ impl<'q> Emitting<'q> {
                 .stack_size
                 .wrapping_add(self.i386_call_padding())
                 .wrapping_sub(word.wrapping_mul(saved));
-            if storage != 0 {
-                crate::compat::cpp_try!(self.asm_.alu_ri(5, &RM::r(RSP), i64::from(storage), word));
+            let probed = self.probe_pages(function, storage)?.pages * kPageBytes;
+            if storage != probed {
+                let rest = i64::from(storage - probed);
+                crate::compat::cpp_try!(self.asm_.alu_ri(5, &RM::r(RSP), rest, word));
             }
         }
         let mut offset = if self.omit_fp_ {
@@ -690,7 +697,7 @@ impl<'q> Emitting<'q> {
             let reserve = self.unwind_.reserve;
             if reserve == 8 {
                 crate::compat::cpp_try!(self.asm_.push(RAX));
-            } else if reserve >= kWindowsPageBytes && self.windows_ {
+            } else if reserve >= kPageBytes && self.windows_ {
                 // Windows gives a thread the next page of its stack only when
                 // it touches the one below the last.
                 self.asm_.mov_ri(RAX, i64::from(reserve))?;
@@ -698,10 +705,15 @@ impl<'q> Emitting<'q> {
                 self.asm_.call_symbol(probe)?;
                 self.asm_.alu_mr(5, &RM::r(RSP), RAX, 8)?;
             } else if reserve != 0 {
-                crate::compat::cpp_try!(self.asm_.alu_ri(5, &RM::r(RSP), reserve as i64, 8));
+                at.probes = self.probe_pages(function, reserve)?;
+                let rest = reserve - at.probes.pages * kPageBytes;
+                if rest != 0 {
+                    self.asm_.alu_ri(5, &RM::r(RSP), i64::from(rest), 8)?;
+                }
             }
             at.reserve_end = self.asm_.size().wrapping_sub(base);
             if first {
+                self.unwind_.probes = at.probes;
                 self.unwind_.reserve_end = at.reserve_end;
             }
         }
@@ -721,6 +733,47 @@ impl<'q> Emitting<'q> {
             crate::compat::cpp_try!(vector::push(&mut self.unwind_.prologues, at));
         }
         Ok(())
+    }
+    /// Takes the whole pages of a frame of `bytes` and touches each before the
+    /// next, if the function is to do so. The call that comes next, or the
+    /// function's own accesses, touch the rest.
+    fn probe_pages(
+        &mut self,
+        function: &Function,
+        bytes: u32,
+    ) -> Result<unwind_facts::Probes, Error> {
+        let mut done = unwind_facts::Probes::default();
+        if !function.probed || self.windows_ || bytes < kPageBytes {
+            return Ok(done);
+        }
+        let base = self.base_ as u32;
+        done.pages = bytes / kPageBytes;
+        let bottom = RM::m(RSP, 0, kNoReg, 1);
+        let scratch = function.preserve_mask & (1u32 << R11) == 0 && !function.shrink_wrapped;
+        if done.pages <= kProbedInLine || !scratch {
+            for page in 0..done.pages {
+                self.asm_.alu_ri(5, &RM::r(RSP), i64::from(kPageBytes), 8)?;
+                let at = self.asm_.size().wrapping_sub(base);
+                match page {
+                    0 => done.first = at,
+                    _ => done.step = (at - done.first) / page,
+                }
+                self.asm_.mov_store_imm(&bottom, 0, 8)?;
+            }
+            return Ok(done);
+        }
+        // No argument is in R11.
+        let end = -i64::from(done.pages * kPageBytes);
+        self.asm_.lea(R11, &RM::m(RSP, end, kNoReg, 1))?;
+        done.first = self.asm_.size().wrapping_sub(base);
+        let next = self.asm_.new_label()?;
+        self.asm_.bind(next);
+        self.asm_.alu_ri(5, &RM::r(RSP), i64::from(kPageBytes), 8)?;
+        self.asm_.mov_store_imm(&bottom, 0, 8)?;
+        self.asm_.alu_rr(7, RSP, &RM::r(R11), 8)?;
+        self.asm_.jcc_short(CC_NE, next)?;
+        done.end = self.asm_.size().wrapping_sub(base);
+        Ok(done)
     }
     /// Saves the vector registers of a caller of Windows' convention, or
     /// gives them back.

@@ -101,6 +101,10 @@ impl FunctionSelector {
         self.state_.kernel_model_ = enabled;
     }
 
+    pub fn set_probed(&mut self, enabled: bool) {
+        self.state_.probed_ = enabled;
+    }
+
     pub fn set_loaded(&mut self, enabled: bool) {
         self.state_.loaded_ = enabled;
     }

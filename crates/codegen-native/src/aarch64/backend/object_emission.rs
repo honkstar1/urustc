@@ -435,6 +435,7 @@ pub fn compile_object(
         general_regs_only,
         loaded,
         movable,
+        probed,
         unwind_tables,
     }: ObjectOptions,
 ) -> Result<(), Error> {
@@ -509,6 +510,7 @@ pub fn compile_object(
                 general_regs_only,
                 loaded,
                 movable,
+                probed,
                 normalized_params: normalized_params.get(id as usize).copied().unwrap_or(0) != 0,
             },
             (demand, index),
@@ -783,5 +785,8 @@ pub struct ObjectOptions {
     pub loaded: bool,
     /// Whether the object may become part of a program that can move.
     pub movable: bool,
+    /// Whether a function touches every page of its frame in turn while it
+    /// takes them, so that an overflow meets the guard page below a stack.
+    pub probed: bool,
     pub unwind_tables: bool,
 }

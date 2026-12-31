@@ -23,9 +23,10 @@
       "pa45/foreign-statics"
     ],
     "a part of the program that only Unix has": [
-      "pa3/compact-targets",
       "pa16/attributed-field-values",
       "pa26/const-parameter-alias",
+      "pa3/compact-targets",
+      "pa35/stack-overflow",
       "pa40/calls-without-cleanup",
       "pa42/intel-addresses"
     ],

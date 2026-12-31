@@ -85,6 +85,10 @@ impl Selector {
         self.state_.get_mut().set_kernel_model(enabled);
     }
 
+    pub fn set_probed(&mut self, enabled: bool) {
+        self.state_.get_mut().set_probed(enabled);
+    }
+
     pub fn set_loaded(&mut self, enabled: bool) {
         self.state_.get_mut().set_loaded(enabled);
     }

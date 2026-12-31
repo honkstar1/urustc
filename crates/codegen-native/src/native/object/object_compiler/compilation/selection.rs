@@ -39,6 +39,7 @@ impl Selection {
         selector.set_sse2(options.sse2 && !i386);
         selector.set_jump_tables(options.jump_tables && !i386);
         selector.set_kernel_model(options.kernel_model);
+        selector.set_probed(options.probed && !i386);
         selector.set_loaded(options.loaded && !i386);
         selector.set_got_calls(options.got_calls && !i386);
         Ok(selector)

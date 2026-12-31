@@ -47,6 +47,7 @@ pub fn compile(program: Program, code: Code) -> Result<Object, String> {
     // As rustc's objects call the functions of libraries.
     let placement = Placement {
         got_calls: true,
+        probed: true,
         ..code.placement
     };
     super::inspect::write_program(&program)?;

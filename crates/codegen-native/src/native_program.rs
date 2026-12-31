@@ -45,6 +45,11 @@ pub struct Placement {
     /// Calls of what the object only declares go through the global offset
     /// table on x86-64 ([`emitter_h::X86CodeOptions::got_calls`]).
     pub got_calls: bool,
+    /// The program relies on the guard page below each stack: a function
+    /// touches every page of its frame in turn when it takes them, so that an
+    /// overflow meets that page. (Windows needs that of every
+    /// program.)
+    pub probed: bool,
 }
 
 /// Compile a constructed graph once. Its ownership ends after object emission.
@@ -257,6 +262,7 @@ impl<'a> LibraryNative<'a> {
                 data_sections: sections.data_sections,
                 loaded: placement.loaded && !windows,
                 got_calls: placement.got_calls && !is_darwin(self.0.target) && !windows,
+                probed: placement.probed && !windows,
                 threads,
                 ..Default::default()
             },
@@ -323,6 +329,7 @@ fn emit_with_members(
                 general_regs_only: false,
                 loaded: placement.loaded,
                 movable: placement.movable,
+                probed: placement.probed,
                 unwind_tables: true,
             },
         )?;

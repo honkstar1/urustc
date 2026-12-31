@@ -85,6 +85,7 @@ where
                     general_regs_only: options.general_regs_only,
                     loaded: false,
                     movable: false,
+                    probed: false,
                     unwind_tables: true,
                 },
             )?;

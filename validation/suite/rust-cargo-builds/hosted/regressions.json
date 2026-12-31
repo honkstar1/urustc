@@ -1411,6 +1411,7 @@
     "pa31/tests/hosted-unit-assignees.json",
     "pa35/tests/hosted-auto-traits-of-collections.json",
     "pa35/tests/hosted-results-of-main.json",
+    "pa35/tests/hosted-stack-overflow.json",
     "pa41/tests/hosted-macro-semicolon-and-path-forwarding.json",
     "pa41/tests/hosted-unsafe-attributes.json",
     "pa42/tests/hosted-intel-addresses.json",

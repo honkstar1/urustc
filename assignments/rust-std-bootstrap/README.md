@@ -47,6 +47,16 @@ serves the whole program, with std and `alloc`. A
 [failed allocation](../../validation/suite/rust-std-bootstrap/tests/spec/hosted-allocation-failure/main.rs)
 is reported and aborts the process. No destructor runs.
 
+So does a [stack overflow](../../validation/suite/rust-std-bootstrap/tests/spec/hosted-stack-overflow/main.rs).
+A thread's stack ends in a guard page that cannot be touched, and the library's
+handler reports a fault there. This is also what keeps an overflow from writing
+into other memory, so no function may step over that page. A frame of a page or more
+takes one page at a time and stores a word at its bottom before it takes the next: in
+a loop, if there are many. Smaller frames need nothing, as the next call stores its
+return address below them. Describe each step in the unwind table, or name a register
+that holds where the last page ends. A prologue that is not at the function's start has
+no free register for the loop.
+
 The [functions of `f128`](../../validation/suite/rust-std-bootstrap/tests/spec/hosted-functions-of-f128/main.rs),
 such as `powf`, are foreign ones: `powf128` is in the C library of Linux, but not in
 every system's.

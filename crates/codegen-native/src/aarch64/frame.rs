@@ -36,6 +36,7 @@ impl<'a> Selector<'a> {
             general_regs_only,
             loaded,
             movable,
+            probed,
             normalized_params,
         }: InstructionOptions,
         (assembly, assembly_identity): (Option<&'a mut AssemblyEnvironment>, u32),
@@ -60,6 +61,7 @@ impl<'a> Selector<'a> {
             general_regs_only_: general_regs_only,
             loaded_: loaded,
             movable_: movable,
+            probed_: probed,
             normalized_params_: normalized_params,
             has_fused_multiply_add_: false,
             assembly_unavailable_: 0,
@@ -783,6 +785,9 @@ impl<'a> Selector<'a> {
         }
         let op = if subtract { Op::SubI } else { Op::AddI };
         let mut amount = self.frame_;
+        if subtract && self.probed_ {
+            amount = self.probe_pages()?;
+        }
         while amount >= 4096 {
             let pages = (amount >> 12).min(4095);
             self.out_.emit(op, 31, 31, 0, (1 << 22) | (pages << 10))?;
@@ -806,6 +811,46 @@ impl<'a> Selector<'a> {
             )?;
         }
         Ok(())
+    }
+
+    /// Takes the whole pages of the frame and touches each before the next.
+    /// The rest, which this returns, is touched by the function itself: one
+    /// that calls has its return address near the bottom of its frame.
+    fn probe_pages(&mut self) -> Result<u32, BadAlloc> {
+        const PAGE: u32 = 1 << 12;
+        let pages = self.frame_ / PAGE;
+        let page = (1 << 22) | (1 << 10);
+        if pages <= 4 {
+            for taken in 1..=pages {
+                self.out_.emit(Op::SubI, 31, 31, 0, page)?;
+                self.out_.frame_rule(FrameRule::Offset, 31, taken * PAGE)?;
+                self.out_.emit(Op::StrX, 31, 31, 0, 0)?;
+            }
+            return Ok(self.frame_ % PAGE);
+        }
+        // Before a function's first instruction nothing is in x16 and x17.
+        let (end, now) = (16, 17);
+        self.out_.emit(Op::AddI, end, 31, 0, 0)?;
+        let mut left = pages;
+        while left != 0 {
+            let some = left.min(4095);
+            self.out_
+                .emit(Op::SubI, end, end, 0, (1 << 22) | (some << 10))?;
+            left -= some;
+        }
+        self.out_
+            .frame_rule(FrameRule::Register, end, pages * PAGE)?;
+        let next = self.out_.labels.len() as u32;
+        vector::push(&mut self.out_.labels, kNoId)?;
+        self.out_.bind(next);
+        self.out_.emit(Op::SubI, 31, 31, 0, page)?;
+        self.out_.emit(Op::StrX, 31, 31, 0, 0)?;
+        self.out_.emit(Op::AddI, now, 31, 0, 0)?;
+        self.out_.emit(Op::Subs, 31, now, end, 0)?;
+        self.out_.reference(Op::BCond, Fixup::Block, next, 1, 0)?;
+        self.out_
+            .frame_rule(FrameRule::Register, 31, pages * PAGE)?;
+        Ok(self.frame_ % PAGE)
     }
 
     pub(super) fn base_address(
@@ -1199,5 +1244,6 @@ pub struct InstructionOptions {
     pub general_regs_only: bool,
     pub loaded: bool,
     pub movable: bool,
+    pub probed: bool,
     pub normalized_params: bool,
 }

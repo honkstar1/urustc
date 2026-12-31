@@ -23,6 +23,7 @@ pub fn emit_cpu_query(
     facts.frame_end = 0;
     facts.frameless = false;
     facts.reserve = 0;
+    facts.probes = Default::default();
     facts.reserve_end = 0;
     drop(std::mem::take(&mut facts.saves));
     facts.leave_end = 0;
@@ -88,6 +89,7 @@ pub fn emit_xstate_query(
     facts.frame_end = 0;
     facts.frameless = false;
     facts.reserve = 0;
+    facts.probes = Default::default();
     facts.reserve_end = 0;
     drop(std::mem::take(&mut facts.saves));
     facts.leave_end = 0;

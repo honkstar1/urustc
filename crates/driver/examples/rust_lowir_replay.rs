@@ -41,6 +41,7 @@ fn main() -> io::Result<()> {
         loaded,
         movable: true,
         got_calls: true,
+        probed: true,
     };
     let bytes = compile_placed_object(program, level, placement, sections, Threads::exactly(1))?;
     fs::write(output, bytes)
