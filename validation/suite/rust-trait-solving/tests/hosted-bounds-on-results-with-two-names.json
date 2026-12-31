@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-bounds-on-results-with-two-names/main.rs",
+  "source_sha256": "d92f4386bfe9d55399814c67e501c1b44c660c0ace1a46515a8ad89e828cb3d9",
+  "opponents": [
+    {
+      "cfg": "not_declared",
+      "oracle": "local may be uninitialized or moved at this read"
+    },
+    {
+      "cfg": "one_way",
+      "oracle": "no applicable method for this receiver"
+    }
+  ],
+  "stdout": "[0, 1, 2, 3] 6\n[33, 33]\n"
+}

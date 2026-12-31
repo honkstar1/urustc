@@ -191,6 +191,43 @@ impl Decisions {
         }
     }
 
+    /// Subject `ty` with the projections it goes through replaced by their
+    /// values, the innermost first.
+    fn subject(&self, types: &mut Types, ty: TyId) -> TyId {
+        let mut chain = vec![ty];
+        while let TyKind::Projection { targs, .. } = types.kind(chain[chain.len() - 1])
+            && let Some(&inner) = types.list(targs).first()
+        {
+            chain.push(inner);
+        }
+        if !chain.iter().any(|&t| self.value(types, t).is_some()) {
+            return ty;
+        }
+        let mut inner = None;
+        while let Some(mut t) = chain.pop() {
+            if let Some(inner) = inner
+                && let TyKind::Projection {
+                    def,
+                    owner,
+                    args,
+                    targs,
+                } = types.kind(t)
+            {
+                let mut items = types.list(targs).to_vec();
+                items[0] = inner;
+                let targs = types.intern_list(&items);
+                t = types.intern(TyKind::Projection {
+                    def,
+                    owner,
+                    args,
+                    targs,
+                });
+            }
+            inner = Some(self.value(types, t).unwrap_or(t));
+        }
+        inner.unwrap_or(ty)
+    }
+
     /// Whether `ty` names a decided projection.
     fn names(&mut self, types: &Types, ty: TyId) -> bool {
         if !types.has_projections(ty) {
@@ -685,6 +722,20 @@ impl Cx<'_> {
         out
     }
 
+    /// Whether `value` is a projection from associated type `def` over
+    /// `targs`, directly or through others.
+    fn projects_from(&self, value: TyId, def: u32, targs: List) -> bool {
+        let types = &self.out.types;
+        let inner = |&t: &TyId| match types.kind(t) {
+            TyKind::Projection { targs, .. } => types.list(targs).first().copied(),
+            _ => None,
+        };
+        std::iter::successors(inner(&value), inner).any(|t| {
+            matches!(types.kind(t), TyKind::Projection { def: d, targs: own, .. }
+                if d == def && own == targs)
+        })
+    }
+
     fn closed_results(&mut self, mut out: Vec<TraitRef>, levels: u32) -> Vec<TraitRef> {
         if out.is_empty() || self.out.traits.assoc_of.is_empty() {
             return out;
@@ -722,6 +773,8 @@ impl Cx<'_> {
             }
             let assoc = decl.assoc.clone();
             let mut implied: Vec<TraitRef> = Vec::new();
+            // How many of them each associated type before it states.
+            let mut stated: Vec<(u32, usize)> = Vec::new();
             for &d in &assoc {
                 // A family's result bounds hold for each of its
                 // applications, never as the application's assumptions
@@ -735,6 +788,7 @@ impl Cx<'_> {
                     self.member_equalities(d);
                 }
                 implied.extend(self.out.traits.preds_of(d).iter().map(|p| p.tref));
+                stated.push((d, implied.len()));
             }
             let formal = self.trait_of_self(t);
             for p in self.out.traits.preds_of(r.def) {
@@ -759,12 +813,16 @@ impl Cx<'_> {
                 .iter()
                 .map(|&x| Region::from_raw(x))
                 .collect();
-            for s in implied {
-                let goal = self.instantiate_pred(s, &targs, Some(&regions));
+            for (k, s) in implied.into_iter().enumerate() {
+                let mut goal = self.instantiate_pred(s, &targs, Some(&regions));
                 // An associated type that an equality decides is its value,
                 // which has its own bounds: `D: DimMax<Ix0, Output = D>`
                 // assumes nothing of `<D as DimMax<Ix0>>::Output`. (The
-                // semantic view lists what the declaration states.)
+                // semantic view lists what the declaration states.) A value
+                // that projects from the stating type is one that rustc
+                // asks this type's bounds about: `type Size: Add<U1, Output:
+                // Copy>` where `Size: Next` and `trait Next: Add<U1, Output
+                // = Self::Out>` makes `<C::Size as Next>::Out` Copy.
                 if !self.semantics
                     && let Some(&own) = goal.first()
                     && let decisions = decisions.get_or_insert_with(|| {
@@ -772,9 +830,15 @@ impl Cx<'_> {
                         let known = out.iter().filter(|r| traits.is_equality(r.def));
                         Decisions::new(&mut self.out.types, known)
                     })
-                    && (decisions.value(&self.out.types, own)).is_some_and(|value| value != own)
+                    && let normal = decisions.subject(&mut self.out.types, own)
+                    && normal != own
                 {
-                    continue;
+                    let stating = stated.iter().find(|&&(_, end)| k < end).map(|&(d, _)| d);
+                    if stating.is_some_and(|d| self.projects_from(normal, d, r.targs)) {
+                        goal[0] = normal;
+                    } else if decisions.value(&self.out.types, own).is_some() {
+                        continue;
+                    }
                 }
                 if !self.semantics && self.states_equality(&out[..before], s.def, &goal) {
                     continue;

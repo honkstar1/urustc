@@ -397,6 +397,9 @@ under `P::IntoIter: Iterator<Item = Token>` the items are `Token`, not `P::Item`
 and nothing says that these are equal.
 Equalities that [a trait states](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-decided-by-traits/main.rs)
 about its supertrait or its members decide a bound's projections as well.
+With `trait Step: Next<To = Self::After>`, a bound `type Size: Next<To: Clone>`
+[holds by both names](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-on-results-with-two-names/main.rs)
+of the result: `<S::Size as Step>::After` is `Clone` if `S::Size` is a `Step`.
 
 A premise about a parameter can decide an open argument: if `T: From<u8>` is all
 you know of `T`, then `T::from(x)` takes a `u8`. A clause [without
