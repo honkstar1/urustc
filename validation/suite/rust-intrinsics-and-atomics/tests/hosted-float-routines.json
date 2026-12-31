@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-float-routines/main.rs",
+  "source_sha256": "94b004d08eb0caa376f907dd9ac383995130a168284f48cef68c170029e77159",
+  "stdout": "known 0.996195 0.891568\nsigns -0.0 1.0 true\ncircle 0 0.000000000 1.000000000 true\ncosine 1.00000\ncircle 0.5 0.479425539 0.877582562 true\ncosine 0.87758\ncircle -1.25 -0.948984619 0.315322362 true\ncosine 0.31532\ncircle 3 0.141120008 -0.989992497 true\ncosine -0.98999\ncircle 100 -0.506365641 0.862318872 true\ncosine 0.86232\ncircle 1000000 -0.349993502 0.936752128 true\ncosine 0.93675\npowers 1.0 2.0 4.0 1.4142135623730951 0.5\npowers 1.0 0.25 0.0625 0.5 4.0\npowers 1.0 -3.0 9.0 NaN -0.3333333333333333\npowers 1.0 0.0 0.0 0.0 inf\npowers 1.0 -0.0 0.0 0.0 -inf\npowers 1.0 1e200 inf 1e100 1e-200\npowers 1.0 1e-200 0.0 1e-100 1e200\npowers 1.0 inf inf inf 0.0\npowers 1.0 -inf inf inf -0.0\npowers 1.0 NaN NaN NaN NaN\n",
+  "lowir_checks": [
+    "* has ^declare function @cosf\\(%p0 : f32\\) -> f32 \\[unwind=no, linkage=c\\]$",
+    "* has ^declare function @sin\\(%p0 : f64\\) -> f64 \\[unwind=no, linkage=c\\]$",
+    "* has ^declare function @cos\\(%p0 : f64\\) -> f64 \\[unwind=no, linkage=c\\]$",
+    "* has ^declare function @pow\\(%p0 : f64, %p1 : f64\\) -> f64 \\[unwind=no, linkage=c\\]$"
+  ]
+}

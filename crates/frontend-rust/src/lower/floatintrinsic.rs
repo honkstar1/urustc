@@ -203,6 +203,7 @@ impl Lower<'_> {
         if name == "powi" {
             return self.powi_helper(sym, ty);
         }
+        self.p.c_library.insert(sym, ());
         let at = self.p.types.len() as u32;
         self.p
             .types

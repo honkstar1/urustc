@@ -1346,10 +1346,11 @@ pub struct Program {
     /// The globals of the `#[used]` statics of an object that states which of
     /// its symbols every linker has to keep.
     pub retained: crate::names::FxMap<u32, ()>,
-    /// The declarations calls of a memory function ([`MEMORY_KERNELS`])
-    /// reach: their C linkage makes the name the C library's to the
-    /// backend, which then expands a call of a length it finds constant,
-    /// and none unwinds.
+    /// The declarations calls of a memory function ([`MEMORY_KERNELS`]) or
+    /// of a float function ([`FLOAT_KERNELS`]) reach: their C linkage makes
+    /// the name the C library's to the backend, which then expands a call of
+    /// a length it finds constant and computes the cosine of a constant, and
+    /// none unwinds.
     pub c_library: crate::names::FxMap<Sym, ()>,
     /// What definitions' pointer parameters point to, each by its type's
     /// index in [`Program::types`], in increasing order.

@@ -388,7 +388,7 @@ impl<'e, 'p, 'o> Encoder<'e, 'p, 'o> {
         self.param_facts(first, (f.params, f.param_count));
         let known = p.boundaries.get(&f.sym).copied().unwrap_or(0);
         // A function of C linkage may be a builtin by its name: only the C
-        // library's memory functions are.
+        // library's memory and float functions are.
         let library = f.declare && p.c_library.contains_key(&f.sym);
         let style = abi.map_or_else(Style::default, |a| a.style);
         let facts = (style, f.noreturn, ret);

@@ -21,6 +21,12 @@
   Passing the record to a function through a pointer must preserve the same
   bytes as a direct call, even for sizes such as three or fifteen bytes.
 
+- `sin`, `cos`, `powf` and their like come from the C library. Declare them with
+  C linkage and `unwind=no`, as the memory routines, so that the backend knows
+  them by name: it can work out the [cosine of a constant](spec/hosted-float-routines/main.rs)
+  and take a sine and a cosine from one call. A unit that defines such a name
+  itself keeps its own function.
+
 - An object of 512 bytes or more that is read into a slot declares
   `memmove`, as [large moves](spec/hosted-large-moves/main.rs) do. An
   optimizer can then move the object to its last place without the slot.

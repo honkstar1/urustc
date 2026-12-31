@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "44ae6e222c38bac02ae7784c1428494d3f43d4b8",
+    "after": "110da94a228068a4cdf5fe2cf8aa598f56932dc0",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -948,8 +948,8 @@
     "test": "rust-intrinsics-and-atomics/tests/spec/hosted-large-moves/main.rs",
     "path": "rust-intrinsics-and-atomics/tests/README.md",
     "before": "4f56c7b39deee796e7e215917fbe9952fd4be9b3",
-    "after": "318b9d8627b7ffa645abcf996bd82f74383435e1",
-    "reason": "Describes the added program that moves large objects and says when `memmove` is declared."
+    "after": "7ed679fea2decbfdc18eb94aa907623d471fad9f",
+    "reason": "Describes the added program that moves large objects and says when `memmove` is declared. Names the declarations of the C library's float functions beside those of the memory routines."
   },
   {
     "test": "rust-target-features/tests/spec/hosted-vector-operations/main.rs",
