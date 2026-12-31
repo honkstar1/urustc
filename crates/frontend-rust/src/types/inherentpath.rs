@@ -398,9 +398,12 @@ impl Body<'_, '_> {
         }
         let template = self.cx.out.inherent.selfs[&self_def].template;
         // An early evaluation may name a constant before its item type
-        // (and parameters) are elaborated (readiness).
-        if k.defs[def as usize].kind == DefKind::Const {
-            self.cx.ensure_item_type(def)?;
+        // (and parameters) are elaborated (readiness), or a function before
+        // its signature is (`impl Uint<{ Uint::<2>::count() }>`).
+        match k.defs[def as usize].kind {
+            DefKind::Const => self.cx.ensure_item_type(def)?,
+            DefKind::Function if self.cx.anon.depth > 0 => self.cx.ready_function(def)?,
+            _ => {}
         }
         let vars = self.param_vars(def);
         let own = self

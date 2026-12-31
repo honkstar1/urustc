@@ -363,6 +363,14 @@ cycle, also through a constant, a function or another type's length. While the
 fields of a type are being elaborated its layout is unknown. Do not lay it out
 with the fields found so far.
 
+[An impl's header can need a member of its own type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-members-in-impl-headers/main.rs):
+`impl Uint<{ U256::LIMBS / 2 }>` stands beside the generic impl that has
+`LIMBS`. Elaborate only the headers of the impls that have a member of the
+name looked for, which their items tell. With all headers of the type, this
+one would be needed for its own argument. That remains a cycle if no other
+impl has the member. A function that such a header calls may have no signature
+yet: elaborate it on demand.
+
 The value of `needs_drop::<T>()` depends on impls that no path names. A
 [length in a struct or a static's type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-destructors-in-lengths/main.rs)
 is evaluated before the impls are checked: find the crate's `Drop` impls when

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-members-in-impl-headers/main.rs",
+  "source_sha256": "523e774d074d2bc27381af34a9969f5a8aa87896e1fce9b124f3ba005da5b06c",
+  "opponents": [
+    {
+      "cfg": "own",
+      "oracle": "cycle in implementation header dependencies"
+    },
+    {
+      "cfg": "mutual",
+      "oracle": "cycle in implementation header dependencies"
+    }
+  ],
+  "stdout": "[1, 2, 3, 4, 5, 6, 7, 8] [1, 2, 3, 4] [5, 6, 7, 8, 1, 2, 3, 4]\nthree limbs, six limbs\nfive 5 8 8\n"
+}
