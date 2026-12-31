@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-of-a-members-self/main.rs",
+  "source_sha256": "e300fab98d46df2a6498a9e587654d8dd466a5f71599646cdf5f32425b734581",
+  "opponents": [
+    {
+      "cfg": "sibling",
+      "oracle": "nominal type argument must implement its declared trait"
+    },
+    {
+      "cfg": "of_itself",
+      "oracle": "ambiguous trait assumptions in declaration"
+    }
+  ],
+  "stdout": "7 given\nmade made\n3\n"
+}

@@ -1414,6 +1414,7 @@
     "pa20/tests/hosted-clauses-at-one-lifetime.json",
     "pa20/tests/hosted-clauses-before-declared-bounds.json",
     "pa20/tests/hosted-clauses-before-declared-equalities.json",
+    "pa20/tests/hosted-clauses-of-a-members-self.json",
     "pa20/tests/hosted-constant-elided-lifetimes.json",
     "pa20/tests/hosted-constant-hidden-lifetime-reject.json",
     "pa20/tests/hosted-impls-by-bound-lifetimes-denied.json",

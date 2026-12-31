@@ -1175,7 +1175,12 @@ impl Cx<'_> {
                 (env, self.out.types.grown(before))
             }
         };
+        // (A body's use is proved alone, and its owner's clauses size and
+        // bound what the trait or impl around it declares.)
+        let outer = self.proofs.owner;
+        self.proofs.owner = outer.or(Some(owner));
         let held = self.use_holds_under(owner, &env, file, node, u);
+        self.proofs.owner = outer;
         if self.proofs.needs.is_some() && !scratch {
             self.proofs.env = Some((owner, env));
         }
@@ -3353,6 +3358,17 @@ impl Cx<'_> {
         let types = &self.out.types;
         if self.out.records.implements_erased(types, ty, flag) {
             return true;
+        }
+        // The clauses of the item whose declaration needs it also bound what
+        // it does not declare (`fn into(self) -> Cow<'static, Self> where
+        // Self: Clone` in a trait).
+        if let Some(owner) = self.proofs.owner.filter(|_| types.has_params(ty)) {
+            let outer = self.out.records.enter_within(owner);
+            let met = self.out.records.implements_erased(types, ty, flag);
+            self.out.records.reenter(outer);
+            if met {
+                return true;
+            }
         }
         let holds = self.proofs.use_site
             && flag & !(super::adt::COPY | super::adt::CLONE) == 0

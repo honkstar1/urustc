@@ -276,6 +276,18 @@ impl Cx<'_> {
                 _ => Vec::new(),
             },
         };
+        // A member assumes the trait itself of `Self` (`trait A<'a> { fn f()
+        // where Self: A<'static>; }`).
+        let holder = match traits.member_of.get(&owner) {
+            None => traits.assoc_of.get(&owner),
+            at => at,
+        };
+        if let (Some(&at), Some(first)) = (holder, own.first()) {
+            let tref = self.trait_of_self(at);
+            if tref.args != List::EMPTY && own.iter().any(|p| self.implies_lifetimes(&p.tref)) {
+                clauses.push(TraitPred { tref, ..*first });
+            }
+        }
         clauses.extend_from_slice(own);
         for at in 0..clauses.len() {
             let p = clauses[at];
