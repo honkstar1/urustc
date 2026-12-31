@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-bounds-in-normal-form/main.rs",
+  "source_sha256": "f2d1fa8bc474219b65e94e0b8bf2615e0ed299815de0bfaa567a89b76e691c7a",
+  "opponents": [
+    {
+      "cfg": "other_id",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "other_item",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "Some((5, \"bread\")) None\nOk((1, (5, \"bread\"))) Ok((2, (3, \"tea\")))\nErr(7)\n"
+}

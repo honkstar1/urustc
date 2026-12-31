@@ -286,12 +286,15 @@ impl Typed {
     /// Tr<Out = u8>`), else `Some(None)` when they implement the trait,
     /// whose outputs stay rigid. A quantified one's own regions are the
     /// goal's: `<T::E<'q> as Reb<'x>>::Target` is `T::G<'x>` for `type
-    /// E<'q>: for<'a> Reb<'a, Target = Self::G<'a>>`.
+    /// E<'q>: for<'a> Reb<'a, Target = Self::G<'a>>`. The bounds' other
+    /// arguments are compared `normal` where they are not the goal's as
+    /// written: `type W<'a>: View<Self::Id>` is a `View<u32>` under `T:
+    /// Set<Id = u32>`.
     pub(super) fn application_output(
         &mut self,
-        def: u32,
-        owner: u32,
+        (def, owner): (u32, u32),
         (args, targs): (List, List),
+        normal: &mut dyn FnMut(&mut Self, TyId) -> TyId,
     ) -> Option<Option<TyId>> {
         let &s = self.types.list(targs).first()?;
         if !matches!(self.types.kind(s), TyKind::Projection { .. }) {
@@ -304,9 +307,22 @@ impl Typed {
             let extra = u32::from(r.def == def);
             if (extra == 0 && r.def != owner)
                 || self.types.list(r.targs).len() != n + extra as usize
-                || !self.meets_erased(r.targs, targs)
             {
                 continue;
+            }
+            if !self.meets_erased(r.targs, targs) {
+                let items = &self.types.list(r.targs)[1..n];
+                if !items.iter().any(|&t| self.types.has_projections(t)) {
+                    continue;
+                }
+                let mut items = self.types.list(r.targs).to_vec();
+                for t in &mut items[1..n] {
+                    *t = normal(self, *t);
+                }
+                let items = self.types.intern_list(&items);
+                if !self.meets_erased(items, targs) {
+                    continue;
+                }
             }
             if extra == 1 {
                 let mut r = *r;

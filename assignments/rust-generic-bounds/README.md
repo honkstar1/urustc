@@ -253,7 +253,8 @@ A family's equality also decides [the trait's other bounds](../../validation/sui
 With `type Row<'a>: Keyed<Key = Self::Key>`, an index that
 `for<'a> Finds<<Self::Row<'a> as Keyed>::Key>` is for a caller one that
 `Finds<T::Key>`. Normalize the arguments of a declared bound before you compare
-them with a goal.
+them with a goal, also by [what the caller's clauses say](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-bounds-in-normal-form/main.rs):
+under `S: Store<Id = u32>`, `type View<'a>: Reads<Self::Id>` is a `Reads<u32>`.
 
 If such a bound has a binder of its own, as in
 `type Page<'b>: for<'a> Opens<'a, Text = Self::Text<'a>>`, give its lifetimes

@@ -1327,7 +1327,7 @@ impl Body<'_, '_> {
         // equalities first ([`super::itembounds`]).
         if let Some(c) = self_ty.as_canon()
             && matches!(self.cx.out.types.kind(c), TyKind::Projection { .. })
-            && let Some(normal) = self.application_self_normal(p, c, nt)
+            && let Some(normal) = self.application_self_normal(p, c, nt, &env)
         {
             return normal.map(|t| T::canon(self.cx.normalize_assuming(t, &env)));
         }
@@ -1531,15 +1531,40 @@ impl Body<'_, '_> {
     }
 
     /// [`Body::opaque_self_normal`] of a projection `c` whose item bounds
-    /// no scope assumes.
+    /// no scope assumes. Those that `p` does not meet as written are asked
+    /// with their arguments normalized under `env` (`type W<'a>:
+    /// View<Self::Id>` is a `View<u32>` under `T: Set<Id = u32>`).
     fn application_self_normal(
         &mut self,
         p: &Projection,
         c: TyId,
         nt: usize,
+        env: &[TraitRef],
     ) -> Option<Option<TyId>> {
         let refs = self.cx.out.application_bounds(c);
-        let normal = match self.deciding_bound(p, &refs, nt)? {
+        let mut given = self.deciding_bound(p, &refs, nt);
+        if !matches!(given, Some(Some(_))) {
+            let mut normal: Option<Vec<TraitRef>> = None;
+            for (k, r) in refs.iter().enumerate() {
+                let types = &self.cx.out.types;
+                let n = types.list(r.targs).len() - usize::from(r.def == p.def);
+                if (r.def != p.def && r.def != p.owner)
+                    || !(types.list(r.targs)[1..n].iter()).any(|&t| types.has_projections(t))
+                {
+                    continue;
+                }
+                let mut items = types.list(r.targs).to_vec();
+                for t in &mut items[1..n] {
+                    *t = self.cx.normalize_keeping(*t, env);
+                }
+                let items = self.cx.out.types.intern_list(&items);
+                normal.get_or_insert_with(|| refs.to_vec())[k].targs = items;
+            }
+            if let Some(normal) = normal {
+                given = self.deciding_bound(p, &normal, nt).or(given);
+            }
+        }
+        let normal = match given? {
             Some(k) => self.cx.out.types.list(refs[k].targs).last().copied(),
             None => self.rigid_projection(p).and_then(T::as_canon),
         };

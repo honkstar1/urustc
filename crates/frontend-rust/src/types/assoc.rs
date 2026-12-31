@@ -2619,7 +2619,8 @@ impl super::Typed {
         if let Some(value) = self.assumed_projection_value(def, (args, targs), nx) {
             return Some(value);
         }
-        if let Some(decided) = self.application_output(def, owner, (args, targs)) {
+        let normal = &mut |this: &mut Self, t| this.normalize_at(t, nx, w, depth + 1);
+        if let Some(decided) = self.application_output((def, owner), (args, targs), normal) {
             return decided;
         }
         if super::pointee::is_pointee(&self.traits, owner) {
