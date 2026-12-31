@@ -312,6 +312,13 @@ LowIR instances.
   The signature is known before [the trait's arguments](../../validation/suite/rust-closures/tests/spec/hosted-closures-for-traits-with-callable-supertraits/main.rs)
   are: for `dyn Update<_>` with `trait Update<V>: Fn(V) -> Vec<V>`, the
   closure's parameter is that `_`.
+  With `trait Words<'a>: Fn(usize) -> &'a str`, a call of a `dyn Words<'a>` gives
+  a borrow for `'a`. Replace the trait's lifetimes by the object's when you check
+  the call, also in
+  [a closure whose input is such an object](../../validation/suite/rust-closures/tests/spec/hosted-lifetimes-of-callable-objects/main.rs).
+  Without that, safe code can keep the borrow after its text is freed, and a
+  [correct table of pointers](../../validation/suite/rust-closures/tests/spec/hosted-tables-calling-objects/main.rs)
+  is rejected.
   A `&mut dyn FnMut(u32, u32) -> u32` can be called itself, so a reference to it
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of

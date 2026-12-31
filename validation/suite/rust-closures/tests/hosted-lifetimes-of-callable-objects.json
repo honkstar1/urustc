@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lifetimes-of-callable-objects/main.rs",
+  "source_sha256": "a99d1362824b5d6a8e954814697a5a7441de8997e605417ed6b8e6e268fac11d",
+  "opponents": [
+    {
+      "cfg": "forever",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "boxed",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "fig\n[\"fig\", \"melon\", \"plum\", \"none\"]\nSome(2)\n"
+}

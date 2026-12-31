@@ -318,7 +318,6 @@ impl Walk<'_, '_> {
     /// strongest callable application of its principal's closure (a
     /// user trait's callable supertrait) under the object's arguments.
     fn object_signature(&mut self, object: RTy, this: RTy) -> Option<(u8, RTy)> {
-        let typed = self.rx.typed;
         let TyKind::Dynamic {
             shape, args, targs, ..
         } = self.rx.rt.kind(object)
@@ -330,17 +329,13 @@ impl Walk<'_, '_> {
         if let Some(kind) = self.rx.k.callable_kind(principal) {
             return Some((kind, *self.rx.rt.list(targs).first()?));
         }
-        if principal == crate::names::NONE || binders > 0 {
+        if principal == crate::names::NONE {
             return None;
         }
-        let closure = typed.object_closures.get(&principal)?;
-        let app = closure
-            .apps
-            .iter()
-            .filter_map(|a| Some((self.rx.k.callable_kind(a.def)?, a)))
-            .min_by_key(|&(k, _)| k)?;
-        let (kind, app) = (app.0, *app.1);
-        let sig = *typed.types.list(app.targs).get(1)?;
+        let (kind, sig) = self.callable_supertrait(principal)?;
+        if binders > 0 {
+            return None;
+        }
         let regions = self.rx.region_args(args);
         if regions.len() != self.rx.rt.list(args).len() {
             return None;
@@ -349,7 +344,6 @@ impl Walk<'_, '_> {
         let mut all = vec![this];
         all.extend_from_slice(&items[..items.len().saturating_sub(assoc)]);
         let all = self.rx.rt.t.intern_list(&all);
-        let sig = self.rx.rt.import_same(&typed.types, sig);
         Some((kind, self.rx.rt.substitute_all(sig, &regions, all)))
     }
 
@@ -711,24 +705,8 @@ impl Walk<'_, '_> {
     /// I`), over its owner's parameters; `None` where the bound names
     /// quantified lifetimes.
     fn inherited_signature(&mut self, r: &TraitRef) -> Option<(u8, RTy)> {
-        let typed = self.rx.typed;
-        let types = &typed.types;
-        let closure = typed.object_closures.get(&r.def)?;
-        let library = |a: &TraitRef| self.rx.k.callable_kind(a.def);
-        let source = |a: &TraitRef| typed.traits.lang_of(a.def)?.callable_kind();
-        let (kind, app) = (closure.apps.iter())
-            .filter_map(|a| Some((library(a).or_else(|| source(a))?, a)))
-            .min_by_key(|&(kind, _)| kind)?;
-        // The signature, or a source core's input tuple.
-        let given = *types.list(app.targs).get(1)?;
-        let output = closure.fixed.iter().find_map(|&(_, at, value)| {
-            let of = closure.apps[at as usize];
-            (source(&of).is_some() && types.list(of.targs).get(1) == Some(&given)).then_some(value)
-        });
-        let sig = match library(app) {
-            Some(_) => self.rx.rt.import_same(types, given),
-            None => self.source_signature(given, output?)?,
-        };
+        let types = &self.rx.typed.types;
+        let (kind, sig) = self.callable_supertrait(r.def)?;
         let own = types.list(r.args).iter().map(|&raw| Region::from_raw(raw));
         let own: Vec<Region> = own.collect();
         let targs = types.list(r.targs);
@@ -746,6 +724,30 @@ impl Walk<'_, '_> {
             types: &targs,
         };
         Some((kind, rt.t.subst(sig, given)))
+    }
+
+    /// The kind and signature of the strongest callable supertrait of trait
+    /// `def`, over the trait's lifetimes and types.
+    fn callable_supertrait(&mut self, def: u32) -> Option<(u8, RTy)> {
+        let typed = self.rx.typed;
+        let types = &typed.types;
+        let closure = typed.object_closures.get(&def)?;
+        let library = |a: &TraitRef| self.rx.k.callable_kind(a.def);
+        let source = |a: &TraitRef| typed.traits.lang_of(a.def)?.callable_kind();
+        let (kind, app) = (closure.apps.iter())
+            .filter_map(|a| Some((library(a).or_else(|| source(a))?, a)))
+            .min_by_key(|&(kind, _)| kind)?;
+        // The signature, or a source core's input tuple.
+        let given = *types.list(app.targs).get(1)?;
+        let output = closure.fixed.iter().find_map(|&(_, at, value)| {
+            let of = closure.apps[at as usize];
+            (source(&of).is_some() && types.list(of.targs).get(1) == Some(&given)).then_some(value)
+        });
+        let sig = match library(app) {
+            Some(_) => self.rx.rt.import_same(types, given),
+            None => self.source_signature(given, output?)?,
+        };
+        Some((kind, sig))
     }
 
     /// The regions application arguments `args` of opaque type `id` give
