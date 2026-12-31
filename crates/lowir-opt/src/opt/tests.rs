@@ -2978,6 +2978,7 @@ fn the_target_decides_its_options() {
     ] {
         let mut options = OptimizerOptions::default();
         options.configure_target(target);
+        assert_eq!(options.vectorize, target != Target::I386Linux);
         assert_eq!(
             (options.has_gnu_sincos, options.split_integer_reductions),
             (sincos, split)

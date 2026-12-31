@@ -1,0 +1,5 @@
+{
+  "flags": ["-ffreestanding", "-O3"],
+  "units": ["140-scalar-dot.c"],
+  "commands": [{"exit": 34}]
+}

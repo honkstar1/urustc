@@ -28,7 +28,10 @@ value in 12 bytes with four-byte alignment.
 3. Emit position-independent ELF32 calls and data references. Link the
    Linux compat vDSO with its own linker script and check for text and
    dynamic relocations. Keep the shared LowIR optimization passes and
-   use the existing x86 analyses for liveness and placement.
+   use the existing x86 analyses for liveness and placement. The i386
+   backend handles scalar integers. Keep the loop in
+   [`140-scalar-dot.c`](tests/functions/140-scalar-dot.c) scalar at `-O3`
+   so the optimizer does not introduce unsupported `v128` instructions.
 4. Add the `-m16` code mode for kernel boot. C keeps the i386 data model
    and uses 32-bit stack operations and calls with real-mode instruction
    prefixes. The boot setup build uses `-mregparm=3` and

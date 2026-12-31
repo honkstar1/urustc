@@ -1,4 +1,4 @@
-use super::target_model_h::{Target, has_gnu_sincos, splits_integer_reductions};
+use super::target_model_h::{Target, has_gnu_sincos, is_i386, splits_integer_reductions};
 use super::telemetry_h::{Counter, Milliseconds};
 use crate::compat::byte_string::ByteString;
 use crate::compat::threads::Threads;
@@ -35,6 +35,8 @@ impl OptimizerOptions {
     pub fn configure_target(&mut self, target: Target) {
         self.has_gnu_sincos = has_gnu_sincos(target);
         self.split_integer_reductions = splits_integer_reductions(target);
+        // The i386 backend cannot select v128 instructions.
+        self.vectorize &= !is_i386(target);
     }
     /// Apply the final optimization level only after processing any overrides.
     pub fn configure_function_merging(&mut self, explicit: Option<bool>) {
