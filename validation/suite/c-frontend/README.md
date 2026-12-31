@@ -43,6 +43,12 @@ strings use UTF-16 code units and the `__WCHAR_*` and `__SIZEOF_WCHAR_T__`
 predefines describe the selected type. `-fno-short-wchar` restores the target
 default. Use the same setting across translation units that share wide types.
 
+Only advertise floating-point types the frontend accepts. For example,
+hosted code uses `__DEC32_MANT_DIG__` to decide whether it can take
+`sizeof(_Decimal32)`. Omit the host's decimal floating-point macros when
+those types are unavailable. Keep `__DECIMAL_DIG__`, which describes the
+precision needed to print and read back binary floating-point values.
+
 `-ftrivial-auto-var-init=zero` hardens automatic storage by initializing
 otherwise uninitialized local variables, including arrays with runtime
 bounds. Clear padding in aggregate storage. Preserve explicit initializers

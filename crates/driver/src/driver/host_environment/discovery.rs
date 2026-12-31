@@ -278,6 +278,10 @@ fn OwnMacro(name: &[u8], length: usize) -> bool {
 fn UnsupportedTypeMacro(name: &[u8], length: usize) -> bool {
     const kPrefixes: &[&[u8]] = &[
         b"__BFLT16_",
+        b"__DEC32_",
+        b"__DEC64_",
+        b"__DEC64X_",
+        b"__DEC128_",
         b"__FLT16_",
         b"__FLT32_",
         b"__FLT64_",
@@ -292,7 +296,7 @@ fn UnsupportedTypeMacro(name: &[u8], length: usize) -> bool {
             return true;
         }
     }
-    Named(name, length, b"__SIZEOF_FLOAT80__")
+    Named(name, length, b"__SIZEOF_FLOAT80__") || Named(name, length, b"__DECIMAL_BID_FORMAT__")
 }
 
 fn Named(name: &[u8], length: usize, spelling: &[u8]) -> bool {
