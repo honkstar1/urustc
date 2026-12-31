@@ -106,6 +106,14 @@ about itself, if they are apart in lifetimes alone. For `type Reader: Read<R>`
 and `L: Library<&'a str>`, the clause `L::Reader: Read<&'b str>` decides what
 `<L::Reader as Read<&'b str>>::Out` is.
 
+The bounds that a trait declares of its own associated type may contain both
+forms. Under
+[`type Reader: Read<'a> + for<'x> Read<'x>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-members-bound-twice/main.rs)
+a use that both answer takes the bound written last, so a function can read a
+local text here, and not if the two are written the other way around. A bound
+that says what `Reader::Out` is comes first for a use of that type. Two bounds
+for single lifetimes, like `Read<'a>` and `Read<'static>`, are an error again.
+
 An [inferred collection](../../validation/suite/rust-trait-solving/tests/spec/projections/collection-inputs/empty.rs)
 can have a bound `C: Store<Self::Item>`. If the source already supplies
 a tuple containing a slice, a later insertion can coerce an array borrow

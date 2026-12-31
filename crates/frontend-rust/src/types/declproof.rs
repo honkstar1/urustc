@@ -1442,7 +1442,7 @@ impl Cx<'_> {
     /// `for<'a> T: A<'a>`; also under `T: A<'x>, T: A<'y>`). A clause comes
     /// before what an associated type's declaration states of it (`T::V:
     /// A<'x>` and `type V: A<R>` of `T: Tr<R>`), unless the latter alone
-    /// says what `member` is.
+    /// says what `member` is; one of several that the declaration states may.
     fn ambiguous_assumptions(
         &mut self,
         (owner, member): (u32, u32),
@@ -1452,7 +1452,7 @@ impl Cx<'_> {
     ) -> bool {
         let mut memo = FxMap::default();
         let mut key: Option<TyId> = None;
-        let mut first: Option<TraitRef> = None;
+        let mut first: Option<(usize, TraitRef)> = None;
         for (at, &a) in env.iter().enumerate() {
             if a.def != def || self.out.types.list(a.targs).len() != goal.len() {
                 continue;
@@ -1474,12 +1474,17 @@ impl Cx<'_> {
             }
             let normal = self.alpha_normal(a);
             match first {
-                None => first = Some(normal),
+                None => first = Some((at, normal)),
                 // (The declared ones follow the clauses.)
-                Some(f) if f != normal => {
+                Some((from, f)) if f != normal => {
                     let clauses = self.direct_assumptions(owner).len();
-                    let stated = |e: &TraitRef| e.def == member;
-                    return at < clauses || env[clauses..].iter().any(stated);
+                    let mut values = (env.get(clauses..).unwrap_or(&[]).iter())
+                        .filter(|e| e.def == member)
+                        .map(|e| self.out.types.list(e.targs).last());
+                    let value = values.next();
+                    return at < clauses
+                        || value.is_some() && from < clauses
+                        || values.any(|v| Some(v) != value);
                 }
                 Some(_) => {}
             }
@@ -2145,6 +2150,10 @@ impl Cx<'_> {
             // An elaborated premise on a family projection meets no impl
             // condition (the reference, [`super::familycond`]).
             if matched && condition && self.elaborated_family_premise(a) {
+                continue;
+            }
+            // A goal for all lifetimes takes the clause that holds for them.
+            if matched && self.holds_for_all_later(env, clause, (raw, regions)) {
                 continue;
             }
             if matched

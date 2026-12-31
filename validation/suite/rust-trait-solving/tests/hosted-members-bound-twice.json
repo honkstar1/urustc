@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-members-bound-twice/main.rs",
+  "source_sha256": "f2809c00b0b58a2e9f572cc6c042b4eefe38d3420ccb1f35c9e3e6b3466e639b",
+  "opponents": [
+    {
+      "cfg": "last_is_one",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "two_lifetimes",
+      "oracle": "ambiguous trait assumptions in declaration"
+    }
+  ],
+  "stdout": "15\nwords\nwords\n"
+}
