@@ -331,6 +331,9 @@ LowIR instances.
   Type inference doesn't need the `'t`, but the borrow check does, so normalize
   the bound once more with its lifetimes. In a `dyn Fn` or `fn` type, the
   function's own lifetimes are one binder further out than in its bounds.
+  This holds [while the object's arguments are open](../../validation/suite/rust-closures/tests/spec/hosted-open-callable-supertrait-objects/main.rs)
+  too. A closure for a `&dyn Compare<_>` cannot keep an input, whatever type a
+  later argument puts in the hole.
   A `&mut dyn FnMut(u32, u32) -> u32` can be called itself, so a reference to it
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of

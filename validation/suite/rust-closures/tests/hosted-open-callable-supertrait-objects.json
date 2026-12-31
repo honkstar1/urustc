@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-open-callable-supertrait-objects/main.rs",
+  "source_sha256": "e408a0c89c013c06c3d7f59e016a878f632481dbdf39718a05fddd077a244ab9",
+  "opponents": [
+    {
+      "cfg": "keeps_an_input",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[3, 4]\n[\"five\", \"six\"]\nSome(\"three\") after 1\n"
+}
