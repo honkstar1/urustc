@@ -238,10 +238,21 @@ impl<'c, 'a> Body<'c, 'a> {
             (_, Some(to)) => self.open_unsizing_source(from, to),
             _ => false,
         };
-        if !open {
-            return Ok(from);
+        // An unknown referent would take the target's (`&c` as `&str` in
+        // `match results.collect() { Err(c) => report(&c), .. }`): what
+        // decides it may be older than the statement.
+        let referent = match (self.view(from), to.map(|to| self.view(to))) {
+            (View::Reference(_, _, x), Some(View::Reference(_, _, y))) => {
+                let mut unknown = |t: T| matches!(self.view(t), View::Var(var) if self.inf.var_kind(var) == VarKind::General);
+                unknown(x) && !unknown(y)
+            }
+            _ => false,
+        };
+        match (open, referent) {
+            (_, true) => self.progress_goals_for(from)?,
+            (true, false) => self.progress_source_goals(from)?,
+            (false, false) => return Ok(from),
         }
-        self.progress_source_goals(from)?;
         let from = self.inf.shallow(from);
         // What they decided gives a referent's projection its form.
         if self.inf.has_projection_work() && matches!(self.view(from), View::Reference(..)) {

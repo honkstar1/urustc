@@ -112,6 +112,7 @@
     "pa23/tests/hosted-projected-supertrait-objects.json",
     "pa23/tests/hosted-shortened-object-arms.json",
     "pa24/tests/hosted-attributed-field-captures.json",
+    "pa24/tests/hosted-borrows-decided-by-earlier-calls.json",
     "pa24/tests/hosted-by-value-methods-through-deref.json",
     "pa24/tests/hosted-callable-object-arguments-inferred.json",
     "pa24/tests/hosted-callable-objects-of-borrowed-functions.json",

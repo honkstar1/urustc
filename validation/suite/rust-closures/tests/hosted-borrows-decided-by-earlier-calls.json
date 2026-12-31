@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-borrows-decided-by-earlier-calls/main.rs",
+  "source_sha256": "073862cb0527bab2493d300aa194a935ed47d8e61cc51b225c25bcbf026c76a7",
+  "opponents": [
+    {
+      "cfg": "later",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "no_text",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "Ok([1, 20, 200])\nline 2: 300 is too large\nErr(16)\nline 3: invalid digit found in string\nErr(29)\n5\n900\n"
+}

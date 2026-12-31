@@ -1025,6 +1025,12 @@ LowIR instances.
   [`any.map(|_| None)`](../../validation/suite/rust-closures/tests/spec/hosted-closures-asked-about-open-items/main.rs)
   the closure takes the `Token` of an unknown input. That token is still open
   after the question, until a later argument says what the input is.
+  the parameter, it moves.
+  The argument can be open as well. In `Err(error) => report(&error)`, with a
+  `report` that takes a `&str`, solve what
+  [earlier calls left pending](../../validation/suite/rust-closures/tests/spec/hosted-borrows-decided-by-earlier-calls/main.rs)
+  before you coerce. The `collect()` above it makes `error` a `String`, where the
+  borrow alone would make it a `str`.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no
