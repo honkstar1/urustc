@@ -313,6 +313,14 @@ A default argument can be a projection in the impl's
 `Self` is `Bucket<S, A>`. Apply the same equations to the receiver
 and its target when checking the signature.
 
+A trait's default can name the trait's lifetimes, as in
+`trait Store<'page, 'text, T = &'text str>`. Where a path
+[leaves that argument out](../../validation/suite/rust-trait-solving/tests/spec/hosted-defaults-with-the-traits-lifetimes/main.rs),
+put the path's lifetimes into the default: `<Echo as Store<'a, 'static>>::Kept`
+is a `&'static str`. If you lose them, safe code can return a reference to a
+freed string. Under `for<'row> View<'row>` the default has
+[the bound lifetime](../../validation/suite/rust-trait-solving/tests/spec/hosted-defaults-that-borrow-self/main.rs).
+
 Parameter-default eligibility uses the original bound before projection
 normalization. An erased lifetime still defers that bound, while a lifetime
 introduced by the normalized result does not. Type/const default subjects are

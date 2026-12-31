@@ -1180,8 +1180,11 @@ impl Cx<'_> {
             assumed_pairs(&self.out.types, p.subject, p.bound, &mut pairs);
         }
         for t in self.implied_types(owner) {
-            self.wf_pairs(t, 0, &mut pairs);
-            self.projection_pairs(owner, t, &mut pairs);
+            // (`T: Tr<&'a &'b u8, Out = u8>` has the input `T::Out` imply
+            // nothing.)
+            let normal = self.normal_implied(owner, t);
+            self.wf_pairs(normal, 0, &mut pairs);
+            self.projection_pairs(normal, &mut pairs);
         }
         let mut env = RegionEnv::default();
         for (long, short) in pairs {
@@ -1190,23 +1193,28 @@ impl Cx<'_> {
         env
     }
 
-    /// Adds the outlives pairs that the projections in type `ty` of
-    /// `owner`'s signature imply, which are
-    /// well formed only where their trait's lifetime clauses hold: a result
-    /// `I::Out` under `I: Pick<'a, T>` of `trait Pick<'a, T: 'a>` implies
-    /// `T: 'a`, and one under `I: Keep<T>` of `trait Keep<T: 'static>` `T:
-    /// 'static`. One that an impl or an equality decides implies what its
-    /// value does (nothing under `I: Keep<T, Out = u8>`).
-    fn projection_pairs(&mut self, owner: u32, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
+    /// Type `ty` of `owner`'s signature as it implies bounds: a projection
+    /// that an impl or an equality decides is its value.
+    fn normal_implied(&mut self, owner: u32, ty: TyId) -> TyId {
         if !self.out.types.has_projections(ty) {
-            return;
+            return ty;
         }
         let mark = self.out.types.listing_mark();
         let env = self.assumptions(owner);
-        let ty = self.normalize_keeping(ty, &env);
+        let normal = self.normalize_keeping(ty, &env);
         if self.semantics {
             self.out.types.unlist(mark);
         }
+        normal
+    }
+
+    /// Adds the outlives pairs that the projections in type `ty` imply
+    /// ([`Cx::normal_implied`]), which are
+    /// well formed only where their trait's lifetime clauses hold: a result
+    /// `I::Out` under `I: Pick<'a, T>` of `trait Pick<'a, T: 'a>` implies
+    /// `T: 'a`, and one under `I: Keep<T>` of `trait Keep<T: 'static>` `T:
+    /// 'static`.
+    fn projection_pairs(&mut self, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
         let mut stack = vec![(ty, 0)];
         while let Some((t, depth)) = stack.pop() {
             let types = &self.out.types;
@@ -1292,7 +1300,8 @@ impl Cx<'_> {
             if self.implies_of_projections(t) {
                 self.wf_pairs(t, 0, &mut pairs);
             }
-            self.projection_pairs(def, t, &mut of_traits);
+            let normal = self.normal_implied(def, t);
+            self.projection_pairs(normal, &mut of_traits);
         }
         for (long, short) in of_traits {
             let RNode::Region(bound) = short else {

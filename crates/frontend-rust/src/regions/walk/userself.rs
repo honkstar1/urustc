@@ -12,7 +12,7 @@
 //! arguments make, at the path.
 
 use super::{Walk, map_region, names_lifetime};
-use crate::names::{DefKind, Ns, node_key};
+use crate::names::{DefKind, NONE, Ns, node_key};
 use crate::regions::graph::{self, Rg, STATIC};
 use crate::regions::relate::Variance;
 use crate::regions::rty::{self, RTy};
@@ -54,7 +54,7 @@ impl Walk<'_, '_> {
                 _ => self.rx.relate(actual, user, Variance::Inv, site.index()),
             }
         }
-        self.trait_segment_args((node, site), def, targs);
+        self.trait_segment_args((node, site), def, full, targs);
         if let Some(actual) = actual
             && prefixed
         {
@@ -384,12 +384,21 @@ impl Walk<'_, '_> {
     /// Relates the type arguments written on the trait segment of a trait
     /// member path (`Tr::<&'a u8>::f`, `<Q as Tr<&'a u8>>::f`) to the
     /// trait's arguments of the use, a written lifetime the alias of the
-    /// body's universal.
-    fn trait_segment_args(&mut self, (node, site): (NodeId, NodeId), def: u32, targs: ty::List) {
+    /// body's universal. A default the segment omits is over the trait's
+    /// lifetimes, which are of `full`, the use's early regions (`<W as
+    /// Lend<'a>>::lend` of `trait Lend<'t, O = &'t u8>`).
+    fn trait_segment_args(
+        &mut self,
+        (node, site): (NodeId, NodeId),
+        def: u32,
+        full: &[Rg],
+        targs: ty::List,
+    ) {
         let typed = self.rx.typed;
-        if !typed.traits.member_of.contains_key(&def) {
+        let Some(&decl) = typed.traits.member_of.get(&def) else {
             return;
-        }
+        };
+        let qualified = matches!(self.ast.node(node).kind, Kind::Qualified { .. });
         let segment = match self.ast.node(node).kind {
             // (Not the trait of `<T as Make<U>>::Out::new`'s prefix.)
             Kind::Qualified { .. } if self.projected_prefix(node).is_some() => None,
@@ -422,6 +431,21 @@ impl Walk<'_, '_> {
             .filter(|&a| !text[self.ast.node(a).span.range()].starts_with('\''))
             .collect();
         let items: Vec<RTy> = self.rx.rt.list(targs).to_vec();
+        let of = typed.traits.decls[decl as usize].def;
+        let (first, end) = typed.generics.get(&of).map_or((0, 0), |g| g.params);
+        // (`Tr::<'a>::f` writes no type argument: inference has them all.)
+        let end = match qualified || !written.is_empty() {
+            true => end,
+            false => first,
+        };
+        for (&item, param) in (items.iter().zip(first..end)).skip(1 + written.len()) {
+            let default = typed.param_defaults[param as usize];
+            if default != NONE && typed.types.has_regions(default) {
+                let user = self.rx.rt.import_same(&typed.types, default);
+                let user = self.rx.rt.substitute_all(user, full, targs);
+                self.rx.relate(item, user, Variance::Inv, site.index());
+            }
+        }
         for (at, arg) in written.into_iter().enumerate() {
             if let Some(&item) = items.get(1 + at)
                 && self.names_region(arg)

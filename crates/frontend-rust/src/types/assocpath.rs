@@ -179,14 +179,8 @@ impl Cx<'_> {
         let written = self.path_args(file, path);
         let regions = self.trait_lifetime_args(lower, path, trait_def)?;
         let before = lower.nominal.as_ref().map_or(0, Vec::len);
-        let targs = self.type_args_with(
-            lower,
-            path,
-            &written,
-            trait_def,
-            super::generics::Omitted::Default,
-            &[subject],
-        )?;
+        let (regions, targs) =
+            self.trait_type_args(lower, (path, trait_def), &written, regions, subject)?;
         // A default argument's projections are the qualified type's
         // (`self-defaults/qualified-missing`).
         if let Some(uses) = &mut lower.nominal {
@@ -1019,15 +1013,8 @@ impl Cx<'_> {
                     let inputs = self.shorthand_inputs(lower, last, segment)?;
                     return Ok((regions, vec![T::canon(term), inputs]));
                 }
-                let targs = self.type_args_with(
-                    lower,
-                    path,
-                    &written,
-                    trait_def,
-                    super::generics::Omitted::Default,
-                    &[T::canon(term)],
-                )?;
-                Ok((regions, targs))
+                let subject = T::canon(term);
+                self.trait_type_args(lower, (path, trait_def), &written, regions, subject)
             });
         lower.probe = probe;
         lower.elision_restore(mark);
