@@ -3147,3 +3147,6 @@ function @seq_eh(%src1 : ptr, %src2 : ptr, %dst : ptr, %x : i64) -> i64 [no_inli
         "sequential 1024B non-escaping slots in an EH function should share frame space, got {frame}B"
     );
 }
+
+#[path = "bitops_tests.rs"]
+mod bitops_tests;

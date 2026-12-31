@@ -1,8 +1,9 @@
 use super::allocation_cpp::Error;
+use super::call_abi_h::value_bytes;
 use super::function_selector_h::Selecting;
 use super::internal_error_h::InternalError;
 use super::lowir_instruction_h::{Instruction, Value, convert_source_type, kNoId};
-use super::lowir_types_h::{ConvertOp, Type, TypeKind, ValueKind, integer_bits};
+use super::lowir_types_h::{BinaryOp, ConvertOp, Opcode, Type, TypeKind, ValueKind, integer_bits};
 use super::mir_h::*;
 use super::selector_facts_h::TF_ROTATED;
 use super::type_kinds_h::{signed_narrow, unsigned_narrow};
@@ -26,6 +27,107 @@ fn bits_of(kind: TypeKind) -> u32 {
     }
 }
 impl<'q> Selecting<'q> {
+    pub(crate) fn emit_rotate(
+        &mut self,
+        inst: &Instruction,
+        kind: TypeKind,
+        left: u32,
+    ) -> Result<(), Error> {
+        let body = self.body();
+        if left >= 254 {
+            let rol = left == 255;
+            let first = &body.instructions
+                [body.temps[self.resolve(inst.ops[0]).index as usize].def as usize];
+            let second = &body.instructions
+                [body.temps[self.resolve(inst.ops[1]).index as usize].def as usize];
+            let shift = if (BinaryOp(first.sub) == BinaryOp::Shl) == rol {
+                first
+            } else {
+                second
+            };
+            let x = self.resolve(shift.ops[0]);
+            let mut cv = self.resolve(shift.ops[1]);
+            while cv.kind == ValueKind::Temp
+                && self.state_.temps_[cv.index as usize].flags & TF_ROTATED != 0
+            {
+                let cdef = &body.instructions[body.temps[cv.index as usize].def as usize];
+                cv = if cdef.op == Opcode::Convert {
+                    self.resolve(cdef.ops[0])
+                } else {
+                    let a0 = self.resolve(cdef.ops[0]);
+                    if a0.kind == ValueKind::Integer {
+                        self.resolve(cdef.ops[1])
+                    } else {
+                        a0
+                    }
+                };
+            }
+            let a = crate::compat::cpp_try!(self.rm_operand(
+                x,
+                inst.r#type,
+                self.state_.select_scratch_,
+            ));
+            let ct = self.type_of(cv);
+            let load_ty = if ct.kind() == TypeKind::I128 {
+                TypeKind::I64
+            } else {
+                ct.kind()
+            };
+            let c = crate::compat::cpp_try!(self.rm_operand(cv, ct, self.state_.emit_scratch_,));
+            crate::compat::cpp_try!(self.load_into(RCX, c, load_ty));
+            let d = crate::compat::cpp_try!(self.result_reg(
+                inst,
+                self.dying_reg(x),
+                kNoReg,
+                1u32 << RCX,
+            ));
+            if a.kind == OperandKind::Mem {
+                crate::compat::cpp_try!(self.emit2(Op::Load, kind, Operand::make_reg(d), a));
+            } else if kind == TypeKind::U32 && a.kind == OperandKind::Reg && a.reg != d {
+                crate::compat::cpp_try!(self.emit2(
+                    Op::Zext,
+                    TypeKind::U32,
+                    Operand::make_reg(d),
+                    a,
+                ));
+            } else {
+                crate::compat::cpp_try!(self.load_into(d, a, TypeKind::I64));
+            }
+            crate::compat::cpp_try!(self.emit2(
+                if rol { Op::Rol } else { Op::Ror },
+                kind,
+                Operand::make_reg(d),
+                Operand::make_reg(RCX),
+            ));
+            return self.finish_result(inst, d);
+        }
+        let width = crate::compat::cpp_try!(value_bytes(inst.r#type)) * 8;
+        let x = self.resolve(
+            body.instructions[body.temps[self.resolve(inst.ops[0]).index as usize].def as usize]
+                .ops[0],
+        );
+        let a =
+            crate::compat::cpp_try!(self.rm_operand(x, inst.r#type, self.state_.select_scratch_,));
+        let d = crate::compat::cpp_try!(self.result_reg(inst, self.dying_reg(x), kNoReg, 0));
+        if a.kind == OperandKind::Mem {
+            crate::compat::cpp_try!(self.emit2(Op::Load, kind, Operand::make_reg(d), a));
+        } else {
+            crate::compat::cpp_try!(self.load_into(d, a, TypeKind::I64));
+        }
+        let rol = left * 2 <= width;
+        crate::compat::cpp_try!(self.emit2(
+            if rol { Op::Rol } else { Op::Ror },
+            if kind == TypeKind::U32 {
+                TypeKind::U32
+            } else {
+                TypeKind::I64
+            },
+            Operand::make_reg(d),
+            Operand::make_imm(if rol { left } else { width - left } as i64, 0),
+        ));
+        self.finish_result(inst, d)
+    }
+
     pub fn emit_int_convert(&mut self, inst: &Instruction) -> Result<(), Error> {
         let op = ConvertOp(inst.sub);
         let st = convert_source_type(inst).kind();

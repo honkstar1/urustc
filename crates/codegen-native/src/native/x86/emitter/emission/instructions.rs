@@ -912,6 +912,9 @@ impl<'q> Emitting<'q> {
                 _ => 1,
             };
             let w = match a.kind {
+                OperandKind::Reg if matches!(inst.opcode(), Op::Rol | Op::Ror) => {
+                    self.operand_bytes(inst.r#type)
+                }
                 OperandKind::Reg if inst.r#type == TypeKind::U32 => 4,
                 OperandKind::Reg => 8,
                 _ => self.operand_bytes(inst.r#type),

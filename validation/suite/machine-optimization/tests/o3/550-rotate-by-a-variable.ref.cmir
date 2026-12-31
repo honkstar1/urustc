@@ -1,0 +1,341 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+function @left8
+  abi
+    param %x -> rdi : u8
+    param %n -> rsi : u32
+    return u8 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rcx, rsi
+    mov rax, rdi
+    rol.u8 rax, rcx
+    ret rax
+
+function @right16
+  abi
+    param %x -> rdi : u16
+    param %n -> rsi : u32
+    return u16 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rcx, rsi
+    mov rax, rdi
+    ror.u16 rax, rcx
+    ret rax
+
+function @left32
+  abi
+    param %x -> rdi : u32
+    param %n -> rsi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rcx, rsi
+    zext.i32 rax, rdi
+    rol.u32 rax, rcx
+    ret rax
+
+function @right64
+  abi
+    param %x -> rdi : i64
+    param %n -> rsi : u32
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rcx, rsi
+    mov rax, rdi
+    ror rax, rcx
+    ret rax
+
+function @count_in_memory
+  abi
+    param %x -> rdi : i64
+    param %at -> rsi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.u8 rcx, [rsi]
+    mov rax, rdi
+    rol rax, rcx
+    ret rax
+
+function @both_live
+  abi
+    param %x -> rdi : u32
+    param %n -> rsi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rcx, rsi
+    zext.i32 rax, rdi
+    rol.u32 rax, rcx
+    add.u32 rax, rdi
+    xor.u32 rax, rsi
+    ret rax
+
+function @count_past_the_byte
+  abi
+    param %x -> rdi : u8
+    param %n -> rsi : u8
+    return u8 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 8
+    sub.u32 rax, rsi
+    and rax, 7
+    zext.i32 rcx, rsi
+    mov rdx, rdi
+    shl rdx, rcx
+    zext.i32 rcx, rax
+    shr rdi, rcx
+    zext.i32 rax, rdx
+    or.u32 rax, rdi
+    ret rax
+
+function @one_short
+  abi
+    param %x -> rdi : u32
+    param %n -> rsi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    and.u32 rsi, 31
+    mov rax, 31
+    sub.u32 rax, rsi
+    and.u32 rax, 31
+    zext.i32 rcx, rsi
+    zext.i32 rdx, rdi
+    shl.u32 rdx, rcx
+    zext.i32 rcx, rax
+    shr rdi, rcx
+    zext.i32 rax, rdx
+    or.u32 rax, rdi
+    ret rax
+
+function @sum
+  abi
+    param %x -> rdi : u32
+    param %n -> rsi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    and.u32 rsi, 31
+    mov rax, 32
+    sub.u32 rax, rsi
+    and.u32 rax, 31
+    zext.i32 rcx, rsi
+    zext.i32 rdx, rdi
+    shl.u32 rdx, rcx
+    zext.i32 rcx, rax
+    shr rdi, rcx
+    lea.i32 rax, [rdx+rdi]
+    ret rax
+
+function @two_words
+  abi
+    param %x -> rdi : u32
+    param %y -> rsi : u32
+    param %n -> rdx : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    and.u32 rdx, 31
+    mov rax, 32
+    sub.u32 rax, rdx
+    and.u32 rax, 31
+    zext.i32 rcx, rdx
+    shl.u32 rdi, rcx
+    zext.i32 rcx, rax
+    shr rsi, rcx
+    zext.i32 rax, rdi
+    or.u32 rax, rsi
+    ret rax
+
+function @main
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    slot $counts -> [rbp-<off0>] : obj<16x8>
+    temp %wc1 -> [rbp-<off1>] : i64
+    temp %wd0 -> [rbp-<off2>] : i64
+    temp %wd1 -> [rbp-<off3>] : i64
+    temp %we -> [rbp-<off4>] : i64
+    temp %wf -> [rbp-<off5>] : i64
+    temp %wg -> [rbp-<off6>] : i64
+    temp %wh -> [rbp-<off7>] : i64
+    temp %wi -> [rbp-<off8>] : i64
+
+  block ^entry
+    store.i64 [rbp-<off0>], -248
+    mov rdi, 129
+    mov rsi, 0
+    call @left8 [args=(rsi,rdi)]
+    mov <gpr0>, 0
+    cmp.u8 rax, 129
+    setne <gpr0>
+    mov rdi, 129
+    mov rsi, 9
+    call @left8 [args=(rsi,rdi)]
+    mov <gpr3>, 0
+    cmp.u8 rax, 3
+    setne <gpr3>
+    mov rdi, 32769
+    mov rsi, 16
+    call @right16 [args=(rsi,rdi)]
+    mov <gpr4>, 0
+    cmp.u16 rax, 32769
+    setne <gpr4>
+    mov rdi, 32769
+    mov rsi, 33
+    call @right16 [args=(rsi,rdi)]
+    mov <gpr2>, 0
+    cmp.u16 rax, 49152
+    setne <gpr2>
+    mov rdi, 2147483649
+    mov rsi, 32
+    call @left32 [args=(rsi,rdi)]
+    mov <gpr1>, 0
+    cmp.u32 rax, 2147483649
+    setne <gpr1>
+    mov rdi, 2147483649
+    mov rsi, 4
+    call @left32 [args=(rsi,rdi)]
+    cmp.u32 rax, 24
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off1>], rax
+    mov rdi, 81985529216486895
+    mov rsi, 64
+    call @right64 [args=(rsi,rdi)]
+    cmp.i64 rax, 81985529216486895
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off2>], rax
+    mov rdi, 81985529216486895
+    mov rsi, 4
+    call @right64 [args=(rsi,rdi)]
+    cmp.i64 rax, -1147797409030816546
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off3>], rax
+    mov rdi, 81985529216486895
+    lea rsi, [rbp-<off0>]
+    call @count_in_memory [args=(rsi,rdi)]
+    cmp.i64 rax, 2541551405711093505
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off4>], rax
+    mov rdi, 2147483649
+    mov rsi, 1
+    call @both_live [args=(rsi,rdi)]
+    cmp.u32 rax, 2147483653
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off5>], rax
+    mov rdi, 129
+    mov rsi, 9
+    call @count_past_the_byte [args=(rsi,rdi)]
+    cmp.u8 rax, 1
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off6>], rax
+    mov rdi, 2147483649
+    mov rsi, 1
+    call @one_short [args=(rsi,rdi)]
+    cmp.u32 rax, 2
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off7>], rax
+    mov rdi, 3
+    mov rsi, 0
+    call @sum [args=(rsi,rdi)]
+    cmp.u32 rax, 6
+    setne rax
+    movzx rax, rax
+    store.i64 [rbp-<off8>], rax
+    mov rdi, 1
+    mov rsi, 2147483648
+    mov rdx, 1
+    call @two_words [args=(rdx,rsi,rdi)]
+    cmp.u32 rax, 3
+    setne rax
+    movzx rax, rax
+    or <gpr0>, <gpr3>
+    or <gpr4>, <gpr2>
+    or <gpr1>, [rbp-<off1>]
+    load.i64 rcx, [rbp-<off2>]
+    or rcx, [rbp-<off3>]
+    load.i64 rdx, [rbp-<off4>]
+    or rdx, [rbp-<off5>]
+    load.i64 rsi, [rbp-<off6>]
+    or rsi, [rbp-<off7>]
+    or rax, [rbp-<off8>]
+    or <gpr0>, <gpr4>
+    or <gpr1>, rcx
+    or rdx, rsi
+    or <gpr0>, <gpr1>
+    or rdx, rax
+    mov rax, <gpr0>
+    or rax, rdx
+    ret rax

@@ -1124,78 +1124,13 @@ impl<'q> Selecting<'q> {
                 def
             };
             crate::compat::cpp_try!(self.find_memory_updates(body, insts, &body_insts, single));
-            // Variable i64 rotates use x86's modulo-64 counts. Only OR
-            // retains its result when a zero count makes both shifts overlap.
-            crate::compat::cpp_try!(self.for_each_inst_idx(insts, |this, id, b| {
-                let inst = &body_insts[id];
-                if this.state_.marks_[id.usize()] & IM_DEAD != 0
-                    || inst.op != Opcode::Binary
-                    || inst.result == kNoId
-                    || BinaryOp(inst.sub) != BinaryOp::Or
-                    || inst.r#type.kind() != TypeKind::I64
-                    || this.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
-                {
-                    return Ok::<_, Error>(());
-                }
-                for k in 0..2 {
-                    let l = this.resolve(inst.ops[k]);
-                    let r = this.resolve(inst.ops[1 - k]);
-                    let li = single(this, l, b, TF_FOLDED);
-                    let ri = single(this, r, b, TF_FOLDED);
-                    if li == kNoId || ri == kNoId {
-                        continue;
-                    }
-                    let ls = &body.instructions[li as usize];
-                    let rs = &body.instructions[ri as usize];
-                    if ls.op != Opcode::Binary
-                        || rs.op != Opcode::Binary
-                        || ls.r#type != inst.r#type
-                        || rs.r#type != inst.r#type
-                        || BinaryOp(ls.sub) != BinaryOp::Shl
-                        || BinaryOp(rs.sub) != BinaryOp::UShr
-                        || this.resolve(ls.ops[0]) != this.resolve(rs.ops[0])
-                    {
-                        continue;
-                    }
-                    let counts = [this.resolve(ls.ops[1]), this.resolve(rs.ops[1])];
-                    for side in 0..2 {
-                        let ci = single(this, counts[side], b, TF_FOLDED);
-                        if ci == kNoId
-                            || body.instructions[ci as usize].r#type.kind() != TypeKind::I64
-                        {
-                            continue;
-                        }
-                        let sub = &body.instructions[ci as usize];
-                        let width = this.resolve(sub.ops[0]);
-                        if sub.op != Opcode::Binary
-                            || BinaryOp(sub.sub) != BinaryOp::Sub
-                            || width.kind != ValueKind::Integer
-                            || this.literal(width).high != 0
-                            || this.literal(width).low != 64
-                            || this.resolve(sub.ops[1]) != counts[1 - side]
-                            || counts[1 - side].kind == ValueKind::Integer
-                        {
-                            continue;
-                        }
-                        this.state_.temps_[l.index as usize].flags |= TF_ROTATED;
-                        this.state_.temps_[r.index as usize].flags |= TF_ROTATED;
-                        this.state_.temps_[counts[side].index as usize].flags |= TF_ROTATED;
-                        this.state_.rotate_[inst.result as usize] =
-                            if side == 0 { 254 } else { 255 };
-                        let pos = this.state_.pos_[id.usize()];
-                        for v in [this.resolve(ls.ops[0]), counts[1 - side]] {
-                            if v.kind == ValueKind::Temp {
-                                let temp = &mut this.state_.temps_[v.index as usize];
-                                if temp.block == b && temp.last < pos {
-                                    temp.last = pos;
-                                }
-                            }
-                        }
-                        return Ok(());
-                    }
-                }
-                Ok(())
-            }));
+            crate::compat::cpp_try!(self.find_variable_rotates(
+                body,
+                insts,
+                &body_insts,
+                taken,
+                single
+            ));
             let folded = taken | TF_FOLDED;
             let shift = |this: &Self,
                          v: Value,
@@ -1302,6 +1237,209 @@ impl<'q> Selecting<'q> {
                 }
                 Ok(())
             }));
+            Ok(())
+        })
+    }
+
+    fn find_variable_rotates<'i>(
+        &mut self,
+        body: &FunctionBody,
+        insts: IndexSpace<'i>,
+        body_insts: &DenseSlice<'i, '_, Instruction>,
+        taken: u16,
+        single: impl Fn(&Self, Value, u32, u16) -> u32,
+    ) -> Result<(), Error> {
+        let is_lit = |this: &Self, v: Value, want: u64| {
+            v.kind == ValueKind::Integer && this.literal(v).high == 0 && this.literal(v).low == want
+        };
+        let and_mask = |this: &Self, def: &Instruction, mask: u64| -> Option<Value> {
+            if def.op != Opcode::Binary || BinaryOp(def.sub) != BinaryOp::And {
+                return None;
+            }
+            let (a0, a1) = (this.resolve(def.ops[0]), this.resolve(def.ops[1]));
+            if is_lit(this, a1, mask) {
+                Some(a0)
+            } else if is_lit(this, a0, mask) {
+                Some(a1)
+            } else {
+                None
+            }
+        };
+        let masked = |this: &Self, v: Value, mask: u64| {
+            v.kind == ValueKind::Temp && v.index >= body.parameter_count && {
+                let def = body.temps[v.index as usize].def;
+                def != kNoId && and_mask(this, &body.instructions[def as usize], mask).is_some()
+            }
+        };
+        let not_folded = |this: &Self, v: Value| {
+            v.kind != ValueKind::Temp || this.state_.temps_[v.index as usize].flags & TF_FOLDED == 0
+        };
+        // Variable rotates across u8/u16/u32/i64 use x86's modulo-width counts.
+        // Only OR retains its result when a zero count makes both shifts overlap.
+        self.for_each_inst_idx(insts, |this, id, b| {
+            let inst = &body_insts[id];
+            let kind = inst.r#type.kind();
+            if this.state_.marks_[id.usize()] & IM_DEAD != 0
+                || inst.op != Opcode::Binary
+                || inst.result == kNoId
+                || BinaryOp(inst.sub) != BinaryOp::Or
+                || !matches!(
+                    kind,
+                    TypeKind::U8 | TypeKind::U16 | TypeKind::U32 | TypeKind::I64
+                )
+                || this.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
+            {
+                return Ok::<_, Error>(());
+            }
+            let width = crate::compat::cpp_try!(value_bytes(inst.r#type)).wrapping_mul(8) as u64;
+            let mask = width - 1;
+            for k in 0..2 {
+                let l = this.resolve(inst.ops[k]);
+                let r = this.resolve(inst.ops[1 - k]);
+                let li = single(this, l, b, TF_FOLDED);
+                let ri = single(this, r, b, TF_FOLDED);
+                if li == kNoId || ri == kNoId {
+                    continue;
+                }
+                let ls = &body.instructions[li as usize];
+                let rs = &body.instructions[ri as usize];
+                if ls.op != Opcode::Binary
+                    || rs.op != Opcode::Binary
+                    || ls.r#type != inst.r#type
+                    || rs.r#type != inst.r#type
+                    || BinaryOp(ls.sub) != BinaryOp::Shl
+                    || BinaryOp(rs.sub) != BinaryOp::UShr
+                    || this.resolve(ls.ops[0]) != this.resolve(rs.ops[0])
+                {
+                    continue;
+                }
+                let x = this.resolve(ls.ops[0]);
+                let counts = [this.resolve(ls.ops[1]), this.resolve(rs.ops[1])];
+                for side in 0..2 {
+                    let (comp, fwd) = (counts[side], counts[1 - side]);
+                    let ci = single(this, comp, b, TF_FOLDED);
+                    // A register of 32 or 64 bits shifts by the count modulo
+                    // its width, as it rotates. A narrow value is shifted in
+                    // 32 bits, so that a larger count moves every bit out.
+                    if ci == kNoId || width < 32 && !masked(this, fwd, mask) {
+                        continue;
+                    }
+                    let cinst = &body.instructions[ci as usize];
+                    let (outer_elide, neg_temp, ninst) =
+                        if let Some(inner) = and_mask(this, cinst, mask) {
+                            let ni = single(this, inner, b, TF_FOLDED);
+                            if ni == kNoId {
+                                continue;
+                            }
+                            (Some(comp), inner, &body.instructions[ni as usize])
+                        } else if matches!(kind, TypeKind::I64 | TypeKind::U32)
+                            && cinst.r#type.kind() == kind
+                        {
+                            (None, comp, cinst)
+                        } else {
+                            continue;
+                        };
+                    let rhs = if ninst.op == Opcode::Binary && BinaryOp(ninst.sub) == BinaryOp::Sub
+                    {
+                        let lhs = this.resolve(ninst.ops[0]);
+                        if is_lit(this, lhs, width) || is_lit(this, lhs, 0) {
+                            Some(this.resolve(ninst.ops[1]))
+                        } else {
+                            None
+                        }
+                    } else if ninst.op == Opcode::Unary && UnaryOp(ninst.sub) == UnaryOp::Neg {
+                        Some(this.resolve(ninst.ops[0]))
+                    } else {
+                        None
+                    };
+                    let Some(rhs) = rhs else {
+                        continue;
+                    };
+                    let single_masked = |v: Value| {
+                        let vi = single(this, v, b, TF_FOLDED);
+                        (vi != kNoId)
+                            .then(|| and_mask(this, &body.instructions[vi as usize], mask))
+                            .flatten()
+                    };
+                    let mut extra_elide = None;
+                    let mut live_count;
+                    if fwd == rhs {
+                        live_count = fwd;
+                        if fwd.kind == ValueKind::Temp && fwd.index >= body.parameter_count {
+                            let fdef = body.temps[fwd.index as usize].def;
+                            let ft = this.state_.temps_[fwd.index as usize];
+                            if fdef != kNoId
+                                && this.state_.marks_[fdef as usize] & IM_DEAD == 0
+                                && this.state_.inst_block_[fdef as usize] == b
+                                && ft.uses == 2
+                                && ft.flags & (taken | TF_FOLDED) == 0
+                                && ft.cls == VClass::Gpr
+                                && let Some(raw_s) =
+                                    and_mask(this, &body.instructions[fdef as usize], mask)
+                                && not_folded(this, raw_s)
+                            {
+                                extra_elide = Some(fwd);
+                                live_count = raw_s;
+                            }
+                        }
+                    } else if single_masked(fwd) == Some(rhs) && not_folded(this, rhs) {
+                        extra_elide = Some(fwd);
+                        live_count = rhs;
+                    } else if single_masked(rhs) == Some(fwd) {
+                        extra_elide = Some(rhs);
+                        live_count = fwd;
+                    } else {
+                        continue;
+                    }
+                    let mut conv_elide = None;
+                    let cvi = single(this, live_count, b, TF_FOLDED);
+                    if cvi != kNoId {
+                        let cv_inst = &body.instructions[cvi as usize];
+                        let src_ty = convert_source_type(cv_inst);
+                        if cv_inst.op == Opcode::Convert
+                            && matches!(
+                                ConvertOp(cv_inst.sub),
+                                ConvertOp::ZExt | ConvertOp::SExt | ConvertOp::Trunc
+                            )
+                            && src_ty.is_integer()
+                            && !matches!(src_ty.kind(), TypeKind::I1 | TypeKind::I128)
+                        {
+                            let s0 = this.resolve(cv_inst.ops[0]);
+                            if s0.kind != ValueKind::Integer && not_folded(this, s0) {
+                                conv_elide = Some(live_count);
+                                live_count = s0;
+                            }
+                        }
+                    }
+                    if live_count.kind == ValueKind::Integer {
+                        continue;
+                    }
+                    for v in [
+                        Some(l),
+                        Some(r),
+                        Some(neg_temp),
+                        outer_elide,
+                        extra_elide,
+                        conv_elide,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        this.state_.temps_[v.index as usize].flags |= TF_ROTATED;
+                    }
+                    this.state_.rotate_[inst.result as usize] = if side == 0 { 254 } else { 255 };
+                    let pos = this.state_.pos_[id.usize()];
+                    for v in [x, live_count] {
+                        if v.kind == ValueKind::Temp {
+                            let temp = &mut this.state_.temps_[v.index as usize];
+                            if temp.block == b && temp.last < pos {
+                                temp.last = pos;
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
+            }
             Ok(())
         })
     }

@@ -391,6 +391,17 @@ the header. Place these blocks (`empty`) in front of the header, so that they fa
 into it. The loop is then entered by a jump. That pays for a loop around another
 one, but it makes short loops slower, so leave those as they are.
 
+`rotate_left` of a library is two shifts whose counts add up to the width, with
+a mask on each so that neither count reaches it. In `550-rotate-by-a-variable`
+(`tests/o3`) each of these becomes one rotate, at every width. A processor takes
+the count of a rotate modulo the width, so the masks, the subtraction and the
+conversion of the count go as well. Load a count of one byte as one byte
+(`count_in_memory`). The two shifts of a narrow value are another matter: they
+are done in 32 bits, where a count of 9 moves each bit out of a byte
+(`count_past_the_byte`), so look for the mask before you rotate one. Keep the
+shifts where the counts add up to less (`one_short`), where they are added
+instead of joined (`sum`) and where they move two values (`two_words`).
+
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
 `544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they
