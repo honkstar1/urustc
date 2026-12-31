@@ -349,6 +349,10 @@ this one as well, and never take it for a number of 16 bits. In
 read. A comparison with zero, `ctz`, `clz` and `popcnt` have forms for 32 bits
 and need no extension.
 
+Two values that trade their registers at a join go through a third one. Move the
+whole value there: in `634-a-wide-vector-in-a-cycle` (`tests/behavior/o2`) the
+register that has to be free for a `v128` holds a `v256`.
+
 No call preserves the upper half of a register. A `v256` that is live over one
 needs a home of 32 bytes in the frame. Clear the upper halves with `vzeroupper`
 before a call and before a return if the function has a `v256`.

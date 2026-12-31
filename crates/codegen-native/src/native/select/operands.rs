@@ -970,6 +970,23 @@ impl<'q> Selecting<'q> {
             },
         )
     }
+    /// The type of what the target of `m` holds. A register can hold a wider
+    /// vector for another move than the one that `m` puts there.
+    fn held_type(&self, moves: &[Move], reg_first: &[u32], m: &Move) -> TypeKind {
+        if m.dst.kind != OperandKind::Reg || !is_xmm(m.dst.reg) {
+            return m.r#type;
+        }
+        let reg = m.dst.reg as usize;
+        let readers = reg_first[reg] as usize..reg_first[reg + 1] as usize;
+        let mut readers = self.state_.pm_reg_readers_[readers].iter();
+        let wide = |&j: &u32| {
+            self.state_.pm_done_[j as usize] == 0 && moves[j as usize].r#type == TypeKind::V256
+        };
+        match readers.any(wide) {
+            true => TypeKind::V256,
+            false => m.r#type,
+        }
+    }
     pub fn parallel_moves(&mut self, mut external: Option<&mut Vec<Move>>) -> Result<(), Error> {
         // C++ passes both external and owned moves_ vectors. Select that same
         // storage on each short borrow, avoiding a Rust &mut field overlapping
@@ -1270,15 +1287,16 @@ impl<'q> Selecting<'q> {
             } else {
                 self.state_.select_scratch_
             };
+            let moves = external.as_deref().unwrap_or(&self.state_.moves_);
+            let saved_type = self.held_type(moves, &reg_first, &m);
             let defaults = Move::default();
             let saving = Move {
                 dst: Operand::make_reg(save),
                 src: dst,
-                r#type: m.r#type,
+                r#type: saved_type,
                 ..defaults
             };
             crate::compat::cpp_try!(self.emit_move(saving));
-            let saved_type = m.r#type;
             let redirect_reader = |s: &mut SelectorState,
                                    external: &mut Option<&mut Vec<Move>>,
                                    j: u32|
