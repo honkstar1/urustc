@@ -1,7 +1,8 @@
 # Where the browser compiler spends time
 
-Measured on 2026-12-14 on a Xeon E5-2696 v4 with Chromium 153.0.8010.12.
-The [three original builds](wasm.md#browser-measurements-on-2026-12-14)
+Measured on 2026-12-14 on a Xeon E5-2696 v4 with Chromium 153.0.8010.12
+(see [wasm.md](wasm.md) for current WASI build and usage instructions).
+The three baseline builds (self-built `cppgm` at 60.35 s, Clang-built `cppgm` at 59.65 s, and `urc` at 64.65 s median wall time)
 use cppgm v0.13.9 and Rust at `ea5daccb`. The native comparison uses the
 previously measured `61b15b4c0` Broadwell binary (Rust 1.99.1) and matched
 Clang 22.1.2 build. The Wasm comparison uses Rust 1.98, including the

@@ -13,17 +13,46 @@
   <a href="https://github.com/urustc/urustc/blob/benchmark-badges/internal-tests/report.md"><img width="100" height="20" alt="Strict compiler tests" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/internal-tests/tests.svg"></a>
 </p>
 
-urustc is a fast C, C++ and Rust compiler written in Rust.
+urustc is a fast, self-hosting compiler for Rust, C, and C++ written in safe Rust.
 
-- **Rust 1.101.0.** Compiles Rust programs for Linux on x86-64 and Arm64 and for WebAssembly (WASI) with the original standard library and serves Cargo as a drop-in compiler.
-- **C and C++.** Compiles C and C++ programs for x86-64, AArch64 and WebAssembly (WASI).
-- **Course and suite.** Includes the [component lessons](assignments/), [Rust course](assignments/rustgm.md) and [compliance and benchmark suite](validation/).
+- **Rust 1.101.0.** Compiles Rust for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW), and WebAssembly (WASI), builds its own standard library from `rust-src`, and acts as a drop-in compiler for Cargo (`cargo urc`).
+- **C and C++.** Compiles C and C++ (`urc`) for x86-64, AArch64, and WebAssembly (WASI) through the same typed LowIR backend.
+- **Compliance & lessons.** Ships with [component lessons](assignments/), a 51-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
 
-[Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Arm backend design](assignments/aarch64.md) · [Tests and benchmarks](doc/validation.md)
+[Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
+
+## Quick start
+
+Download a prebuilt archive from the [v0.18.7 release](https://github.com/urustc/urustc/releases/tag/v0.18.7) (Linux, macOS, Windows, or WASI) or build from source with Rust 1.101.0 ([rust-toolchain.toml](rust-toolchain.toml)) and a host C++ compiler:
+
+```sh
+cargo build --locked --workspace --release
+```
+
+Build the Rust standard library once from `rust-src`, then compile files or Cargo workspaces with [incremental reuse](doc/incremental-builds.md):
+
+```sh
+rustup toolchain install 1.101.0 --profile minimal --component rust-src
+mkdir -p target/lib/rustlib/src
+ln -s "$(rustc +1.101.0 --print sysroot)/lib/rustlib/src/rust" target/lib/rustlib/src/rust
+target/release/urustc --urustc-build-sysroot
+
+target/release/urustc --edition=2024 hello.rs
+PATH="$PWD/target/release:$PATH" cargo urc build
+```
+
+Or compile C and C++ with `urc` (pass `URC_THREADS=auto` for multithreaded `-O3` on large x86-64 files):
+
+```sh
+printf 'int twice(int i) { return i + i; }\n' > /tmp/twice.cpp
+target/release/urc -O3 -c /tmp/twice.cpp -o /tmp/twice.o
+```
+
+See [doc/releases.md](doc/releases.md#compile-rust) for Arm64, macOS, WASI, [Windows](doc/releases.md#compile-rust-on-windows), and the [LowIR C library](crates/c-api/include/lowir_interface.h) (`make library`), or [doc/wasm.md](doc/wasm.md) to run `urustc.wasm` in Wasmtime and browsers.
 
 ## Performance
 
-Higher is faster. Each cell stacks GitHub-hosted AMD EPYC and Intel measurements, or has the one of GitHub’s Arm64 host; `n/m` means unmeasured. Click any badge for the full report, host details and measured revision.
+Higher is faster. Each cell stacks GitHub-hosted AMD EPYC and Intel results (or shows GitHub’s Arm64 host); `n/m` means unmeasured. Click any badge for full reports, host details, and measured revisions.
 
 ### Rust (vs rustc 1.101.0)
 
@@ -38,7 +67,7 @@ Higher is faster. Each cell stacks GitHub-hosted AMD EPYC and Intel measurements
 | 12 programs of well-known crates | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates compile at O0 vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/epyc-compile-O0-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates compile at O0 vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/github-intel-compile-O0-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates compile at O3 vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/epyc-compile-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates compile at O3 vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/github-intel-compile-O3-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates runtime vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/epyc-runtime-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-runtime/report.md"><img width="120" height="24" alt="12 programs of well-known crates runtime vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-runtime/github-intel-runtime-rustc.svg"></a> |
 | The same 12 programs for WASI | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI compile at O0 vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/epyc-compile-O0-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI compile at O0 vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/github-intel-compile-O0-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI compile at O3 vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/epyc-compile-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI compile at O3 vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/github-intel-compile-O3-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI runtime vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/epyc-runtime-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-wasm/report.md"><img width="120" height="24" alt="The same 12 programs for WASI runtime vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-wasm/github-intel-runtime-rustc.svg"></a> |
 
-Compile speeds compare CPU time, and rustc has one codegen unit, as urustc always does.
+Compile speed compares CPU time with rustc at one codegen unit (matching urustc’s single-unit compilation).
 
 #### Parallel builds (vs rustc’s fastest setting)
 
@@ -49,7 +78,7 @@ Compile speeds compare CPU time, and rustc has one codegen unit, as urustc alway
 | 20 well-known crates | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates CPU time at O0 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/epyc-parallel-cpu-O0-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates CPU time at O0 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/github-intel-parallel-cpu-O0-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates elapsed time at O0 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/epyc-parallel-elapsed-O0-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates elapsed time at O0 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/github-intel-parallel-elapsed-O0-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates CPU time at O3 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/epyc-parallel-cpu-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates CPU time at O3 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/github-intel-parallel-cpu-O3-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates elapsed time at O3 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/epyc-parallel-elapsed-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-crates/report.md"><img width="120" height="24" alt="20 well-known crates elapsed time at O3 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-crates/github-intel-parallel-elapsed-O3-rustc.svg"></a> |
 | Build the standard library | — | — | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-std/report.md"><img width="120" height="24" alt="Build the standard library CPU time at O3 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-std/epyc-parallel-cpu-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-std/report.md"><img width="120" height="24" alt="Build the standard library CPU time at O3 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-std/github-intel-parallel-cpu-O3-rustc.svg"></a> | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-std/report.md"><img width="120" height="24" alt="Build the standard library elapsed time at O3 of a parallel build vs rustc on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-std/epyc-parallel-elapsed-O3-rustc.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/rust-std/report.md"><img width="120" height="24" alt="Build the standard library elapsed time at O3 of a parallel build vs rustc on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/rust-std/github-intel-parallel-elapsed-O3-rustc.svg"></a> |
 
-Here rustc works in parallel too, and one build gives both numbers: how much work it was, and how long it took. urustc compiles each crate as one unit with several threads. rustc has the 16 codegen units of Cargo’s default release profile, with or without its parallel frontend, whichever ends first. The reports list both settings.
+Both compilers run in parallel (reporting both total CPU time and wall-clock elapsed time). urustc compiles each crate as one unit across threads; rustc uses Cargo’s default 16 codegen units (with or without its parallel frontend, whichever finishes faster).
 
 [Self-build](validation/suite/benchmarks/rust-cargo/README.md) · [21 small cases](validation/suite/benchmarks/rust-codegen/README.md) · [Standard library](validation/suite/benchmarks/rust-std/README.md) · [20 well-known crates](validation/suite/benchmarks/rust-crates/README.md) · [12 runtime programs](validation/suite/benchmarks/rust-runtime/README.md)
 
@@ -73,34 +102,22 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 
 ## Caveats
 
-- Rust compilation targets Linux and macOS on x86-64 and Arm64, 64-bit Windows with MinGW, and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
-- C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md) and C17 support) and uses the host's C++ standard library.
-- The compiler can contain bugs, and generated code can be slow for program shapes outside the benchmark suites.
+- Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW), and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
+- C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library.
+- The compiler can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
 
-## Build and run
+## Documentation
 
-Use Rust 1.101.0 (selected by [rust-toolchain.toml](rust-toolchain.toml)) and a host C++ compiler (`g++` on Linux, `clang++` on macOS). On Windows, [the Rust compiler alone](doc/releases.md#compile-rust-on-windows) can be used.
-
-```sh
-cargo build --locked --workspace --release
-printf 'int twice(int i) { return i + i; }\n' > /tmp/twice.cpp
-target/release/urc -c /tmp/twice.cpp -o /tmp/twice.o
-```
-
-For large C++ files targeting x86-64, try `URC_THREADS=auto target/release/urc -O3 -c file.cpp`.
-The optimizer and instruction selector can use up to eight threads per compilation,
-including the calling thread. On Linux they borrow available GNU Make jobserver slots.
-Without a jobserver each compiler uses its own CPU allowance, so limit concurrent
-compilations accordingly. Only `auto` opts in. The default and `-O0` stay single-threaded.
-
-`target/release/urustc` accepts rustc options and builds the standard library from `rust-src`; see [compile Rust](doc/releases.md#compile-rust). `cargo urc build` then builds a Cargo workspace and [reuses what an edit leaves as it was](doc/incremental-builds.md). Prebuilt binaries and source archives are published on the [v0.18.7 release](https://github.com/urustc/urustc/releases/tag/v0.18.7) (see the [release guide](doc/releases.md)). Build the static and shared [LowIR C library](crates/c-api/include/lowir_interface.h) (ABI 8) with `make library`, or run the compiler in Wasmtime/browsers via the [WASI guide](doc/wasm.md).
-
-More documents:
-
-- [doc/validation.md](doc/validation.md): running the compliance suite, historical checks and benchmarks.
-- [doc/change-review.md](doc/change-review.md): crate architecture, quality audits and contributor checks.
-- [doc/rust-integration.md](doc/rust-integration.md): Rust frontend integration, LowIR round-trip and course checks.
-- [assignments/](assignments/): standalone component lessons and the 46-lesson [Rust course](assignments/rustgm.md).
+| Guide | Covers |
+| --- | --- |
+| [doc/releases.md](doc/releases.md) | Prebuilt downloads, Rust/Cargo setup, cross-compilation, C/C++, and building from source |
+| [doc/incremental-builds.md](doc/incremental-builds.md) | Interface-based crate reuse with `cargo urc` and `--explain-reuse` |
+| [doc/wasm.md](doc/wasm.md) | Building and running `urustc.wasm` and `urc.wasm` under WASI and browsers |
+| [assignments/](assignments/) | Exporting standalone component lessons and the 51-lesson [Rust course](assignments/rustgm.md) |
+| [assignments/feature-map.md](assignments/feature-map.md) | Full C, C++, LowIR, backend, and Rust feature and test directory map |
+| [doc/validation.md](doc/validation.md) | Running compliance suites, reproducing benchmarks, and historical compatibility |
+| [doc/rust-integration.md](doc/rust-integration.md) | Rust frontend architecture, LowIR round-trip verification, and known limits |
+| [doc/change-review.md](doc/change-review.md) | Contributor workflow, compile instruction budget, and `make quality` audits |
 
 ## License
 

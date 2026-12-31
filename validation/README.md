@@ -28,7 +28,7 @@ The v0.13.11 import preserves cppgm’s original inputs for historical replay. I
 
 For an intentional change to an inherited file, add an entry to [differences.json](differences.json). Use paths relative to `suite/`. Put the changed file in `path`, a focused C++ `.t` or Rust `.rs` input in `test` and a specific explanation in `reason`. Set `before` and `after` to the exact Git blob IDs printed by the checker. For example, for a Rust input `rust-literals/tests/spec/example.rs` the output path ends in `example.rs.ref`. A review covers that one file only. A changed diagnostic, status or manifest needs its own review.
 
-New tests need no exception. To document a newly demonstrated difference from a predecessor, use `null` for `before` and the new output's Git blob ID for `after`. The check rejects deletions, mode changes, stale reviews and missing regression cases. Every test still runs against its checked-in expected result. Candidate failures belong in the [integration report](../doc/rust-integration.md#first-course-replay) until independently resolved.
+New tests need no exception. To document a newly demonstrated difference from a predecessor, use `null` for `before` and the new output's Git blob ID for `after`. The check rejects deletions, mode changes, stale reviews and missing regression cases. Every test still runs against its checked-in expected result. Candidate failures belong in [known limits](../doc/rust-integration.md#known-limits) until independently resolved.
 
 ## Maintaining workloads and versions
 

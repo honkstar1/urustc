@@ -1,14 +1,16 @@
-# Feature directories and ordered lessons
+# Feature map
 
-Each active test group has a descriptive directory under [validation/suite](../validation/suite/). Each standalone lesson lives under `assignments/<lesson-id>/`. The Origin column links to the cppgm v0.13.11 student handouts or the adapted RustGM lesson. Use the active suite’s clean-room C++ cases for new lessons.
+Every compiler capability in `urustc` maps to an active compliance suite under [validation/suite/](../validation/suite/), defined in [validation/features.toml](../validation/features.toml). Use this map to inspect C, C++, LowIR, backend, and Rust coverage or run any feature's tests directly:
 
-A **feature** owns tests. A **lesson** defines one implementable contract, the permitted scaffold files and selected cases. A **track** lists lesson IDs in teaching order. Each ID stays the same across tracks. A lesson can use multiple features, and a feature can support several lessons.
+```sh
+python3 tools/features.py                                # list all feature names
+make validation FEATURES="rust-tokens template-deduction" # run selected suites
+python3 tools/features.py --course rustgm                # print Rust course order
+```
 
-For example, [aarch64](../validation/suite/aarch64/) covers both Linux and Apple Silicon tests. A student could take just the Linux ABI lesson, start an Arm course with it, or skip it and use a supplied ABI implementation in the next lesson.
+A **feature** owns a test suite under `validation/suite/<feature>/`. A **lesson** under `assignments/<id>/` defines a standalone implementable contract with a scaffold and manifest. A **track** orders lessons for export. See [Component lessons](README.md) and the [Rust course guide](rustgm.md) for exports and full-course runners.
 
 ## Feature directories
-
-[The catalog](../validation/features.toml) defines the active names. Follow a feature to its tests or its origin to the original student materials. New features can omit the historical number. See the [Rust course guide](rustgm.md) for runner availability and the full ordered export.
 
 <!-- features:start -->
 
@@ -145,73 +147,23 @@ For example, [aarch64](../validation/suite/aarch64/) covers both Linux and Apple
 
 <!-- features:end -->
 
-## Groups with overlapping cases
-
-PA20 and PA21 each cover several independent features. When a focused lesson needs lambdas, for example, select individual cases from both groups. Split a directory later if its parts have clear, separate test commands.
-
-PA22 even contains a [parameter pack regression](../validation/suite/multiple-inheritance/tests/general/310-callback-enclosing-parameter-pack.t) with no inheritance. A lesson on packs should be able to cite that case by its exact path alongside PA15 cases. Keep one copy of each test. Review a case move separately from a behavior change.
-
-For PA30–32, choose the group by the first operation that fails. A missing builtin belongs in `hosted-extensions`, failure to compile a large standard header in `standard-header-compilation`, and a missing definition at link time in `standard-header-linkage`.
-
 ## Lesson dependencies
 
-Track the operations a lesson needs in its manifest. Keep suggested prior knowledge in the brief and teaching order in the track. Using a working LowIR writer should never require completing a lesson on how to write one.
-
-Take [template deduction](../validation/suite/template-deduction/README.md). The current suite runs C++ source through `--emit-lowir -O0`. In a focused exercise we can instead hand the student a function template's parameter patterns and the argument types, then check the deduced bindings or failure directly.
-
-| Lesson | Student implements | Scaffold supplies | Maintainer integration checks |
-| --- | --- | --- | --- |
-| Deduce template arguments | Match patterns, reconcile deductions and apply defaults | Type representation, type queries and a table of deduction cases | Place the implementation in the compiler. Run source cases and compare exit status and exact LowIR. |
-| Lower template calls to LowIR | Lower an already resolved call | Resolved calls, a working LowIR builder, verifier and writer | Compile the original C++ and compare the output with the focused case. |
-| Write LowIR text | Serialize a typed program | LowIR data types, constructed programs and expected text | Run callers, including the template suite, with the new writer. |
-
-For example, the [default argument case](../validation/suite/template-deduction/tests/general/100-defaulted-nontype-deduction-overrides-default.t) should deduce `A = 1` and `B = 4` even though `B` defaults to `1`. The [conflicting types case](../validation/suite/template-deduction/tests/general/100-bad-deduction.t) should fail because `T` would be both `int` and `long`. Both decisions can be checked before lowering. The same cases still exercise the complete compiler during integration.
-
-This excerpt illustrates the first lesson. The [decoder manifest](utf8-decode/lesson.toml) shows the complete format, including files, revision and support definitions.
+Standalone lessons decouple a single compiler component from the rest of the workspace via `lesson.toml`. For example, [utf8-decode/lesson.toml](utf8-decode/lesson.toml) declares:
 
 ```toml
-id = "deduce-template-arguments"
-implements = ["template-argument-deduction"]
-supplied = ["type-model", "type-queries", "deduction-test-runner"]
-integration = ["template-deduction"]
+id = "utf8-decode"
+implements = ["utf8-decode"]
+editable = ["src/decode.rs"]
+supplied = ["utf8-api", "utf8-cases"]
+integration = ["preprocessing-tokens"]
+test = "cargo test --offline --locked"
 ```
 
-* **Student work** gets an interface and an unfinished implementation. Tests must fail when it is missing or deliberately wrong.
-* **Supplied dependencies** get working implementations. Resolve their own dependencies recursively from reviewed support files and record the exact revisions in the export. Reject missing or conflicting providers and any route back to the solved student operation. Build and test the result in isolation. The [current frontend crate](../crates/frontend-cpp/Cargo.toml) pulls in LowIR and native code generation, so a small deduction-only handout would need an isolated interface first.
-* **Integration** names the feature suites to run after installing the student's work in a clean compiler. Their full build dependencies stay in CI.
+- **`editable`** names the file(s) the implementer writes; tests fail when the stub is untouched.
+- **`supplied`** pulls in only the reviewed support modules required to compile and run the contract offline, without leaking solved code from other stages.
+- **`integration`** names the full-compiler feature suites run after reintegrating the implementation into `urustc`.
 
-By default, each lesson works alone. A cumulative track could explicitly substitute a student's earlier implementation for a supplied one with the same interface. Check that the earlier result is available, compatible and passes its contract tests. Reject cycles and missing submissions in that mode. Keep the standalone version available separately. If another handout would reveal a graded solution, use captured data or move the consuming test to integration before distributing the track.
+One feature suite can back multiple lessons (for example, `aarch64` covers ABI classification, function codegen, and object emission—see [aarch64.md](aarch64.md)), and a lesson can cherry-pick cases across overlapping feature groups while keeping a single copy of each test in `validation/suite/`.
 
-## Ordered exports
-
-[Preview or export a track](README.md#export-a-track) using the lesson IDs. Only the export directory names get numeric prefixes. Each support service declares its files and may require other services from the same lesson. The exporter checks the dependencies and the feature IDs. Instructors still review the implementation of each service for unintended solutions.
-
-Consider the [Arm aggregate passing case](../validation/suite/aarch64/tests/abi/400-homogeneous-and-indirect.t). The ABI lesson can extract two small classification problems from it, one for four floats and one for three long integers. The object generation lesson can use the original [two-unit interoperability check](../validation/suite/aarch64/tests/abi/400-homogeneous-and-indirect.arm-expect) during integration. Neither lesson needs to ship the full target suite.
-
-For example, a future `assignments/tracks/arm-linux.toml` could contain the following list. These [Arm lessons](aarch64.md) are design examples. The [Rust track](tracks/rust.toml) demonstrates a working export of two independent lessons.
-
-```toml
-title = "Arm on Linux"
-lessons = [
-  "aarch64-linux-abi",
-  "aarch64-linux-leaf-functions",
-  "aarch64-linux-objects",
-]
-```
-
-The exporter would write the following tree into a fresh destination.
-
-```text
-arm-linux/
-  README.md
-  01-aarch64-linux-abi/
-  02-aarch64-linux-leaf-functions/
-  03-aarch64-linux-objects/
-```
-
-1. Resolve the whole list first. Reject duplicate or unknown IDs and missing scaffolds before writing anything. A preview should list each lesson's student work, supplied dependencies, integration checks and any missing pieces.
-2. Use the [single-lesson exporter](../tools/export_assignment.py) for each entry. By default supply the services each lesson needs even when an earlier lesson teaches that service. For example, the leaf-function task gets a working ABI service. Keep full compiler integration tests outside the handout.
-3. Generate a linked index with the lesson IDs, titles, prerequisites and test commands. Derive the directory prefixes from the list positions. Independent lessons can appear in any order. For a cumulative track, check that every reused submission comes from an earlier lesson. Submissions and tests identify a lesson by its ID and revision.
-4. Verify each directory works alone, with the same files and checks as a standalone export. For a partial track, select the lessons explicitly. Never silently omit an unavailable lesson.
-
-Run `python3 tools/features.py --course` to print the C++ index in the original order, including experimental PA40. Each link names an exact commit in cppgm-assignments. Use `python3 tools/features.py --course rustgm` for imported RustGM lessons in their own course order. One group such as LowIR may yield several lessons, and whole-compiler checks can remain instructor exercises.
+To export a single lesson or ordered track, see [Export a track](README.md#export-a-track). To print the C++ or Rust course index in original teaching order, run `python3 tools/features.py --course` or `python3 tools/features.py --course rustgm`.
