@@ -876,7 +876,10 @@ value. If `<u8 as Erase>::Repr` is `u8`, then
 `impl<T: Erase<Repr = Handle>> Write for T` can coexist with
 `impl Write for u8`. A matching member causes a conflict. An implementation
 for `Months<T>` can give a member [the same value for every `T`](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-on-generic-types/main.rs).
-That value is known too. When both
+That value is known too. If several headers match the subject, only
+[impls that can apply](../../validation/suite/rust-trait-solving/tests/spec/hosted-overlaps-by-impls-that-apply/main.rs)
+count: one for every `T: Small` gives no value for a struct that is not `Small`.
+When both
 subjects remain open, two different required values alone cannot establish
 disjointness (`tests/spec/coherence/member-conditions/`).
 

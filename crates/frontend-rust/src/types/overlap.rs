@@ -288,11 +288,13 @@ impl Cx<'_> {
         bindable: &dyn Fn(u32) -> bool,
         open: &mut Option<OpenPairs>,
     ) -> Option<bool> {
+        let work = Cell::new(REFUTE_WORK);
+        let depth = Depth { at: 0, work: &work };
         for (t, other) in [(a, b), (b, a)] {
             let TyKind::Projection { targs, .. } = self.out.types.kind(t) else {
                 continue;
             };
-            let Some((at, template, _)) = self.sole_impl(t, subst) else {
+            let Some((at, template, _)) = self.sole_impl(t, subst, depth) else {
                 continue;
             };
             let imp = &self.out.traits.impls[at as usize];
@@ -360,7 +362,7 @@ impl Cx<'_> {
         let traits = &self.out.traits;
         let (equal, goals): (Vec<TraitRef>, Vec<TraitRef>) =
             preds.into_iter().partition(|p| traits.is_equality(p.def));
-        let Some(bound) = self.equalities_bind(equal, subst) else {
+        let Some(bound) = self.equalities_bind(equal, subst, depth) else {
             return true;
         };
         let subst = bound.as_ref().unwrap_or(subst);
@@ -482,6 +484,7 @@ impl Cx<'_> {
         &mut self,
         mut equal: Vec<TraitRef>,
         subst: &FxMap<u32, TyId>,
+        depth: Depth<'_>,
     ) -> Option<Option<FxMap<u32, TyId>>> {
         let mut bound: Option<FxMap<u32, TyId>> = None;
         equal.retain(|p| self.out.traits.assoc_of.contains_key(&p.def));
@@ -518,7 +521,7 @@ impl Cx<'_> {
                 let projection = self.out.types.intern(projection);
                 let Some(known) = self.closed_normal(projection, now) else {
                     // What is open may show already that the two differ.
-                    let [a, b] = [projection, value].map(|t| self.open_normal(t, now));
+                    let [a, b] = [projection, value].map(|t| self.open_normal(t, now, depth));
                     if !self.may_meet(a, b, now) {
                         return None;
                     }
@@ -599,10 +602,10 @@ impl Cx<'_> {
 
     /// What `t` is under `subst`, as far as it is a projection that
     /// [`Self::sole_definition`] knows, another perhaps in turn.
-    fn open_normal(&mut self, mut t: TyId, subst: &FxMap<u32, TyId>) -> TyId {
+    fn open_normal(&mut self, mut t: TyId, subst: &FxMap<u32, TyId>, depth: Depth<'_>) -> TyId {
         for _ in 0..MOST_DEFINITIONS {
             t = self.resolve_param(t, subst);
-            match self.sole_definition(t, subst) {
+            match self.sole_definition(t, subst, depth) {
                 Some(known) => t = known,
                 None => break,
             }
@@ -612,10 +615,17 @@ impl Cx<'_> {
 
     /// What projection `t`, open under `subst`, stands for: the definition in
     /// the one impl that may match its application, whatever that impl's
-    /// where-clauses ask, as only the crate itself could add another. What the
-    /// match leaves open stays a parameter of that impl.
-    fn sole_definition(&mut self, t: TyId, subst: &FxMap<u32, TyId>) -> Option<TyId> {
-        let (_, template, binds) = self.sole_impl(t, subst)?;
+    /// where-clauses ask, as only the crate itself could add another. Of
+    /// several, those whose where-clauses cannot hold do not count (`<Uint as
+    /// TryFrom<Signed>>::Error` beside core's `impl<T, U: Into<T>> TryFrom<U>
+    /// for T`). What the match leaves open stays a parameter of that impl.
+    fn sole_definition(
+        &mut self,
+        t: TyId,
+        subst: &FxMap<u32, TyId>,
+        depth: Depth<'_>,
+    ) -> Option<TyId> {
+        let (_, template, binds) = self.sole_impl(t, subst, depth)?;
         let binds = self.closed_binds(binds, subst)?;
         // `subst` may bind the impl's parameters, for another use of it.
         let mut named = FxMap::default();
@@ -633,6 +643,7 @@ impl Cx<'_> {
         &mut self,
         t: TyId,
         subst: &FxMap<u32, TyId>,
+        depth: Depth<'_>,
     ) -> Option<(u32, TyId, FxMap<u32, TyId>)> {
         let TyKind::Projection {
             def, owner, targs, ..
@@ -645,7 +656,11 @@ impl Cx<'_> {
         if self.out.traits.families.contains_key(&def) || !self.goal_known(owner, &goal, subst) {
             return None;
         }
-        let mut matching = self.matching_impls(owner, &goal, subst).into_iter();
+        let mut matching = self.matching_impls(owner, &goal, subst);
+        if matching.len() > 1 {
+            matching.retain(|(c, binds)| self.may_apply(*c, binds.clone(), subst, depth));
+        }
+        let mut matching = matching.into_iter();
         // Incomplete unification may keep a candidate alive conservatively
         // but must never supply bindings for a proof or normalization.
         let (Some((at, Some(binds))), None) = (matching.next(), matching.next()) else {
@@ -885,39 +900,48 @@ impl Cx<'_> {
         depth: Depth<'_>,
     ) -> bool {
         let matching = self.matching_impls(def, goal, subst);
-        !matching.into_iter().any(|(c, binds)| {
-            // An incomplete header match keeps the candidate alive
-            // conservatively without refuting via partial bindings.
-            let Some(binds) = binds else {
-                return true;
-            };
-            // A matching impl whose own where-clause cannot hold does not
-            // apply (bounded: past the depth it may).
-            let nested = self.out.traits.impls[c as usize].self_def;
-            let work = depth.work.get();
-            if depth.at >= REFUTE_DEPTH || work == 0 || self.out.traits.reserved.contains_key(&c) {
-                return true;
-            }
-            depth.work.set(work - 1);
-            // A `Sized` parameter meets no unsized type (alloc's `impl<E:
-            // Error> Error for Box<E>` is none of `Box<dyn Error>`'s).
-            let types = &self.out.types;
-            let is_unsized = |t: TyId| {
-                t == super::ty::STR
-                    || matches!(types.kind(t), TyKind::Slice(_) | TyKind::Dynamic { .. })
-            };
-            if (binds.iter()).any(|(&d, &t)| is_unsized(t) && !types.is_unsized_param(d)) {
-                return false;
-            }
-            let Some(inner) = self.closed_binds(binds, subst) else {
-                return true;
-            };
-            let below = Depth {
-                at: depth.at + 1,
-                ..depth
-            };
-            !self.preds_refuted(nested, &inner, below)
-        })
+        !(matching.into_iter()).any(|(c, binds)| self.may_apply(c, binds, subst, depth))
+    }
+
+    /// Whether impl `c`, whose header matches a known goal with `binds`, may
+    /// apply: unless its own where-clause cannot hold (bounded: past the
+    /// depth it may).
+    fn may_apply(
+        &mut self,
+        c: u32,
+        binds: Option<FxMap<u32, TyId>>,
+        subst: &FxMap<u32, TyId>,
+        depth: Depth<'_>,
+    ) -> bool {
+        // An incomplete header match keeps the candidate alive
+        // conservatively without refuting via partial bindings.
+        let Some(binds) = binds else {
+            return true;
+        };
+        let nested = self.out.traits.impls[c as usize].self_def;
+        let work = depth.work.get();
+        if depth.at >= REFUTE_DEPTH || work == 0 || self.out.traits.reserved.contains_key(&c) {
+            return true;
+        }
+        depth.work.set(work - 1);
+        // A `Sized` parameter meets no unsized type (alloc's `impl<E:
+        // Error> Error for Box<E>` is none of `Box<dyn Error>`'s).
+        let types = &self.out.types;
+        let is_unsized = |t: TyId| {
+            t == super::ty::STR
+                || matches!(types.kind(t), TyKind::Slice(_) | TyKind::Dynamic { .. })
+        };
+        if (binds.iter()).any(|(&d, &t)| is_unsized(t) && !types.is_unsized_param(d)) {
+            return false;
+        }
+        let Some(inner) = self.closed_binds(binds, subst) else {
+            return true;
+        };
+        let below = Depth {
+            at: depth.at + 1,
+            ..depth
+        };
+        !self.preds_refuted(nested, &inner, below)
     }
 
     /// Whether the `Self` of `goal` is an object that implements trait
