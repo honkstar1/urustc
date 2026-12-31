@@ -411,6 +411,9 @@ pub(super) struct Builder<'a> {
     pub declared: bool,
     /// Whether bindings are being viewed for a guard rather than bound.
     pub view_mode: bool,
+    /// The bindings of the guarded arm being viewed or committed that are
+    /// bound anew once the guard succeeds ([`Self::bound_anew`]).
+    pub rebound: Vec<u32>,
     /// A plain `let` destructuring declares each binding where it is
     /// captured (rustc's `StorageLive` before each binding's assignment,
     /// `loans/field-disjointness-...-007`).
@@ -655,6 +658,7 @@ impl<'a> Builder<'a> {
             open_holds: Vec::new(),
             declared: false,
             view_mode: false,
+            rebound: Vec::new(),
             lazy_locals: false,
             late_live: false,
             ref_arms: false,

@@ -343,6 +343,13 @@ zero, `-0.0 | 0.0 if { count += 1; false }` increments `count` twice in this
 assignment, following the Reference's guard rule. The pinned Rust compiler
 increments it once for opposite signed zeros.
 
+One alternative may [bind a name by a borrow and another by value](../../validation/suite/rust-pattern-matching/tests/spec/hosted-guarded-parts-and-wholes/main.rs):
+`[0, rest @ ..] | rest if rest.len() > n` borrows a part of a slice, or takes
+the slice's own reference. A borrow is otherwise made before the guard, and a
+value is bound after it. Give the guard a reference from either alternative,
+and bind `rest` anew once the guard has succeeded. A `&mut` slice is lent to the
+guard and moved only then, as a later arm may still need it.
+
 Body IR records `guard-view`, `guard`, `guard-place`, `guard-start`, `bind-view`
 and `guard-use` facts. Shallow protection covers tested places across the match;
 selected binding views additionally protect the whole bound value. Mutation of

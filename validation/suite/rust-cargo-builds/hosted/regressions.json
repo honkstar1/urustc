@@ -1534,6 +1534,7 @@
     "pa24/tests/hosted-reunsized-callable-object.json",
     "pa13/tests/hosted-bindings-in-place.json",
     "pa13/tests/hosted-guarded-at-binding-temporary.json",
+    "pa13/tests/hosted-guarded-parts-and-wholes.json",
     "pa13/tests/hosted-never-returning-inputs.json",
     "pa13/tests/hosted-opaque-constants.json",
     "pa13/tests/hosted-restricted-constants.json",
