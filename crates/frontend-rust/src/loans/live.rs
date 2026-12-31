@@ -831,7 +831,7 @@ impl super::flow::Body<'_> {
             named.clear();
             (plan.dropck).required(
                 rt,
-                (self.typed, body.def, clauses),
+                (self.typed, clauses),
                 types,
                 &mut |required| {
                     let mut name = |n: u32| {

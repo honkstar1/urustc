@@ -1551,6 +1551,7 @@
     "pa20/tests/hosted-levels-of-a-recursion-limit.json",
     "pa20/tests/hosted-overlaps-the-language-decides.json",
     "pa20/tests/hosted-supertraits-keep-impls-apart.json",
+    "pa20/tests/hosted-trait-paths-through-modules.json",
     "pa20/tests/hosted-variants-of-associated-types.json",
     "pa21/tests/hosted-arguments-under-quantified-lifetimes.json",
     "pa21/tests/hosted-binders-in-constraints.json",

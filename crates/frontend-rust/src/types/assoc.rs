@@ -2457,27 +2457,6 @@ impl super::Typed {
         changed
     }
 
-    /// Normalizes `fields`, the erased types of the fields of a value in the
-    /// body of `def`, which may name its parameters: by the impls alone, and
-    /// what those leave (`<Map<I, F> as Iterator>::Item`) by what the body
-    /// assumes too. (The assumptions of a destructor are not at hand.)
-    pub(crate) fn normalize_used(&mut self, def: u32, fields: &mut [TyId]) {
-        let outer = std::mem::replace(&mut self.concrete_outputs, true);
-        for field in fields.iter_mut() {
-            *field = self.normalize(*field);
-        }
-        let left = fields.iter().any(|&t| self.types.has_projections(t));
-        if left && self.adts.adts.iter().all(|a| a.drop != def) {
-            self.with_host(|cx| {
-                let env = cx.assumptions(def);
-                for field in fields {
-                    *field = cx.normalize_assuming(*field, &env);
-                }
-            });
-        }
-        self.concrete_outputs = outer;
-    }
-
     /// Creates the records' aggregate instance records
     /// ([`super::adt::Adts::instantiate`]) with their projection fields
     /// normalized, then the records each changed field holds by value,
