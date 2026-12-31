@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-futures-hold-no-results/main.rs",
+  "source_sha256": "89d4724c54835b36dae45dc5135006d0041806ee24c5658649b5a826e0599422",
+  "opponents": [
+    {
+      "cfg": "captured",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "argument",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "not yet\nnot yet\ndone after 3\n'b'\nnone of 3\nSome(\"two\")\n"
+}
