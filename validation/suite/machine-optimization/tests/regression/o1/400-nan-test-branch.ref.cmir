@@ -71,9 +71,8 @@ function @main
     call @clean [args=(rsi,rdi)]
     fptosi.f64.i32 rcx, xmm0
     sext.i32 rcx
-    mov <gpr0>, 2190262207
-    mov rax, rcx
-    imul rax, <gpr0>
+    mov rax, 2190262207
+    imul rax, rcx
     sar rax, 39
     mov rdx, rcx
     sar rdx, 63

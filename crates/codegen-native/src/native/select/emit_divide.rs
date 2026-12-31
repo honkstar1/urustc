@@ -1,5 +1,7 @@
 use super::allocation_cpp::Error;
-use super::constant_division_h::{narrow_unsigned_magic, signed_magic, unsigned_magic, word_magic};
+use super::constant_division_h::{
+    dividend_bits, narrow_unsigned_magic, signed_magic, unsigned_magic, word_magic,
+};
 use super::exact_division_h::odd_inverse;
 use super::function_selector_h::Selecting;
 use super::lowir_instruction_h::Instruction;
@@ -331,8 +333,12 @@ impl<'q> Selecting<'q> {
                     crate::compat::cpp_try!(self.emit_exact_divide(x, d, divisor));
                 }
             } else {
+                let width = (form == DivideForm::UnsignedMagic).then(|| {
+                    let dividend = self.resolve(inst.ops[0]);
+                    dividend_bits(self.body(), dividend, integer_width(kind))
+                });
                 let word = !self.state_.i386_
-                    && narrow_integer(kind)
+                    && (narrow_integer(kind) || width.is_some_and(|width| width <= 32))
                     && divisor > -(1i64 << 31)
                     && divisor < (1i64 << 31);
                 let mut from = kNoReg;
@@ -341,7 +347,7 @@ impl<'q> Selecting<'q> {
                         x,
                         divisor,
                         is_remainder(op),
-                        form == DivideForm::UnsignedMagic,
+                        width,
                     ));
                 }
                 if from == kNoReg {
@@ -515,28 +521,15 @@ impl<'q> Selecting<'q> {
             unsigned_magic::<64>(d)
         };
         {
-            crate::compat::cpp_try!(self.emit2(Op::Mov, TypeKind::Void, reg(RAX), reg(x)));
             let zeros = trailing_zeros(d);
             if !self.state_.i386_ && magic.add && zeros != 0 {
                 magic = narrow_unsigned_magic(d >> zeros, 64 - zeros);
-                crate::compat::cpp_try!(self.emit2(
-                    Op::Shr,
-                    TypeKind::I64,
-                    reg(RAX),
-                    imm(i64::from(zeros)),
-                ));
+                self.emit2(Op::Mov, TypeKind::Void, reg(RAX), reg(x))?;
+                self.emit2(Op::Shr, TypeKind::I64, reg(RAX), imm(i64::from(zeros)))?;
+                self.emit_upper_product(Op::MulWide, RAX, magic.multiplier as i64)?;
+            } else {
+                self.emit_upper_product(Op::MulWide, x, magic.multiplier as i64)?;
             }
-            crate::compat::cpp_try!(self.emit2(
-                Op::Mov,
-                TypeKind::Void,
-                reg(self.state_.emit_scratch_),
-                imm(magic.multiplier as i64),
-            ));
-            crate::compat::cpp_try!(self.emit1(
-                Op::MulWide,
-                TypeKind::I64,
-                reg(self.state_.emit_scratch_),
-            ));
             let mut q = RDX;
             if !magic.add {
                 if magic.shift != 0 {
@@ -569,17 +562,45 @@ impl<'q> Selecting<'q> {
             }
         }
     }
+    /// Puts one of the two factors into RAX and gives the register of the other. That
+    /// is `x` itself, which need not be copied, unless it already is in RAX.
+    fn load_factor(&mut self, x: Reg, factor: i64) -> Result<Reg, Error> {
+        let (to, other) = if x == RAX {
+            (self.state_.emit_scratch_, self.state_.emit_scratch_)
+        } else {
+            (RAX, x)
+        };
+        self.emit2(Op::Mov, TypeKind::Void, reg(to), imm(factor))?;
+        Ok(other)
+    }
+    /// Leaves the upper half of the product of `x` and `factor` in RDX.
+    fn emit_upper_product(&mut self, op: Op, x: Reg, factor: i64) -> Result<(), Error> {
+        let other = self.load_factor(x, factor)?;
+        self.emit1(op, TypeKind::I64, reg(other))?;
+        Ok(())
+    }
+    /// Divides a word of up to 32 bits. An unsigned one has `width` bits and is
+    /// extended with zeros, a signed one with its sign.
     pub fn emit_word_magic_divide(
         &mut self,
         x: Reg,
         divisor: i64,
         remainder: bool,
-        unsigned_op: bool,
+        width: Option<u32>,
     ) -> Result<Reg, Error> {
+        let unsigned_op = width.is_some();
         let size = if divisor < 0 { -divisor } else { divisor } as u64;
-        let magic = word_magic(size, if unsigned_op { 32 } else { 31 });
+        let magic = word_magic(size, width.unwrap_or(31));
         if magic.multiplier >> 32 != 0 {
-            return Ok(kNoReg);
+            if !unsigned_op {
+                return Ok(kNoReg);
+            }
+            self.emit_upper_product(Op::MulWide, x, magic.upper() as i64)?;
+            return if remainder {
+                self.emit_magic_remainder(x, RDX, divisor)
+            } else {
+                Ok(RDX)
+            };
         }
         {
             if magic.multiplier <= i32::MAX as u64 {
@@ -591,19 +612,8 @@ impl<'q> Selecting<'q> {
                     imm(magic.multiplier as i64),
                 ));
             } else {
-                crate::compat::cpp_try!(self.emit2(
-                    Op::Mov,
-                    TypeKind::Void,
-                    reg(self.state_.emit_scratch_),
-                    imm(magic.multiplier as i64),
-                ));
-                crate::compat::cpp_try!(self.emit2(Op::Mov, TypeKind::Void, reg(RAX), reg(x),));
-                crate::compat::cpp_try!(self.emit2(
-                    Op::Imul,
-                    TypeKind::I64,
-                    reg(RAX),
-                    reg(self.state_.emit_scratch_),
-                ));
+                let other = self.load_factor(x, magic.multiplier as i64)?;
+                self.emit2(Op::Imul, TypeKind::I64, reg(RAX), reg(other))?;
             }
             let mut q = RAX;
             if unsigned_op {
@@ -644,18 +654,7 @@ impl<'q> Selecting<'q> {
         } else {
             signed_magic::<64>(divisor)
         };
-        crate::compat::cpp_try!(self.emit2(Op::Mov, TypeKind::Void, reg(RAX), reg(x)));
-        crate::compat::cpp_try!(self.emit2(
-            Op::Mov,
-            TypeKind::Void,
-            reg(self.state_.emit_scratch_),
-            imm(magic.multiplier),
-        ));
-        crate::compat::cpp_try!(self.emit1(
-            Op::ImulWide,
-            TypeKind::I64,
-            reg(self.state_.emit_scratch_),
-        ));
+        self.emit_upper_product(Op::ImulWide, x, magic.multiplier)?;
         if divisor > 0 && magic.multiplier < 0 {
             crate::compat::cpp_try!(self.emit2(Op::Add, TypeKind::I64, reg(RDX), reg(x),));
         } else if divisor < 0 && magic.multiplier > 0 {

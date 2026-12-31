@@ -1,0 +1,42 @@
+{
+  "source": true,
+  "units": [
+    "700-word-division-by-33-bits.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 42,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      3
+    ],
+    "functions": {
+      "sevenths": {
+        "divides": 0,
+        "instructions": 60
+      },
+      "rests": {
+        "divides": 0,
+        "instructions": 60
+      },
+      "both": {
+        "divides": 0,
+        "instructions": 12
+      }
+    },
+    "own_functions": {
+      "half_word": {
+        "divides": 0,
+        "instructions": 6
+      },
+      "lower_half": {
+        "divides": 0,
+        "instructions": 6
+      }
+    }
+  }
+}

@@ -1,0 +1,280 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+global @divisors
+  storage data
+  item u32 7
+  item u32 50000
+  item u32 10
+  item u32 1000003
+
+function @sevenths
+  abi
+    param %x -> rdi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 2635249153617166336
+    mul rdi
+    zext.i32 rax, rdx
+    ret rax
+
+function @rest
+  abi
+    param %x -> rdi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 368934881525760
+    mul rdi
+    imul rdx, 50000
+    zext.i32 rax, rdi
+    sub.u32 rax, rdx
+    ret rax
+
+function @tenths
+  abi
+    param %x -> rdi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 3435973837
+    imul rax, rdi
+    shr rax, 35
+    ret rax
+
+function @large
+  abi
+    param %x -> rdi : u32
+    return u32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 18446688735232
+    mul rdi
+    zext.i32 rax, rdx
+    ret rax
+
+function @half_word
+  abi
+    param %x -> rdi : u16
+    return u16 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    imul rax, rdi, 74899
+    shr rax, 19
+    ret rax
+
+function @digit
+  abi
+    param %x -> rdi : u8
+    return u8 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    imul rax, rdi, 205
+    shr rax, 11
+    ret rax
+
+function @lower_half
+  abi
+    param %x -> rdi : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rdi
+    mov rax, 2635249153617166336
+    mul rdi
+    ret rdx
+
+function @wrong
+  abi
+    param %x -> rdi : u32
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    temp %a0 -> [rbp-<off0>] : u32
+    temp %na -> [rbp-<off1>] : i64
+    temp %nc -> [rbp-<off2>] : i64
+    temp %nd -> [rbp-<off3>] : i64
+
+  block ^entry
+    mov <gpr0>, rdi
+    load.u32 <gpr3>, @divisors
+    load.u32 <gpr4>, @divisors+4
+    load.u32 <gpr2>, @divisors+8
+    load.u32 <gpr1>, @divisors+12
+    call @sevenths [args=(rdi)]
+    zext.i32 rcx, rax
+    zext.i32 rax, <gpr0>
+    mov rdx, 0
+    div.i32 <gpr3>
+    store.u32 [rbp-<off0>], rax
+    cmp.u32 rcx, rax
+    setne rcx
+    movzx rcx, rcx
+    store.i64 [rbp-<off1>], rcx
+    mov rdi, <gpr0>
+    call @rest [args=(rdi)]
+    zext.i32 rcx, rax
+    zext.i32 rax, <gpr0>
+    mov rdx, 0
+    div.i32 <gpr4>
+    mov <gpr4>, 0
+    cmp.u32 rcx, rdx
+    setne <gpr4>
+    mov rdi, <gpr0>
+    call @tenths [args=(rdi)]
+    zext.i32 rcx, rax
+    zext.i32 rax, <gpr0>
+    mov rdx, 0
+    div.i32 <gpr2>
+    cmp.u32 rcx, rax
+    setne rcx
+    movzx rcx, rcx
+    store.i64 [rbp-<off2>], rcx
+    mov rdi, <gpr0>
+    call @large [args=(rdi)]
+    zext.i32 rcx, rax
+    zext.i32 rax, <gpr0>
+    mov rdx, 0
+    div.i32 <gpr1>
+    mov <gpr1>, 0
+    cmp.u32 rcx, rax
+    setne <gpr1>
+    store.i64 [rbp-<off3>], <gpr1>
+    zext.i16 <gpr1>, <gpr0>
+    mov rdi, <gpr1>
+    call @half_word [args=(rdi)]
+    zext.i16 rcx, rax
+    zext.i32 rax, <gpr1>
+    mov rdx, 0
+    div.i32 <gpr3>
+    mov <gpr3>, 0
+    cmp.u32 rcx, rax
+    setne <gpr3>
+    zext.i8 <gpr1>, <gpr0>
+    mov rdi, <gpr1>
+    call @digit [args=(rdi)]
+    zext.i8 rcx, rax
+    zext.i32 rax, <gpr1>
+    mov rdx, 0
+    div.i32 <gpr2>
+    mov <gpr2>, 0
+    cmp.u32 rcx, rax
+    setne <gpr2>
+    or <gpr0>, -4294967296
+    mov rdi, <gpr0>
+    call @lower_half [args=(rdi)]
+    load.u32 <gpr5>, [rbp-<off0>]
+    cmp.i64 rax, <gpr5>
+    setne rax
+    movzx rax, rax
+    load.u32 <gpr6>, [rbp-<off1>]
+    or.u32 <gpr4>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off2>]
+    load.u32 <gpr5>, [rbp-<off3>]
+    zext.i32 rcx, <gpr6>
+    or.u32 rcx, <gpr5>
+    or.u32 <gpr3>, <gpr2>
+    or.u32 <gpr4>, rcx
+    or.u32 <gpr3>, rax
+    zext.i32 rax, <gpr4>
+    or.u32 rax, <gpr3>
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    temp %w3 -> [rbp-<off0>] : i32
+    temp %w4 -> [rbp-<off1>] : i32
+    temp %w5 -> [rbp-<off2>] : i32
+
+  block ^entry
+    mov <gpr0>, 0
+    mov <gpr3>, 0
+
+  block ^multiples
+    mov <gpr4>, 4294967295
+    sub.u32 <gpr4>, <gpr0>
+    mov rdi, <gpr0>
+    call @wrong [args=(rdi)]
+    zext.i32 <gpr2>, rax
+    mov rdi, <gpr4>
+    call @wrong [args=(rdi)]
+    zext.i32 <gpr4>, rax
+    imul.u32 rdi, <gpr0>, 7000007
+    lea.i32 <gpr1>, [rdi-<off0>]
+    call @wrong [args=(rdi)]
+    store.i32 [rbp-<off0>], rax
+    mov rdi, <gpr1>
+    call @wrong [args=(rdi)]
+    imul.u32 rdi, <gpr0>, 350000
+    store.i32 [rbp-<off1>], rax
+    lea.i32 <gpr1>, [rdi-<off0>]
+    call @wrong [args=(rdi)]
+    store.i32 [rbp-<off2>], rax
+    mov rdi, <gpr1>
+    call @wrong [args=(rdi)]
+    add.i32 <gpr3>, <gpr2>
+    add.i32 <gpr3>, <gpr4>
+    add.i32 <gpr3>, [rbp-<off0>]
+    add.i32 <gpr3>, [rbp-<off1>]
+    add.i32 <gpr3>, [rbp-<off2>]
+    add.i32 <gpr3>, rax
+    add.u32 <gpr0>, 1
+    cmp.u32 <gpr0>, 13000
+    jb ^multiples
+
+  block ^done
+    mov rax, 0
+    cmp.i32 <gpr3>, 0
+    setne rax
+    ret rax

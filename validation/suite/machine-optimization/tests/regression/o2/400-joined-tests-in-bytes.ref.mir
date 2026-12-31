@@ -171,9 +171,8 @@ function @main
     add rbx, r15
     add r12, rax
     add rbx, r12
-    mov rax, rbx
-    mov r11, 367465021388636487
-    mul r11
+    mov rax, 367465021388636487
+    mul rbx
     mov rax, rbx
     sub rax, rdx
     shr rax, 1

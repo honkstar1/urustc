@@ -1,0 +1,38 @@
+extern "C" unsigned sevenths(const unsigned* x, int n);
+extern "C" unsigned rests(const unsigned* x, int n);
+extern "C" unsigned both(unsigned x);
+extern "C" unsigned lower_half(unsigned long x);
+extern "C" unsigned half_word(unsigned short x);
+
+static unsigned w[600];
+
+int main() {
+    // The divisors as values the compiler cannot see: hardware divides.
+    volatile unsigned d7 = 7, d5 = 50000, dm = 1000003;
+    unsigned long v = 88172645463325252ul;
+    for (int i = 0; i < 600; ++i) {
+        v ^= v << 13;
+        v ^= v >> 7;
+        v ^= v << 17;
+        unsigned near = (unsigned)(v >> 40);
+        // Around the multiples of each divisor, and the largest words.
+        w[i] = i < 200   ? near / 7 * 7 - 1 + i % 3
+               : i < 400 ? near * 50000u - 1 + i % 3
+               : i < 500 ? 4294967295u - (i - 400)
+                         : (unsigned)v;
+    }
+    int wrong = 0;
+    unsigned e0 = 0, e1 = 0;
+    for (int i = 0; i < 600; ++i) {
+        e0 += w[i] / d7;
+        e1 = e1 * 3 + w[i] % d5;
+        wrong += both(w[i]) != w[i] / dm + w[i] % dm;
+        wrong += lower_half(0xabcdef0100000000ul | w[i]) != w[i] / d7;
+        wrong += half_word((unsigned short)w[i]) != (w[i] & 65535) / d7;
+    }
+    for (unsigned x = 0; x < 65536; ++x)
+        wrong += half_word((unsigned short)x) != x / d7;
+    wrong += sevenths(w, 600) != e0;
+    wrong += rests(w, 600) != e1;
+    return wrong ? 1 : 42;
+}

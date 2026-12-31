@@ -1,0 +1,8 @@
+# explicit-outcomes
+instructions <= 4 in @sevenths
+instructions <= 4 in @large
+instructions <= 4 in @lower_half
+instructions <= 6 in @rest
+instructions <= 4 in @tenths
+instructions <= 3 in @half_word
+instructions <= 3 in @digit

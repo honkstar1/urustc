@@ -226,13 +226,19 @@ struct DivisionPlan {
     sign: bool,
     remainder: bool,
     add: bool,
+    /// The quotient of a word is the upper half of a product of 64-bit words.
+    upper: bool,
+    /// Only the lower half of the dividend's register counts.
+    word: bool,
 }
 
-fn division_plan(op: BinaryOp, raw: u64, bits: u32) -> Option<DivisionPlan> {
+fn division_plan(inst: &Instruction, body: &FunctionBody, bits: u32) -> Option<DivisionPlan> {
     use super::constant_division_h::{
-        narrow_unsigned_magic, signed_magic, unsigned_magic, word_magic,
+        dividend_bits, narrow_unsigned_magic, signed_magic, unsigned_magic, word_magic,
     };
 
+    let op = BinaryOp(inst.sub);
+    let raw = body.literals[inst.ops[1].index as usize].low;
     let mut plan = DivisionPlan {
         multiplier: 0,
         shift: 0,
@@ -240,20 +246,35 @@ fn division_plan(op: BinaryOp, raw: u64, bits: u32) -> Option<DivisionPlan> {
         sign: op == BinaryOp::Div || op == BinaryOp::Mod,
         remainder: op == BinaryOp::Mod || op == BinaryOp::UMod,
         add: false,
+        upper: false,
+        word: false,
     };
     if !plan.sign && op != BinaryOp::UDiv && op != BinaryOp::UMod {
         return None;
     }
-    if bits == 32 {
-        let divisor = raw as u32;
+    let width = if plan.sign {
+        31
+    } else {
+        dividend_bits(body, inst.ops[0], bits)
+    };
+    plan.word = bits == 32
+        || (matches!(bits, 8 | 16) && !plan.sign)
+        || (bits == 64 && !plan.sign && width <= 32 && raw <= i32::MAX as u64);
+    if plan.word {
+        let divisor = raw as u32 & (u32::MAX >> 32u32.saturating_sub(bits));
         if divisor <= 1 || divisor > i32::MAX as u32 || divisor & (divisor - 1) == 0 {
             return None;
         }
-        let magic = word_magic(u64::from(divisor), if plan.sign { 31 } else { 32 });
+        let magic = word_magic(u64::from(divisor), width);
         plan.multiplier = magic.multiplier;
         plan.shift = magic.shift;
         plan.add = plan.sign && magic.multiplier > i32::MAX as u64;
-        return (magic.multiplier <= u32::MAX as u64).then_some(plan);
+        if magic.multiplier > u32::MAX as u64 {
+            plan.upper = true;
+            plan.multiplier = magic.upper();
+            plan.shift = 0;
+        }
+        return (!plan.sign || !plan.upper).then_some(plan);
     }
     if bits != 64 {
         return None;
@@ -294,13 +315,9 @@ pub(super) fn division_constants(inst: &Instruction, body: &FunctionBody) -> Opt
     }
     let bits = integer_bits(inst.r#type.kind());
     let raw = body.literals[inst.ops[1].index as usize].low;
-    let plan = division_plan(op, raw, bits)?;
+    let plan = division_plan(inst, body, bits)?;
     let divisor = if plan.remainder {
-        if bits == 32 {
-            u64::from(raw as u32)
-        } else {
-            raw
-        }
+        raw & (u64::MAX >> (64 - bits))
     } else {
         0
     };
@@ -486,7 +503,7 @@ impl Selector<'_> {
         lhs: u32,
         dst: u32,
     ) -> Result<bool, Error> {
-        let Some(plan) = division_plan(BinaryOp(inst.sub), raw, bits) else {
+        let Some(plan) = division_plan(inst, self.body_, bits) else {
             return Ok(false);
         };
         // Only an instruction in the live, shared body has a held-register entry.
@@ -513,7 +530,11 @@ impl Selector<'_> {
         if multiplier == 255 {
             self.constant(11, plan.multiplier)?;
         }
-        if bits == 32 {
+        if plan.upper {
+            // The upper half of a word's register is not known to be zero.
+            self.out_.emit(Op::OrrW, 9, 31, lhs, 0)?;
+            self.out_.emit(Op::Umulh, quotient, 9, factor, 0)?;
+        } else if plan.word {
             self.out_.emit(
                 if plan.sign { Op::Smull } else { Op::Umull },
                 9,
@@ -575,17 +596,10 @@ impl Selector<'_> {
         }
         if plan.remainder {
             if divisor_reg == 255 {
-                self.constant(
-                    11,
-                    if bits == 32 {
-                        u64::from(raw as u32)
-                    } else {
-                        raw
-                    },
-                )?;
+                self.constant(11, raw & (u64::MAX >> (64 - bits)))?;
             }
             self.out_.emit(
-                if bits == 32 { Op::MsubW } else { Op::Msub },
+                if plan.word { Op::MsubW } else { Op::Msub },
                 dst,
                 quotient,
                 if divisor_reg == 255 { 11 } else { divisor_reg },
@@ -637,13 +651,28 @@ impl Selector<'_> {
             }
             return Ok(true);
         }
+        let (mut lhs, mut rhs) = (inst.ops[0], inst.ops[1]);
+        // A value of 8 or 16 bits can have other bits above them in its register.
+        let canonical = |selector: &Self, v: Value| {
+            v.is(ValueKind::Integer)
+                || (v.is(ValueKind::Temp)
+                    && selector.body_.temps[v.index as usize].r#type == ty
+                    && !selector.loose(v.index))
+        };
+        let small_division = small
+            && self.level_ >= 3
+            && matches!(op, BinaryOp::UDiv | BinaryOp::UMod)
+            && rhs.is(ValueKind::Integer)
+            && lhs.is(ValueKind::Temp)
+            && canonical(self, lhs)
+            && division_plan(inst, self.body_, bits).is_some();
         if bits != 32
             && bits != 64
+            && !small_division
             && !(small && (logical || op == BinaryOp::Add || op == BinaryOp::Sub))
         {
             return Ok(false);
         }
-        let (mut lhs, mut rhs) = (inst.ops[0], inst.ops[1]);
         if matches!(
             op,
             BinaryOp::Add | BinaryOp::Mul | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor
@@ -655,13 +684,7 @@ impl Selector<'_> {
         let reg = self.registers_[inst.result as usize];
         let dest = if reg == kNoId { 9 } else { reg };
         let w = bits <= 32;
-        let canonical = |v: Value| {
-            v.is(ValueKind::Integer)
-                || (v.is(ValueKind::Temp)
-                    && self.body_.temps[v.index as usize].r#type == ty
-                    && !self.loose(v.index))
-        };
-        let normalized = bits >= 32 || (logical && canonical(lhs) && canonical(rhs));
+        let normalized = bits >= 32 || (logical && canonical(self, lhs) && canonical(self, rhs));
         if matches!(op, BinaryOp::Add | BinaryOp::Sub) && rhs.is(ValueKind::Integer) {
             let raw = self.body_.literals[rhs.index as usize].low;
             let sign = 1u64 << (bits - 1);

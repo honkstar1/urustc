@@ -1,3 +1,8 @@
+use super::lowir_instruction_h::Value;
+use super::lowir_program_h::FunctionBody;
+use super::lowir_records_h::convert_source_type;
+use super::lowir_types_h::{BinaryOp, ConvertOp, Opcode, ValueKind, integer_bits, is_unsigned};
+
 pub struct UnsignedMagic {
     pub multiplier: u64,
     pub shift: u32,
@@ -12,23 +17,68 @@ pub struct WordMagic {
     pub shift: u32,
 }
 
+/// How many of the lower bits of an unsigned dividend of `bits` bits can be set. A
+/// shorter dividend has a shorter factor.
+pub fn dividend_bits(body: &FunctionBody, value: Value, bits: u32) -> u32 {
+    let Some(temp) = (value.is(ValueKind::Temp))
+        .then(|| body.temps.get(value.index as usize))
+        .flatten()
+    else {
+        return bits;
+    };
+    let own = match temp.r#type.kind() {
+        kind if is_unsigned(kind) => integer_bits(kind),
+        _ => bits,
+    };
+    let Some(def) = body.instructions.get(temp.def as usize) else {
+        return own.min(bits);
+    };
+    let literal = |v: Value| {
+        let known = v.is(ValueKind::Integer);
+        known.then(|| body.literals[v.index as usize].low)
+    };
+    let length = |largest: u64| 64 - largest.leading_zeros();
+    let known = match def.op {
+        Opcode::Convert if def.sub == ConvertOp::ZExt.0 => {
+            integer_bits(convert_source_type(def).kind())
+        }
+        Opcode::Load => def.limit().map_or(bits, |limit| length(limit - 1)),
+        Opcode::Binary if def.sub == BinaryOp::And.0 => literal(def.ops[1]).map_or(bits, length),
+        Opcode::Binary if def.sub == BinaryOp::UShr.0 => literal(def.ops[1])
+            .filter(|&count| count < u64::from(bits) && integer_bits(def.r#type.kind()) == bits)
+            .map_or(bits, |count| bits - count as u32),
+        _ => bits,
+    };
+    // A Boolean is a number of one bit here, whatever its type says.
+    known.min(own).min(bits).max(1)
+}
+
+/// The smallest factor and shift that divide a number of `precision` bits by `d`:
+/// `x / d == (x * multiplier) >> shift`. The multiplier has at most one bit more
+/// than `x`.
 pub fn word_magic(d: u64, precision: u32) -> WordMagic {
     let mut bits = 0;
     while (1u64 << bits) < d {
         bits += 1;
     }
-    let power = 32 + bits;
-    let mut low = (1u64 << power) / d;
-    let mut high = ((1u64 << power) + (1u64 << (power - precision))) / d;
-    let mut post = bits;
-    while post > 0 && (low >> 1) < (high >> 1) {
+    let mut shift = 32 + bits;
+    let mut low = (1u64 << shift) / d;
+    let mut high = ((1u64 << shift) + (1u64 << (shift - precision))) / d;
+    while shift > 0 && (low >> 1) < (high >> 1) {
         low >>= 1;
         high >>= 1;
-        post -= 1;
+        shift -= 1;
     }
     WordMagic {
         multiplier: high,
-        shift: 32 + post,
+        shift,
+    }
+}
+impl WordMagic {
+    /// The factor for which the quotient is the upper word of a product of two
+    /// words of 64 bits. No shift has to follow, and the factor may need 33 bits.
+    pub fn upper(&self) -> u64 {
+        self.multiplier << (64 - self.shift)
     }
 }
 pub fn unsigned_magic<const BITS: u32>(d: u64) -> UnsignedMagic {
@@ -143,5 +193,61 @@ pub fn signed_magic<const BITS: u32>(d: i64) -> SignedMagic {
     SignedMagic {
         multiplier,
         shift: p - BITS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers next to the multiples of `d`, where a quotient changes.
+    fn edges(d: u64, limit: u64) -> impl Iterator<Item = u64> {
+        let last = limit / d;
+        let near = [0, 1, 2, 3, last / 3, last / 2, last.saturating_sub(1), last];
+        (near.into_iter())
+            .flat_map(move |q| [(q * d).saturating_sub(1), q * d, q * d + 1, q * d + d - 1])
+            .chain([limit / 2, limit / 2 + 1, limit - 1, limit])
+            .filter(move |&x| x <= limit)
+    }
+
+    #[test]
+    fn small_words_divide_exactly() {
+        for d in 2..=255u64 {
+            let magic = word_magic(d, 8);
+            assert!(magic.multiplier < 1 << 9);
+            for x in 0..=255u64 {
+                assert_eq!((x * magic.multiplier) >> magic.shift, x / d, "{x} / {d}");
+            }
+        }
+        for d in 2..=65535u64 {
+            let magic = word_magic(d, 16);
+            assert!(magic.multiplier < 1 << 17);
+            for x in edges(d, 65535) {
+                assert_eq!((x * magic.multiplier) >> magic.shift, x / d, "{x} / {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn words_divide_exactly() {
+        let mut long = 0;
+        for step in 0..200_000u64 {
+            let d = match step {
+                0..70_000 => step + 2,
+                _ => (step.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33).max(2),
+            };
+            if d.is_power_of_two() {
+                continue;
+            }
+            let magic = word_magic(d, 32);
+            long += u32::from(magic.multiplier >> 32 != 0);
+            for x in edges(d, u64::from(u32::MAX)) {
+                let product = u128::from(x) * u128::from(magic.multiplier);
+                assert_eq!((product >> magic.shift) as u64, x / d, "{x} / {d}");
+                let upper = u128::from(x) * u128::from(magic.upper());
+                assert_eq!((upper >> 64) as u64, x / d, "{x} / {d}");
+            }
+        }
+        assert!(long > 10_000);
     }
 }

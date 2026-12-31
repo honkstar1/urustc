@@ -122,15 +122,15 @@
     "test": "machine-optimization/tests/o3/507-boolean-values.t",
     "path": "machine-optimization/tests/regression/o2/400-joined-tests-in-bytes.ref.mir",
     "before": "27786550cdbf2a95b4070998d38342ab06c9f56a",
-    "after": "a76f6caf12e953fb0d529808faf09712b09b4fb0",
-    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged."
+    "after": "d1c15ccd7e2667631a0c5c0ba2e83cd33e249b82",
+    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
   },
   {
     "test": "machine-optimization/tests/o3/507-boolean-values.t",
     "path": "machine-optimization/tests/regression/o2/400-joined-tests-in-bytes.ref.cmir",
     "before": "2fb6cd9eca80ee6920b6c06a7beb7f41b36f3a0a",
-    "after": "d98f1454ec738771fa73b4ab7f27c2b5ca0178c4",
-    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged."
+    "after": "f522aec8f1878462b0bd68dbea43f3ff8819fd34",
+    "reason": "Clear the independent result register before the comparison. SETcc then produces the complete zero or one without a following MOVZX. The comparison inputs and the observed result are unchanged. A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
   },
   {
     "test": "machine-optimization/tests/o3/507-boolean-values.t",
@@ -2686,5 +2686,96 @@
     "before": "c661c068d5a17f417991196c708c4ccdb8c49ef4",
     "after": "8261ce0b70cdc444138d14803275ec4717cf554a",
     "reason": "The comment names the way that ends in a copy of the test."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "x86-64/tests/regression/strict/300-unsigned-int-ops.ref.mir",
+    "before": "1198476f2afcba04d9cf1ae6a79b075a61600ac4",
+    "after": "b631996901c93745724634efaa58adcabbbeaf11",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "x86-64/tests/regression/structural/400-direct-return-placement.ref.cmir",
+    "before": "817d33a8070ca06344beaa7aa8cfce6a1a4bd838",
+    "after": "6c10ebffd577e950c59899737d8ffb8f34744141",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "x86-64/tests/regression/structural/400-direct-return-placement.ref.mir",
+    "before": "67249ad00532284166eb9895b466953ac54a38f2",
+    "after": "9a35b22d12538183556a3a4887053c4a196cab66",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-even-divisor.ref.cmir",
+    "before": "770b8ad2babdab26d9a93278ac0e80119bce5989",
+    "after": "deed3cbf1e39b649002a77399790277183197d8e",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-even-divisor.ref.mir",
+    "before": "48b46d259383bb247b219911f3fdbebe6568d73a",
+    "after": "8994cf17f6495afecef43e024f29d2b452d4c742",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-latch-copy-threading.ref.cmir",
+    "before": "13dacc917988f17341115a07788dc003618743fb",
+    "after": "c52b43069d9a157cfff5ecaa56efe3b578cf359d",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-latch-copy-threading.ref.mir",
+    "before": "4b122517f8c8c927dbbbabd18769789281567e0b",
+    "after": "a2f0542c531a3de6bdf2641661bc9430994ae93b",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-nan-test-branch.ref.cmir",
+    "before": "8d87df2dc8185c9181b1afd91b94b22ec8baae89",
+    "after": "c299f340cb7cfe38c996a6bb383615879ab27f49",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-nan-test-branch.ref.mir",
+    "before": "e602025ab676e55222b40fc2e8ed1050d59df3c4",
+    "after": "99767a731cc61c10c92d8c42fbf6772f3a158e5c",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-word-divides.ref.cmir",
+    "before": "14f8d8943340fa8d80ed9db27fa3409c8a62988a",
+    "after": "797b028dc2378b4d52d6982f7596079168528b3f",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o1/400-word-divides.ref.mir",
+    "before": "17c07de233cb0802b6c212b4f2ad225267bdb256",
+    "after": "fdc04d540797085fd91d5d34312d2e1683862f29",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o2/400-loop-block-weighs-32-entries.ref.cmir",
+    "before": "7fd295d108c7048e30b6b12bcbabae47b47d4c89",
+    "after": "be3fce0d2e907365d39f5a8e209c03460ab0fbbf",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
+  },
+  {
+    "test": "machine-optimization/tests/o3/541-words-divided-by-a-constant.t",
+    "path": "machine-optimization/tests/regression/o2/400-loop-block-weighs-32-entries.ref.mir",
+    "before": "80352be5cfac79e9aefc9ad215739edc12d0677a",
+    "after": "c2c3fd25e7edec915fea1397142159557f5112f9",
+    "reason": "A division by a constant loads the constant into RAX, where the product needs one of its factors, and multiplies by the dividend where it is. The copy of the dividend is gone; the constant, the shifts and the results are the same."
   }
 ]

@@ -63,9 +63,8 @@ function @main
     mov rsi, 40
     call @walk [args=(rsi,rdi)]
     sext.i32 rcx, rax
-    mov r11, 2190262207
-    mov rax, rcx
-    imul rax, r11
+    mov rax, 2190262207
+    imul rax, rcx
     sar rax, 39
     mov rdx, rcx
     sar rdx, 63

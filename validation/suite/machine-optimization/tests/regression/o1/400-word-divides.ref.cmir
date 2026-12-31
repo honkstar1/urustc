@@ -16,9 +16,8 @@ function @by_seven
     epilogues duplicated
 
   block ^entry
-    mov <gpr0>, 2454267027
-    mov rax, rdi
-    imul rax, <gpr0>
+    mov rax, 2454267027
+    imul rax, rdi
     sar rax, 34
     mov rdx, rdi
     sar rdx, 63
@@ -36,9 +35,8 @@ function @by_minus_seven
     epilogues duplicated
 
   block ^entry
-    mov <gpr0>, 2454267027
-    mov rax, rdi
-    imul rax, <gpr0>
+    mov rax, 2454267027
+    imul rax, rdi
     sar rax, 34
     mov rdx, rdi
     sar rdx, 63
@@ -79,9 +77,8 @@ function @unsigned_by_ten
     epilogues duplicated
 
   block ^entry
-    zext.i32 <gpr1>, rdi
-    mov <gpr0>, 3435973837
-    mov rax, <gpr1>
+    zext.i32 <gpr0>, rdi
+    mov rax, 3435973837
     imul rax, <gpr0>
     shr rax, 35
     ret rax
@@ -97,15 +94,10 @@ function @unsigned_by_seven
     epilogues duplicated
 
   block ^entry
-    zext.i32 <gpr1>, rdi
-    mov rax, <gpr1>
-    mov <gpr0>, 2635249153387078803
+    zext.i32 <gpr0>, rdi
+    mov rax, 2635249153617166336
     mul <gpr0>
-    mov rax, <gpr1>
-    sub rax, rdx
-    shr rax, 1
-    add rax, rdx
-    shr rax, 2
+    zext.i32 rax, rdx
     ret rax
 
 function @main
@@ -116,35 +108,35 @@ function @main
     scratch_bytes 0
     frame_pointer keep
     epilogues duplicated
-    preserve <gpr2> <gpr3> <gpr4> <gpr5>
+    preserve <gpr1> <gpr2> <gpr3> <gpr4>
 
   block ^entry
     mov rdi, -50
     call @by_seven [args=(rdi)]
-    zext.i32 <gpr2>, rax
+    zext.i32 <gpr1>, rax
     mov rdi, 50
     call @by_minus_seven [args=(rdi)]
-    zext.i32 <gpr4>, rax
+    zext.i32 <gpr3>, rax
     mov rdi, 200000
     call @rest_of [args=(rdi)]
-    zext.i32 <gpr5>, rax
+    zext.i32 <gpr4>, rax
     mov rdi, -1
     call @unsigned_by_ten [args=(rdi)]
-    zext.i32 <gpr3>, rax
+    zext.i32 <gpr2>, rax
     mov rdi, -1
     call @unsigned_by_seven [args=(rdi)]
-    add.i32 <gpr2>, <gpr4>
-    add.i32 <gpr2>, <gpr5>
-    add.i32 <gpr2>, <gpr3>
-    add.u32 <gpr2>, rax
-    sext.i32 <gpr2>
-    imul rax, <gpr2>, 1374389535
+    add.i32 <gpr1>, <gpr3>
+    add.i32 <gpr1>, <gpr4>
+    add.i32 <gpr1>, <gpr2>
+    add.u32 <gpr1>, rax
+    sext.i32 <gpr1>
+    imul rax, <gpr1>, 1374389535
     sar rax, 37
-    mov rdx, <gpr2>
+    mov rdx, <gpr1>
     sar rdx, 63
     sub.u32 rax, rdx
     imul rax, 100
-    zext.i32 rdx, <gpr2>
+    zext.i32 rdx, <gpr1>
     sub.u32 rdx, rax
     zext.i32 rax, rdx
     ret rax

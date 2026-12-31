@@ -90,8 +90,8 @@ function @main
     mov rdx, 7
     call @walk [args=(rdx,rsi,rdi)]
     mov rcx, rax
-    mov r11, 367465021388636487
-    mul r11
+    mov rax, 367465021388636487
+    mul rcx
     mov rax, rcx
     sub rax, rdx
     shr rax, 1

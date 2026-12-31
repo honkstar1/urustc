@@ -171,9 +171,8 @@ function @main
     add <gpr0>, <gpr4>
     add <gpr1>, rax
     add <gpr0>, <gpr1>
-    mov rax, <gpr0>
-    mov <gpr6>, 367465021388636487
-    mul <gpr6>
+    mov rax, 367465021388636487
+    mul <gpr0>
     mov rax, <gpr0>
     sub rax, rdx
     shr rax, 1

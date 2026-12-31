@@ -311,6 +311,17 @@ not written there. Slots with a larger alignment than the stack's lie in an area
 of their own and share places there (`aligned`). Large values are common in Rust,
 and a frame that holds each of them at its own place uses up a thread's stack.
 
+In `541-words-divided-by-a-constant` at O3, unsigned words are divided by
+constants. A quotient is the upper part of a product with a rounded-up
+reciprocal. For a word of 32 bits that factor can need 33 bits, as for 7, 50,000
+and 1,000,003. Registers of 64 bits hold it. Shift the factor up until the
+quotient is the upper half of the 128-bit product, and nothing remains to be done
+after `mul`. A dividend of 8 or 16 bits has a factor of at most 17, so one `imul`
+with an immediate and one shift are enough. Look at what defines the dividend: a
+`zext`, a mask, a shift or a load with `below` can show that it is that short.
+`mul` takes one of its operands from RAX and does not care which. Load the
+constant there and the dividend needs no copy.
+
 In `530-vectors-of-32-bytes` (`tests/o1`) and `531-32-bytes-across-a-call`
 (`tests/o3`), functions with `avx2=yes` hold [`v256`](../lowir/lowir.md#vectors-of-32-bytes)
 values. In such a function encode every vector instruction with a VEX prefix,

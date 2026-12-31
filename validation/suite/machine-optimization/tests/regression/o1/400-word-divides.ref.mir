@@ -16,9 +16,8 @@ function @by_seven
     epilogues duplicated
 
   block ^entry
-    mov r11, 2454267027
-    mov rax, rdi
-    imul rax, r11
+    mov rax, 2454267027
+    imul rax, rdi
     sar rax, 34
     mov rdx, rdi
     sar rdx, 63
@@ -36,9 +35,8 @@ function @by_minus_seven
     epilogues duplicated
 
   block ^entry
-    mov r11, 2454267027
-    mov rax, rdi
-    imul rax, r11
+    mov rax, 2454267027
+    imul rax, rdi
     sar rax, 34
     mov rdx, rdi
     sar rdx, 63
@@ -80,9 +78,8 @@ function @unsigned_by_ten
 
   block ^entry
     zext.i32 r10, rdi
-    mov r11, 3435973837
-    mov rax, r10
-    imul rax, r11
+    mov rax, 3435973837
+    imul rax, r10
     shr rax, 35
     ret rax
 
@@ -98,14 +95,9 @@ function @unsigned_by_seven
 
   block ^entry
     zext.i32 r10, rdi
-    mov rax, r10
-    mov r11, 2635249153387078803
-    mul r11
-    mov rax, r10
-    sub rax, rdx
-    shr rax, 1
-    add rax, rdx
-    shr rax, 2
+    mov rax, 2635249153617166336
+    mul r10
+    zext.i32 rax, rdx
     ret rax
 
 function @main

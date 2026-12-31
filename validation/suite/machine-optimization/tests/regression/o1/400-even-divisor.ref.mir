@@ -43,9 +43,8 @@ function @main
     mov rdi, 1000000000
     call @billions [args=(rdi)]
     add.u32 r14, rax
-    mov rax, rbx
-    mov r11, -6067343680855748867
-    mul r11
+    mov rax, -6067343680855748867
+    mul rbx
     shr rdx, 26
     lea.i32 rax, [rdx+r14]
     ret rax

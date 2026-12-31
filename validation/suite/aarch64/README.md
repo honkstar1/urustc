@@ -326,7 +326,10 @@ sequence and register assignments to meet those budgets.
   be loaded directly into floating-point registers.
 - For division by a constant, compare the hardware divider with a widening
   multiply and a shift. Check signed rounding and the cost of loading the
-  constants. A remainder can reuse the quotient.
+  constants. A remainder can reuse the quotient. A word divided by 7 needs a
+  factor of 33 bits, which `UMULL` cannot take. Shift that factor up to 64 bits,
+  and `UMULH` gives the quotient. It reads the whole register, so clear the upper
+  half of the dividend first: nothing says that it is zero.
 - Two words often travel as one 128-bit integer. The Rust frontend passes a
   slice, a string or an `Option<usize>` this way: it widens both words,
   shifts one by 64 bits and joins them, and the receiver shifts and truncates

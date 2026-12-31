@@ -43,9 +43,8 @@ function @main
     mov rdi, 1000000000
     call @billions [args=(rdi)]
     add.u32 <gpr2>, rax
-    mov rax, <gpr1>
-    mov <gpr0>, -6067343680855748867
-    mul <gpr0>
+    mov rax, -6067343680855748867
+    mul <gpr1>
     shr rdx, 26
     lea.i32 rax, [rdx+<gpr2>]
     ret rax
