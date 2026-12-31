@@ -875,7 +875,7 @@ impl<'c, 'a> Body<'c, 'a> {
     /// `match` joined through fresh reference regions) directly to `to`,
     /// withdrawing their reborrows into the join ([`Body::coerce_at`]);
     /// whether `node` is such a join.
-    fn coerce_join(&mut self, node: NodeId, to: T) -> TResult<bool> {
+    pub(super) fn coerce_join(&mut self, node: NodeId, to: T) -> TResult<bool> {
         let Some(mut joined) = self.joins.remove(&node.index()) else {
             return Ok(false);
         };
