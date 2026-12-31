@@ -494,6 +494,10 @@ Support required trait constants, default trait values, impl overrides and
 inherent associated constants using the existing constant-expression language.
 Resolve qualified and unambiguous shorthand uses through typed declaration and
 selection facts. Default values and overrides retain distinct selected identities.
+Check an initializer under the clauses of its impl or trait, as you check a
+function's body. With `S: Scale<Unit = u8>`, a constant
+[of type `S::Unit`](../../validation/suite/rust-trait-solving/tests/spec/hosted-constant-types-under-equalities/main.rs)
+is a `u8`.
 Do not implement constant lookup by rendering an associated path and reparsing it.
 Associated constants share the member inventory with methods and never hide a
 method from receiver lookup. Beside two impls of a trait with a constant,
