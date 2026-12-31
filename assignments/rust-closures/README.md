@@ -472,6 +472,10 @@ LowIR instances.
   To find out is a question about types. Where items are references, a
   [loop over `&keyed(row.iter(), |item| *item)`](../../validation/suite/rust-closures/tests/spec/hosted-loops-over-keyed-items/main.rs)
   must not require more of their lifetimes because you asked it.
+  A direct call is no such bound. `f(key)` reaches
+  [an `extern "C"` pointer](../../validation/suite/rust-closures/tests/spec/hosted-boxed-foreign-functions/main.rs)
+  through any references and boxes around it. Take the lifetimes of the inputs
+  and the result from that pointer's type, or the result may outlive `key`.
 - Coerce noncapturing closures to compatible function pointers through the
   existing calling convention. Check inputs, result and callable safety. A
   captured closure must not silently discard its environment during coercion.

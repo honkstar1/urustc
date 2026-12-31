@@ -648,7 +648,14 @@ impl Walk<'_, '_> {
         let recorded = self.import_type(recorded, &mut false);
         self.rx.rt.fill_adts = filled;
         let types = &mut self.rx.rt.t;
-        types.erase_regions(own) == types.erase_regions(recorded)
+        let (own, recorded) = (types.erase_regions(own), types.erase_regions(recorded));
+        // (The record is of the callable trait's call, whose convention is
+        // Rust's for a boxed `extern "C" fn` too.)
+        let parts = |t: RTy| match types.kind(t) {
+            TyKind::Function { params, result, .. } => Some((params, result)),
+            _ => None,
+        };
+        own == recorded || parts(own).is_some() && parts(own) == parts(recorded)
     }
 
     /// The value a boxed callee holds, under any further boxes and
