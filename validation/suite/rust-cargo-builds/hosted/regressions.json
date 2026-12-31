@@ -1560,6 +1560,7 @@
     "pa17/tests/hosted-associated-types-in-destructors.json",
     "pa17/tests/hosted-drops-of-types-that-take-turns.json",
     "pa17/tests/hosted-fields-that-name-parameters.json",
+    "pa17/tests/hosted-hidden-result-recipes.json",
     "pa17/tests/hosted-library-destructors-stay-automatic.json",
     "pa17/tests/hosted-may-dangle-lifetimes.json",
     "pa17/tests/hosted-owned-forms-in-owned-forms.json",
