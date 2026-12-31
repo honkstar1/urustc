@@ -1666,6 +1666,7 @@
     "pa25/tests/hosted-pointers-in-pieces.json",
     "pa25/tests/hosted-pointers-to-no-data.json",
     "pa25/tests/hosted-pointers-trusted-in-lengths.json",
+    "pa25/tests/hosted-projected-signatures-in-lengths.json",
     "pa25/tests/hosted-promoted-bindings.json",
     "pa25/tests/hosted-promoted-shifts.json",
     "pa25/tests/hosted-raw-slice-elements.json",

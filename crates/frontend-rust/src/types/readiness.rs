@@ -1525,39 +1525,21 @@ impl Cx<'_> {
             if !types.has_projections(t) {
                 continue;
             }
-            match types.kind(t) {
-                TyKind::Projection { owner, targs, .. } => {
-                    let items = types.list(targs);
-                    if let Some(&s) = items.first()
-                        && super::traits::head_key(types, s).is_some()
+            if let TyKind::Projection { owner, targs, .. } = types.kind(t)
+                && let Some(&s) = types.list(targs).first()
+                && super::traits::head_key(types, s).is_some()
+            {
+                for at in self.out.traits.candidates(types, owner, s) {
+                    if self.ready.impls.contains_key(&at)
+                        && self.out.traits.impls[at as usize].assoc.is_empty()
                     {
-                        for at in self.out.traits.candidates(types, owner, s) {
-                            if self.ready.impls.contains_key(&at)
-                                && self.out.traits.impls[at as usize].assoc.is_empty()
-                            {
-                                todo.push((at, owner));
-                            }
-                        }
+                        todo.push((at, owner));
                     }
-                    stack.extend_from_slice(items);
                 }
-                TyKind::Tuple(items) => stack.extend_from_slice(types.list(items)),
-                TyKind::Adt { targs, .. } | TyKind::FnItem { targs, .. } => {
-                    stack.extend_from_slice(types.list(targs))
-                }
-                TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. } | TyKind::Slice(elem) => {
-                    stack.push(elem)
-                }
-                TyKind::Pointer { pointee: inner, .. }
-                | TyKind::Reference {
-                    referent: inner, ..
-                } => stack.push(inner),
-                TyKind::Function { params, result, .. } => {
-                    stack.extend_from_slice(types.list(params));
-                    stack.push(result);
-                }
-                _ => {}
             }
+            // (A function item's signature is among them: `f(1)` for
+            // `const fn f(x: <u8 as P>::I)`.)
+            types.push_parts(t, &mut stack);
         }
         for (at, owner) in todo {
             if self.out.traits.impls[at as usize].assoc.is_empty() {
@@ -1586,53 +1568,35 @@ impl Cx<'_> {
             if !types.has_projections(t) {
                 continue;
             }
-            match types.kind(t) {
-                TyKind::Projection { owner, targs, .. } => {
-                    // A projection on a parameter (or a rigid projection)
-                    // is the environment's, readying no impl: an early
-                    // evaluation readies the trait when the use
-                    // instantiates it (`<u8 as A>::C: Self::Out`,
-                    // `definition-readiness/v1-projected-reference`).
-                    // A projection on a closed projection is closed
-                    // (`<<u8 as A>::Out as B>::C` readies `B`): rigid
-                    // only when its `Self` chain ends at a parameter.
-                    let mut subject = types.list(targs).first().copied();
-                    while let Some(s) = subject
-                        && let TyKind::Projection { targs: inner, .. } = types.kind(s)
-                    {
-                        subject = types.list(inner).first().copied();
+            if let TyKind::Projection { owner, targs, .. } = types.kind(t) {
+                // A projection on a parameter (or a rigid projection)
+                // is the environment's, readying no impl: an early
+                // evaluation readies the trait when the use
+                // instantiates it (`<u8 as A>::C: Self::Out`,
+                // `definition-readiness/v1-projected-reference`).
+                // A projection on a closed projection is closed
+                // (`<<u8 as A>::Out as B>::C` readies `B`): rigid
+                // only when its `Self` chain ends at a parameter.
+                let mut subject = types.list(targs).first().copied();
+                while let Some(s) = subject
+                    && let TyKind::Projection { targs: inner, .. } = types.kind(s)
+                {
+                    subject = types.list(inner).first().copied();
+                }
+                let on_param =
+                    subject.is_some_and(|s| matches!(types.kind(s), TyKind::Param { .. }));
+                if !on_param {
+                    owners.push(owner);
+                    if let Some(heads) = heads.as_deref_mut() {
+                        let own = types
+                            .list(targs)
+                            .first()
+                            .and_then(|&s| super::traits::head_key(types, s));
+                        heads.push((owner, own));
                     }
-                    let on_param =
-                        subject.is_some_and(|s| matches!(types.kind(s), TyKind::Param { .. }));
-                    if !on_param {
-                        owners.push(owner);
-                        if let Some(heads) = heads.as_deref_mut() {
-                            let own = types
-                                .list(targs)
-                                .first()
-                                .and_then(|&s| super::traits::head_key(types, s));
-                            heads.push((owner, own));
-                        }
-                    }
-                    stack.extend_from_slice(types.list(targs));
                 }
-                TyKind::Tuple(items) => stack.extend_from_slice(types.list(items)),
-                TyKind::Adt { targs, .. } | TyKind::FnItem { targs, .. } => {
-                    stack.extend_from_slice(types.list(targs))
-                }
-                TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. } | TyKind::Slice(elem) => {
-                    stack.push(elem)
-                }
-                TyKind::Pointer { pointee: inner, .. }
-                | TyKind::Reference {
-                    referent: inner, ..
-                } => stack.push(inner),
-                TyKind::Function { params, result, .. } => {
-                    stack.extend_from_slice(types.list(params));
-                    stack.push(result);
-                }
-                _ => {}
             }
+            types.push_parts(t, &mut stack);
         }
         owners.sort_unstable();
         owners.dedup();

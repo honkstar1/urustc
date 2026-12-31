@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-projected-signatures-in-lengths/main.rs",
+  "source_sha256": "09d21d675c0541520007bc938fcb53c5d4b81e8a68570682922566f288ab88d4",
+  "opponents": [
+    {
+      "cfg": "other_unit",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "2\n3\n1\n"
+}
