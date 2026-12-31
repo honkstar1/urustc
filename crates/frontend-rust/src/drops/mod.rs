@@ -52,7 +52,7 @@ pub mod settle;
 mod variants;
 
 pub use constfn::{check_const_fn_drops, is_const_checked_body};
-pub use dropck::{Dropck, Required};
+pub use dropck::{Dropck, Known, Required};
 pub use recipe::{Pointee, RecipeKind, Recipes};
 
 use crate::bodies::{Bodies, Place, ProjKind, Role, Rvalue, Stmt, StmtKind};

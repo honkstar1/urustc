@@ -321,6 +321,7 @@ impl RareFacts {
             closure_sigs: _,
             receiver_formals,
             live_clauses,
+            values: _,
         } = self;
         let block = own_blocks.values_mut();
         for of in block.flat_map(|facts| [&mut facts.value, &mut facts.coerced]) {

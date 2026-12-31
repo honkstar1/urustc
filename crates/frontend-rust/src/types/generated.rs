@@ -735,6 +735,13 @@ impl ValueRegions {
         self.list.is_empty()
     }
 
+    /// The mark of the `at`-th region of what body `id` exchanges, if a type
+    /// names it.
+    pub fn marked(&self, id: u32, given: Exchange, at: u32) -> Option<Region> {
+        let index = self.own.get(&(id, given, at))?;
+        Some(Region::var(VALUE_REGION + index))
+    }
+
     pub(super) fn len(&self) -> u32 {
         self.list.len() as u32
     }

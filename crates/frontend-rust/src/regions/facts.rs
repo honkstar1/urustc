@@ -414,6 +414,8 @@ pub struct Recorder {
     pub receiver_formals: FxMap<u32, RTy>,
     /// [`RareFacts::live_clauses`].
     pub live_clauses: Vec<Clause>,
+    /// [`BodyView::values`].
+    pub values: Vec<(u32, Rg)>,
 }
 
 impl Recorder {
@@ -456,6 +458,7 @@ impl Recorder {
             self.receiver_formals.clear();
         }
         self.live_clauses.clear();
+        self.values.clear();
     }
 
     #[inline]
@@ -571,6 +574,8 @@ pub struct RareFacts {
     /// The body's assumptions that say what its values keep live
     /// ([`super::alive`]).
     pub live_clauses: Vec<Clause>,
+    /// [`BodyView::values`].
+    pub values: Vec<(u32, u32)>,
 }
 
 /// One checked body (80 bytes): its source, its region counts, slice ranges
@@ -620,7 +625,8 @@ impl BodyFacts {
             || !rec.coerce_steps.is_empty()
             || !rec.closure_sigs.is_empty()
             || !rec.receiver_formals.is_empty()
-            || !rec.live_clauses.is_empty();
+            || !rec.live_clauses.is_empty()
+            || !rec.values.is_empty();
         let rare = has_rare.then(|| {
             Box::new(RareFacts {
                 raised,
@@ -643,6 +649,7 @@ impl BodyFacts {
                     .collect(),
                 receiver_formals: std::mem::take(&mut rec.receiver_formals),
                 live_clauses: std::mem::take(&mut rec.live_clauses),
+                values: rec.values.iter().map(|&(m, r)| (m, g.number(r))).collect(),
             })
         });
 
@@ -901,6 +908,16 @@ impl<'a> BodyView<'a> {
             .rare
             .as_deref()
             .and_then(|r| r.closure_sigs.get(&id).map(Vec::as_slice))
+    }
+
+    /// The regions of what the body's closures and generated bodies give:
+    /// each mark that type checking's types name them by
+    /// ([`crate::types::generated::ValueRegion`]) and its graph number,
+    /// ascending.
+    #[inline]
+    pub fn values(self) -> &'a [(u32, u32)] {
+        let rare = self.body.rare.as_deref();
+        rare.map_or(&[], |r| r.values.as_slice())
     }
 
     #[inline]

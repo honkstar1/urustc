@@ -21,7 +21,7 @@
 use std::borrow::Cow;
 
 use crate::bodies::{Bodies, Place, Rvalue, Stmt, StmtKind, Term};
-use crate::drops::Required;
+use crate::drops::{Known, Required};
 use crate::names::{FxMap, NONE};
 use crate::regions::rty::RTypes;
 use crate::types::ty::TyKind;
@@ -820,7 +820,10 @@ impl super::flow::Body<'_> {
         };
         let nv = self.t.values.len();
         let body = self.b.bodies[at];
-        let clauses = self.facts.live_clauses();
+        let known = Known {
+            clauses: self.facts.live_clauses(),
+            values: self.facts.values(),
+        };
         let mut named: Vec<u32> = Vec::new();
         for (entity, runs) in plan.drop_live(at) {
             let e = entity as usize;
@@ -829,29 +832,26 @@ impl super::flow::Body<'_> {
                 Some(l) => (self.b.locals[body.locals as usize + l].ty, self.t.locals[l]),
             };
             named.clear();
-            (plan.dropck).required(
-                rt,
-                (self.typed, clauses),
-                types,
-                &mut |required| {
-                    let mut name = |n: u32| {
-                        if n > 1 && !named.contains(&n) {
-                            named.push(n);
-                        }
-                    };
-                    match required {
-                        Required::Region(r) => {
-                            if let Some(rg) = r.as_var() {
-                                name(self.facts.number(rg));
-                            }
-                        }
-                        Required::Signature(id) => {
-                            let regions = self.facts.closure_sig(id);
-                            regions.into_iter().flatten().for_each(|&n| name(n));
+            (plan.dropck).required(rt, (self.typed, known), types, &mut |required| {
+                let mut name = |n: u32| {
+                    if n > 1 && !named.contains(&n) {
+                        named.push(n);
+                    }
+                };
+                match required {
+                    Required::Region(r) => {
+                        if let Some(n) = known.value(r) {
+                            name(n);
+                        } else if let Some(rg) = r.as_var() {
+                            name(self.facts.number(rg));
                         }
                     }
-                },
-            );
+                    Required::Signature(id) => {
+                        let regions = self.facts.closure_sig(id);
+                        regions.into_iter().flatten().for_each(|&n| name(n));
+                    }
+                }
+            });
             for &r in &named {
                 row(r, runs);
             }

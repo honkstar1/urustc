@@ -1284,6 +1284,7 @@ impl Rx<'_> {
             }
             self.defer(source, error, scratch)?;
         }
+        self.record_values();
         match (&mut self.retained, &mut self.rec) {
             (Some((bodies, arenas)), Some(rec)) => {
                 bodies.push(facts::BodyFacts::finish_into(source, &self.g, rec, arenas));

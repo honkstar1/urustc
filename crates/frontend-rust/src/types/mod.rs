@@ -295,7 +295,7 @@ pub use declregions::{
 pub use features::runs_destructors;
 pub use method::NO_METHOD;
 
-pub use fieldnorm::FieldNorm;
+pub use fieldnorm::{FieldNorm, SettledFields};
 pub use infer::binders_differ;
 pub use pattern_text::write_patterns;
 pub use refcast::cast_operand;
@@ -1202,10 +1202,10 @@ pub struct Typed {
     /// The normalized projection fields of aggregate instances, slots as
     /// [`Typed::use_sigs`]'.
     pub field_norm_sets: Vec<FieldNorm>,
-    /// Per body owner and aggregate type (regions erased) that names the
-    /// owner's type parameters, whose storage holds projections, its field
-    /// types there, regions erased ([`body::Body::settle_drops`]).
-    pub settled_fields: FxMap<(u32, TyId), Vec<TyId>>,
+    /// Per body owner and aggregate type (regions erased) of its values
+    /// whose storage holds projections, its field types there
+    /// ([`body::Body::settle_drops`]).
+    pub settled_fields: FxMap<(u32, TyId), SettledFields>,
     /// Per item use, the offsets among its function's predicates of the
     /// outlives predicates type checking normalized at the use, their
     /// needs among [`Typed::use_needs`] ([`useneeds`]): the region

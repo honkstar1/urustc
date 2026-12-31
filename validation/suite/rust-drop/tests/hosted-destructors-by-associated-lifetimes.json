@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-destructors-by-associated-lifetimes/main.rs",
+  "source_sha256": "d6ea63172b53a80e1786e2aad4e4f0bbb42e38d9a732c540ebb71a4c8aa3c9be",
+  "opponents": [
+    {
+      "cfg": "guarded",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "borrowing_object",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "guard_item",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "Some(Ok(\"one\"))\nSome(false)\none\ntwo\nno word: 3\nabove 0 7\nSome(\"x\")\ndrop one\none two 3 four!? 8 \"\"\n"
+}
