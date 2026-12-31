@@ -304,6 +304,10 @@ Until then, an impl that does not fit is no reason for an error. In `type Item =
 <<Self as Filter>::Parts as Parts>::Kept;`, [the impl of `Filter` for this type
 may follow](../../validation/suite/rust-trait-solving/tests/spec/hosted-definitions-before-the-impl-they-need/main.rs),
 and nothing can be said about its `Parts` before.
+The [header of an impl](../../validation/suite/rust-trait-solving/tests/spec/hosted-headers-name-later-impls/main.rs)
+may wait too: `impl Mul<<Small as Curve>::Point> for Number` is for `Offset`
+only once the impl of `Curve` is read. If a signature needs the product,
+prepare the impl of `Curve` first and the one of `Mul` after it.
 
 Normalize projections through aliases, nominal fields, callable signatures,
 method contracts and demanded bodies. Preserve declaration-time formation and
