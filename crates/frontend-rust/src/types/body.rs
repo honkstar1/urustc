@@ -389,6 +389,9 @@ pub struct Body<'c, 'a> {
     /// The casts whose form later typing decides, checked as the body ends
     /// ([`Body::is_open_cast`]): node, operand and types.
     pub(super) open_casts: Vec<(NodeId, NodeId, T, T)>,
+    /// The operands and types of pointer casts whose target may turn out to
+    /// point to an object ([`Body::object_cast`]): `p as *mut _`.
+    pub(super) object_casts: Vec<(NodeId, T, T)>,
     /// The overloaded compound assignments whose operands meet as typing
     /// ends (rustc's pending `L: AddAssign<?R>`, which two impls keep
     /// ambiguous while `?R` is unknown): node, operator, operand types
@@ -968,6 +971,7 @@ impl<'c, 'a> Body<'c, 'a> {
             projection_casts: Vec::new(),
             coercion_casts: Vec::new(),
             open_casts: Vec::new(),
+            object_casts: Vec::new(),
             compounds: Vec::new(),
             open_operators: Vec::new(),
             try_goals: Vec::new(),

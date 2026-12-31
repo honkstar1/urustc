@@ -276,6 +276,10 @@ impl Body<'_, '_> {
             self.check_cast(node, value, from, to)?;
             self.coercion_casts()?;
         }
+        // What was open may be an object by now, which its use decided.
+        for (value, from, to) in std::mem::take(&mut self.object_casts) {
+            self.object_cast(value, from, to)?;
+        }
         Ok(())
     }
 

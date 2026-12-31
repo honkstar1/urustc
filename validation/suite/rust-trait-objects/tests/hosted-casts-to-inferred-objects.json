@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-casts-to-inferred-objects/main.rs",
+  "source_sha256": "8f44d5ccdd991eef09db2ade14dd365c667940124d107f99defeb54e0cb21802",
+  "opponents": [
+    {
+      "cfg": "unmet",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "other_object",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "shared",
+      "oracle": "raw pointer coercion cannot strengthen mutability"
+    }
+  ],
+  "stdout": "9\n7\ndrop Square(3)\n\"text\"\nl 9\n[4, 4]\n"
+}

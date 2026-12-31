@@ -2636,6 +2636,9 @@ impl Body<'_, '_> {
                 {
                     self.constrain_ptr_source(value, reference, x, y);
                 }
+                if self.tail_object(x, y).is_none() {
+                    self.object_casts.push((value, tv, target));
+                }
                 self.coercion_casts.push((value, Some(x), y));
             } else if self.has_vars(x) && (m1 || !m2) {
                 self.constrain_ptr_source(value, reference, x, y);
