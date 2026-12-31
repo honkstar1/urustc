@@ -1267,6 +1267,9 @@ impl Body<'_, '_> {
         if self.cx.out.marks_values && self.cx.closure_bounds.contains_key(&self.def) {
             self.unpaid_needs();
         }
+        if self.cx.out.marks_values {
+            self.settle_drops();
+        }
         self.cx.out.marks_values = false;
         self.cx.out.use_callables.clear();
         recorded

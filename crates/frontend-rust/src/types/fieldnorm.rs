@@ -105,7 +105,37 @@ impl Cx<'_> {
         });
         self.out.field_norm_sets.len() as u32 - 1
     }
+
+    /// The field types of aggregate `def` under type arguments `targs` and
+    /// assumptions `env`, in variant and field order, regions erased.
+    fn settled_fields(&mut self, env: &[TraitRef], def: u32, targs: List) -> Vec<TyId> {
+        let Some(&adt) = self.out.records.of_def.get(&def) else {
+            return Vec::new();
+        };
+        let a = self.out.records.adts[adt as usize];
+        let declared: Vec<TyId> = (a.first..a.first + a.count)
+            .flat_map(|v| self.out.records.variant_fields(v))
+            .map(|f| f.ty)
+            .collect();
+        let items = self.out.types.list(targs).to_vec();
+        let s = Subst {
+            regions: None,
+            types: &items,
+        };
+        let settle = |ty: TyId| {
+            let mut t = self.out.types.subst(ty, s);
+            if self.out.types.has_projections(t) {
+                t = self.normalize_keeping(t, env);
+                t = self.select_trait_results_keeping(t);
+            }
+            self.out.types.erase_regions(t)
+        };
+        declared.into_iter().map(settle).collect()
+    }
 }
+
+/// The aggregates one body's [`Body::settle_drops`] looks into.
+const SETTLED: usize = 256;
 
 impl Body<'_, '_> {
     /// Records, at `node`, the normal forms of the projection fields of
@@ -134,6 +164,48 @@ impl Body<'_, '_> {
         if set != NONE {
             let key = crate::names::node_key(self.file, node.index());
             self.cx.out.field_norms.insert(key, set);
+        }
+    }
+
+    /// Records the field types of the aggregates that the body's locals
+    /// hold and whose storage holds projections, where the body's own type
+    /// parameters leave them without a record: the drop check reads what
+    /// `Peekable<Map<I, F>>` destroys there
+    /// ([`super::Typed::settled_fields`]).
+    pub(super) fn settle_drops(&mut self) {
+        if self.cx.out.params_of(self.def).is_empty() {
+            return;
+        }
+        let mut locals: Vec<(u32, T)> = self.locals.iter().map(|(&def, &t)| (def, t)).collect();
+        locals.sort_unstable_by_key(|&(def, _)| def);
+        let mut held: Vec<TyId> = Vec::new();
+        for (_, t) in locals {
+            held.extend(self.resolve(t));
+        }
+        let env = self.env();
+        let mut met: FxMap<TyId, ()> = FxMap::default();
+        while let Some(ty) = held.pop() {
+            let types = &self.cx.out.types;
+            if !types.has_params(ty) || met.len() == SETTLED || met.insert(ty, ()).is_some() {
+                continue;
+            }
+            match types.kind(ty) {
+                TyKind::Tuple(items) => held.extend_from_slice(types.list(items)),
+                TyKind::Array { elem, .. }
+                | TyKind::ArrayN { elem, .. }
+                | TyKind::Slice(elem)
+                | TyKind::Pattern { base: elem, .. } => held.push(elem),
+                TyKind::Adt { def, targs, .. } => {
+                    held.extend_from_slice(types.list(targs));
+                    if self.storage_projected(def) {
+                        let fields = self.cx.settled_fields(&env, def, targs);
+                        held.extend_from_slice(&fields);
+                        let key = (self.def, self.cx.out.types.erase_regions(ty));
+                        self.cx.out.settled_fields.insert(key, fields);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
