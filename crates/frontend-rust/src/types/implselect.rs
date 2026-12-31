@@ -442,16 +442,16 @@ impl super::Typed {
         let types = &self.types;
         if !types.has_projections(t)
             || types.has_params(t)
-            || self.equality_probe
+            || self.equality_probe > 0
             || !self.traits.all_indexed
         {
             return t;
         }
-        self.equality_probe = true;
+        self.equality_probe = super::specialize::EQUALITY_DEPTH;
         let outer = std::mem::replace(&mut self.normalize_overflow, false);
         let normal = self.normalize(t);
         let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
-        self.equality_probe = false;
+        self.equality_probe = 0;
         if overflow { t } else { normal }
     }
 
@@ -659,13 +659,13 @@ impl super::Typed {
         // about those below it, and each step of its normal form again.
         // (Without assumptions, an auto trait's condition may wait for a
         // structure that is not stated yet; closed assumptions are excluded.)
-        let judging = self.equality_probe;
+        let probes = self.equality_probe;
         let levels = MAY_HOLD_DEPTH.saturating_sub(depth);
         let kept = env.is_some()
             && !env.is_some_and(|e| e.iter().any(|a| self.types.is_closed_assumption(a)))
             && self.keeps_answers()
             && (goal.iter()).all(|&t| t != NONE && self.types.is_steady(t));
-        if kept && let Some(raw) = self.types.known_may_raw(def, goal, levels, judging) {
+        if kept && let Some(raw) = self.types.known_may_raw(def, goal, levels, probes) {
             return if raw < 0 {
                 MayVerdict::Impossible
             } else if raw > MAY_HOLD_DEPTH as i8 + 1 {
@@ -677,7 +677,7 @@ impl super::Typed {
         let candidates = self.traits.candidates(&self.types, def, first);
         if candidates.is_empty() {
             if kept {
-                self.types.set_may(def, goal, 0, judging, false);
+                self.types.set_may(def, goal, 0, probes, false);
             }
             return MayVerdict::Impossible;
         }
@@ -712,7 +712,7 @@ impl super::Typed {
                 }
                 if kept {
                     self.types
-                        .set_may(def, goal, MAY_HOLD_DEPTH + 1, judging, true);
+                        .set_may(def, goal, MAY_HOLD_DEPTH + 1, probes, true);
                 }
                 MayVerdict::Possible
             }
@@ -721,13 +721,13 @@ impl super::Typed {
                     cx.memo.insert(key, false);
                 }
                 if kept {
-                    self.types.set_may(def, goal, 0, judging, false);
+                    self.types.set_may(def, goal, 0, probes, false);
                 }
                 MayVerdict::Impossible
             }
             MayVerdict::Incomplete => {
                 if kept && cx.work < MAY_HOLD_WORK {
-                    self.types.set_may(def, goal, levels, judging, true);
+                    self.types.set_may(def, goal, levels, probes, true);
                 }
                 MayVerdict::Incomplete
             }
@@ -738,7 +738,7 @@ impl super::Typed {
                 // without poisoning memoization.
                 if min_pos >= own_pos {
                     if kept {
-                        self.types.set_may(def, goal, 0, judging, false);
+                        self.types.set_may(def, goal, 0, probes, false);
                     }
                     MayVerdict::Impossible
                 } else {

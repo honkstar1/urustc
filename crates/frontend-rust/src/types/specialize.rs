@@ -25,6 +25,10 @@ use super::{Cx, TResult, TypeError};
 use crate::names::{Crate, FxMap, NONE};
 use crate::syntax::{Kind, ModifierKind, NodeId};
 
+/// How deep where-clause equalities are judged through one another
+/// ([`Typed::equality_may_hold`]).
+pub(super) const EQUALITY_DEPTH: u8 = 3;
+
 const UNORDERED: &str = "overlapping implementation headers have no specialization ordering";
 const EQUIVALENT: &str = "equivalent overlapping implementation headers cannot specialize";
 // The reference's order checks, reported without a position after the
@@ -239,7 +243,9 @@ impl super::Typed {
     /// IntoIterator>::IntoIter>` is no impl at `I = slice::Iter<'_,
     /// Vec<i32>>`, whose `Item` is `&Vec<i32>`, so alloc's
     /// `SpecFromIterNested` keeps its default for a flattened vector).
-    /// A nested selection the normalization makes skips the probe. A
+    /// A selection nested deeper than [`EQUALITY_DEPTH`] skips the probe
+    /// (`&mut &mut Option<T>` asks about `&mut Option<T>`, and that about
+    /// `Option<T>`, for `impl<T: Seq<Iter = T>> Seq for &mut T`). A
     /// parameter that `args` name is a type of its own under a body's
     /// assumptions `env` (`Wrap<T>: Erase` whose `Repr` is `Wrap<T>` meets
     /// no `Erase<Repr = Js>`), and may be anything without.
@@ -250,7 +256,7 @@ impl super::Typed {
         args: &[TyId],
         env: Option<&[super::traits::TraitRef]>,
     ) -> bool {
-        if self.equality_probe {
+        if self.equality_probe >= EQUALITY_DEPTH {
             return true;
         }
         let items: Vec<TyId> = self.types.list(p.targs).to_vec();
@@ -290,7 +296,7 @@ impl super::Typed {
             args: p.args,
             targs,
         });
-        self.equality_probe = true;
+        self.equality_probe += 1;
         let outer = std::mem::replace(&mut self.normalize_overflow, false);
         let rigid = env.is_some();
         let normal = self.normalize_given(projection, env);
@@ -316,7 +322,7 @@ impl super::Typed {
             });
         }
         let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
-        self.equality_probe = false;
+        self.equality_probe -= 1;
         let open = |t: TyId| self.types.has_projections(t) || !rigid && self.types.has_params(t);
         if overflow || open(normal) || stated.is_some_and(open) {
             return true;
