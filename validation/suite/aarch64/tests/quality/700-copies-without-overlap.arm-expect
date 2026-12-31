@@ -1,0 +1,28 @@
+{
+  "source": true,
+  "units": [
+    "700-copies-without-overlap.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "own_functions": {
+      "copied": {
+        "instructions": 5,
+        "simd_register_uses": 2
+      },
+      "marked": {
+        "instructions": 5
+      }
+    }
+  }
+}

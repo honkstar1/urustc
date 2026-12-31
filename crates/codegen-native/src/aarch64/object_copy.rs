@@ -28,32 +28,42 @@ impl Selector<'_> {
             )?;
             return Ok(());
         }
-        let index = (if self.general_regs_only_ { 3 } else { 4 }).min(31 - bytes.leading_zeros());
-        let step = 1 << index;
+        let widest = if self.general_regs_only_ { 3 } else { 4 };
+        let index = widest.min(31 - bytes.leading_zeros());
+        let rest = bytes - (1 << index);
+        // The rest takes an access of its own size where there is one. Two
+        // that overlap leave bytes in the middle that no single store holds,
+        // and a load of a field there waits until both have reached memory.
+        let last = if rest.is_power_of_two() && self.level_ != 0 {
+            rest.trailing_zeros()
+        } else {
+            index
+        };
         let loads = [Op::LdurB, Op::LdurH, Op::LdurW, Op::LdurX, Op::LdurQ];
         let stores = [Op::SturB, Op::SturH, Op::SturW, Op::SturX, Op::SturQ];
-        let (first, second) = if index == 4 { (16, 17) } else { (9, 15) };
-        let end = offset.wrapping_add(bytes).wrapping_sub(step);
+        let end = offset.wrapping_add(bytes).wrapping_sub(1 << last);
+        let first = if index == 4 { 16 } else { 9 };
+        let second = if last == 4 { 17 } else { 15 };
         if src != 31 {
             self.out_
                 .emit(loads[index as usize], first, src, 0, offset << 12)?;
-            if end != offset {
+            if rest != 0 {
                 self.out_
-                    .emit(loads[index as usize], second, src, 0, end << 12)?;
+                    .emit(loads[last as usize], second, src, 0, end << 12)?;
             }
         }
-        let zero = if index == 4 { 16 } else { 31 };
+        let zero = |index| if index == 4 { 16 } else { 31 };
         self.out_.emit(
             stores[index as usize],
-            if src == 31 { zero } else { first },
+            if src == 31 { zero(index) } else { first },
             dst,
             0,
             offset << 12,
         )?;
-        if end != offset {
+        if rest != 0 {
             self.out_.emit(
-                stores[index as usize],
-                if src == 31 { zero } else { second },
+                stores[last as usize],
+                if src == 31 { zero(last) } else { second },
                 dst,
                 0,
                 end << 12,

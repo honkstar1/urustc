@@ -422,6 +422,9 @@ sequence and register assignments to meet those budgets.
   a pair only if it orders the accesses (`700-pairs-beside-atomics`).
 - `LDP` and `STP` of two vector registers move 32 bytes. Copies up to 256 bytes need no
   loop, and a loop should move more than one pair each round (`700-larger-copies`).
+- A copy of 24 bytes is a vector and a word. Two vectors that overlap take as many
+  instructions, but a field that is read back out of both stores has to wait for
+  them (`700-copies-without-overlap`).
 - Two objects of the frame that are never needed at the same time can have the same
   place (`700-frame-sharing-and-tail-merging`). Find out first where the address of
   each one goes: a call writes its result into one while the other is still read.
