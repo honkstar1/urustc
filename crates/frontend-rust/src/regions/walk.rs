@@ -2888,6 +2888,30 @@ impl<'r, 'a> Walk<'r, 'a> {
             .collect()
     }
 
+    /// Requires the applications in the signature of a call at `node` to be
+    /// well formed: as its use, whose arguments are given, normalizes them, or
+    /// else as `signature` has them.
+    fn require_applied(
+        &mut self,
+        (at, regions, targs): (NodeId, &[Rg], ty::List),
+        signature: RTy,
+        node: NodeId,
+    ) {
+        let Some(forms) = self.applied_forms(at, regions, targs) else {
+            return self.rx.require_applications(signature, node.index());
+        };
+        for form in forms {
+            self.rx.require_wf(form, node.index());
+        }
+    }
+
+    /// Whether the value of `node` is a mutable reference.
+    fn is_mutable_reference(&self, node: NodeId) -> bool {
+        let typed = self.rx.typed;
+        super::node_type(typed, self.file, node)
+            .is_some_and(|t| matches!(typed.types.kind(t), TyKind::Reference { mutable: true, .. }))
+    }
+
     fn call_with(
         &mut self,
         node: NodeId,
@@ -2963,7 +2987,8 @@ impl<'r, 'a> Walk<'r, 'a> {
                     }
                 };
                 if item.applies && normalized.is_some() {
-                    self.rx.require_applications(instantiated, node.index());
+                    let used = (NodeId::from_index(sig_node), &full[..], targs);
+                    self.require_applied(used, instantiated, node);
                 }
                 normalized.unwrap_or(instantiated)
             }
@@ -3108,12 +3133,7 @@ impl<'r, 'a> Walk<'r, 'a> {
             self.site.argument = moving.is_none() || known || wrote || method;
             // (A mutable reference is reborrowed there as well: `total +=
             // part` leaves `part: &mut String` to its owner.)
-            let own = binary && {
-                let typed = self.rx.typed;
-                !super::node_type(typed, self.file, arg).is_some_and(|t| {
-                    matches!(typed.types.kind(t), TyKind::Reference { mutable: true, .. })
-                })
-            };
+            let own = binary && !self.is_mutable_reference(arg);
             let v = if own {
                 let v = self.eval(arg, None);
                 let from = self.rx.g.edges.len();

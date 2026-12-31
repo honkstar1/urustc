@@ -144,6 +144,10 @@ pub struct Rx<'a> {
     pub g: Graph,
     /// The body's universe counter.
     pub universe: u32,
+    /// The function item whose signature's clauses are required where it was
+    /// last made a pointer, over what type checking normalized: relating it
+    /// adds none.
+    pub formed: Option<RTy>,
     pub decls: Decls,
     /// Scratch outlives pairs.
     pairs: Vec<(Rg, Rg)>,
@@ -416,6 +420,7 @@ impl<'a> Rx<'a> {
             rt,
             g: Graph::default(),
             universe: 0,
+            formed: None,
             decls,
             pairs: Vec::new(),
             param_scratch: Vec::new(),

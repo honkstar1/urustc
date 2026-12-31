@@ -474,8 +474,10 @@ impl Cx<'_> {
             types: &labeled,
         };
         let mut changed = false;
+        let mut applied = Vec::new();
         let mut normal = |cx: &mut Self, t: TyId| {
             let t = cx.out.types.subst(t, s);
+            cx.out.types.applications(t, &mut applied);
             let n = cx.normalize_keeping(t, env);
             let n = cx.select_trait_results_keeping(n);
             changed |= n != t;
@@ -485,12 +487,69 @@ impl Cx<'_> {
         let inputs: Vec<TyId> = inputs.into_iter().map(|t| normal(self, t)).collect();
         let result = self.result_by_bounds(def, result);
         let result = normal(self, result);
-        changed.then(|| UseSig {
+        if !changed {
+            return None;
+        }
+        let applied = self.normal_applications(applied, env);
+        Some(UseSig {
             params: self.out.types.intern_list(&inputs),
             result,
             is_unsafe,
+            applied,
             slots,
             whole: self.proofs.slots_whole,
+        })
+    }
+
+    /// The associated types `applied` over what their arguments are under
+    /// `env`, if that is anything else and one declares clauses of
+    /// lifetimes.
+    fn normal_applications(&mut self, applied: Vec<TyId>, env: &[TraitRef]) -> List {
+        let types = &self.out.types;
+        let families = &self.out.traits.families;
+        let nested = |&t: &TyId| match types.kind(t) {
+            TyKind::Projection { def, targs, .. } => {
+                (families.get(&def)).is_some_and(|f| !f.outlives.is_empty())
+                    && types.list(targs).iter().any(|&t| types.has_projections(t))
+            }
+            _ => false,
+        };
+        if !applied.iter().any(nested) {
+            return List::EMPTY;
+        }
+        let mark = self.out.types.listing_mark();
+        let mut forms = Vec::new();
+        for t in applied {
+            forms.push(self.normal_application(t, env));
+        }
+        if self.semantics {
+            self.out.types.unlist(mark);
+        }
+        self.out.types.intern_list(&forms)
+    }
+
+    /// Associated type `ty` over what its arguments are under `env`: the one
+    /// whose declared clauses hold where it is normalized.
+    pub(super) fn normal_application(&mut self, ty: TyId, env: &[TraitRef]) -> TyId {
+        let TyKind::Projection {
+            def,
+            owner,
+            args,
+            targs,
+        } = self.out.types.kind(ty)
+        else {
+            return ty;
+        };
+        let items: Vec<TyId> = self.out.types.list(targs).to_vec();
+        let items: Vec<TyId> = (items.into_iter())
+            .map(|item| self.normalize_keeping(item, env))
+            .collect();
+        let targs = self.out.types.intern_list(&items);
+        self.out.types.intern(TyKind::Projection {
+            def,
+            owner,
+            args,
+            targs,
         })
     }
 
@@ -1018,6 +1077,10 @@ pub struct UseSig {
     pub params: List,
     pub result: TyId,
     pub is_unsafe: bool,
+    /// The associated types it was declared with, if they are applied to
+    /// others: over what those are (`S::Ref<'static, Vec<u8>>` for
+    /// `S::Ref<'static, Self::Out>`), as rustc requires their clauses.
+    pub applied: List,
     /// The slots of the use's type arguments' regions.
     pub slots: u32,
     /// Whether these are all of them, `'static` ones too.

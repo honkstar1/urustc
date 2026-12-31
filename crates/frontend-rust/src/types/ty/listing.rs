@@ -268,6 +268,33 @@ impl Types {
         }
     }
 
+    /// Adds to `out` the outermost associated types that `ty` names
+    /// outside objects, each once.
+    pub(crate) fn applications(&self, ty: TyId, out: &mut Vec<TyId>) {
+        if !self.has_projections(ty) {
+            return;
+        }
+        let mut seen = crate::names::FxSet::default();
+        let mut stack = vec![ty];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match self.kind(t) {
+                TyKind::Projection { .. } if !out.contains(&t) => out.push(t),
+                TyKind::Tuple(_)
+                | TyKind::Adt { .. }
+                | TyKind::Function { .. }
+                | TyKind::Reference { .. }
+                | TyKind::Pointer { .. }
+                | TyKind::Array { .. }
+                | TyKind::ArrayN { .. }
+                | TyKind::Slice(_) => self.push_parts(t, &mut stack),
+                _ => {}
+            }
+        }
+    }
+
     /// The view's listing order of type ids `base` (a permutation of the
     /// table): each hidden type at its first later interning, never when
     /// none met it; each type listed earlier before the type interned at
