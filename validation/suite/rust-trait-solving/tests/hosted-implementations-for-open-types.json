@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-implementations-for-open-types/main.rs",
+  "source_sha256": "92d428792073c15035213ea0e70cd7584df8090f16cf3b4fe1abdb65409bae2e",
+  "opponents": [
+    {
+      "cfg": "both_apply",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "no_clause",
+      "oracle": "no applicable method for this receiver"
+    }
+  ],
+  "stdout": "insert (1); insert (2)\ninsert (1)(2)\ninsert (three)\n"
+}

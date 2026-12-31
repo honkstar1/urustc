@@ -1367,6 +1367,9 @@ impl Body<'_, '_> {
         if viable.len() > 1 {
             viable.retain(|&imp| self.impl_sized_may_apply(imp, trait_targs));
         }
+        if viable.len() > 1 {
+            viable.retain(|&imp| self.impl_still_may_apply(imp, trait_targs));
+        }
         // One another specializes does not apply; an omitted definition
         // is the nearest defining ancestor's ([`super::specialize`]).
         self.cx.out.traits.drop_specialized(&mut viable, |&i| i);
@@ -2022,6 +2025,34 @@ impl Body<'_, '_> {
         if self.cx.semantics {
             self.cx.out.types.unlist(mark);
             self.cx.checked_impl(imp, mark.0);
+        }
+        may
+    }
+
+    /// [`Self::impl_may_apply`] of one among several where an argument that
+    /// the header leaves open is what an equality among the where-clauses
+    /// says (`C: Conn<Backend = D>`).
+    fn impl_still_may_apply(&mut self, imp: u32, targs: &[T]) -> bool {
+        self.inf.probe();
+        let vars = self.match_impl(imp, targs).unwrap_or_default();
+        let known = vars.iter().map(|&v| self.complete(v).unwrap_or(NONE));
+        let mut args: Vec<TyId> = known.collect();
+        self.inf.rollback();
+        // (Without one it was asked already.)
+        if !args.contains(&NONE) {
+            return true;
+        }
+        let env = self.env();
+        let self_def = self.cx.out.traits.impls[imp as usize].self_def;
+        let params: Vec<u32> = (self.cx.params_of(self_def).iter())
+            .map(|p| p.def)
+            .collect();
+        let mark = self.cx.out.types.listing_mark();
+        let out = &mut self.cx.out;
+        out.bind_equalities_under(self_def, &params, &mut args, &env);
+        let may = out.where_may_hold_under(imp, &args, &env);
+        if self.cx.semantics {
+            self.cx.out.types.unlist(mark);
         }
         may
     }

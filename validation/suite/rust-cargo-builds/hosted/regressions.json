@@ -1424,6 +1424,7 @@
     "pa18/tests/hosted-references-to-const-arrays.json",
     "pa19/tests/hosted-coherence-behind-fundamental-types.json",
     "pa20/tests/hosted-hrtb-and-projection-inference.json",
+    "pa20/tests/hosted-implementations-for-open-types.json",
     "pa20/tests/hosted-alternative-methods.json",
     "pa20/tests/hosted-arguments-by-supertraits.json",
     "pa20/tests/hosted-auto-trait-box-reject.json",
