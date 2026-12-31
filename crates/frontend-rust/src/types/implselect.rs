@@ -426,7 +426,7 @@ impl super::Typed {
         let goal: Vec<TyId> = (items.into_iter())
             .map(|t| {
                 let t = self.types.subst(t, under);
-                self.settled(t)
+                self.settled(t, cx.env)
             })
             .collect();
         self.goal_may_hold_in(clause.def, &goal, depth, cx)
@@ -434,14 +434,17 @@ impl super::Typed {
 
     /// Type `t` of a candidate's condition with its projections
     /// normalized once it names no parameter and every impl is indexed:
-    /// `I::Item: Shape` at `I = Bytes` asks about `u8`. A condition met
+    /// `I::Item: Shape` at `I = Bytes` asks about `u8`. Under a body's
+    /// assumptions `env` a parameter is a type of its own (`T::Query:
+    /// Runs<Db>` at an `Insert<V>` whose query is `Returning<V>`). A
+    /// condition met
     /// while one is normalized keeps its projections and may hold
     /// ([`Self::equality_may_hold`]'s bound on the recursion), as does one
     /// past the recursion limit.
-    pub(super) fn settled(&mut self, t: TyId) -> TyId {
+    pub(super) fn settled(&mut self, t: TyId, env: Option<&[TraitRef]>) -> TyId {
         let types = &self.types;
         if !types.has_projections(t)
-            || types.has_params(t)
+            || env.is_none() && types.has_params(t)
             || self.equality_probe > 0
             || !self.traits.all_indexed
         {
@@ -449,7 +452,7 @@ impl super::Typed {
         }
         self.equality_probe = super::specialize::EQUALITY_DEPTH;
         let outer = std::mem::replace(&mut self.normalize_overflow, false);
-        let normal = self.normalize(t);
+        let normal = self.normalize_given(t, env);
         let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
         self.equality_probe = 0;
         if overflow { t } else { normal }

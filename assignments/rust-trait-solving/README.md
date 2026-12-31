@@ -747,6 +747,11 @@ An instance of a generic body selects its members again for its concrete types.
 When several headers match, every condition counts there too, asked about the
 normal form of its subject: `S::Good: Priced` with `Good = Door` rules the impl
 out ([conditions on an item](../../validation/suite/rust-trait-solving/tests/spec/hosted-item-conditions-select/main.rs)).
+A call [inside the generic function](../../validation/suite/rust-trait-solving/tests/spec/hosted-implementations-for-open-types/main.rs)
+needs this too, before its types are known. Normalize the condition's subject
+under the function's clauses, and give an open parameter of the impl, such as
+the `D` of `C: Connection<Database = D>`, the type that the equality says. A
+clause of the function that makes both impls possible leaves the call ambiguous.
 
 Normalize complete subject and argument graphs with bounded worklists. Retain
 the selected impl, member, substitutions and proof obligations for later phases.

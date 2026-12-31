@@ -977,7 +977,7 @@ impl super::Typed {
                     types: &args,
                 };
                 let subject = self.types.subst(subject, under);
-                goals.push((clause.def, self.settled(subject)));
+                goals.push((clause.def, self.settled(subject, None)));
             }
             return true;
         }
