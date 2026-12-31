@@ -22,6 +22,7 @@ use super::func::Frame;
 use super::{LResult, Lower, UNSUPPORTED};
 use crate::lowered::{Inst, Operand, SYM_VIRTUAL, Ty};
 use crate::names::NONE;
+use crate::types::traits::Lang;
 use crate::types::ty::{self, TyKind};
 
 /// What locates the call sites of a crate's bodies.
@@ -350,7 +351,6 @@ impl Lower<'_> {
     /// that member's definition, as rustc's `FnPtrShim` does.
     pub(super) fn callable_member(&self, frame: Frame, callee: u32, node: u32) -> Option<u32> {
         use crate::bodies::Rvalue;
-        use crate::types::traits::Lang;
         if matches!(
             self.b.values[frame.values + callee as usize].rvalue,
             Rvalue::Function(_)
@@ -364,14 +364,12 @@ impl Lower<'_> {
                 (self.sites?).get((frame.file - crate::bodies::IMPORTED_FILE) as usize)?;
             sites.binary_search_by_key(&node, |s| s.node).is_err()
         } else {
-            let record = &self.b.bodies[self.f.body];
-            let template = match record.closure {
-                NONE => *self.body_of.get(record.def as usize)?,
-                id => *self.closure_body.get(id as usize)?,
-            };
-            if template == NONE || template as usize == self.f.body {
+            let copied = &self.mono.copied;
+            let at = self.f.body as u32;
+            let Ok(found) = copied.binary_search_by_key(&at, |c| c.0) else {
                 return None;
-            }
+            };
+            let template = copied[found].1;
             let [_, values, ..] = self.b.ranges(template as usize);
             let mut ty = self.b.values[values.start + callee as usize].ty;
             while let TyKind::Reference { referent, .. } = types.kind(ty) {
@@ -382,19 +380,30 @@ impl Lower<'_> {
         if !bound {
             return None;
         }
-        // The innermost reference the item is called through says which.
-        let mut lang = Lang::FnOnce;
-        let mut ty = self.b.values[frame.values + callee as usize].ty;
+        let ty = self.b.values[frame.values + callee as usize].ty;
+        self.callable_trait_member(self.borrowed_as(ty).unwrap_or(Lang::FnOnce))
+    }
+
+    /// The callable trait by which the innermost reference of `ty` calls
+    /// what it refers to: every reference around it forwards its calls
+    /// to the next.
+    pub(super) fn borrowed_as(&self, mut ty: ty::TyId) -> Option<Lang> {
+        let mut lang = None;
         while let TyKind::Reference {
             referent, mutable, ..
-        } = types.kind(ty)
+        } = self.typed.types.kind(ty)
         {
-            lang = match mutable {
+            lang = Some(match mutable {
                 true => Lang::FnMut,
                 false => Lang::Fn,
-            };
+            });
             ty = referent;
         }
+        lang
+    }
+
+    /// Callable trait `lang`'s own method.
+    pub(super) fn callable_trait_member(&self, lang: Lang) -> Option<u32> {
         let traits = &self.typed.traits;
         let &at = traits.of_def.get(&traits.lang_trait(lang)?)?;
         traits.decls[at as usize].members.first().copied()

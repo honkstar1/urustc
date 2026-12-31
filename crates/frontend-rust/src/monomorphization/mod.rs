@@ -189,6 +189,8 @@ pub struct Mono {
     /// A demanding function item value (its index in the crate's values)
     /// to its instance.
     pub of_value: FxMap<u32, u32>,
+    /// The template of each body copied from one, in body order.
+    pub copied: Vec<(u32, u32)>,
     /// The first instance body.
     pub first_body: u32,
     /// Per body before `first_body`, whether it is a template.
@@ -210,6 +212,12 @@ pub struct Mono {
     pub const_args: Vec<List>,
     /// The object uses of body values, by value index.
     pub objects: FxMap<u32, ObjectUse>,
+    /// The object and slot of each object's method that is the concrete
+    /// type of a callable object, by its function item type.
+    pub object_items: FxMap<TyId, (TyId, u32)>,
+    /// The impl's member or default body that each trait member so used
+    /// selects, by its function item type.
+    pub selected_items: FxMap<TyId, TyId>,
     /// The concrete types' object tables, in discovery order.
     pub tables: Vec<ObjectTable>,
     /// Per library comparison instance, its procedure's demands.
@@ -1599,8 +1607,9 @@ impl Walk<'_> {
         if self.typed.traits.member_of.contains_key(&def) {
             // A call through an object's shim: an object's own
             // closure's method dispatches (rustc prefers the object
-            // candidate to an impl).
-            if borrows == 0 && self.object_call(v, item_ty)? {
+            // candidate to an impl), a callable bound's too
+            // (`any(Col::scoring)` over `&dyn Col`).
+            if self.object_call(v, item_ty)? {
                 return Ok(None);
             }
             // A generated body's own member is the body.
@@ -3337,6 +3346,7 @@ impl Walk<'_> {
         let [locals, values, stmts, blocks, projections] = self.b.ranges(t);
         let mut record = self.b.bodies[t];
         let at = self.b.bodies.len() as u32;
+        self.out.copied.push((at, t as u32));
         record.locals = self.b.locals.len() as u32;
         record.values = self.b.values.len() as u32;
         record.stmts = self.b.stmts.len() as u32;

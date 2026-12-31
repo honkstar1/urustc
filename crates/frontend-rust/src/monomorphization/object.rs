@@ -871,31 +871,40 @@ impl Walk<'_> {
     /// Records a trait member call value `v` whose `Self` is an object:
     /// a call through a shim of its slot.
     pub(super) fn object_call(&mut self, v: usize, item: TyId) -> LResult<bool> {
-        let TyKind::FnItem { def, targs, .. } = self.typed.types.kind(item) else {
-            return Ok(false);
-        };
-        let Some(&first) = self.typed.types.list(targs).first() else {
-            return Ok(false);
-        };
-        if !matches!(self.typed.types.kind(first), TyKind::Dynamic { .. }) {
-            return Ok(false);
-        }
-        let object = self.typed.types.erase_regions(first);
-        self.object_layout(object);
-        let args = self.slot_args(targs);
-        let Some(&slot) = self.slot_of.get(&(object, def, args)) else {
+        let Some((object, slot)) = self.object_slot(item)? else {
             return Ok(false);
         };
         self.out
             .objects
             .insert(v as u32, ObjectUse::Virtual { object, slot });
+        Ok(true)
+    }
+
+    /// The object and the slot that function item type `item` calls, if
+    /// it is a trait member whose `Self` is an object.
+    pub(super) fn object_slot(&mut self, item: TyId) -> LResult<Option<(TyId, u32)>> {
+        let TyKind::FnItem { def, targs, .. } = self.typed.types.kind(item) else {
+            return Ok(None);
+        };
+        let Some(&first) = self.typed.types.list(targs).first() else {
+            return Ok(None);
+        };
+        if !matches!(self.typed.types.kind(first), TyKind::Dynamic { .. }) {
+            return Ok(None);
+        }
+        let object = self.typed.types.erase_regions(first);
+        self.object_layout(object);
+        let args = self.slot_args(targs);
+        let Some(&slot) = self.slot_of.get(&(object, def, args)) else {
+            return Ok(None);
+        };
         if !self.out.receivers.contains_key(&(object, slot))
             && let Some(receiver) = self.thin_receiver(def, targs)
         {
             self.lay_out(receiver)?;
             self.out.receivers.insert((object, slot), receiver);
         }
-        Ok(true)
+        Ok(Some((object, slot)))
     }
 
     /// The struct by which trait method `def` takes `self` at trait

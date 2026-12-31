@@ -1434,7 +1434,11 @@ impl Lower<'_> {
     /// A callee value's type through the references a callable bound's
     /// call borrows it by, and their count.
     fn callee_referent(&self, frame: Frame, value: u32) -> (TyId, u32) {
-        let mut ty = self.val(frame, value).0;
+        self.callable_item(self.val(frame, value).0)
+    }
+
+    /// Type `ty` through its references, and their count.
+    pub(super) fn callable_item(&self, mut ty: TyId) -> (TyId, u32) {
         let mut borrows = 0;
         while let TyKind::Reference { referent, .. } = self.typed.types.kind(ty) {
             ty = referent;

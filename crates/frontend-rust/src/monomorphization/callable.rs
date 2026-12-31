@@ -68,6 +68,10 @@ impl Walk<'_> {
                 2 => Ok((NONE, None)),
                 _ => self.adapter(concrete, kind, false),
             },
+            TyKind::Reference { .. } => {
+                let item = self.callable_item(concrete).0;
+                Ok((CALLABLE_SLOT, self.item_frame(item)?))
+            }
             _ => Ok((CALLABLE_SLOT, None)),
         }
     }
@@ -80,7 +84,18 @@ impl Walk<'_> {
     /// the closure borrows is destroyed after the call.
     pub(super) fn call_once_slot(&mut self, concrete: TyId) -> LResult<(u32, Option<Frame>)> {
         let TyKind::Closure { id, targs, .. } = self.typed.types.kind(concrete) else {
-            return self.callable_slot(concrete, 2);
+            // A borrowed closure's call by value is one through the
+            // reference that the data address points to
+            // (`<&C as FnOnce>::call_once` calls `C::call`).
+            let kind = match self.typed.types.kind(concrete) {
+                TyKind::Reference { mutable: true, .. } => 1,
+                TyKind::Reference { .. } => 0,
+                _ => 2,
+            };
+            return match self.referenced_closure(concrete) {
+                Some(_) => self.callable_slot(concrete, kind),
+                None => self.callable_slot(concrete, 2),
+            };
         };
         if self.typed.closures.recs[id as usize].captures.is_empty() {
             return self.callable_slot(concrete, 2);
@@ -301,12 +316,20 @@ impl Walk<'_> {
     }
 
     /// The body function item type `item` names, walked once: an
-    /// ordinary body, or its instance (recorded by type).
+    /// ordinary body, or its instance (recorded by type). An object's
+    /// method has none: its slot is recorded.
     fn item_frame(&mut self, item: TyId) -> LResult<Option<Frame>> {
+        if let Some(slot) = self.object_slot(item)? {
+            self.out.object_items.insert(item, slot);
+            return Ok(None);
+        }
         let resolved = match self.resolve_member(item)? {
             Some(resolved) => resolved,
             None => item,
         };
+        if resolved != item {
+            self.out.selected_items.insert(item, resolved);
+        }
         let TyKind::FnItem { def, targs, .. } = self.typed.types.kind(resolved) else {
             return Ok(None);
         };

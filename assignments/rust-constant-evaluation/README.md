@@ -287,6 +287,14 @@ that no constant depends on the hash, and they become its numbers in the
 program's data. [Comparing two](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-type-ids/main.rs)
 asks which type all the words name.
 
+A pointer to a function in a constant can need a function of your own making.
+An [object's method](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-constants-that-name-methods/main.rs)
+such as `Shape::area` as `fn(&(dyn Shape + 'static)) -> u32` looks up the vtable
+of its argument. A function with
+[`#[track_caller]`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-tracked-functions-in-constants/main.rs)
+takes one argument more than the pointer's type says, its caller's location.
+With its own address in the constant, it would read whatever the register has.
+
 [References in a `ManuallyDrop`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-dangling-in-manually-drop/main.rs)
 may dangle, since what they refer to may be freed first. They are not followed,
 but null, an unaligned address and metadata of no type are errors there too.

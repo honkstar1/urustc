@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-callable-objects-of-borrowed-functions/main.rs",
+  "source_sha256": "ecfab07b1b17cd822d9c29c386db903bd16b14cf36a52f15fec09b474003860c",
+  "stdout": "3\n4\n[4, 3, 2, 1]\n[4, 3, 2, 2]\n[4, 3, 2, 3]\n[4, 3, 2, 4]\nSome(1)\n8 9\n"
+}

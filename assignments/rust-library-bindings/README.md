@@ -265,6 +265,13 @@ client's own feature permissions in each case. Also preserve
 [imported implementation](../../validation/suite/rust-library-bindings/tests/grading/transport/caller-site-transport/inherited.rs)
 must see the line of its caller.
 
+Who the caller is depends on the path. Called
+[through `Fn`, `FnMut` or `FnOnce`](../../validation/suite/rust-library-bindings/tests/spec/hosted-callable-caller-locations/main.rs),
+bound or object, such a function is called by the trait's own method in `core`,
+and `Location::caller()` is where this method is declared. A reference forwards:
+`&f` called by value gives the location of `Fn::call`. A function pointer gives
+the location of the function.
+
 ## Check your implementation
 
 Start with small source providers. Exercise valid and invalid language-item

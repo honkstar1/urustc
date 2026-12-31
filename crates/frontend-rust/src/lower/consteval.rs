@@ -647,25 +647,8 @@ impl Lower<'_> {
             Rvalue::TextEq { .. } => return Err(Stop::Fault(TEXT_PATTERN)),
             Rvalue::Reify(item) => {
                 let at = e.frame.values + item as usize;
-                match self.data_item_sym(at, ty_of(item)) {
-                    // A whole graph's tracked procedure is named through
-                    // its reification shim (std's `EMPTY_PANIC`).
-                    Some(sym) => match self.reified_shim(sym, ty_of(item)) {
-                        Some(shim) => vec![Write::reloc(
-                            0,
-                            self.target(Target::Function(shim)),
-                            0,
-                            self.platform,
-                        )],
-                        None => vec![Write::reloc(
-                            0,
-                            self.function_target(sym)?,
-                            0,
-                            self.platform,
-                        )],
-                    },
-                    None => return Err(Stop::Unsupported),
-                }
+                let address = self.item_address(at, ty_of(item))?;
+                vec![address.ok_or(Stop::Unsupported)?]
             }
             _ => return Err(Stop::Unsupported),
         };
@@ -687,6 +670,26 @@ impl Lower<'_> {
             super::image::rejoin(&mut out);
         }
         Ok(out)
+    }
+
+    /// The address of the procedure that value `at` of function item or
+    /// closure type `ty` names, `None` when it names none. A whole
+    /// graph's tracked one is named through its reification shim (std's
+    /// `EMPTY_PANIC`).
+    fn item_address(&mut self, at: usize, ty: TyId) -> EResult<Option<Write>> {
+        let sym = match self.object_method(at, ty) {
+            Some(sym) => sym,
+            None => match self.data_item_sym(at, ty) {
+                Some(sym) => sym,
+                None => return Ok(None),
+            },
+        };
+        let target = match self.reified_shim(sym, ty) {
+            Some(shim) => self.target(Target::Function(shim)),
+            None if crate::lowered::is_virtual(sym) => self.target(Target::Function(sym)),
+            None => self.function_target(sym)?,
+        };
+        Ok(Some(Write::reloc(0, target, 0, self.platform)))
     }
 
     /// A target procedure: one with a body, a constructor, or one
@@ -1419,17 +1422,10 @@ impl Lower<'_> {
                     _ => bits,
                 }
             }
-            CastKind::FunctionPointer => match self.data_item_sym(at, from) {
-                Some(sym) => {
-                    return Ok(Value::one(Write::reloc(
-                        0,
-                        self.function_target(sym)?,
-                        0,
-                        self.platform,
-                    )));
-                }
-                None => return Ok(x.clone()),
-            },
+            CastKind::FunctionPointer => {
+                let address = self.item_address(at, from)?;
+                return Ok(address.map_or_else(|| x.clone(), Value::one));
+            }
             // A fieldless enum's discriminant: its tag's (or its one
             // variant's), as the runtime cast reads it ([`Lower::enum_cast`]).
             CastKind::EnumToInteger => self.ev_discriminant(from, x)? & mask(to_bytes),
@@ -1438,13 +1434,8 @@ impl Lower<'_> {
             CastKind::PointerToPointer
                 if matches!(self.typed.types.kind(from), TyKind::FnItem { .. }) =>
             {
-                let sym = self.data_item_sym(at, from).ok_or(Stop::Unsupported)?;
-                return Ok(Value::one(Write::reloc(
-                    0,
-                    self.function_target(sym)?,
-                    0,
-                    self.platform,
-                )));
+                let address = self.item_address(at, from)?;
+                return Ok(Value::one(address.ok_or(Stop::Unsupported)?));
             }
             // The same address (an unsizing one adds the length below);
             // a reference cast is its operand's coercion and is never a

@@ -126,8 +126,8 @@ pub struct Objects {
     callable_outputs: FxMap<u32, TyId>,
     /// Per concrete callable, its target shim, and per target shim its
     /// concrete callable ([`super::callable`]).
-    pub(super) targets: FxMap<TyId, Sym>,
-    pub(super) target_of: FxMap<u32, TyId>,
+    pub(super) targets: FxMap<(TyId, u32), Sym>,
+    pub(super) target_of: FxMap<u32, (TyId, u32)>,
     /// The method shims of a source core's callable trait method: each
     /// spreads its rust-call argument tuple into the slot's inputs.
     spread: crate::names::FxSet<u32>,
@@ -674,6 +674,18 @@ impl Lower<'_> {
             return None;
         };
         Some(self.virtual_shim((object, slot), signature))
+    }
+
+    /// The shim symbol of value `at` (an index of the crate's values) of
+    /// function item type `item`, if it is an object's method.
+    pub(super) fn object_method(&mut self, at: usize, item: TyId) -> Option<Sym> {
+        let &ObjectUse::Virtual { object, slot } = self.mono.objects.get(&(at as u32))? else {
+            return None;
+        };
+        let TyKind::FnItem { sig, .. } = self.typed.types.kind(item) else {
+            return None;
+        };
+        Some(self.virtual_shim((object, slot), sig))
     }
 
     /// The shim of calls of `signature` through slot `slot` of an object.
