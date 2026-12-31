@@ -673,7 +673,8 @@ impl Body<'_, '_> {
                 self.pointer_join(node, &branches, sig)?;
                 Ok(Some(sig))
             }
-            (View::FnItem(_, sig, _), View::Closure(id)) => {
+            (View::FnItem(def, sig, _), View::Closure(id)) => {
+                let sig = self.item_pointer(def, sig);
                 self.pointer_join(node, &[(item, id, t)], sig)?;
                 for &e in before {
                     self.adjust(e, AdjustKind::FunctionPointer, sig);
@@ -681,7 +682,8 @@ impl Body<'_, '_> {
                 }
                 Ok(Some(sig))
             }
-            (View::Closure(id), View::FnItem(_, sig, _)) => {
+            (View::Closure(id), View::FnItem(def, sig, _)) => {
+                let sig = self.item_pointer(def, sig);
                 self.pointer_join(node, &earlier(id), sig)?;
                 self.adjust(item, AdjustKind::FunctionPointer, sig);
                 self.region_reified(item, t);

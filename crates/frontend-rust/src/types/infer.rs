@@ -258,6 +258,21 @@ fn projection_mismatch(m: Mismatch, a: T, b: T, types: &Types) -> Mismatch {
     }
 }
 
+/// Lifetime `r`, met `depth` binders below the one whose lifetimes are
+/// `regions`: the one of them that it names, moved below those binders if it
+/// is bound itself.
+fn given_region(r: Region, regions: &[Region], depth: u32) -> Region {
+    let index = match r.as_bound() {
+        Some((d, index)) if d == depth => index,
+        _ => return r,
+    };
+    let given = regions.get(index as usize).copied();
+    match given.and_then(Region::as_bound) {
+        Some((d, index)) => Region::bound(d + depth, index),
+        None => given.unwrap_or(Region::STATIC),
+    }
+}
+
 /// How canonical `a` and `b` disagree on a function pointer binder: its
 /// count (distinct types) or which positions its regions bind (an
 /// invalid region identity); regions bound outside the types are not
@@ -1579,6 +1594,50 @@ impl Infer {
         self.reformed(t, types, |_| (false, super::ty::Conv::Rust))
     }
 
+    /// Function signature `t` with the lifetimes its binder binds as
+    /// `regions`, the binder kept for those that stay its own.
+    pub fn bind_only(&mut self, t: T, types: &mut Types, regions: &[Region]) -> T {
+        let t = self.shallow(t);
+        if let Some(ty) = t.as_canon() {
+            let TyKind::Function {
+                binders,
+                is_unsafe,
+                c_abi,
+                params,
+                result,
+            } = types.kind(ty)
+            else {
+                return t;
+            };
+            let s = super::ty::Subst {
+                regions: Some(regions),
+                types: &[],
+            };
+            let params: Vec<TyId> = types.list(params).to_vec();
+            let params: Vec<TyId> = (params.into_iter())
+                .map(|p| types.subst_below(p, s, 0))
+                .collect();
+            let result = types.subst_below(result, s, 0);
+            return T::canon(types.function_abi(binders, &params, result, is_unsafe, c_abi));
+        }
+        let Shape::Function {
+            binders,
+            is_unsafe,
+            c_abi,
+            params,
+            result,
+        } = self.shapes[(t.0 & !LOCAL) as usize]
+        else {
+            return t;
+        };
+        let params: Vec<T> = self.children[params.0 as usize..params.1 as usize].to_vec();
+        let params: Vec<T> = (params.into_iter())
+            .map(|p| self.instantiate_bound(types, p, regions, 0))
+            .collect();
+        let result = self.instantiate_bound(types, result, regions, 0);
+        self.function_abi(binders, &params, result, is_unsafe, c_abi)
+    }
+
     /// Function signature `t` with the safety and convention that `form`
     /// makes of its own.
     fn reformed(
@@ -1769,13 +1828,7 @@ impl Infer {
                 self.shape(Shape::Pointer(mutable, pointee))
             }
             Shape::Reference(mutable, region, referent) => {
-                let region = match region.as_bound() {
-                    Some((d, index)) if d == depth => regions
-                        .get(index as usize)
-                        .copied()
-                        .unwrap_or(Region::STATIC),
-                    _ => region,
-                };
+                let region = given_region(region, regions, depth);
                 let referent = map(self, types, referent, depth);
                 self.shape(Shape::Reference(mutable, region, referent))
             }
@@ -1805,14 +1858,7 @@ impl Infer {
                 let raws: Vec<u32> = types
                     .list(args)
                     .iter()
-                    .map(|&r| match Region::from_raw(r).as_bound() {
-                        Some((d, index)) if d == depth => regions
-                            .get(index as usize)
-                            .copied()
-                            .unwrap_or(Region::STATIC)
-                            .raw(),
-                        _ => r,
-                    })
+                    .map(|&r| given_region(Region::from_raw(r), regions, depth).raw())
                     .collect();
                 let args = if raws.as_slice() == types.list(args) {
                     args
@@ -1833,20 +1879,14 @@ impl Infer {
                     .into_iter()
                     .map(|x| map(self, types, x, depth + 1))
                     .collect();
-                let bound = |r: Region, depth: u32| match r.as_bound() {
-                    Some((d, index)) if d == depth => regions
-                        .get(index as usize)
-                        .copied()
-                        .unwrap_or(Region::STATIC),
-                    _ => r,
-                };
                 let raws: Vec<u32> = types
                     .list(args)
                     .iter()
-                    .map(|&r| bound(Region::from_raw(r), depth + 1).raw())
+                    .map(|&r| given_region(Region::from_raw(r), regions, depth + 1).raw())
                     .collect();
                 let args = types.intern_list(&raws);
-                self.dynamic((shape, args, bound(region, depth)), &items)
+                let region = given_region(region, regions, depth);
+                self.dynamic((shape, args, region), &items)
             }
             // A pending opaque application's variable takes them in a
             // new one (`trait-default-result`: `S.make()`'s result
