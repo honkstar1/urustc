@@ -48,6 +48,7 @@
     "pa20/tests/hosted-bounds-from-function-fields.json",
     "pa20/tests/hosted-bounds-on-chosen-types.json",
     "pa20/tests/hosted-bounds-relate-members.json",
+    "pa20/tests/hosted-bounds-that-name-sibling-members.json",
     "pa20/tests/hosted-callable-bounds-on-members.json",
     "pa20/tests/hosted-choices-by-projected-arguments.json",
     "pa20/tests/hosted-clause-by-another-name.json",

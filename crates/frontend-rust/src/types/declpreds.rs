@@ -402,10 +402,14 @@ impl Cx<'_> {
             frame.unwrap_or_else(|| self.family_scope_lifetimes(scope, file, &scope_item));
         let mut env = self.assumptions(prover);
         let mut unnormalized = self.unnormalized_assumptions(prover);
-        // A trait's clauses assume its `Self` implements it.
+        // A trait's clauses assume its `Self` implements it, and so what
+        // the bounds of its associated types imply: `type A: C<Out =
+        // <Self::B as Super>::T>; type B: Sub;` for `trait Sub: Super`.
         if let Some(&t) = self.out.traits.of_def.get(&scope) {
             let own = self.trait_of_self(t);
+            env = self.direct_assumptions(prover);
             env.push(own);
+            env = self.close_results(env);
             unnormalized.iter_mut().for_each(|env| env.push(own));
         }
         // Lifetime requirements are not this check's, but for the

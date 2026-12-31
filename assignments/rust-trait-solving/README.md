@@ -45,6 +45,10 @@ Check the types written in [associated equalities](../../validation/suite/rust-t
 at the declaration. In `type View: Values<Item = &'static Self::Word>`,
 the reference requires [`Self::Word: 'static`](../../validation/suite/rust-trait-solving/tests/spec/associated-types/sibling-borrow-reject.rs)
 even when the trait has no implementations.
+What the trait declares of its other associated types is known there, with all
+that it implies. In `type First: Curve<Base = <Self::Second as Group>::Scalar>`,
+the bound `type Second: Curve` [proves `Second: Group`](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-that-name-sibling-members/main.rs)
+if `Group` is a supertrait of `Curve`.
 
 The same check applies to a [function's own bounds](../../validation/suite/rust-trait-solving/tests/spec/associated-types/equality-formation/unbounded.rs).
 For `View<Item = &'static U>`, prove
