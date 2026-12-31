@@ -1564,6 +1564,7 @@
     "pa21/tests/hosted-inferred-family-arguments.json",
     "pa21/tests/hosted-lifetimes-of-hidden-types.json",
     "pa21/tests/hosted-lifetimes-that-bounds-name.json",
+    "pa21/tests/hosted-literals-of-family-members.json",
     "pa21/tests/hosted-members-of-family-applications.json",
     "pa21/tests/hosted-quantified-associated-types.json",
     "pa21/tests/hosted-trait-results-under-clauses.json",

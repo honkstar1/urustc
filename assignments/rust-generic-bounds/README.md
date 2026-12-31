@@ -257,6 +257,8 @@ A path may leave the family's arguments out where an expression follows, as in
 and a type in a body may write `_` for them. Infer them as you would those of a
 generic function. The family's clauses are then obligations of the body: with
 `type Rule<F: Fn(u8) -> u32>`, the clause gives a closure its signature.
+A [struct literal or pattern](../../validation/suite/rust-generic-bounds/tests/spec/hosted-literals-of-family-members/main.rs)
+such as `Self::Entry { key, value }` leaves them to its fields in the same way.
 
 An argument of a family can tell a [type parameter of the call](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-arguments-of-stores/main.rs).
 For `fn store<P: Place, S>(_: &mut P::Store<S>, _: S)`, a first argument of type

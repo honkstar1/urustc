@@ -997,7 +997,12 @@ impl<'c, 'a> Body<'c, 'a> {
         };
         match self.projected_variant(path, base, Ns::Type)? {
             Some(found) => Ok(Some(found)),
-            None => self.annotated_constructor(path),
+            None => {
+                self.cx.names_struct = true;
+                let found = self.annotated_constructor(path);
+                self.cx.names_struct = false;
+                found
+            }
         }
     }
 
