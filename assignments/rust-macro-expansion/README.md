@@ -263,6 +263,12 @@ More tokens in the file are the lint `incomplete_include`, denied by default, at
 the levels of the place that includes it. Where it is allowed, ignore them, but
 they must still be tokens with matched delimiters.
 
+A `mod name;` in an included file looks for its file from the directory of that
+file, with or without `#[path]`. The same holds if a
+[macro called there](../../validation/suite/rust-macro-expansion/tests/spec/hosted-modules-of-included-macros/main.rs)
+makes the declaration: what counts is the file of the outermost call, not that of
+the macro's definition.
+
 `env!`, `include_str!` and `include_bytes!` also expand their arguments eagerly.
 `env!` requires a string name and optionally a string diagnostic for an absent
 variable. Missing values and non-Unicode values fail; the custom diagnostic

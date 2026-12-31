@@ -1722,6 +1722,7 @@ impl Session<'_> {
             parent: if inside == NONE { w.parent } else { inside + 1 },
             mac,
             file: w.ctx.file,
+            module: w.ctx.module,
             slot: w.outer.index(),
             original: w.attr.span,
             generated: Span { lo: 0, hi: 0 },

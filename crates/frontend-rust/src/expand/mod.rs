@@ -34,6 +34,7 @@ pub mod harness;
 mod helpers;
 mod image;
 pub(crate) mod imported;
+mod included;
 mod inject;
 pub mod location;
 mod modules;
@@ -187,6 +188,8 @@ pub struct InvRec {
     pub parent: u32,
     pub mac: u32,
     pub file: u32,
+    /// The module that holds the invocation.
+    pub module: u32,
     pub slot: u32,
     pub original: Span,
     pub generated: Span,
@@ -3124,6 +3127,7 @@ impl Session<'_> {
             parent: p.parent,
             mac,
             file: p.ctx.file,
+            module: p.ctx.module,
             slot: p.node.index(),
             original,
             generated: Span { lo: 0, hi: 0 },
@@ -3429,7 +3433,7 @@ impl Session<'_> {
                 dir,
                 relative: None,
             },
-            None => self.c.module_dir(p.ctx.module),
+            None => self.call_dir(p),
         };
         let at = names::load::GeneratedAt {
             module: p.ctx.module,
@@ -3526,9 +3530,7 @@ impl Session<'_> {
             src_hi: cached.text.len() as u32,
             context: INHERIT,
         });
-        let dir = std::path::Path::new(&path)
-            .parent()
-            .map_or_else(std::path::PathBuf::new, std::path::Path::to_path_buf);
+        let dir = included::directory_of(&path);
         info.includes.push(IncludeRange {
             lo,
             hi: eof,

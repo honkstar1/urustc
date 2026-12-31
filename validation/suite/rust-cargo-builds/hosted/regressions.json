@@ -1418,6 +1418,7 @@
     "pa8/tests/hosted-attributes-around-items.json",
     "pa8/tests/hosted-exported-macros-of-macros.json",
     "pa8/tests/hosted-include-one-expression.json",
+    "pa8/tests/hosted-modules-of-included-macros.json",
     "pa8/tests/hosted-macro-use-names.json",
     "pa8/tests/hosted-macros-after-module-attributes.json",
     "pa8/tests/hosted-private-names.json",

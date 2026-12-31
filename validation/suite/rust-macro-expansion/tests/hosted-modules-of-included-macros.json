@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-modules-of-included-macros/main.rs": "63279d721b74c36c99a8d597b862be60680185c6248e0c721a76daa572cd815b",
+    "spec/hosted-modules-of-included-macros/generated/list.rs": "06318d6fc1cad2c7f4bcac4467946fab80c8d66421d8f89de3533fd11455d4c8",
+    "spec/hosted-modules-of-included-macros/generated/parts/first.rs": "837841760b6f6a957ca68e1b7e5c985b844bebdb4b324afd6159ab6a8dc8059a",
+    "spec/hosted-modules-of-included-macros/generated/inner/second.rs": "e64a5cdc170ad3a47d436caa12d9c64d2e9b82703c72594b18456034131d35df",
+    "spec/hosted-modules-of-included-macros/generated/third.rs": "7a85ef607a7bd52fb2a1d4c358ec89d6a92074320bd65c5e452e9e31e8b5c027"
+  },
+  "guests": [
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-modules-of-included-macros/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "outside",
+      "oracle": "module source file not found"
+    }
+  ],
+  "stdout": "first second\nthird first\n"
+}
