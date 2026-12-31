@@ -110,6 +110,13 @@ name: `cmpltps` is `cmpps` with a 1. SSE names eight of them, AVX 32. The operan
 string instruction are the ones it uses anyway, and add nothing but the segment of the
 source.
 
+The name of an instruction for a [lane of a wide register](../../validation/suite/rust-target-features/tests/spec/hosted-assembly-lanes-and-tiles/main.rs)
+has the lane's elements: `vextractf32x8` gives eight of 32 bits, so its result is a
+`ymm` register or 256 bits of memory. The tiles of AMX, `tmm0` to `tmm7`, are registers
+of their own. Memory for a tile always has the byte for an index register, which holds
+the distance of its rows, and is not relative to `rip`. The three tiles of a product
+have to differ.
+
 A name may [contain `$`](../../validation/suite/rust-target-features/tests/spec/hosted-names-with-dollar-signs/main.rs)
 after its first character, though a `$` in front marks a number in AT&T syntax. The C
 library of macOS has such names.

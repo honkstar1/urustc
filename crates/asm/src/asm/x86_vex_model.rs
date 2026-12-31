@@ -650,9 +650,99 @@ pub fn evex_forms() -> &'static [EvexForm] {
             flags: 7,
         },
         EvexForm {
+            form: VexForm!(b"vinsertf32x4", L::Insert, 0x18, 3, 1, 0, 6, 128, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinsertf64x2", L::Insert, 0x18, 3, 1, 1, 6, 128, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinsertf32x8", L::Insert, 0x1a, 3, 1, 0, 4, 256, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinsertf64x4", L::Insert, 0x1a, 3, 1, 1, 4, 256, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinserti32x4", L::Insert, 0x38, 3, 1, 0, 6, 128, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinserti64x2", L::Insert, 0x38, 3, 1, 1, 6, 128, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinserti32x8", L::Insert, 0x3a, 3, 1, 0, 4, 256, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vinserti64x4", L::Insert, 0x3a, 3, 1, 1, 4, 256, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextractf32x4", L::Extract, 0x19, 3, 1, 0, 6, 128, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextractf64x2", L::Extract, 0x19, 3, 1, 1, 6, 128, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextractf32x8", L::Extract, 0x1b, 3, 1, 0, 4, 256, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
             form: VexForm!(b"vextractf64x4", L::Extract, 0x1b, 3, 1, 1, 4, 256, 0, 0),
             element_bits: 64,
             flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextracti32x4", L::Extract, 0x39, 3, 1, 0, 6, 128, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextracti64x2", L::Extract, 0x39, 3, 1, 1, 6, 128, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextracti32x8", L::Extract, 0x3b, 3, 1, 0, 4, 256, 0, 0),
+            element_bits: 32,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vextracti64x4", L::Extract, 0x3b, 3, 1, 1, 4, 256, 0, 0),
+            element_bits: 64,
+            flags: 3,
+        },
+        EvexForm {
+            form: VexForm!(b"vcvtne2ps2bf16", L::Nds, 0x72, 2, 3, 0, 7, 0, 0, 0),
+            element_bits: 32,
+            flags: 7,
+        },
+        EvexForm {
+            form: VexForm!(b"vcvtneps2bf16", L::Narrow, 0x72, 2, 2, 0, 7, 0, 0, 0),
+            element_bits: 32,
+            flags: 7,
+        },
+        EvexForm {
+            form: VexForm!(b"vdpbf16ps", L::Nds, 0x52, 2, 2, 0, 7, 0, 0, 0),
+            element_bits: 32,
+            flags: 7,
         },
         EvexForm {
             form: VexForm!(b"vmovdqa32", L::Move, 0x6f, 1, 1, 0, 7, 0, 0, 0),

@@ -386,6 +386,10 @@ pub mod native_asm_module_unwind_h;
 pub mod native_asm_operands_cpp;
 #[path = "native/asm/operands.rs"]
 pub mod native_asm_operands_h;
+#[path = "native/asm/tile_forms/encoding.rs"]
+pub mod native_asm_tile_forms_cpp;
+#[path = "native/asm/tile_forms.rs"]
+pub mod native_asm_tile_forms_h;
 #[path = "native/asm/unwind_parser.rs"]
 pub mod native_asm_unwind_parser_cpp;
 #[path = "native/asm/unwind_rules/application.rs"]
