@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-opaque-callables-by-supertrait/main.rs",
+  "source_sha256": "04384e98bef9e3b603bcf72150a705b0416404aac25dbd05d2e758c00d929525",
+  "opponents": [
+    {
+      "cfg": "still_borrowed",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "moved",
+      "oracle": "dereferenced pointer may be uninitialized or moved"
+    }
+  ],
+  "stdout": "Some(4)\n6\nfour;!!\nNone\n0\n"
+}

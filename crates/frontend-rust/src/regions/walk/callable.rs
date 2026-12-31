@@ -20,7 +20,7 @@ use crate::regions::rty::{self, RTy};
 use crate::syntax::{Kind, ListId, NodeId};
 use crate::types::quantified::QDEPTH;
 use crate::types::traits::{Lang, TraitRef};
-use crate::types::ty::{self, Binders, Region, TyKind};
+use crate::types::ty::{self, Binders, Region, TyId, TyKind};
 use crate::types::{Fact, FnRecord};
 
 impl Walk<'_, '_> {
@@ -652,6 +652,9 @@ impl Walk<'_, '_> {
             let sig = *typed.types.list(r.targs).get(1)?;
             return Some((kind, self.rx.rt.import_same(&typed.types, sig)));
         }
+        if let Some(found) = (refs.iter()).find_map(|r| self.inherited_signature(r)) {
+            return Some(found);
+        }
         // A source core's: the bound's input tuple and its `Output`
         // equality's value, a quantified bound's own lifetimes the
         // signature's.
@@ -664,6 +667,15 @@ impl Walk<'_, '_> {
             [_, given, output] if given == inputs && traits.is_equality(r.def) => Some(output),
             _ => None,
         })?;
+        let sig = self.source_signature(inputs, output)?;
+        Some((kind, sig))
+    }
+
+    /// The signature of a source core's callable bound with input tuple
+    /// `inputs` and output `output`: a quantified bound's own lifetimes are
+    /// the signature's.
+    fn source_signature(&mut self, inputs: TyId, output: TyId) -> Option<RTy> {
+        let typed = self.rx.typed;
         let mut binders = 0;
         let mut below = |r: Region, depth: u32| match r.as_bound() {
             Some((d, i)) if d >= QDEPTH => {
@@ -680,10 +692,49 @@ impl Walk<'_, '_> {
             return None;
         };
         let inputs = types.list(inputs).to_vec();
-        Some((
-            kind,
-            types.function(Binders::declared(binders), &inputs, output, false),
-        ))
+        Some(types.function(Binders::declared(binders), &inputs, output, false))
+    }
+
+    /// The kind and signature of the strongest callable supertrait of bound
+    /// `r` of an opaque type (`impl Map<I>` for `trait Map<I>: Fn(I) ->
+    /// I`), over its owner's parameters; `None` where the bound names
+    /// quantified lifetimes.
+    fn inherited_signature(&mut self, r: &TraitRef) -> Option<(u8, RTy)> {
+        let typed = self.rx.typed;
+        let types = &typed.types;
+        let closure = typed.object_closures.get(&r.def)?;
+        let library = |a: &TraitRef| self.rx.k.callable_kind(a.def);
+        let source = |a: &TraitRef| typed.traits.lang_of(a.def)?.callable_kind();
+        let (kind, app) = (closure.apps.iter())
+            .filter_map(|a| Some((library(a).or_else(|| source(a))?, a)))
+            .min_by_key(|&(kind, _)| kind)?;
+        // The signature, or a source core's input tuple.
+        let given = *types.list(app.targs).get(1)?;
+        let output = closure.fixed.iter().find_map(|&(_, at, value)| {
+            let of = closure.apps[at as usize];
+            (source(&of).is_some() && types.list(of.targs).get(1) == Some(&given)).then_some(value)
+        });
+        let sig = match library(app) {
+            Some(_) => self.rx.rt.import_same(types, given),
+            None => self.source_signature(given, output?)?,
+        };
+        let own = types.list(r.args).iter().map(|&raw| Region::from_raw(raw));
+        let own: Vec<Region> = own.collect();
+        let targs = types.list(r.targs);
+        if own.iter().any(|&r| crate::types::quantified::is_local(r))
+            || targs
+                .iter()
+                .any(|&t| crate::types::quantified::has_local(types, t))
+        {
+            return None;
+        }
+        let rt = &mut self.rx.rt;
+        let targs: Vec<RTy> = targs.iter().map(|&t| rt.import_same(types, t)).collect();
+        let given = ty::Subst {
+            regions: Some(&own),
+            types: &targs,
+        };
+        Some((kind, rt.t.subst(sig, given)))
     }
 
     /// The regions application arguments `args` of opaque type `id` give

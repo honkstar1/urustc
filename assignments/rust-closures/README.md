@@ -293,6 +293,9 @@ LowIR instances.
   [`|apply: &mut dyn FnMut(&dyn Rule<_, Out = _>)|`](../../validation/suite/rust-closures/tests/spec/hosted-calls-of-open-callable-objects/main.rs).
   Check `apply(&Double)` against the object's own signature, and let the call
   decide what is open.
+  A value of an [opaque type with such a bound](../../validation/suite/rust-closures/tests/spec/hosted-opaque-callables-by-supertrait/main.rs),
+  `impl Stage<W>`, is called with the supertrait's signature too: the result
+  borrows what `W` borrows, not what the opaque type itself keeps.
   An output of `Fn(&'static str, u8) -> &str` elides the one lifetime that its
   inputs name, [as a function's does](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-outputs/main.rs).
   With [a second input](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-output-reject/main.rs)
@@ -945,7 +948,8 @@ LowIR instances.
   [the call reborrows](../../validation/suite/rust-closures/tests/spec/hosted-decided-argument-reborrows/main.rs)
   the argument and the caller keeps it. When the
   [argument itself decides](../../validation/suite/rust-closures/tests/spec/hosted-undecided-argument-moves-reject/main.rs)
-  the parameter, it moves.
+  the parameter, it moves. That holds for the parameter of a called value as well,
+  as in `push()(bytes)` with `fn push<W>() -> fn(W) -> bool`.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no

@@ -2957,7 +2957,16 @@ impl<'r, 'a> Walk<'r, 'a> {
                 let count = self.rx.rt.t.binder_count(binders);
                 let map: Vec<Option<Rg>> = (0..count).map(|_| Some(self.var())).collect();
                 let opened = self.rx.rt.open(c, &map);
-                self.alias_universals(opened)
+                let opened = self.alias_universals(opened);
+                // So does one to a function pointer's or a callable value's
+                // formal that inference had yet to decide (`make()(m)`
+                // with `fn make<T>() -> fn(T)` moves `m: &mut u8`).
+                if let TyKind::Function { params, .. } = self.rx.rt.kind(opened) {
+                    let rt = &self.rx.rt;
+                    let unique = |&p| matches!(rt.kind(p), TyKind::Reference { mutable: true, .. });
+                    moved = rt.list(params).iter().map(unique).collect();
+                }
+                opened
             }
             _ => {
                 for &arg in args {

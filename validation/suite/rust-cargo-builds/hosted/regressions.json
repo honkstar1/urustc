@@ -125,6 +125,7 @@
     "pa24/tests/hosted-object-field-with-associated-input.json",
     "pa24/tests/hosted-object-input-stores-shorter-reject.json",
     "pa24/tests/hosted-opaque-callable-output-reject.json",
+    "pa24/tests/hosted-opaque-callables-by-supertrait.json",
     "pa24/tests/hosted-parameter-object-output-reject.json",
     "pa24/tests/hosted-repeated-closure-reject.json",
     "pa24/tests/hosted-repeated-closures.json",
