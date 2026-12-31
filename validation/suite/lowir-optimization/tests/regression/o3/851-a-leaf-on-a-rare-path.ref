@@ -1,0 +1,83 @@
+declare function @enlarge(%v : ptr, %n : i64) -> void [linkage=c, cold=yes]
+
+function @checked(%size : i64) -> i64 [binding=internal] {
+  block ^entry:
+    %zero = cmp eq i64 %size, 0
+    branch %zero, ^report, ^fine
+
+  block ^report:
+    call void @enlarge(0, 0)
+    jump ^fine
+
+  block ^fine:
+    %r = binary mul i64 %size, 3
+    return i64 %r
+}
+function @digits(%size : i64) -> i64 [binding=internal] {
+  block ^entry:
+    jump ^again
+
+  block ^again:
+    %n = phi i64 [^entry: %size, ^again: %next]
+    %count = phi i64 [^entry: 0, ^again: %more]
+    %next = binary udiv i64 %n, 10
+    %more = binary add i64 %count, 1
+    branch %next, ^again, ^done
+
+  block ^done:
+    return i64 %more
+}
+function @grow(%v : ptr, %size : i64) -> i64 [linkage=c, binding=strong] {
+  block ^entry:
+    %old = load i64 %v
+    %over = cmp lt i64 %old, 0
+    branch %over, ^full, ^more
+
+  block ^full:
+    return i64 0
+
+  block ^more:
+    %double = binary mul i64 %old, 2
+    %small_4 = cmp ule i64 %size, 1024
+    %t5 = select i64 %small_4, 4, 1
+    %t6 = cmp eq i64 %size, 1
+    %t7 = select i64 %t6, 8, %t5
+    %less = cmp ult i64 %t7, %double
+    %new = select i64 %less, %double, %t7
+    call void @enlarge(%v, %new)
+    return i64 %new
+}
+function @grow_other(%v : ptr, %size : i64) -> i64 [linkage=c, binding=strong] {
+  block ^entry:
+    %over = cmp lt i64 %size, 0
+    branch %over, ^full, ^inline_entry_2
+
+  block ^full:
+    return i64 0
+
+  block ^inline_entry_2:
+    %small_2 = cmp ule i64 %size, 1024
+    %t3 = select i64 %small_2, 4, 1
+    %t4 = cmp eq i64 %size, 1
+    %t5 = select i64 %t4, 8, %t3
+    %m = call i64 @checked(%size)
+    %d = call i64 @digits(%size)
+    %a = binary add i64 %m, %t5
+    %new = binary add i64 %d, %a
+    call void @enlarge(%v, %new)
+    return i64 %new
+}
+function @seen(%size : i64) -> i64 [linkage=c, binding=strong] {
+  block ^entry:
+    %over = cmp lt i64 %size, 0
+    branch %over, ^full, ^more
+
+  block ^full:
+    return i64 0
+
+  block ^more:
+    %m = call i64 @checked(%size)
+    %d = call i64 @digits(%m)
+    call void @enlarge(0, %d)
+    return i64 %d
+}

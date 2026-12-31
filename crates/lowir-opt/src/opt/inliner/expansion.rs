@@ -49,6 +49,10 @@ const kOutsideLoopO3Scale: u32 = 4;
 // bounded partial copies.
 const kLoopSiteScale: u32 = 4;
 const kTrivialLeaf: u32 = 4;
+// The largest leaf that goes inline at a cold site at O3. A call there makes
+// the caller put aside what it holds in registers, and the "cold" code that
+// lets a vector grow runs once for each short string that a parser builds.
+const kColdLeaf: u32 = 12;
 // A leaf this small goes inline at a cold site too when the call passes the
 // address of a caller's slot (InlineWaveRunner::pins_slot).
 const kSlotLeaf: u32 = 8;
@@ -1354,6 +1358,14 @@ impl<'a> InlineWaveRunner<'a> {
         }
         true
     }
+    /// The largest callee that goes inline at a cold site.
+    fn cold_leaf(&self, shape: &Shape) -> u32 {
+        let leaf = !shape.call && !shape.r#loop && !shape.eh;
+        match leaf && self.options_.level >= 3 && !self.options_.minimize_size {
+            true => kColdLeaf,
+            false => kTrivialLeaf,
+        }
+    }
     fn local_slot(body: &FunctionBody, v: Value) -> bool {
         if v.is(ValueKind::Slot) {
             return true;
@@ -2629,7 +2641,7 @@ impl<'a> InlineWaveRunner<'a> {
             }
             let cold_site = !guard.runner.source_required_
                 && b_cold != 0
-                && callee_shape.size > kTrivialLeaf
+                && callee_shape.size > guard.runner.cold_leaf(callee_shape)
                 && !guard.runner.non_growing(body, callee_shape, call_inst)
                 && !guard.runner.pins_slot(body, callee_shape, call_inst)
                 && !guard

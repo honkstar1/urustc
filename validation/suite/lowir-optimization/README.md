@@ -366,6 +366,13 @@ go inline: the bounds of `400-cold-call-sites` and
 `500-predicted-cold-call-inlining` leave room for one copy of each callee.
 An ordinary caller still inlines a small callee.
 
+Rare does not mean never. A vector grows on a path that calls a cold function,
+and a parser that builds many short strings takes this path for each of them. A
+call there makes the caller put aside all that it holds in registers. At O3, let
+a leaf of a few instructions without a loop go inline on a rare path too
+(`851-a-leaf-on-a-rare-path` under `tests/regression/o3`), but not one that calls
+something else (`checked`) or loops (`digits`).
+
 A `select` or `switch` whose condition is a join of constants is already
 decided on each incoming edge. The tagged-value fixtures
 (`500-constant-phi-*`, `500-optional-payload-select`) expect the tag, the

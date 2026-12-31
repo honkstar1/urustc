@@ -1,0 +1,9 @@
+# explicit-outcomes
+none(/call i64/) in @grow
+count(/call void @enlarge/) == 1 in @grow
+# These two stay out of line.
+none(/call i64 @least/) in @grow_other
+count(/call i64 @checked/) == 1 in @grow_other
+count(/call i64 @digits/) == 1 in @grow_other
+count(/call i64 @checked/) == 1 in @seen
+count(/call i64 @digits/) == 1 in @seen
