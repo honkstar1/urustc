@@ -54,6 +54,8 @@ impl Walk<'_, '_> {
             }
         }
         let preds = self.const_preds(def);
+        let key = node_key(self.file, node.index());
+        let done = typed.use_outlives.get(&key).map_or(&[][..], Vec::as_slice);
         let root = self.root;
         let mut pairs = Vec::new();
         // A type's outlives predicate is required at the path (the
@@ -61,6 +63,10 @@ impl Walk<'_, '_> {
         // `rigid-pattern-context/unpaid-outlives`), a lifetime's at the
         // body block.
         for at in preds.0..preds.1 {
+            // (One that type checking normalized is among the use's needs.)
+            if done.contains(&(at - preds.0)) {
+                continue;
+            }
             let site = match self.rx.decls.preds[at as usize].subject {
                 Ok(_) => root,
                 Err(_) => node,

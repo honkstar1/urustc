@@ -22,6 +22,7 @@
 
 mod alive;
 mod bindings;
+mod clausenorm;
 mod contract;
 mod crew;
 mod dynobj;
@@ -163,6 +164,9 @@ pub struct Rx<'a> {
     /// How many of `implied` the body itself has, while a closure in it adds
     /// its own.
     body_implied: Option<usize>,
+    /// What the lifetime clauses of the aggregates in the current body
+    /// come to there ([`clausenorm`]).
+    clause_norms: clausenorm::ClauseNorms<'a>,
     /// The projections of the regions made under a closure's own bounds.
     closure_aliases: FxMap<Rg, RTy>,
     /// The `long: short` requirements a use's impl header's lifetime
@@ -421,6 +425,7 @@ impl<'a> Rx<'a> {
             implied_tests: Vec::new(),
             body_implied: None,
             closure_aliases: FxMap::default(),
+            clause_norms: FxMap::default(),
             alias_tests: Vec::new(),
             closed_tests: Vec::new(),
             dispatch_tests: Vec::new(),
@@ -470,6 +475,7 @@ impl Rx<'_> {
         self.implied_tests.clear();
         self.body_implied = None;
         self.closure_aliases.clear();
+        self.clause_norms.clear();
         self.alias_tests.clear();
         self.closed_tests.clear();
         self.dispatch_tests.clear();
@@ -833,7 +839,9 @@ impl Rx<'_> {
         let Some(&AdtDecl { preds }) = self.decls.adts.get(&def) else {
             return;
         };
-        self.applied_pairs(preds, args, targs, out);
+        if !self.normal_pairs((def, preds), args, targs, out) {
+            self.applied_pairs(preds, args, targs, out);
+        }
     }
 
     /// The well-formedness pairs of family `def`'s application under
@@ -929,6 +937,7 @@ impl Rx<'_> {
         // signature's.
         let tail = typed.va_lists.get(&f.def).copied();
         self.reset(params.len() as u32 + u32::from(tail.is_some()));
+        self.enter_clauses(f.def);
         self.universe = 0;
         let TyKind::Function {
             params: inputs,
@@ -1195,6 +1204,7 @@ impl Rx<'_> {
                 });
         }
         self.reset(count);
+        self.enter_clauses(i.def);
         self.universe = 0;
         let mut universal = |r: Region, depth: u32| match r.as_bound() {
             Some((d, index)) if d == depth => rty::region(graph::universal(index)),

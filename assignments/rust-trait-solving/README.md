@@ -259,6 +259,10 @@ the use is an error. The normal form can be a projection of a
 parameter. If `Counted<B>` defines `Data = B::Data`, a call that requires
 `<Counted<B> as Body>::Data: 'static` is valid where `B::Data: 'static` is known.
 the use is an error.
+A struct requires it by a clause or by a field such as `&'a mut Vec<I::Item>`.
+Do the same for [every such type in a body](../../validation/suite/rust-trait-solving/tests/spec/hosted-struct-clauses-on-results/main.rs),
+that of an expression, a pattern or the owner of a constant: for the bytes of a
+text, `I::Item: 'a` is `u8: 'a` and not a requirement on the text.
 An [associated type's declared bound](../../validation/suite/rust-trait-solving/tests/spec/hosted-definitions-outlive-by-projection/main.rs)
 can hold by such an implementation too. For `type Service = Boxed<Vec<T>>` the
 requirement is then `T: 'static`, and the impl around the definition has to

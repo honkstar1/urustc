@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-struct-clauses-on-results/main.rs",
+  "source_sha256": "5fd7e151a2f1f408d9b45ff0b4776b59f36df0fd8b4c86d9e36bc5bbf6a236c7",
+  "opponents": [
+    {
+      "cfg": "words_in_struct",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "words_in_enum",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "5\n(\"last\", Some(114)) (\"last\", None)\n>river!\n"
+}

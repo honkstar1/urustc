@@ -55,6 +55,7 @@ pub mod capture;
 mod capturearg;
 pub mod captureneeds;
 mod clauseclash;
+mod clausenorm;
 pub mod closure;
 mod closurekinds;
 mod cmptraits;
@@ -295,6 +296,7 @@ pub use declregions::{
 pub use features::runs_destructors;
 pub use method::NO_METHOD;
 
+pub use clausenorm::ClauseNorm;
 pub use fieldnorm::{FieldNorm, SettledFields};
 pub use infer::binders_differ;
 pub use pattern_text::write_patterns;
@@ -1213,6 +1215,9 @@ pub struct Typed {
     /// whose storage holds projections, its field types there
     /// ([`body::Body::settle_drops`]).
     pub settled_fields: FxMap<(u32, TyId), SettledFields>,
+    /// Per body owner, what the lifetime clauses of the aggregates in its
+    /// types come to there ([`body::Body::settle_clauses`]).
+    pub clause_norms: FxMap<u32, Vec<ClauseNorm>>,
     /// Per item use, the offsets among its function's predicates of the
     /// outlives predicates type checking normalized at the use, their
     /// needs among [`Typed::use_needs`] ([`useneeds`]): the region
@@ -1362,7 +1367,7 @@ census!(Typed {
         impl_callables fn_callables callable_members revealed operand_ints
         inline_sites inline_types body_needs implied_outlives header_outlives directives
         object_needs capture_needs capture_copies copy_needs local_needs
-        use_callable_sigs field_norms field_norm_sets settled_fields use_outlives annotation_norms
+        use_callable_sigs field_norms field_norm_sets settled_fields clause_norms use_outlives annotation_norms
         inherent_headers inherent_impls trait_segments on_move callable_rows callable_objects
         normalize_overflow open_questions equality_probe selections semantic_values region_eqs region_impls
         fresh_base fresh_family bound_owner fresh_quiet open_candidates unassumed closure_outputs
@@ -1896,6 +1901,9 @@ pub(crate) struct Cx<'a> {
     /// Per aggregate, whether its storage names a projection
     /// ([`body::Body::storage_projected`], memoized).
     pub storage_projected: FxMap<u32, bool>,
+    /// Whether an aggregate's lifetime clauses name associated types
+    /// (memoized).
+    pub clauses_projected: FxMap<u32, bool>,
     /// How each aggregate's fields place the type of its struct literals
     /// ([`body::Body::projected_literal`], memoized).
     projected_literals: FxMap<u32, Option<storagefields::LiteralListing>>,
@@ -2080,7 +2088,8 @@ census!(Cx<'_> {
     carried: refs next_region pattern_ranges pattern_consts operand_consts place_borrows
         transmute_uses deprecated;
     dropped: ahead k transmute_name expansion fact_hint def_at features policies comptime
-        auto_frontiers tail_memo env_direct pin_memo privacy storage_projected scope_traits
+        auto_frontiers tail_memo env_direct pin_memo privacy storage_projected clauses_projected
+        scope_traits
         lazy_glob_traits impl_crates underscore_traits trait_value_names;
     views: application_sweep valued_storage annotation_regions assoc_wheres projected_fields
         projected_literals laid_out body_regions eval_proofs use_aliases contract_memo probe_envs;
@@ -2335,6 +2344,7 @@ impl Typed {
             use_callable_sigs: FxMap::default(),
             field_norms: FxMap::default(),
             settled_fields: FxMap::default(),
+            clause_norms: FxMap::default(),
             field_norm_sets: Vec::new(),
             use_outlives: FxMap::default(),
             openings: Vec::new(),
@@ -2483,6 +2493,7 @@ impl<'a> Cx<'a> {
             assign_typed: 0,
             projected_fields: None,
             storage_projected: FxMap::default(),
+            clauses_projected: FxMap::default(),
             projected_literals: FxMap::default(),
             names_projection: FxMap::default(),
             fields_projected: FxMap::default(),
