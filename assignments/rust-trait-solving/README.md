@@ -668,6 +668,12 @@ to rule out incompatible implementations. A recursive implementation must
 still prove its innermost bound, as in the
 [recursive method calls](../../validation/suite/rust-trait-solving/tests/spec/selection/recursive-walk/lowir/).
 
+Lookup also normalizes the result of an inherent method. If that names `T::Part`
+and the receiver's `T` has none, [pass over the method](../../validation/suite/rust-trait-solving/tests/spec/hosted-methods-without-a-result-type/main.rs)
+and try the next candidate, a trait's method or one behind a dereference. If the
+result names no such type, a clause `T: Parts` of the method that fails is an
+error of the chosen method.
+
 A trait method comparing two tuples can use a common, shorter lifetime
 for independent reference fields. Preserve any unsolved integer types in
 the other fields. If the method returns a tuple, a reference in its result

@@ -1348,6 +1348,42 @@ impl<'c, 'a> Body<'c, 'a> {
         Ok(failure? != Failure::Holds)
     }
 
+    /// Whether the result of inherent method `method` under `vars` projects
+    /// from a type that definitely lacks the trait: rustc's probe of a method
+    /// call normalizes an inherent candidate's result and passes over one
+    /// that has no normal form. `Either<L, R>` has a method `iter` whose
+    /// result names `<&L as IntoIterator>::IntoIter`; where `L` is a pointer
+    /// to a type with a method `iter` of its own, the call means that one.
+    /// Run in a probe.
+    pub(super) fn result_fails(&mut self, method: u32, vars: &[T]) -> TResult<bool> {
+        let types = &self.cx.out.types;
+        let sig = super::elab::signature_of(types, self.cx.out.def_ty[method as usize]);
+        let TyKind::Function { result, .. } = types.kind(sig) else {
+            return Ok(false);
+        };
+        if !types.has_projections(result) {
+            return Ok(false);
+        }
+        let mark = self.inf.projections.len();
+        self.inf.instantiate(&mut self.cx.out.types, result, vars);
+        self.normalize_in_probe(mark);
+        let saved = std::mem::replace(&mut self.sem.method_probe, true);
+        let mut fails = Ok(false);
+        for at in mark..self.inf.projections.len() {
+            let p = &self.inf.projections[at];
+            // (A family's own arguments follow its trait's.)
+            let count = self.cx.out.params_of(p.owner).len().min(p.targs.len());
+            let (owner, goal) = (p.owner, p.targs[..count].to_vec());
+            let outcome = self.select_goal(owner, &goal, 0, None);
+            fails = outcome.map(|o| o == super::solve::Outcome::Failed);
+            if !matches!(fails, Ok(false)) {
+                break;
+            }
+        }
+        self.sem.method_probe = saved;
+        fails
+    }
+
     /// [`Body::impl_bounds_fail`] telling a failing built-in where-clause
     /// on a projected subject (`where I::Out: Copy`, normalized in the
     /// probe) from the others, which it checks first.

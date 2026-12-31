@@ -837,7 +837,9 @@ impl Body<'_, '_> {
             let mark = self.inf.projections.len();
             let ok = match self.receiver_vars(method, local, None) {
                 Some(vars) => {
-                    self.normalize_in_probe(mark) && !self.impl_bounds_fail(self_def, &vars)?
+                    self.normalize_in_probe(mark)
+                        && !self.impl_bounds_fail(self_def, &vars)?
+                        && !self.result_fails(method, &vars)?
                 }
                 None => false,
             };
