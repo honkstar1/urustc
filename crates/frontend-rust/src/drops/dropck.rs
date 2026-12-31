@@ -427,7 +427,7 @@ impl Dropck {
         let mut stack = vec![ty];
         let mut opened: FxMap<TyId, ()> = FxMap::default();
         while let Some(ty) = stack.pop() {
-            if !may_drop(typed, ty) && !types.has_projections(ty) {
+            if !may_drop(typed, ty) && !types.has_projections(ty) || silent(typed, ty) {
                 continue;
             }
             match types.kind(ty) {
@@ -598,6 +598,19 @@ fn live(rt: &RTypes, ty: RTy, clauses: &[Clause], f: &mut dyn FnMut(Required)) {
 /// aggregate with lifetime parameters, whose arguments type checking
 /// may omit.
 fn holds(typed: &Typed, ty: TyId) -> bool {
+    names(typed, ty, false)
+}
+
+/// Whether aggregate `ty` can hold no region of a value of it: neither its
+/// arguments nor what its fields project from them names one. The trait
+/// objects its declaration writes are `'static`.
+fn silent(typed: &Typed, ty: TyId) -> bool {
+    matches!(typed.types.kind(ty), TyKind::Adt { .. }) && !names(typed, ty, true)
+}
+
+/// [`holds`], or with `closures` also whether `ty` names a closure, whose
+/// result may name regions that its captures do not.
+fn names(typed: &Typed, ty: TyId, closures: bool) -> bool {
     let types = &typed.types;
     let mut stack = vec![ty];
     while let Some(ty) = stack.pop() {
@@ -609,6 +622,7 @@ fn holds(typed: &Typed, ty: TyId) -> bool {
                 stack.extend_from_slice(types.list(targs));
             }
             TyKind::Tuple(items) => stack.extend_from_slice(types.list(items)),
+            TyKind::Closure { .. } if closures => return true,
             TyKind::Closure { id, targs, .. } => {
                 stack.extend_from_slice(types.closure_env(id, targs).unwrap_or(&[]));
             }
