@@ -43,7 +43,7 @@ use crate::literal::{FloatTy, IntLit, Literal};
 use crate::tree::{Delim, Forest, NodeKind, Style};
 
 pub use cursor::{Tok, classify, classify_bytes};
-pub use error::ParseError;
+pub use error::{PATTERN_EXPRESSION, ParseError};
 pub use expr::can_begin_expr;
 pub use fragment::{Fragment, FragmentArena, FragmentRoot, parse_fragment};
 
@@ -1186,6 +1186,11 @@ pub enum MacroPos {
     Ty,
     Pat,
     Expr,
+    /// A call forwarded through an `expr` fragment into a pattern: its
+    /// output is a literal, or as a range's bound maybe a path.
+    Literal {
+        bound: bool,
+    },
 }
 
 impl Ast {

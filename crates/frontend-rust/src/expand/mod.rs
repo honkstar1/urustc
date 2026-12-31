@@ -40,6 +40,7 @@ pub mod location;
 mod modules;
 mod numbering;
 pub mod order;
+mod patterns;
 pub mod procedural;
 pub mod reads;
 mod search;
@@ -3387,6 +3388,7 @@ impl Session<'_> {
         include: Option<std::path::PathBuf>,
     ) -> Result<(), ExpandError> {
         let file = p.ctx.file;
+        self.pattern_literal(p, id, root)?;
         let (k, state) = self.parts();
         let source = &mut k.files[file as usize];
         let slot = *source.ast.node(p.node);

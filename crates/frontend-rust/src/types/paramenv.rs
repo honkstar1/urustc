@@ -776,6 +776,9 @@ impl Cx<'_> {
                 {
                     continue;
                 }
+                if !self.semantics && self.states_equality(&out[..before], s.def, &goal) {
+                    continue;
+                }
                 let args: Vec<u32> = self
                     .instantiate_regions(s.args, Some(&regions))
                     .iter()
@@ -821,6 +824,27 @@ impl Cx<'_> {
             self.decide_written(&mut out, before, &equalities);
         }
         out
+    }
+
+    /// Whether one of the `written` assumptions gives another value to the
+    /// projection that equality `goal` of `def` is about: a clause comes
+    /// before what an associated type's declaration says (rustc's
+    /// `ParamEnv` and `AliasBound` candidates), so `P::IntoIter:
+    /// Iterator<Item = V>` leaves `P::IntoIter`'s item no `P::Item`.
+    fn states_equality(&self, written: &[TraitRef], def: u32, goal: &[TyId]) -> bool {
+        let types = &self.out.types;
+        let Some((_, inputs)) = goal.split_last() else {
+            return false;
+        };
+        self.out.traits.is_equality(def)
+            && written.iter().any(|w| {
+                let items = types.list(w.targs);
+                w.def == def
+                    && items.len() == goal.len()
+                    && items != goal
+                    && (items.iter().zip(inputs))
+                        .all(|(&x, &y)| super::assoc::same_erased(types, x, y))
+            })
     }
 
     /// Normalizes each of the first `written` applications of `out` that an

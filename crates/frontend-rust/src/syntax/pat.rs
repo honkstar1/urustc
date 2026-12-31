@@ -105,7 +105,7 @@ impl Parser<'_> {
                     self.path_pattern(lo, path)?
                 }
             } else if self.is_opaque_pattern_expr(&tok, bound) {
-                self.install_opaque(tok)?
+                self.opaque_pattern_expr(tok, bound)?
             } else {
                 let kind = self.opaque_pattern_error(&tok);
                 self.opaque_of(tok, &kinds, kind)?
@@ -384,9 +384,9 @@ impl Parser<'_> {
 
     /// Whether `tok` is an opaque fragment that a pattern takes as an
     /// expression: a `literal` or `path` fragment, or an `expr` fragment
-    /// that AST lowering admits in a pattern: a literal or a negated
-    /// literal, or as a range `bound` also a path (rustc's
-    /// `lower_expr_within_pat`).
+    /// that AST lowering admits in a pattern: a literal, a negated
+    /// literal or a macro call that expands to one, or as a range `bound`
+    /// also a path (rustc's `lower_expr_within_pat`).
     fn is_opaque_pattern_expr(&self, tok: &Tok, bound: bool) -> bool {
         use super::Fragment as F;
         if tok.kind != Some(TokenKind::Opaque) {
@@ -403,11 +403,24 @@ impl Parser<'_> {
                 };
                 match self.opaque_node(last).kind {
                     Kind::Name | Kind::Path { .. } => bound,
+                    Kind::Macro { .. } => true,
                     _ => self.opaque_literal(&found, true),
                 }
             }
             _ => false,
         }
+    }
+
+    /// Installs fragment `tok` that [`Self::is_opaque_pattern_expr`]
+    /// admits; what a macro call may expand to is checked with its output.
+    fn opaque_pattern_expr(&mut self, tok: Tok, bound: bool) -> PResult<NodeId> {
+        let id = self.install_opaque(tok)?;
+        if matches!(self.ast.node(id).kind, Kind::Macro { .. })
+            && let Some((_, pos)) = (self.ast.macro_pos.last_mut()).filter(|m| m.0 == id.index())
+        {
+            *pos = super::MacroPos::Literal { bound };
+        }
+        Ok(id)
     }
 
     /// The error for an opaque fragment that is no pattern.
@@ -422,7 +435,7 @@ impl Parser<'_> {
     fn range_end(&mut self) -> PResult<NodeId> {
         let tok = self.tok()?;
         if self.is_opaque_pattern_expr(&tok, true) {
-            self.install_opaque(tok)
+            self.opaque_pattern_expr(tok, true)
         } else if tok.is(Punct::Minus) {
             self.negative_literal()
         } else if tok.is_literal() {
@@ -457,6 +470,9 @@ impl Parser<'_> {
                     op: UnOp::Negate,
                     ..
                 }
+        ) || matches!(
+            self.ast.macro_pos(start),
+            Some(super::MacroPos::Literal { .. })
         );
         let lo = self.lo(start);
         if !valid {
