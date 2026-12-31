@@ -899,6 +899,10 @@ impl Body<'_, '_> {
             return outcome;
         }
         match self.view(subject) {
+            // (No number is callable.)
+            View::Var(var) if self.inf.var_kind(var) != super::infer::VarKind::General => {
+                Outcome::Failed
+            }
             View::Var(_) => Outcome::Ambiguous,
             View::FnItem(_, item_sig, _) => self.callable_signature(item_sig, sig),
             View::Function { .. } => self.callable_signature(subject, sig),

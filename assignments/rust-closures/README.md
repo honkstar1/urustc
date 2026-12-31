@@ -635,6 +635,10 @@ LowIR instances.
   cannot satisfy `FnMut`. If two alternatives promise
   [different outputs](../../validation/suite/rust-closures/tests/spec/opaque-callback-results/wrong-output.rs),
   report the failed trait requirement.
+  A blanket implementation for callables never applies to
+  [a number](../../validation/suite/rust-closures/tests/spec/hosted-literals-beside-callables/main.rs),
+  even if the literal's type is still open. So `0.parse(&mut input)` with an impl
+  for `u8` beside it makes the literal a `u8`.
   For a [tuple of parsers](../../validation/suite/rust-closures/tests/spec/opaque-callback-results/composed.rs),
   infer the shared error type across the operands and give each map
   closure its own tuple of outputs. Keep the same result when an operand
