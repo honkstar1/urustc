@@ -2892,7 +2892,9 @@ impl Cx<'_> {
         }
         let a = self.normalize_assuming(proj, env);
         let b = self.normalize_assuming(value, env);
-        self.out.types.erase_regions(a) == self.out.types.erase_regions(b)
+        // (A body may record an aggregate it built without its lifetimes:
+        // an async block's result.)
+        super::assoc::same_erased(&self.out.types, a, b)
             && self.equality_binders_hold((proj, value), b, env)
     }
 

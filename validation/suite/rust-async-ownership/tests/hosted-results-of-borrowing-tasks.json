@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-results-of-borrowing-tasks/main.rs",
+  "source_sha256": "88f270ddc247fc35f9f8bfd0f196ecd714de022cbc412570ac82af9727ff978e",
+  "opponents": [
+    {
+      "cfg": "borrows_a_local",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "static_page",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "numbers Some(6)\nSome(5)\n"
+}
