@@ -255,6 +255,13 @@ With `type Row<'a>: Keyed<Key = Self::Key>`, an index that
 `Finds<T::Key>`. Normalize the arguments of a declared bound before you compare
 them with a goal.
 
+If such a bound has a binder of its own, as in
+`type Page<'b>: for<'a> Opens<'a, Text = Self::Text<'a>>`, give its lifetimes
+[the values of the goal](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-bounds-keep-lifetimes/main.rs).
+A page opened for `'x` gives a `B::Text<'x>`, and the page stays borrowed as
+long as that text is used. Without this link, safe code can read a page after it
+was dropped.
+
 Each written use of a family must also meet the bounds on the family's own
 parameters. For `type Buffer<T: Clone>`, prove them where the use stands, with
 the clauses of that item. In a generic impl,
