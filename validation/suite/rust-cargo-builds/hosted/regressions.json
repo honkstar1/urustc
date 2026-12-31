@@ -1459,6 +1459,7 @@
     "pa24/tests/hosted-closures-cast-to-a-later-type.json",
     "pa24/tests/hosted-closures-for-pointer-parameters.json",
     "pa24/tests/hosted-closures-for-traits-with-callable-supertraits.json",
+    "pa24/tests/hosted-closures-in-boxed-tables.json",
     "pa24/tests/hosted-deferred-closure-captures.json",
     "pa24/tests/hosted-if-let-captures.json",
     "pa24/tests/hosted-impls-chosen-for-closures.json",

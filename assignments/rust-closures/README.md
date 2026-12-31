@@ -481,6 +481,10 @@ LowIR instances.
   Then keep the closure and the open type apart, and check the cast at the end
   of the body. If you made them one type instead, a closure could go as a
   function pointer of another signature, or without the values that it captures.
+  So is what a box will be widened to. In `Box::new([|word| word.len()])` for a
+  [`Box<[fn(Word) -> usize]>`](../../validation/suite/rust-closures/tests/spec/hosted-closures-in-boxed-tables/main.rs),
+  the argument can't be a slice. Use the slice as a hint for an array's elements
+  and a closure's signature, also through the tail of a block, `if` and `match`.
 - A callee can be [a `Box` or a reference to a function](../../validation/suite/rust-closures/tests/spec/hosted-functions-in-boxes/main.rs),
   an item or a pointer. Look through both for its signature, so that `f(7)` can
   decide the type argument of a generic function in a `Box`. What is expected of

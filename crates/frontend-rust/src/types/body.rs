@@ -61,6 +61,11 @@ pub enum Expect {
     /// The target of an `as` cast: a hint for a literal, or for the
     /// elements of an array.
     Cast(T),
+    /// The unsized type a call makes of its argument, `[fn(u8)]` of `x` in
+    /// `Box::new(x)` for `Box<[fn(u8)]>` (rustc's `ExpectRvalueLikeUnsized`):
+    /// a hint for a closure's signature or an array's elements, also below a
+    /// block's tail and branches.
+    Unsized(T),
 }
 
 /// A body fact whose types are still inference types.
@@ -522,8 +527,9 @@ pub struct Body<'c, 'a> {
     pub call_expect: Option<T>,
     /// Per input of the call whose expected inputs were last computed,
     /// the object its expected result gives a closure argument's
-    /// signature from ([`Body::expected_inputs`]).
-    pub(super) object_hints: Vec<Option<T>>,
+    /// signature from, or the slice it gives an array argument's elements'
+    /// type from ([`Body::expected_inputs`]).
+    pub(super) unsized_hints: Vec<Option<T>>,
     /// The formal result of the call whose arguments are being checked and
     /// the type expected of it, while the formal is open
     /// ([`Body::states_result`]).
@@ -1011,7 +1017,7 @@ impl<'c, 'a> Body<'c, 'a> {
             unready_path: None,
             user_types: Vec::new(),
             call_expect: None,
-            object_hints: Vec::new(),
+            unsized_hints: Vec::new(),
             expected_result: None,
             unmet_closure: None,
             prefix: None,
