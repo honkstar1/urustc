@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-captures-of-decided-operands/main.rs",
+  "source_sha256": "341e83bb645d85d99440f4bf68d843f0001177c5b92c4fa81053c785c410af41",
+  "opponents": [
+    {
+      "cfg": "two_implementations",
+      "oracle": "closure signature has an unresolved lifetime"
+    },
+    {
+      "cfg": "no_target",
+      "oracle": "closure signature has an unresolved lifetime"
+    }
+  ],
+  "stdout": "[20, 40, 10, 20, 20, 40]\n[6, 7] [6, 8]\n[\"1/8\", \"1/9\"]\n"
+}

@@ -871,6 +871,7 @@ impl Body<'_, '_> {
         let tr = self.inf.new_var(VarKind::General);
         self.push_member_goal(node, member.0, vec![tl, tr], None);
         self.argument_target(tr)?;
+        self.note_known(right, tr);
         if let Err(e) = self.expr_coerce(right, tr) {
             return Err(self.refused_operand(e, (node, member.0), tl, right));
         }

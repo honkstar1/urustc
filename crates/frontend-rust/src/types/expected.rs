@@ -111,9 +111,12 @@ impl Body<'_, '_> {
             // for `Arc<RefCell<dyn FnMut()>>`).
             let tailed = matches!(pair, (View::Var(_), View::Adt(..) | View::Tuple(_)))
                 && self.unsized_tail(e);
+            let decided = matches!(pair, (View::Var(_), View::Var(_))) && self.decided(e).is_some();
             let types = &self.cx.out.types;
             match pair {
-                (View::Var(_), View::Var(_)) => {}
+                // (An open one that a goal decides is a target of its own:
+                // `m.op(Some(s))` for `op(&self, i: Option<I>)` of `Op<I>`.)
+                (View::Var(_), View::Var(_)) if !decided => {}
                 (View::Var(var), other) => {
                     if binds.iter().any(|b| b.0 == var) {
                         continue;

@@ -324,6 +324,8 @@ impl Row for (u64, Fact) {
             | Fact::Uncoerced
             | Fact::OpenReferent
             | Fact::FreshOperands(_)
+            | Fact::FreshTarget(_)
+            | Fact::OpenOperand
             | Fact::OpenElement
             | Fact::FreeElement
             | Fact::WrittenArgs(_) => {}

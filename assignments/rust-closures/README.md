@@ -1085,6 +1085,13 @@ LowIR instances.
   [earlier calls left pending](../../validation/suite/rust-closures/tests/spec/hosted-borrows-decided-by-earlier-calls/main.rs)
   before you coerce. The `collect()` above it makes `error` a `String`, where the
   borrow alone would make it a `str`.
+  The same question decides [what a closure captures](../../validation/suite/rust-closures/tests/spec/hosted-captures-of-decided-operands/main.rs).
+  In `values.iter().map(|value| || offset + value)`, the only `Add` of `offset`
+  takes a `&u8` of any lifetime. So `value` is reborrowed, and the inner closure
+  captures `*value` and can outlive the variable. Ask the operators, the index
+  of a map, elements of a tuple and the trait of an object like a call's bounds.
+  With two such implementations, or in `let kept = value;`, `value` gives its own
+  type and the closure borrows the variable.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no

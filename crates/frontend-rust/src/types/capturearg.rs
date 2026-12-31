@@ -14,7 +14,7 @@ use super::capture::Walk;
 use super::ty::{Region, TyId, TyKind, Types};
 use super::variance::Variance;
 use crate::names::{FxMap, NONE};
-use crate::syntax::{Kind, ListId, NodeId};
+use crate::syntax::{ItemKind, Kind, ListId, NodeId};
 
 /// The declared types of a callee's parameters or a literal's fields.
 #[derive(Default)]
@@ -33,30 +33,43 @@ pub(super) struct Formals {
 }
 
 impl Formals {
-    /// Whether a shared reference passed for parameter `at` meets a type
-    /// with a lifetime of the call's.
-    fn is_fresh(&self, cx: &super::Typed, at: usize) -> bool {
-        let Some(&formal) = self.types.get(at).filter(|&&t| t != NONE) else {
-            return false;
-        };
+    /// What a shared reference passed for parameter `at`, or for the part
+    /// `formal` of it, meets: a type with a lifetime of the call's ([`NONE`]),
+    /// or one that names its own.
+    fn target(&self, cx: &mut super::Typed, formal: TyId, at: usize) -> Option<TyId> {
+        if formal == NONE {
+            return None;
+        }
         match cx.types.kind(formal) {
             TyKind::Reference {
                 mutable: false,
                 region,
                 ..
             } => {
-                region != Region::STATIC
-                    && !(self.given && region.as_bound().is_none_or(|(depth, _)| depth > 0))
+                let outer = |r: Region| r.as_bound().is_none_or(|(depth, _)| depth > 0);
+                if region != Region::STATIC && !(self.given && outer(region)) {
+                    return Some(NONE);
+                }
+                if cx.types.has_params(formal) && !self.given || cx.types.binds_within(formal, 1) {
+                    return None;
+                }
+                // (A signature names them one binder in.)
+                Some(match self.given {
+                    true => cx.types.unshift(formal, 1),
+                    false => formal,
+                })
             }
             // An earlier argument (the receiver) gave a type parameter its
             // type, whose lifetimes are fresh too unless it is held where
             // only the very type is allowed (`&mut Vec<T>`): rustc
             // generalizes a type that a variable takes by subtyping.
-            TyKind::Param { index, .. } if index < 32 && self.expected >> index & 1 != 0 => true,
+            TyKind::Param { index, .. } if index < 32 && self.expected >> index & 1 != 0 => {
+                Some(NONE)
+            }
             TyKind::Param { .. } if !self.written && !self.given => (self.types[..at].iter())
                 .find_map(|&t| first_use(cx, t, formal, Variance::Co))
-                .is_some_and(|v| v != Variance::Inv),
-            _ => false,
+                .and_then(|v| (v != Variance::Inv).then_some(NONE)),
+            _ => None,
         }
     }
 }
@@ -114,59 +127,132 @@ impl Walk<'_, '_> {
         first: usize,
     ) {
         for (at, value) in values.into_iter().enumerate() {
-            if formals.is_fresh(&self.cx.out, first + at) {
-                self.meets_fresh(value);
+            if let Some(&formal) = formals.types.get(first + at) {
+                self.meets(value, formal, formals, first + at);
             }
             self.consume(value);
         }
     }
 
-    /// Records that `value` is coerced to a type whose lifetimes are fresh:
-    /// so are the operands that give it its value.
+    /// Records the operands that give `value` its value and that parameter
+    /// `at` of `formals`, or the part `formal` of it, meets with fresh
+    /// lifetimes: an element of a tuple or array expression is coerced to
+    /// its own.
+    fn meets(&mut self, value: NodeId, formal: TyId, formals: &Formals, at: usize) {
+        if let Some(given) = formals.target(&mut self.cx.out, formal, at) {
+            return self.meets_given(value, given);
+        }
+        if formal == NONE {
+            return;
+        }
+        let (ast, types) = (self.ast, &self.cx.out.types);
+        let parts: Vec<(&u32, TyId)> = match (ast.node(value).kind, types.kind(formal)) {
+            (Kind::Group(inner), _) => return self.meets(inner, formal, formals, at),
+            (Kind::Tuple(items), TyKind::Tuple(parts)) => (ast.list(items).iter())
+                .zip(types.list(parts).iter().copied())
+                .collect(),
+            (Kind::Array(items), TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. }) => {
+                ast.list(items).iter().map(|item| (item, elem)).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (item, part) in parts {
+            self.meets(node_id(item), part, formals, at);
+        }
+    }
+
+    /// Records the operands that give `node` its value where a pending goal
+    /// decided the target it is coerced to ([`Fact::FreshTarget`]).
+    pub(super) fn meets_decided(&mut self, node: NodeId) {
+        let given = (self.facts(node).iter()).find_map(|&(_, f)| match f {
+            Fact::FreshTarget(given) => Some(given),
+            _ => None,
+        });
+        if let Some(given) = given {
+            self.meets_given(node, given);
+        }
+    }
+
+    /// Records that `value` is coerced to a type whose lifetimes are fresh.
     fn meets_fresh(&mut self, value: NodeId) {
+        self.meets_given(value, NONE);
+    }
+
+    /// Records that `value` is coerced to type `given`, or to one whose
+    /// lifetimes are fresh ([`NONE`]): so are the operands that give it its
+    /// value. One of the same type, lifetimes included, is not reborrowed. An
+    /// assumption or a function pointer gives the lifetimes it names (`Q:
+    /// P<&'x u8>`), which a parameter `m: &'x u8` has too; an
+    /// implementation's own are fresh, and so are those of a type that is
+    /// inferred (`let k = m;`) and what a call or literal makes of an expected
+    /// type.
+    fn meets_given(&mut self, value: NodeId, given: TyId) {
         let ast = self.ast;
-        let mut stack = vec![value];
-        while let Some(node) = stack.pop() {
+        let mut stack = vec![(value, given)];
+        while let Some((node, given)) = stack.pop() {
+            let types = &self.cx.out.types;
+            let of = (given != NONE).then(|| types.kind(given));
             match ast.node(node).kind {
-                Kind::Group(inner) | Kind::Label { body: inner, .. } => stack.push(inner),
+                Kind::Group(inner) | Kind::Label { body: inner, .. } => stack.push((inner, given)),
                 Kind::Attributed { .. } => {
                     let configured = &self.cx.k.files[self.file as usize].configured;
                     let owned = crate::names::walk::active(ast, configured, node);
-                    stack.extend(owned.filter(|&owned| owned != node));
+                    let owned = owned.filter(|&owned| owned != node);
+                    stack.extend(owned.map(|owned| (owned, given)));
                 }
-                Kind::Block { flavor, tail, .. } if !flavor.is_coroutine() => stack.extend(tail),
-                Kind::Expansion { tail, .. } => stack.extend(tail),
-                Kind::If { then, els, .. } => stack.extend([Some(then), els].into_iter().flatten()),
+                Kind::Block { flavor, tail, .. } if !flavor.is_coroutine() => {
+                    stack.extend(tail.map(|tail| (tail, given)));
+                }
+                Kind::Expansion { tail, .. } => stack.extend(tail.map(|tail| (tail, given))),
+                Kind::If { then, els, .. } => {
+                    let branches = [Some(then), els].into_iter().flatten();
+                    stack.extend(branches.map(|branch| (branch, given)));
+                }
                 Kind::Match { arms, .. } => {
                     stack.extend(ast.list(arms).iter().filter_map(|arm| {
                         match ast.node(node_id(arm)).kind {
-                            Kind::Arm { body, .. } => Some(body),
+                            Kind::Arm { body, .. } => Some((body, given)),
                             _ => None,
                         }
                     }));
                 }
-                Kind::Tuple(items) | Kind::Array(items) => {
-                    stack.extend(ast.list(items).iter().map(node_id));
+                Kind::Tuple(items) => {
+                    let parts = match of {
+                        Some(TyKind::Tuple(parts)) => types.list(parts),
+                        _ => &[],
+                    };
+                    let parts = parts.iter().copied().chain(std::iter::repeat(NONE));
+                    stack.extend(ast.list(items).iter().map(node_id).zip(parts));
+                }
+                Kind::Array(items) => {
+                    let part = match of {
+                        Some(TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. }) => elem,
+                        _ => NONE,
+                    };
+                    stack.extend(ast.list(items).iter().map(|item| (node_id(item), part)));
                 }
                 Kind::Struct { path, fields, .. } if !self.writes_arguments(path) => {
                     let configured = &self.cx.k.files[self.file as usize].configured;
                     for (init, value) in crate::names::walk::field_inits(ast, configured, fields) {
                         let formal = self.field_formal(init);
                         if formal != NONE && self.cx.out.types.has_params(formal) {
-                            stack.push(value);
+                            stack.push((value, NONE));
                         }
                     }
                 }
                 Kind::Call { callee, args } if !self.writes_arguments(callee) => {
                     let formals = self.formals_of(self.ty(callee));
                     let args = ast.list(args).iter().map(node_id);
-                    stack.extend(
-                        args.zip(self.results(&formals))
-                            .filter_map(|(arg, of)| of.then_some(arg)),
-                    );
+                    let named = args.zip(self.results(&formals));
+                    stack.extend(named.filter_map(|(arg, of)| of.then_some((arg, NONE))));
                 }
                 _ => {
-                    self.fresh.insert(node.index(), ());
+                    let named = matches!(of, Some(TyKind::Reference { region, .. })
+                        if region.as_var().is_none());
+                    let open = (self.facts(node).iter()).any(|f| matches!(f.1, Fact::OpenOperand));
+                    if !open && !(named && self.ty(node) == given && self.writes_type(node)) {
+                        self.fresh.insert(node.index(), ());
+                    }
                 }
             }
         }
@@ -216,6 +302,93 @@ impl Walk<'_, '_> {
             ..self.formals_of(callee.unwrap_or(NONE))
         };
         self.arguments(self.ast.list(args).iter().map(node_id), &formals, 1);
+    }
+
+    /// Whether the type of place `node` is one that its variable's
+    /// declaration writes: a parameter's or that of a `let` with an
+    /// annotation. The body of an async function or closure binds the
+    /// parameters again, to variables of inferred types. A pattern of an
+    /// aggregate writes its fields' lifetimes only where its path does (`let
+    /// Self(m) = self;`), but leaves a type argument as it is.
+    fn writes_type(&self, node: NodeId) -> bool {
+        let Some(root) = self.place_root(node) else {
+            return false;
+        };
+        let k = &self.cx.k;
+        let (def, mut scope) = (&k.defs[root as usize], k.defs[root as usize].scope);
+        let mut owner = NONE;
+        while scope != NONE && owner == NONE {
+            let at = &k.scopes[scope as usize];
+            (owner, scope) = (at.owner, at.parent);
+        }
+        if owner == NONE || k.defs[owner as usize].file != self.file || def.file != self.file {
+            return false;
+        }
+        let item = NodeId::from_index(k.defs[owner as usize].node);
+        let parents = crate::names::walk::parents(self.ast, item);
+        let (mut at, mut annotated) = (def.node, None);
+        // The subpattern that records its field.
+        let (mut field, mut named) = (at, false);
+        while let Some(&parent) = parents.get(&at) {
+            let kind = self.ast.node(NodeId::from_index(parent)).kind;
+            match kind {
+                Kind::Parameter { ty, .. } => annotated = Some(ty.is_some()),
+                Kind::Closure { is_async, .. } => return annotated == Some(true) && !is_async,
+                // (`self` need not state its type.)
+                Kind::Item(id) => {
+                    return match self.ast.item(id).kind {
+                        ItemKind::Function(sig) => annotated.is_some() && !sig.is_async,
+                        _ => false,
+                    };
+                }
+                Kind::Let(id) => return named || self.ast.let_stmt(id).ty.is_some(),
+                Kind::LetCondition { .. } | Kind::Arm { .. } | Kind::Block { .. } => return named,
+                Kind::Pattern {
+                    path: Some(path), ..
+                }
+                | Kind::StructPattern { path, .. }
+                    if !named =>
+                {
+                    named = self.names_lifetimes(path, parent);
+                    let formal = self.field_formal(NodeId::from_index(field));
+                    if !named && (formal == NONE || self.cx.out.types.has_regions(formal)) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            if !matches!(kind, Kind::PatternField { .. }) {
+                field = parent;
+            }
+            at = parent;
+        }
+        false
+    }
+
+    /// Whether `path` of pattern `pattern` writes the lifetimes of its
+    /// aggregate: `S::<'x>`, or `Self` but for a variant that is called.
+    fn names_lifetimes(&self, path: NodeId, pattern: u32) -> bool {
+        let text = |node: NodeId| {
+            let source = &self.cx.k.files[self.file as usize];
+            &source.text[self.ast.node(node).span.range()]
+        };
+        match self.ast.node(path).kind {
+            Kind::Name => text(path) == "Self",
+            Kind::Applied { args, .. } => (self.ast.list(args).iter()).any(|arg| {
+                let arg = text(node_id(arg));
+                arg.starts_with('\'') && arg != "'_"
+            }),
+            Kind::Path { segments, .. } => {
+                let of = self.ast.node(NodeId::from_index(pattern)).kind;
+                let record = matches!(of, Kind::StructPattern { .. });
+                (self.ast.list(segments).iter()).any(|segment| {
+                    let segment = node_id(segment);
+                    let own = self.ast.node(segment).kind == Kind::Name;
+                    (record || !own) && self.names_lifetimes(segment, pattern)
+                })
+            }
+            _ => false,
+        }
     }
 
     /// The type parameters whose operands type checking gave fresh lifetimes
