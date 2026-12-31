@@ -95,6 +95,8 @@ pub(crate) struct Decoding {
     /// (`trait Op { fn typed(&self) -> &dyn Typed; }` with `trait Typed:
     /// Op`), before its supertraits are recorded.
     objects: Vec<u32>,
+    /// The traits that bound imported opaque results.
+    pub(super) results: Vec<u32>,
     /// The traits declared and the heads stated (a reserved nominal type,
     /// a declared trait as its objects' principal) whose impls wait
     /// ([`Cx::state_impls`]).
@@ -536,6 +538,11 @@ impl Cx<'_> {
             }
             while let Some(principal) = self.out.decoding.objects.pop() {
                 self.object_closure(principal);
+            }
+            while let Some(bound) = self.out.decoding.results.pop() {
+                if self.callable_super_kind(bound, false).is_some() {
+                    self.object_closure(bound);
+                }
             }
             // Each constructor once, in first-demand order.
             let mut typed: FxMap<u32, ()> = FxMap::default();
@@ -2254,6 +2261,7 @@ impl Decoding {
             && self.defaults.is_empty()
             && self.ctors.is_empty()
             && self.objects.is_empty()
+            && self.results.is_empty()
             && self.stated_traits.is_empty()
             && self.stated_heads.is_empty()
     }

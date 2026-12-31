@@ -338,6 +338,8 @@ LowIR instances.
   A value of an [opaque type with such a bound](../../validation/suite/rust-closures/tests/spec/hosted-opaque-callables-by-supertrait/main.rs),
   `impl Stage<W>`, is called with the supertrait's signature too: the result
   borrows what `W` borrows, not what the opaque type itself keeps.
+  So does a call of an [`impl Rule` that another crate returns](../../validation/suite/rust-closures/tests/spec/hosted-imported-callable-results/main.rs).
+  Import the supertraits of such a bound before you check the call's lifetimes.
   An output of `Fn(&'static str, u8) -> &str` elides the one lifetime that its
   inputs name, [as a function's does](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-outputs/main.rs).
   With [a second input](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-output-reject/main.rs)

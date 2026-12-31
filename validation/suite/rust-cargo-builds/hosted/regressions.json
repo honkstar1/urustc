@@ -143,6 +143,7 @@
     "pa24/tests/hosted-functions-on-objects-as-callables.json",
     "pa24/tests/hosted-hidden-types-at-two-lifetimes.json",
     "pa24/tests/hosted-imported-callable-objects.json",
+    "pa24/tests/hosted-imported-callable-results.json",
     "pa24/tests/hosted-inferred-input-outlives-reject.json",
     "pa24/tests/hosted-input-lifetime-bounds.json",
     "pa24/tests/hosted-late-decided-results.json",
