@@ -260,6 +260,11 @@ The order of impls has no meaning, so an associated type can
 With `type Output = Vec<<Names as Table>::Key>;`, comparing the signature of
 `index` needs the impl of `Table`, even if it is not checked yet. Prepare the
 impls that a normal form still names, and normalize again until none is left.
+An impl's header can name such a type as well. With
+`type Block = Array<u8, <Hash as Sizes>::Size>`,
+[`impl Make<Field> for Block`](../../validation/suite/rust-trait-solving/tests/spec/hosted-headers-with-later-definitions/main.rs)
+is one for the array that `Hash` decides. Normalize the headers again once all
+of them are read, before you select an impl.
 A signature can also name the impl it stands in at
 [other arguments](../../validation/suite/rust-trait-solving/tests/spec/hosted-signatures-that-wait-for-impls/main.rs), or a projection
 that more than one impl may still match. Compare it with the trait's once all

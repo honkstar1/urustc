@@ -1,10 +1,12 @@
 //! Argument-position `impl Trait` (the anonymous generic inputs).
 //!
 //! Before an expanded crate defines its signatures' generic parameters,
-//! each `impl Bounds` written in a function parameter's type becomes a
-//! synthetic type parameter of that function, appended after its own
-//! parameters in source order (rustc's synthetic generics, which come
-//! after the explicit ones): a generic node whose bounds are the `impl`
+//! each `impl Bounds` written in a function parameter's type, or in a bound
+//! of a function's or an impl's list of generic parameters (`I:
+//! Iterator<Item = impl Copy>`; a where-clause takes none), becomes a
+//! synthetic type parameter of that item, appended after its own
+//! parameters, those of its bounds first, in source order (rustc's
+//! synthetic generics, which come after the explicit ones): a generic node whose bounds are the `impl`
 //! type's bounds ([`crate::syntax::Ast::add_impl_params`]). Resolution
 //! defines it under an unnameable name, binding nothing, and the type
 //! phase reads the `impl` node as that parameter. Every later phase sees
@@ -24,7 +26,7 @@ use crate::syntax::{Ast, ItemId, ItemKind, Kind, NodeId, TyFlavor};
 /// What the name of a synthetic parameter starts with: no path writes it.
 pub(crate) const ANONYMOUS: &str = "#impl-trait-";
 
-/// Adds the synthetic parameters of every function item of every file.
+/// Adds the synthetic parameters of every function and impl of every file.
 pub(crate) fn desugar(k: &mut Crate) {
     for file in &mut k.files {
         let ast = &mut file.ast;
@@ -41,6 +43,7 @@ pub(crate) fn desugar(k: &mut Crate) {
             .filter_map(|n| match n.kind {
                 Kind::Item(id) => match ast.item(id).kind {
                     ItemKind::Function(sig) => Some((id, sig.params)),
+                    ItemKind::Impl { .. } => Some((id, crate::syntax::ListId::EMPTY)),
                     _ => None,
                 },
                 _ => None,
@@ -49,13 +52,20 @@ pub(crate) fn desugar(k: &mut Crate) {
         let mut found = Vec::new();
         for (id, params) in items {
             found.clear();
-            for &raw in ast.list(params) {
-                let mut param = NodeId::from_index(raw);
-                while let Kind::Attributed { owned, .. } = ast.node(param).kind {
-                    param = owned;
+            for &raw in ast.list(ast.item(id).generics) {
+                if let Kind::Generic(generic) = ast.node(owned(ast, raw)).kind {
+                    let bounds = bound_values(ast, ast.generic(generic).bounds).into_iter();
+                    impl_types(
+                        ast,
+                        bounds.map(|(value, _)| (value, false)).collect(),
+                        &mut found,
+                    );
                 }
+            }
+            for &raw in ast.list(params) {
+                let param = owned(ast, raw);
                 if let Kind::Parameter { ty: Some(ty), .. } = ast.node(param).kind {
-                    impl_types(ast, ty, &mut found);
+                    impl_types(ast, vec![(ty, false)], &mut found);
                 }
             }
             if !found.is_empty() {
@@ -66,10 +76,19 @@ pub(crate) fn desugar(k: &mut Crate) {
     }
 }
 
-/// The `impl` types parameter type `ty` nests where a synthetic
-/// parameter stands for them, outermost first.
-fn impl_types(ast: &Ast, ty: NodeId, out: &mut Vec<NodeId>) {
-    walk(ast, vec![(ty, false)], &mut |node, within| {
+/// Parameter `raw` without its attributes.
+fn owned(ast: &Ast, raw: u32) -> NodeId {
+    let mut param = NodeId::from_index(raw);
+    while let Kind::Attributed { owned, .. } = ast.node(param).kind {
+        param = owned;
+    }
+    param
+}
+
+/// The `impl` types the parameter types or bounds of `stack` nest where a
+/// synthetic parameter stands for them, outermost first.
+fn impl_types(ast: &Ast, stack: Vec<(NodeId, bool)>, out: &mut Vec<NodeId>) {
+    walk(ast, stack, &mut |node, within| {
         if !within {
             out.push(node);
         }

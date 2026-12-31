@@ -581,12 +581,17 @@ impl Cx<'_> {
     /// Settles the impl headers whose projections select impls indexed
     /// after them, moving them to their head's index entry.
     fn settle_headers(&mut self) -> TResult<()> {
-        // A header's trait arguments too (no index entry moves).
+        // A header's trait arguments too, and those of a `Self` with a head
+        // (`type Block = Array<u8, <P as Sizes>::Size>` in `impl From<F>
+        // for Block` before `impl Sizes for P`): no index entry moves.
         for at in 0..self.out.traits.impls.len() as u32 {
             let targs = self.out.traits.impls[at as usize].tref.targs;
-            let rest = self.out.types.list(targs).get(1..).unwrap_or_default();
-            if rest.iter().any(|&t| self.out.types.has_projections(t)) && !self.is_library_impl(at)
-            {
+            let types = &self.out.types;
+            let open =
+                types.list(targs).iter().enumerate().any(|(i, &t)| {
+                    types.has_projections(t) && (i > 0 || head_key(types, t).is_some())
+                });
+            if open && !self.is_library_impl(at) {
                 self.settle_header(at, false)?;
             }
         }

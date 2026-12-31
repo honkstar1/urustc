@@ -13,6 +13,7 @@ use super::ty::{List, Region, TyId, TyKind};
 use super::{Cx, TResult, UNSUPPORTED};
 use crate::names::intern::NameId;
 use crate::names::{DefKind, NONE, Ns};
+use crate::short::Short;
 use crate::syntax::{Kind, NodeId};
 
 const SELF_SHORTHAND: &str = "shorthand Self associated type requires a prepared trait owner";
@@ -34,6 +35,10 @@ pub struct AssocLookups {
 census!(AssocLookups {
     guarded: active cyclic;
 });
+
+/// What a shorthand names: the associated type, and the trait application
+/// that declares it (its trait, region and type arguments).
+type Target = (u32, u32, List, Vec<T>);
 
 impl Cx<'_> {
     /// A qualified type path `<T as Trait<..>>::Item`, or `<T>::Item`:
@@ -713,6 +718,8 @@ impl Cx<'_> {
         // (`higher-ranked-source/shorthand-local`).
         let mut quantified_one: Option<(u32, u32, u32, u32)> = None;
         let mut quantified_many = false;
+        // A signature's candidates that no binder varies.
+        let mut fixed: Vec<Target> = Vec::new();
         let at = self.span(file, node);
         for (trait_def, bfile, bound) in bounds {
             let Some(def) = self
@@ -753,7 +760,12 @@ impl Cx<'_> {
                         .is_some();
                     continue;
                 }
-                return Err(self.error(file, node, HIGHER_RANKED_SHORTHAND));
+                let bound = (def, trait_def, bfile, bound);
+                match self.fixed_super(lower, last, term, bound)? {
+                    Some(target) => fixed.push(target),
+                    None => return Err(self.error(file, node, HIGHER_RANKED_SHORTHAND)),
+                }
+                continue;
             }
             // Written inside a bound that declares its name, the
             // shorthand needs that bound to resolve (rustc's E0391).
@@ -767,6 +779,17 @@ impl Cx<'_> {
                 Some(_) => again.push((trait_def, bfile, bound)),
                 None => found = Some((def, trait_def, bfile, bound)),
             }
+        }
+        if let Some(target) = fixed.pop() {
+            let named = found.map(|(_, t, bfile, bound)| (t, bfile, bound));
+            for other in named.into_iter().chain(again) {
+                fixed.push(self.shorthand_target(lower, node, last, term, other)?);
+            }
+            if fixed.iter().any(|other| *other != target) {
+                return Err(self.error(file, node, AMBIGUOUS));
+            }
+            let (def, owner, args, targs) = target;
+            return self.projection_type(lower, node, def, owner, args, targs);
         }
         let Some((def, trait_def, bfile, bound)) = found else {
             return match quantified_one {
@@ -782,20 +805,14 @@ impl Cx<'_> {
         // `trait B: A<u16>` is rustc's E0221).
         if self.assoc_of_trait(def) != trait_def || again.iter().any(|a| a.0 != trait_def) {
             let first = (trait_def, bfile, bound);
-            let (def, app) = self.shorthand_target(lower, node, last, term, first)?;
+            let target = self.shorthand_target(lower, node, last, term, first)?;
             for other in again {
-                if self.shorthand_target(lower, node, last, term, other)? != (def, app) {
+                if self.shorthand_target(lower, node, last, term, other)? != target {
                     return Err(self.error(file, node, AMBIGUOUS));
                 }
             }
-            let targs: Vec<T> = self
-                .out
-                .types
-                .list(app.targs)
-                .iter()
-                .map(|&t| T::canon(t))
-                .collect();
-            return self.projection_type(lower, node, def, app.def, app.args, targs);
+            let (def, owner, args, targs) = target;
+            return self.projection_type(lower, node, def, owner, args, targs);
         }
         // The same trait bound twice is one candidate only with the same
         // arguments (`T: Tr<u8> + Tr<u16>` is rustc's E0221).
@@ -831,26 +848,84 @@ impl Cx<'_> {
         last: NodeId,
         term: TyId,
         (trait_def, bfile, bound): (u32, u32, u32),
-    ) -> TResult<(u32, TraitRef)> {
+    ) -> TResult<Target> {
         let file = lower.file;
         let (regions, targs) = self.shorthand_bound(lower, last, trait_def, bfile, bound, term)?;
-        let Some(items) = targs
-            .iter()
-            .map(|t| t.as_canon())
-            .collect::<Option<Vec<TyId>>>()
-        else {
-            return Err(self.error(file, node, UNSUPPORTED));
-        };
+        // A body's projection among the arguments is a variable: the
+        // supertrait's application is found over the trait's parameters,
+        // which the arguments then replace (`C::Error` of `C:
+        // Cmp<<L::Target as Deref>::Target>` by `trait Cmp<L>:
+        // CmpError<L>`).
+        let closed: Option<Vec<TyId>> = targs.iter().map(|t| t.as_canon()).collect();
+        let local = closed.is_none();
+        let items =
+            closed.unwrap_or_else(|| self.params_of(trait_def).iter().map(|p| p.term).collect());
         let raws: Vec<u32> = regions.iter().map(|r| r.raw()).collect();
         let tref = TraitRef {
             def: trait_def,
             args: self.out.types.intern_list(&raws),
             targs: self.out.types.intern_list(&items),
         };
-        match self.constraint_target(file, last, tref) {
-            Some((def, app)) => Ok((def, self.named_application(lower, node, tref, app)?)),
-            None => Err(self.error(file, node, NO_SUCH)),
+        let Some((def, app)) = self.constraint_target(file, last, tref) else {
+            return Err(self.error(file, node, NO_SUCH));
+        };
+        let app = self.named_application(lower, node, tref, app)?;
+        let items = Short::<TyId, 8>::of(self.out.types.list(app.targs), NONE);
+        let targs = (items.iter())
+            .map(|&t| match local {
+                true => self.substitute_local(lower, t, &targs),
+                false => T::canon(t),
+            })
+            .collect();
+        Ok((def, app.def, app.args, targs))
+    }
+
+    /// The target of a signature's shorthand (name segment `last`) through
+    /// quantified bound `(def, trait, file, bound)` of `term` when its
+    /// binder's lifetimes do not reach the application: that of a
+    /// supertrait (`T: for<'b> Keyed<'b>` with `trait Keyed<'a>:
+    /// Adapter` names `<T as Adapter>::Links`).
+    fn fixed_super(
+        &mut self,
+        lower: &mut Lower<'_>,
+        last: NodeId,
+        term: TyId,
+        (def, trait_def, bfile, bound): (u32, u32, u32, u32),
+    ) -> TResult<Option<Target>> {
+        if self.assoc_of_trait(def) == trait_def {
+            return Ok(None);
         }
+        let Some(own) = self.scoping_binder(bfile, NodeId::from_index(bound)) else {
+            return Ok(None);
+        };
+        let outer = lower.quantifier.replace((own, lower.frame_depth()));
+        let lowered = self.shorthand_bound(lower, last, trait_def, bfile, bound, term);
+        lower.quantifier = outer;
+        let (regions, targs) = lowered?;
+        let Some(items) = (targs.iter())
+            .map(|t| t.as_canon())
+            .collect::<Option<Vec<TyId>>>()
+        else {
+            return Ok(None);
+        };
+        let raws: Vec<u32> = regions.iter().map(|r| r.raw()).collect();
+        let bound = TraitRef {
+            def: trait_def,
+            args: self.out.types.intern_list(&raws),
+            targs: self.out.types.intern_list(&items),
+        };
+        let target = self.constraint_target(lower.file, last, bound);
+        Ok(target
+            .filter(|(_, app)| !super::quantified::ref_has_local(&self.out.types, app))
+            .map(|(def, app)| {
+                let items = self.out.types.list(app.targs).iter();
+                (
+                    def,
+                    app.def,
+                    app.args,
+                    items.map(|&t| T::canon(t)).collect(),
+                )
+            }))
     }
 
     /// The application `app` of a supertrait of `tref` that a shorthand at

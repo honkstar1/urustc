@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-shorthands-through-supertraits/main.rs",
+  "source_sha256": "a7ffe74d67a2b6a0a207bb1894376982d0e9b8a54c953e222eb9230b22bb09ed",
+  "opponents": [
+    {
+      "cfg": "own_member",
+      "oracle": "associated type requires explicit higher-ranked trait qualification"
+    },
+    {
+      "cfg": "varied_supertrait",
+      "oracle": "associated type requires explicit higher-ranked trait qualification"
+    },
+    {
+      "cfg": "two_applications",
+      "oracle": "ambiguous shorthand associated type"
+    }
+  ],
+  "stdout": "Ok(()) Err(0)\n'\\0'\nNone\nNone\nSome([1, 2])\n0\n"
+}

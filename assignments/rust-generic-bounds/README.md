@@ -84,6 +84,11 @@ A constraint can name an associated type that [such a supertrait](../../validati
 declares. With `trait Owned: for<'a> Decode<'a>`, the bound `T: Owned<Error =
 Failed>` states the equality for every `'a`. The shorthand `T::Error` names no
 single lifetime: infer it in a body and reject the shorthand in a signature.
+A signature may use it if [no lifetime of the binder](../../validation/suite/rust-generic-bounds/tests/spec/hosted-shorthands-through-supertraits/main.rs)
+reaches the supertrait that declares the type. With `trait Keyed<'a>: Adapter`
+and `T: for<'a> Keyed<'a>`, `T::Links` is `<T as Adapter>::Links`. The bound's
+arguments give those of the supertrait, in a body also if they are projections
+that are not normalized yet.
 
 A constraint's bound can have a [binder of its own](../../validation/suite/rust-generic-bounds/tests/spec/hosted-binders-in-constraints/main.rs).
 `T: for<'a> Decode<'a, Error: for<'x> PartialEq<&'x u8>>` is one clause for the
@@ -359,7 +364,10 @@ types remain outside the pinned stable profile. See
 ### Opaque types and capture
 
 Support argument-position `impl Trait` as an anonymous generic parameter, with
-its proper call-site generic argument rules. Support return-position `impl Trait`
+its proper call-site generic argument rules. It can also stand in a
+[bound of a generic parameter](../../validation/suite/rust-generic-bounds/tests/spec/hosted-anonymous-types-in-bounds/main.rs)
+of a function or an impl, as in `I: IntoIterator<Item = impl Debug>`, but not in
+a where-clause or in the parameters of a struct. Support return-position `impl Trait`
 in free/inherent functions and trait methods. Give each opaque declaration its
 own identity and checked hidden concrete type; callers use the published bounds.
 A matching hidden representation does not make two opaque declarations equal.
