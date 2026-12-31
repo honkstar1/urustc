@@ -330,6 +330,17 @@ impl Cx<'_> {
     }
 
     /// Checks every Drop impl once its method's signature is elaborated.
+    /// Rejects a cast to an integer in a body checked for an early
+    /// evaluation whose enum turned out to have a destructor.
+    pub fn check_early_casts(&mut self) -> TResult<()> {
+        for (file, node, adt) in std::mem::take(&mut self.anon.enum_casts) {
+            if !self.out.records.is_castable(adt) {
+                return Err(self.error(file, node, super::ptrcast::ENUM_CAST));
+            }
+        }
+        Ok(())
+    }
+
     pub fn check_drop_impls(&mut self) -> TResult<()> {
         let impls = std::mem::take(&mut self.drops.impls);
         let mut targets: FxMap<u32, ()> = FxMap::default();

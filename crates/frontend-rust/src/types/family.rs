@@ -24,6 +24,9 @@ use super::ty::{List, Region, Subst, TyId, TyKind};
 use super::{Cx, Predicate, Subject, TResult};
 use crate::syntax::{Kind, ListId, NodeId};
 
+/// Pairs of which the first outlives the second.
+type Outlives = Vec<(RNode, RNode)>;
+
 pub const ARITY: &str = "associated family generic parameter arity mismatch";
 pub const KIND: &str = "associated family generic parameter kind mismatch";
 pub const CONST_TYPE: &str = "associated family const parameter type mismatch";
@@ -410,6 +413,7 @@ impl Cx<'_> {
         };
         let self_def = self.out.traits.impls[at as usize].self_def;
         let (file, node, _) = self.item_of(own);
+        self.check_closed_clauses(own)?;
         let (args, regions) = self.family_instance(at, own);
         let empty = Family::default();
         let d = self
@@ -446,7 +450,7 @@ impl Cx<'_> {
             .map(|p| self.instantiate_ref(p, &args, &regions))
             .collect();
         let written: Vec<TraitRef> = o.trefs(&self.out.traits.preds);
-        let mut sides = self.family_outlives_sides((&d, &o), (&args, &regions));
+        let mut sides = self.family_outlives_sides((&d, &o), (&args, &regions), &header);
         // `type Of<R: Role> = To<R>` with `trait Role: 'static` is `'static`.
         self.implied_pairs(&written, &mut sides.written_assumed);
         self.implied_pairs(&declared, &mut sides.declared_assumed);
@@ -460,7 +464,14 @@ impl Cx<'_> {
         )? {
             return Err(self.error(file, node, m));
         }
-        let under_decl: Vec<TraitRef> = header.iter().chain(&declared).copied().collect();
+        // (What a clause says of `Self::Item` holds of the impl's own.)
+        let settled: Vec<TraitRef> = declared
+            .iter()
+            .filter_map(|&p| self.settled_clause(p, &header))
+            .collect();
+        let under_decl: Vec<TraitRef> = (header.iter().chain(&declared).chain(&settled))
+            .copied()
+            .collect();
         if let Some(m) = self.family_goals_fail(
             under_decl,
             &written,
@@ -570,6 +581,52 @@ impl Cx<'_> {
         )
     }
 
+    /// [`Self::check_closed_clauses`] of the crate's own declarations.
+    pub(super) fn check_declared_clauses(&mut self) -> TResult<()> {
+        for at in 0..self.out.traits.decls.len() {
+            let decl = &self.out.traits.decls[at];
+            if self.k.defs[decl.def as usize].file == crate::names::NONE {
+                continue;
+            }
+            for def in decl.assoc.clone() {
+                self.check_closed_clauses(def)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rejects a clause of family `def` that names no parameter and does not
+    /// hold (`type Out where *mut u8: Send`).
+    pub(super) fn check_closed_clauses(&mut self, def: u32) -> TResult<()> {
+        let Some(family) = self.out.traits.families.get(&def) else {
+            return Ok(());
+        };
+        let ((from, to), frame) = (family.preds, family.frame.clone());
+        let (file, _, item) = self.item_of(def);
+        self.check_closed_wheres(file, &item, &frame)?;
+        for at in from..to {
+            let p = self.out.traits.preds[at as usize];
+            self.check_closed_clause(def, &p)?;
+        }
+        Ok(())
+    }
+
+    /// Clause `p` with its projections normalized under `env`, if that
+    /// changes it.
+    fn settled_clause(&mut self, p: TraitRef, env: &[TraitRef]) -> Option<TraitRef> {
+        let targs: Vec<TyId> = self.out.types.list(p.targs).to_vec();
+        if !targs.iter().any(|&t| self.out.types.has_projections(t)) {
+            return None;
+        }
+        let normal: Vec<TyId> = (targs.iter())
+            .map(|&t| self.normalize_keeping(t, env))
+            .collect();
+        (normal != targs).then(|| TraitRef {
+            targs: self.out.types.intern_list(&normal),
+            ..p
+        })
+    }
+
     /// Records what the clauses of impl `self_def` and of its family
     /// definition `own` say of projections, which no parameter's bounds do.
     fn assume_definition_clauses(&mut self, self_def: u32, own: u32) {
@@ -634,37 +691,59 @@ impl Cx<'_> {
         &mut self,
         (d, o): (&Family, &Family),
         (args, regions): (&[TyId], &[Region]),
+        env: &[TraitRef],
     ) -> OutlivesSides {
         let map = |r: Region| match r.as_bound() {
             Some((0, k)) => regions.get(k as usize).copied().unwrap_or(Region::STATIC),
             _ => r,
         };
         let mut sides = OutlivesSides::default();
+        let place = Subst {
+            regions: Some(regions),
+            types: args,
+        };
         for p in &d.outlives {
             let subject = match p.subject {
                 Subject::Region(r) => Subject::Region(map(r)),
-                Subject::Type(t) => Subject::Type(self.out.types.subst(
-                    t,
-                    Subst {
-                        regions: Some(regions),
-                        types: args,
-                    },
-                )),
+                Subject::Type(t) => Subject::Type(self.out.types.subst(t, place)),
             };
-            let bound = map(p.bound);
-            goal_pairs(&self.out.types, subject, bound, &mut sides.declared);
-            assumed_pairs(&self.out.types, subject, bound, &mut sides.declared_assumed);
+            let out = (&mut sides.declared, &mut sides.declared_assumed);
+            self.outlives_sides(subject, map(p.bound), env, out);
         }
         for p in &o.outlives {
-            goal_pairs(&self.out.types, p.subject, p.bound, &mut sides.written);
-            assumed_pairs(
-                &self.out.types,
-                p.subject,
-                p.bound,
-                &mut sides.written_assumed,
-            );
+            let out = (&mut sides.written, &mut sides.written_assumed);
+            self.outlives_sides(p.subject, p.bound, env, out);
         }
         sides
+    }
+
+    /// Adds clause `subject: bound` to a side's goals and assumptions. What
+    /// it says of `Self::Item` holds of the impl's own under `env`; the
+    /// parts of one that is neither a parameter nor a projection need not
+    /// outlive `bound`, as the clause names none.
+    fn outlives_sides(
+        &mut self,
+        subject: Subject,
+        bound: Region,
+        env: &[TraitRef],
+        (goals, assumed): (&mut Outlives, &mut Outlives),
+    ) {
+        assumed_pairs(&self.out.types, subject, bound, assumed);
+        let mut due = subject;
+        if let Subject::Type(t) = subject
+            && self.out.types.has_projections(t)
+        {
+            let normal = self.normalize_keeping(t, env);
+            due = Subject::Type(normal);
+            let named = matches!(
+                self.out.types.kind(normal),
+                TyKind::Param { .. } | TyKind::Projection { .. }
+            );
+            if named && normal != t {
+                assumed_pairs(&self.out.types, due, bound, assumed);
+            }
+        }
+        goal_pairs(&self.out.types, due, bound, goals);
     }
 
     /// The lifetime half of [`Cx::check_family_contract`]: the declared

@@ -493,6 +493,12 @@ impl Cx<'_> {
         self.storage_tail(ty).is_unsized()
     }
 
+    /// `ty`'s storage tail, the fields along it elaborated first.
+    pub(super) fn completed_tail(&mut self, ty: TyId) -> Tail {
+        self.ready_tail_fields(ty);
+        self.storage_tail(ty)
+    }
+
     /// Elaborates the pending fields of the structs along `ty`'s tail.
     fn ready_tail_fields(&mut self, ty: TyId) {
         let mut t = ty;

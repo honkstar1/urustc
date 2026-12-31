@@ -117,6 +117,10 @@ pub struct AnonState {
     /// Whether the last solve stopped at a type's destructor before the
     /// `Drop` impls are known ([`Cx::ready_destructors`]).
     pub missing_drops: Shared<bool>,
+    /// The enums that bodies checked for an early evaluation cast to
+    /// integers, each with its cast: no `Drop` impl may turn up for one
+    /// ([`Cx::check_early_casts`]).
+    pub enum_casts: Vec<(u32, NodeId, u32)>,
     /// Whether the argument being typed reads a constant whose type names
     /// a lifetime.
     pub lifetimes: bool,
@@ -167,7 +171,7 @@ census!(AnonState {
     nested: solved;
     guarded: values open nesting too_deep failed checked const_typed checking declared forced
         headers_done early facts_sorted missing missing_import const_checked body_needs
-        missing_fields missing_drops lifetimes depth module env assumed alone doubtful unsafe_code handed range_family module_spans;
+        missing_fields missing_drops enum_casts lifetimes depth module env assumed alone doubtful unsafe_code handed range_family module_spans;
 });
 
 /// Fields of an aggregate that a constant layout needs elaborated.

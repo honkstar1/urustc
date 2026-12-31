@@ -1007,7 +1007,10 @@ default body can make one. Every member also assumes the trait itself of `Self`.
 In `trait Read<'a>`, a method's `where Self: Read<'static>` therefore meets a
 second clause that differs in its lifetime alone, and is an error.
 
-A clause without parameters, `where (): Named`, must hold where it is written.
+A clause without parameters, `where (): Named`, must hold where it is written,
+on an associated type as on a function. So must
+[what it says of an associated type](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-on-known-types/main.rs):
+`where Range<u8>: Iterator<Item = u16>` is an error.
 Decide this before you normalize. In `impl<T> Marked for Vec<T>`, whose `Mark` is
 `()`, a method's `where Self::Mark: Named` is
 [a clause of `T`](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-of-generic-impls/main.rs),

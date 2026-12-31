@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-members-of-sized-types/main.rs",
+  "source_sha256": "af068c4ab1b875fd2ab95637ecb68674f58d4987676af0b44288ca1f48552d8d",
+  "opponents": [
+    {
+      "cfg": "sized",
+      "oracle": "implementation is missing a required trait method"
+    },
+    {
+      "cfg": "maybe_sized",
+      "oracle": "implementation is missing a required trait method"
+    }
+  ],
+  "stdout": "(8, 8) None\n8\n6\n24\n"
+}

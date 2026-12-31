@@ -226,6 +226,9 @@ The same clause on [another family](../../validation/suite/rust-generic-bounds/t
 of the impl proves nothing.
 If the declaration says `type Context<R: Role>: 'static`, the definition
 `Link<R>` keeps to it when [the trait `Role` is declared `'static`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-lifetimes-from-supertraits/main.rs).
+Before you compare a definition's clauses with the declared ones, replace
+[the trait's types by the impl's](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-clauses-on-own-types/main.rs).
+With `type Item = T`, `where Self::Item: Clone` and `where T: Clone` are the same.
 A [family equality](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow.rs) that
 borrows `Self::Word` for `'a` can use the family's own `Self::Word: 'a`
 clause. Reject the equality if that [bound is missing](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow-reject.rs)

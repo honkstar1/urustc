@@ -1124,6 +1124,7 @@ impl Cx<'_> {
             let node = NodeId::from_index(p.node);
             if self.out.traits.is_equality(p.tref.def) {
                 self.bound_nominals(owner, p)?;
+                self.check_closed_clause(owner, p)?;
                 self.equality_needs(owner, p, &mut env);
                 continue;
             }
@@ -1138,19 +1139,7 @@ impl Cx<'_> {
                 return Err(self.error(p.file, node, ARGUMENT_WF));
             }
             self.bound_nominals(owner, p)?;
-            let regions = self.instantiate_regions(p.tref.args, None);
-            if self.is_closed(&goal, p.tref.args)
-                && !self.proves(&[], p.tref.def, &goal, &regions, 0, p.file, node)?
-                && !self.closed_by_projection(owner, p)
-            {
-                // A builtin auto trait's is a built-in bound (`where W:
-                // Send`, as `where W: Copy`).
-                let message = match self.builtin_auto(p.tref.def) {
-                    Some(_) => super::assume::TRIVIAL,
-                    None => CLOSED,
-                };
-                return Err(self.error(p.file, node, message));
-            }
+            self.check_closed_clause(owner, p)?;
             // An associated type's bound of a trait of `Self` alone seldom
             // needs its trait's assumptions, but may (`type Access:
             // Access<Item = Self::Mem>` of `trait Access: Cell where
@@ -1183,6 +1172,29 @@ impl Cx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Rejects clause `p` of `owner` if it names no parameter and does not
+    /// hold: `where Range<u8>: Iterator<Item = u16>`.
+    pub(super) fn check_closed_clause(&mut self, owner: u32, p: &TraitPred) -> TResult<()> {
+        let goal: Vec<TyId> = self.out.types.list(p.tref.targs).to_vec();
+        if !self.is_closed(&goal, p.tref.args) {
+            return Ok(());
+        }
+        let node = NodeId::from_index(p.node);
+        let regions = self.instantiate_regions(p.tref.args, None);
+        if self.proves(&[], p.tref.def, &goal, &regions, 0, p.file, node)?
+            || self.closed_by_projection(owner, p)
+        {
+            return Ok(());
+        }
+        // A builtin auto trait's is a built-in bound (`where W: Send`, as
+        // `where W: Copy`).
+        let message = match self.builtin_auto(p.tref.def) {
+            Some(_) => super::assume::TRIVIAL,
+            None => CLOSED,
+        };
+        Err(self.error(p.file, node, message))
     }
 
     /// Records what the value of `owner`'s assumed equality `p` needs to be
@@ -1458,7 +1470,14 @@ impl Cx<'_> {
     /// it normalizes).
     fn closed_by_projection(&self, owner: u32, p: &TraitPred) -> bool {
         let traits = &self.out.traits;
-        let Some(&imp) = traits.impl_member.get(&owner) else {
+        let of_family = || {
+            let defines = |i: &super::traits::ImplDecl| i.assoc.iter().any(|a| a.1 == owner);
+            let family = traits.families.contains_key(&owner);
+            let at = family.then(|| traits.impls.iter().position(defines));
+            at.flatten().map(|at| at as u32)
+        };
+        let member = traits.impl_member.get(&owner).copied();
+        let Some(imp) = member.or_else(of_family) else {
             return false;
         };
         let header = traits.impls[imp as usize].tref;

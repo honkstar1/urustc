@@ -852,6 +852,20 @@ impl Cx<'_> {
         ))
     }
 
+    /// Whether impl `at` may leave out trait member `item`: one `where Self:
+    /// Sized`, for a type that ends in an object, a slice or a `str`.
+    pub(super) fn may_leave_out(&mut self, at: u32, item: u32) -> bool {
+        let tref = self.out.traits.impls[at as usize].tref;
+        let Some(&of) = self.out.traits.of_def.get(&tref.def) else {
+            return false;
+        };
+        let own = self.out.traits.decls[of as usize].self_def;
+        let sized =
+            self.out.object_optouts.contains_key(&item) || self.sized_params(item).contains(&own);
+        let subject = self.out.types.list(tref.targs).first().copied();
+        sized && subject.is_some_and(|ty| self.completed_tail(ty).is_unsized())
+    }
+
     /// Maps each trait member to the impl member of its name, checking
     /// the impl's members against the trait's.
     fn map_members(&mut self, at: u32, trait_def: u32, members: &[u32]) -> TResult<()> {
@@ -894,6 +908,7 @@ impl Cx<'_> {
                 None if self.has_body(m) || self.out.traits.negative.contains_key(&at) => {
                     mapped.push((m, NONE))
                 }
+                None if self.may_leave_out(at, m) => mapped.push((m, NONE)),
                 // A specializing impl's may be its ancestor's.
                 None if self.defer_missing(
                     at,

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-clauses-on-own-types/main.rs",
+  "source_sha256": "b7b072b19714d01c58ccd9be67c861ce2bb4f532415e2212fc4eda80672acba4",
+  "opponents": [
+    {
+      "cfg": "stronger",
+      "oracle": "associated family definition does not satisfy the declared contract"
+    },
+    {
+      "cfg": "omitted",
+      "oracle": "associated family definition does not satisfy the declared contract"
+    }
+  ],
+  "stdout": "[\"cup\", \"jug\", \"cup\", \"jug\"]\njug\n[\"cup\", \"jug\"]\n"
+}

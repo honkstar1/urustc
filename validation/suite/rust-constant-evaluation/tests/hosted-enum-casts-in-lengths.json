@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-enum-casts-in-lengths/main.rs",
+  "source_sha256": "033f9a877cd3d971f0a721da2ee852ae37ee49c9228f20462d88a1e9f0835b26",
+  "opponents": [
+    {
+      "cfg": "destructor",
+      "oracle": "only eligible field-less enums can be cast to integers"
+    }
+  ],
+  "stdout": "[1, 1, 1, 1, 1] [2, 2, 2]\n[7, 7, 7] [8, 8, 8, 8]\n5\n"
+}

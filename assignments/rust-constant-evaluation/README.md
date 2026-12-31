@@ -178,6 +178,10 @@ discriminants. Those of
 [another crate's enum](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-imported-discriminants/main.rs)
 are the numbers in that crate's metadata: `Ordering::Less` is -1, not the
 position 0 of its variant.
+[An array length](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-enum-casts-in-lengths/main.rs)
+can need them before you have read the enum, which may stand further down. Read
+its variants first. An impl of `Drop` for it forbids the cast and can come later
+still, so check that once all impls are known.
 
 A constant can [unsize a struct around a pointer](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-unsized-pointer-structs/main.rs),
 such as a `NonNull<[T; 2]>` that becomes a `NonNull<[T]>`. Rebuild it field

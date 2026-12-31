@@ -49,6 +49,11 @@ Support the following storage tails and conversions.
   a signature or a field again once every impl's conditions are known. An impl's
   own parameters are sized too: `impl<T> Content for Box<T>` is none for
   `Box<str>`.
+- An impl for an unsized type may
+  [leave out the members](../../validation/suite/rust-unsized-types/tests/spec/hosted-members-of-sized-types/main.rs)
+  that ask `Self: Sized`, or a trait like `Copy` that implies it: nobody can use
+  them. This holds for `str`, for an object type and for a struct that ends in a
+  slice, but not for a `Box<T>`, which has a size even if `T` has none.
 - Apply rust-trait-solving's projection lifetime rule to borrowed unsized results as well.
   A constructor storing `&'a T::Source` can take a slice through that
   projection when the borrow lasts for `'a`
