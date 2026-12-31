@@ -48,6 +48,7 @@ impl Body<'_, '_> {
         }
         if self.callable_output(node, x, y)? {
             if self.resolve(y).is_none() {
+                self.quantified_goals(node, x, y);
                 self.callable_objects.push((node, from, to));
                 return Ok(true);
             }
@@ -56,7 +57,17 @@ impl Body<'_, '_> {
                 .is_some());
         }
         let Some((pairs, xt, yt)) = self.pending_tail(x, y) else {
-            return Ok(false);
+            let Some((pairs, xt, yt)) = self.tail_object(x, y) else {
+                return Ok(false);
+            };
+            if !self.quantified_goals(node, xt, yt) {
+                return Ok(false);
+            }
+            for (a, b) in pairs {
+                self.unify(node, a, b)?;
+            }
+            self.callable_objects.push((node, from, to));
+            return Ok(true);
         };
         if let Some(xc) = self.known_object(xt) {
             return self.pending_upcast(node, (from, to), (xc, yt), (source, target));
@@ -395,11 +406,31 @@ impl Body<'_, '_> {
         Ok(self.resolve(y).is_some())
     }
 
+    /// Infers the pending arguments of local object `y` whose binder they
+    /// name from its source `x` (`F: Fn(&T)` as `&dyn Fn(&?U)`): `x`'s goals
+    /// under any lifetimes. The coercion to the then known object proves
+    /// them for all. Whether `y` is such an object, `x` being none.
+    pub(super) fn quantified_goals(&mut self, node: NodeId, x: T, y: T) -> bool {
+        let types = &self.cx.out.types;
+        let named = y.as_canon().is_none()
+            && (self.inf.object_targs(y, types))
+                .is_some_and(|(shape, _)| types.dyn_shape(shape).binders > 0);
+        let sized = match (self.view(x), x.as_canon()) {
+            (View::Var(_), _) => false,
+            (_, None) => self.inf.object_targs(x, &self.cx.out.types).is_none(),
+            (_, Some(c)) => self.cx.out.types.is_sized(c),
+        };
+        if named && sized {
+            self.pending_goals(node, x, y);
+        }
+        named && sized
+    }
+
     /// Pushes the goals that `x` implements local object `y`'s traits and
     /// meets its equalities, at `node` (as [`Body::object_goals`]).
     fn pending_goals(&mut self, node: NodeId, x: T, y: T) {
         let types = &self.cx.out.types;
-        let Some((shape, children)) = self.inf.object_targs(y, types) else {
+        let Some((shape, mut children)) = self.inf.object_targs(y, types) else {
             return;
         };
         let s = types.dyn_shape(shape);
@@ -407,13 +438,21 @@ impl Body<'_, '_> {
         let TyKind::Dynamic { args, .. } = self.inf.rigid_kind(y, types) else {
             return;
         };
-        // No binder of its own, or one nothing names ([`Body::pending_tail`]):
-        // the written lifetimes sit one binder up.
+        let opened = vec![Region::AUTOREF; s.binders as usize];
+        if !opened.is_empty() {
+            let types = &mut self.cx.out.types;
+            for child in &mut children {
+                *child = self.inf.instantiate_bound(types, *child, &opened, 0);
+            }
+        }
+        let types = &self.cx.out.types;
+        // The written lifetimes sit one binder up.
         let raws: Vec<u32> = types
             .list(args)
             .iter()
             .map(|&raw| match Region::from_raw(raw).as_bound() {
                 Some((d, i)) if d > 0 => Region::bound(d - 1, i).raw(),
+                Some(_) if !opened.is_empty() => Region::AUTOREF.raw(),
                 _ => raw,
             })
             .collect();

@@ -176,6 +176,7 @@ impl Body<'_, '_> {
             if let Some(xc) = self.known_object(x) {
                 self.upcast_arguments(node, xc, y)?;
             } else if self.callable_output(node, x, y)? && self.resolve(y).is_none() {
+                self.quantified_goals(node, x, y);
                 self.callable_objects.push((node, from, to));
                 return Ok(true);
             }

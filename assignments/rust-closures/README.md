@@ -269,6 +269,10 @@ LowIR instances.
   [another argument or by the type expected of the call](../../validation/suite/rust-closures/tests/spec/hosted-object-and-pointer-inputs/main.rs).
   The same holds for the function's lifetimes in it: a closure cannot
   [store a shorter borrow](../../validation/suite/rust-closures/tests/spec/hosted-object-input-stores-shorter-reject/main.rs) there.
+  A value with a signature of its own decides it as well, such as `see` in
+  [`each(all, &mut see)`](../../validation/suite/rust-closures/tests/spec/hosted-callable-object-arguments-inferred/main.rs)
+  with an expected `&mut dyn FnMut(&T)`. Open the object's own lifetime to find
+  `T`, then prove the bound for every lifetime.
   A value that becomes a callable object must have the object's signature,
   lifetimes included. A [closure that returns its input](../../validation/suite/rust-closures/tests/spec/hosted-closure-object-output-reject/main.rs)
   cannot promise a `'static` result, and neither can
