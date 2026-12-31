@@ -116,6 +116,14 @@ impl Body<'_, '_> {
                 let callee = item;
                 self.fact(node, PFact::AsyncCall { callee, signature });
             }
+            // The lifetimes of an aggregate's or object's output are its
+            // implementation's or supertrait's to tell, as at any use of
+            // the trait's method.
+            if !is_async && self.answers_by_trait(subject) {
+                let step = super::useneeds::RegionUse::Step(item, super::STEP_INVOKE);
+                self.region_uses.push((node, step));
+                self.fact(node, PFact::Invoked { callee: item });
+            }
             let types = &self.cx.out.types;
             let inputs: Vec<T> = (0..self.inf.child_count(items, types))
                 .map(|at| self.inf.child(items, types, at))
@@ -137,6 +145,28 @@ impl Body<'_, '_> {
             return Ok(Some((sig, (kind as u8, derefs, subject))));
         }
         Ok(None)
+    }
+
+    /// Whether callee `t`, or what it boxes, is an aggregate or an object
+    /// of a trait that is not callable itself.
+    fn answers_by_trait(&mut self, mut t: T) -> bool {
+        loop {
+            t = match self.view(t) {
+                View::Adt(def, args) if def == self.cx.k.owned_box_def() => {
+                    self.inf.child(args, &self.cx.out.types, 0)
+                }
+                View::Reference(_, _, inner) => inner,
+                View::Adt(..) => return true,
+                _ => {
+                    let types = &self.cx.out.types;
+                    let Some((shape, _)) = self.inf.object_targs(t, types) else {
+                        return false;
+                    };
+                    let lang = self.cx.out.traits.lang_of(types.dyn_shape(shape).principal);
+                    return lang.and_then(Lang::callable_kind).is_none();
+                }
+            };
+        }
     }
 
     /// States the signatures that the assumptions on type parameter or

@@ -504,6 +504,10 @@ LowIR instances.
   a closure's result says nothing of its argument. In `let card: &Card =
   &(|b| b)(r)` with `r: &Card`, `b` is a `&Card`, and the reference around the
   result is dereferenced.
+  It can also be a struct with an implementation of `FnOnce`, such as
+  [the library's `AssertUnwindSafe`](../../validation/suite/rust-closures/tests/spec/hosted-calls-of-wrapped-closures/main.rs).
+  The struct has no signature of its own. Check such a call as one of `call_once`,
+  whose implementation says how long the result lives.
 - For a [borrowed collection](../../validation/suite/rust-closures/tests/spec/borrowed-producers/), follow the
   associated type of the iterator or producer that visits its elements.
   A callback can assign through a mutable element reference and thereby

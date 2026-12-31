@@ -313,6 +313,7 @@ fn has_row(fact: Fact) -> bool {
             | Fact::WrittenArgs(_)
             | Fact::Method { .. }
             | Fact::Residual { .. }
+            | Fact::Invoked { .. }
             | Fact::Poll { .. }
             | Fact::Callable { .. }
             | Fact::AsyncCall { .. }
@@ -726,6 +727,7 @@ fn write_fact(
         | Fact::WrittenArgs(_)
         | Fact::Method { .. }
         | Fact::Residual { .. }
+        | Fact::Invoked { .. }
         | Fact::Poll { .. }
         | Fact::Callable { .. }
         | Fact::AsyncCall { .. }

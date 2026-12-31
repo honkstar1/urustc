@@ -944,9 +944,13 @@ impl Cx<'_> {
             || (self.out.traits.lang_of(principal))
                 .is_some_and(|lang| lang.callable_kind().is_some())
                 && self.has_signature(x);
+        // An upcast's lifetimes are the walk's to relate, but for what a
+        // supertrait's arguments or equalities project (`dyn It<&'a u8>` as
+        // `dyn Iterator<Item = &'a u8>` for `trait It<V: Own>:
+        // Iterator<Item = V::Out>`).
         let upcast = matches!(self.out.types.kind(x), TyKind::Dynamic { .. });
-        let plain = principal == crate::names::NONE || callable;
-        if upcast || plain && autos.is_empty() {
+        let plain = principal == crate::names::NONE || callable && !upcast;
+        if upcast && !self.projects_supertraits(x) || plain && autos.is_empty() {
             return None;
         }
         let (mut next, object) = (1, y);
@@ -1654,6 +1658,11 @@ pub const STEP_AWAIT: u8 = 0x7f;
 /// The step number of a `?`'s exit call (`from_residual`), above a
 /// receiver's steps.
 pub const STEP_RESIDUAL: u8 = 0x7e;
+
+/// The step number of the callable trait's method in a direct call of a
+/// value that has no signature of its own (`f()` for `f:
+/// AssertUnwindSafe<_>`), above a receiver's steps.
+pub const STEP_INVOKE: u8 = 0x7c;
 
 /// The step number of a function item made a pointer
 /// ([`RegionUse::Reified`]), above a receiver's steps.

@@ -166,6 +166,10 @@ pub enum PFact {
         callee: T,
         signature: T,
     },
+    /// A callable trait's method called directly ([`Fact::Invoked`]).
+    Invoked {
+        callee: T,
+    },
     /// An `.await`'s `poll` call ([`Fact::Poll`]).
     Poll {
         callee: T,
@@ -2882,6 +2886,9 @@ impl<'c, 'a> Body<'c, 'a> {
                     signature: self.resolved(signature)?,
                 }
             }
+            PFact::Invoked { callee } => Fact::Invoked {
+                callee: self.resolved(callee)?,
+            },
             PFact::Poll { callee, signature } => {
                 let callee = self.resolved(callee)?;
                 if let Some(message) = self.body_obligation(node, callee) {

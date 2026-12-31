@@ -360,10 +360,15 @@ impl Rx<'_> {
     /// unsizes: through pointers and, within each struct, the argument
     /// that changes beyond its regions (a struct's tail, a smart
     /// pointer's pointee); `None` where no value unsizes to an object.
-    pub(super) fn unsized_pair(&self, mut x: RTy, mut y: RTy) -> Option<(RTy, RTy)> {
+    pub(super) fn unsized_pair(&self, x: RTy, y: RTy) -> Option<(RTy, RTy)> {
+        let pair = self.object_pair(x, y)?;
+        (!matches!(self.rt.kind(pair.0), TyKind::Dynamic { .. })).then_some(pair)
+    }
+
+    /// [`Rx::unsized_pair`], or the objects of an upcast.
+    pub(super) fn object_pair(&self, mut x: RTy, mut y: RTy) -> Option<(RTy, RTy)> {
         for _ in 0..64 {
             (x, y) = match (self.rt.kind(x), self.rt.kind(y)) {
-                (TyKind::Dynamic { .. }, _) => return None,
                 (_, TyKind::Dynamic { .. }) => return Some((x, y)),
                 (
                     TyKind::Reference { referent: a, .. } | TyKind::Pointer { pointee: a, .. },
