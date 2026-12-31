@@ -176,6 +176,13 @@ One expression can destroy values of several types: in `pair.map(convert)`, a
 If you look up a recipe by the expression, compare the whole types too, lifetimes
 aside. Both being arrays is not enough: the wrong destructor would run.
 
+An `impl Trait` result makes this easy to miss: its opaque type does not say what
+it hides. In `steps(item)?`, the
+[error on its way out and the iterator](../../validation/suite/rust-drop/tests/spec/hosted-hidden-result-recipes/main.rs)
+come from one expression, as do the result of `source(&5).steps(3)` and the
+receiver that `steps(self, ..)` takes. Find the recipe, and a generic
+destructor's instance, by the hidden type, never by the opaque type alone.
+
 Earlier type and body inspection modes may expose pending destructor facts.
 The rust-moves–rust-borrow-checking ownership, region and loan inspection modes retain their explicit
 pending-destruction boundary; they do not inspect the completed rust-drop execution

@@ -5,7 +5,8 @@
 //! parameters by its record alone, so all its lifetime instantiations
 //! share it (its components are the declaration's fields); a generic
 //! aggregate, a tuple or an array by its identity, regions included, as a
-//! generic function's instance is. Construction is post-order on an
+//! generic function's instance is, and by its erased type, which an opaque
+//! identity does not tell. Construction is post-order on an
 //! explicit stack: every component recipe is numbered before the recipe
 //! that calls it, and each key is visited once. A recipe lists its
 //! components' recipes in destruction order.
@@ -64,7 +65,12 @@ pub struct Recipe {
 enum Key {
     /// An aggregate record without type arguments.
     Record(u32),
-    Ident(RTy),
+    /// An identity and the erased type it is of. An `impl Trait` result's
+    /// identity is the opaque type's, whatever type that hides, and its
+    /// expression may be the source of another value (`mk().iter()`'s
+    /// receiver, `iter(x)?`'s error on its way out), whose glue is not the
+    /// result's.
+    Ident(RTy, TyId),
 }
 
 /// A recipe under construction: `(type, identity, components, next)`.
@@ -100,7 +106,7 @@ impl Recipes {
     fn key(typed: &Typed, ty: TyId, ident: RTy) -> Key {
         match Self::record(typed, ty) {
             Some(adt) => Key::Record(adt),
-            None => Key::Ident(ident),
+            None => Key::Ident(ident, Self::erased(typed, ty)),
         }
     }
 
