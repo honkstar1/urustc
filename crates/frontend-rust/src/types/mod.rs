@@ -2086,6 +2086,12 @@ pub(crate) struct Cx<'a> {
     /// `Self` and parameters: `(file, lo, hi, trait, subject)`, the
     /// function's span, sorted.
     pub method_type_bounds: Vec<(u32, u32, u32, u32, u32)>,
+    /// The functions whose clauses those two hold: file and item node.
+    pub bounded_methods: Vec<(u32, u32)>,
+    /// The paths macros expand to in those functions, whose text is
+    /// elsewhere, each with its function's start; made for the first that
+    /// no function's span has.
+    pub expanded_paths: Option<FxMap<u64, u32>>,
     /// The subject of one is being lowered.
     pub own_subject: bool,
 }
@@ -2116,7 +2122,7 @@ census!(Cx<'_> {
         deferred_elaboration bounds_collected super_equalities deferred_conflicts contract_paths
         deferred_callable late_wheres assoc_bounds_done callables self_ctors self_paths
         alias_paths param_paths type_paths param_bounds binder_bounds method_self_bounds
-        method_type_bounds own_subject;
+        method_type_bounds bounded_methods expanded_paths own_subject;
 });
 
 /// The mark of an alias whose target is being elaborated.
@@ -2555,6 +2561,8 @@ impl<'a> Cx<'a> {
             binder_bounds: FxMap::default(),
             method_self_bounds: FxMap::default(),
             method_type_bounds: Vec::new(),
+            bounded_methods: Vec::new(),
+            expanded_paths: None,
             own_subject: false,
         }
     }

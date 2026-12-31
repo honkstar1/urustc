@@ -269,6 +269,10 @@ in its body after resolving projections. Suppose `Holder<T>` implements
 `Storage` with `Item = T`. A method that requires `Self::Item: Duplicate`
 can call `Duplicate` methods on the stored `T`. A bound on a different
 associated type applies only to the type that member selects.
+The clause also says what the shorthand `T::Real` means in that method. This
+includes the paths that [a macro expands to](../../validation/suite/rust-trait-solving/tests/spec/hosted-method-clauses-in-macros/main.rs)
+there. Their positions can lie outside the method's text, so find the method by
+the syntax tree.
 
 Keep the lifetime bounds implied by [borrowed types in impl headers](../../validation/suite/rust-trait-solving/tests/spec/projections/borrowed-header/)
 when normalizing projections. Suppose the default argument for

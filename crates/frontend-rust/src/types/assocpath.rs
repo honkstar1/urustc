@@ -1060,6 +1060,7 @@ impl Cx<'_> {
         let mut index: super::FxMap<u32, Vec<(u32, u32, u32)>> = Default::default();
         let mut methods: super::FxMap<u32, Vec<super::MethodBound>> = Default::default();
         let mut typed: Vec<super::MethodBound> = Vec::new();
+        let mut bounded: Vec<(u32, u32)> = Vec::new();
         let mut seen: super::FxMap<u64, ()> = Default::default();
         for d in &self.k.defs {
             if d.file == NONE || d.node == NONE {
@@ -1118,6 +1119,7 @@ impl Cx<'_> {
                     })
                 {
                     let span = ast.node(NodeId::from_index(d.node)).span;
+                    bounded.push((file, d.node));
                     for &bound in ast.list(bounds) {
                         if let Some(t) = self.user_trait_of(file, NodeId::from_index(bound)) {
                             typed.push((file, span.lo, span.hi, t, subject.index()));
@@ -1153,6 +1155,9 @@ impl Cx<'_> {
                     DefKind::SelfType if d.kind == DefKind::Function => Some(within),
                     _ => continue,
                 };
+                if method.is_some() {
+                    bounded.push((file, d.node));
+                }
                 for &bound in ast.list(bounds) {
                     let Some(t) = self.shorthand_trait(file, NodeId::from_index(bound)) else {
                         continue;
@@ -1171,6 +1176,8 @@ impl Cx<'_> {
             bounds.sort_by_key(|b| b.0);
         }
         typed.sort_unstable();
+        bounded.dedup();
+        self.bounded_methods = bounded;
         self.method_type_bounds = typed;
         self.param_bounds = Some(index);
         self.method_self_bounds = methods;
@@ -1188,20 +1195,57 @@ impl Cx<'_> {
         if self.param_bounds.is_none() {
             self.index_param_bounds();
         }
-        let Some(bounds) = self.method_self_bounds.get(&self_def) else {
-            return Vec::new();
+        let within = |cx: &Self, lo: u32| -> Vec<(u32, u32, u32)> {
+            let Some(bounds) = cx.method_self_bounds.get(&self_def) else {
+                return Vec::new();
+            };
+            let end = bounds.partition_point(|b| b.0 <= lo);
+            let mut out: Vec<(u32, u32, u32)> = bounds[..end]
+                .iter()
+                .rev()
+                .take_while(|b| b.1 > lo)
+                .filter(|b| b.3 == file)
+                .map(|b| (b.2, b.3, b.4))
+                .collect();
+            out.reverse();
+            out
         };
-        let lo = self.span(file, node).lo;
-        let end = bounds.partition_point(|b| b.0 <= lo);
-        let mut out: Vec<(u32, u32, u32)> = bounds[..end]
-            .iter()
-            .rev()
-            .take_while(|b| b.1 > lo)
-            .filter(|b| b.3 == file)
-            .map(|b| (b.2, b.3, b.4))
-            .collect();
-        out.reverse();
-        out
+        if !self.method_self_bounds.contains_key(&self_def) {
+            return Vec::new();
+        }
+        let found = within(self, self.span(file, node).lo);
+        if found.is_empty()
+            && let Some(lo) = self.expanded_within(file, node)
+        {
+            return within(self, lo);
+        }
+        found
+    }
+
+    /// Where the function with clauses of its own starts whose macro
+    /// expands to path `node`, if one does: the expansion's text is not the
+    /// function's (`fn f(&self) where T: Tr { vec![g::<T::Out>()] }`).
+    fn expanded_within(&mut self, file: u32, node: NodeId) -> Option<u32> {
+        if self.expanded_paths.is_none() {
+            let mut paths: super::FxMap<u64, u32> = Default::default();
+            for &(file, item) in &self.bounded_methods {
+                let ast = &self.k.files[file as usize].ast;
+                let of = ast.node(NodeId::from_index(item)).span;
+                let mut stack = vec![NodeId::from_index(item)];
+                while let Some(at) = stack.pop() {
+                    let of_node = ast.node(at);
+                    if matches!(of_node.kind, Kind::Path { .. } | Kind::Qualified { .. })
+                        && !(of.lo..of.hi).contains(&of_node.span.lo)
+                    {
+                        paths.insert(crate::names::node_key(file, at.index()), of.lo);
+                    }
+                    crate::names::walk::children(ast, at, &mut stack);
+                }
+            }
+            self.expanded_paths = Some(paths);
+        }
+        let key = crate::names::node_key(file, node.index());
+        self.expanded_paths.as_ref()?.get(&key).copied()
     }
 
     /// Whether the method around `node` of impl `at` (its `Self` is
@@ -1215,13 +1259,21 @@ impl Cx<'_> {
     fn method_assumes_impl(&mut self, self_def: u32, file: u32, node: NodeId, at: u32) -> bool {
         let tref = self.out.traits.impls[at as usize].tref;
         let bounds = self.method_self_bounds_at(self_def, file, node);
-        let lo = self.span(file, node).lo;
-        let typed = &self.method_type_bounds;
-        let end = typed.partition_point(|b| (b.0, b.1) <= (file, lo));
-        let typed: Vec<(u32, u32)> = (typed[..end].iter().rev())
-            .take_while(|b| b.0 == file && b.2 > lo)
-            .map(|b| (b.3, b.4))
-            .collect();
+        let within = |cx: &Self, lo: u32| -> Vec<(u32, u32)> {
+            let typed = &cx.method_type_bounds;
+            let end = typed.partition_point(|b| (b.0, b.1) <= (file, lo));
+            (typed[..end].iter().rev())
+                .take_while(|b| b.0 == file && b.2 > lo)
+                .map(|b| (b.3, b.4))
+                .collect()
+        };
+        let mut typed = within(self, self.span(file, node).lo);
+        if typed.is_empty()
+            && !self.method_type_bounds.is_empty()
+            && let Some(lo) = self.expanded_within(file, node)
+        {
+            typed = within(self, lo);
+        }
         if bounds.is_empty() && typed.is_empty() || self.out.types.is_global(tref.args, tref.targs)
         {
             return false;
