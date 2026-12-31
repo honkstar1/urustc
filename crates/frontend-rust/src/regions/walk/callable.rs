@@ -16,12 +16,13 @@
 
 use super::{NEVER, Place, Val, Walk};
 use crate::regions::graph::{self, Rg};
+use crate::regions::relate::Variance;
 use crate::regions::rty::{self, RTy};
 use crate::syntax::{Kind, ListId, NodeId};
 use crate::types::quantified::QDEPTH;
 use crate::types::traits::{Lang, TraitRef};
 use crate::types::ty::{self, Binders, Region, TyId, TyKind};
-use crate::types::{Fact, FnRecord};
+use crate::types::{Fact, FnRecord, STEP_INVOKE, step_key};
 
 impl Walk<'_, '_> {
     /// An overloaded compound assignment (closure typing's `sum += value`
@@ -547,7 +548,7 @@ impl Walk<'_, '_> {
                 };
                 match own {
                     Some(own) if self.same_signature(own, signature) => own,
-                    _ => recorded,
+                    _ => self.invoked_signature(node, subject).unwrap_or(recorded),
                 }
             }
         };
@@ -566,6 +567,68 @@ impl Walk<'_, '_> {
             ty,
             place: Place::Local,
         }
+    }
+
+    /// The signature by which the callable trait's method takes callee
+    /// `subject` in direct call `node`: that of a use of the method, which
+    /// tells the output's lifetimes by the value's implementation (`f()`
+    /// for `f: AssertUnwindSafe<_>`) or supertrait. `None` where type
+    /// checking recorded no such use.
+    fn invoked_signature(&mut self, node: NodeId, subject: RTy) -> Option<RTy> {
+        let callee = self.facts(node).iter().find_map(|&(_, f)| match f {
+            Fact::Invoked { callee } => Some(callee),
+            _ => None,
+        })?;
+        let TyKind::FnItem { def, targs, .. } = self.rx.typed.types.kind(callee) else {
+            return None;
+        };
+        // The use's records are keyed apart from the call's own.
+        self.use_step = step_key(0, 0, STEP_INVOKE);
+        let item = self.method_item(node, def, targs);
+        let targs = match self.rx.rt.kind(item) {
+            TyKind::FnItem { targs, .. } => targs,
+            _ => ty::List::EMPTY,
+        };
+        let sig = self.use_sig(node, &[], targs);
+        self.use_step = 0;
+        let TyKind::Function { result, .. } = self.rx.rt.kind(sig?) else {
+            return None;
+        };
+        let &[this, inputs] = self.rx.rt.list(targs) else {
+            return None;
+        };
+        let TyKind::Tuple(inputs) = self.rx.rt.kind(inputs) else {
+            return None;
+        };
+        let inputs = self.rx.rt.list(inputs).to_vec();
+        let subject = self.stepped_callee(subject, this);
+        self.rx.relate(subject, this, Variance::Inv, node.index());
+        let types = &mut self.rx.rt.t;
+        Some(types.function(Binders::NONE, &inputs, result, false))
+    }
+
+    /// What callee `subject` boxes or refers to, down to a type of
+    /// `reached`'s kind, the one whose method the call takes: the steps
+    /// through a `Box` are the walk's to make.
+    fn stepped_callee(&self, subject: RTy, reached: RTy) -> RTy {
+        let boxed = self.rx.k.owned_box_def();
+        let same = |t: RTy| match (self.rx.rt.kind(t), self.rx.rt.kind(reached)) {
+            (TyKind::Adt { def: a, .. }, TyKind::Adt { def: b, .. }) => a == b,
+            (TyKind::Reference { .. }, TyKind::Reference { .. }) => true,
+            (TyKind::Dynamic { .. }, TyKind::Dynamic { .. }) => true,
+            _ => false,
+        };
+        let mut t = subject;
+        while !same(t) {
+            t = match self.rx.rt.kind(t) {
+                TyKind::Reference { referent, .. } => referent,
+                TyKind::Adt { def, targs, .. } if def == boxed && targs != ty::List::EMPTY => {
+                    self.rx.rt.list(targs)[0]
+                }
+                _ => return subject,
+            };
+        }
+        t
     }
 
     /// Whether a callable value's own signature `own` is, but for its

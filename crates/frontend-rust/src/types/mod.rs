@@ -307,8 +307,8 @@ pub use text::{op_name, write_layouts, write_region, write_region_mapped, write_
 use ty::{Region, TyId, Types};
 use urc_common::compat::exclusive::Exclusive;
 pub use useneeds::{
-    ObjectNeeds, STEP_AWAIT, STEP_COERCE, STEP_RESIDUAL, UseCallables, UseSig, fresh_statics,
-    inferred_args, infers_path_args, reified_key, step_key, writes_argument,
+    ObjectNeeds, STEP_AWAIT, STEP_COERCE, STEP_INVOKE, STEP_RESIDUAL, UseCallables, UseSig,
+    fresh_statics, inferred_args, infers_path_args, reified_key, step_key, writes_argument,
 };
 
 /// Object types' published bounds, each in an environment form or not.
@@ -594,6 +594,11 @@ pub enum Fact {
         callee: TyId,
         signature: TyId,
     },
+    /// The callable trait's method that a direct call of an aggregate or
+    /// an object of a user trait is, a use of its own ([`STEP_INVOKE`]).
+    Invoked {
+        callee: TyId,
+    },
     /// The `Future::poll` call of an `.await` ([`generated`]): its
     /// callee (a function item) and signature; the node's `Method` and
     /// `Call` facts are its `into_future` call.
@@ -684,6 +689,7 @@ impl Fact {
             | Fact::WrittenArgs(_)
             | Fact::Method { .. }
             | Fact::Residual { .. }
+            | Fact::Invoked { .. }
             | Fact::Poll { .. }
             | Fact::Callable { .. }
             | Fact::AsyncCall { .. }

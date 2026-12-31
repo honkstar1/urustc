@@ -204,7 +204,7 @@ impl Walk<'_, '_> {
         // `&'b dyn Tr<'b>` through `&'b S<'b>`).
         let g = &mut self.rx.g;
         let from = self.rx.rt.freshen(actual, &mut || g.var());
-        let Some((x, y)) = self.rx.unsized_pair(from, target) else {
+        let Some((x, y)) = self.rx.object_pair(from, target) else {
             return;
         };
         self.rx.relate(actual, from, Variance::Co, node.index());

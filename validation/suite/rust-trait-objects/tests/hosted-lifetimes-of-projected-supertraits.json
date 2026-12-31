@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lifetimes-of-projected-supertraits/main.rs",
+  "source_sha256": "14b0a2c8d53066bf6620e79b957f2db9ec639502c2c85f2298e017c0242a0f5c",
+  "opponents": [
+    {
+      "cfg": "equality",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "argument",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "object",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "Some(\"two\") of \"one two three\"\n5\no\n"
+}

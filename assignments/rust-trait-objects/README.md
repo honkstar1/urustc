@@ -41,6 +41,11 @@ existing LowIR backend contract.
   that the object gives and at their lifetimes.
 - Normalize the [arguments of an object's supertraits](../../validation/suite/rust-trait-objects/tests/spec/hosted-projected-supertrait-objects/main.rs)
   before looking up its methods, laying out its method table or upcasting it.
+  Keep the object's lifetimes in the result, also in
+  [the values of their associated types](../../validation/suite/rust-trait-objects/tests/spec/hosted-lifetimes-of-projected-supertraits/main.rs).
+  With `trait Rows<S: Source>: Iterator<Item = S::Row>`, `next()` of a
+  `dyn Rows<Text<'t>>` gives a `&'t str`. If you lose the `'t`, safe code can read
+  the text after it is freed.
 - An object's trait can take an associated type of the object's own lifetime,
   as `dyn for<'a> Sink<S::View<'a>>` does. The lifetime stays the object's when
   the type is normalized or inferred, and [each method call](../../validation/suite/rust-trait-objects/tests/spec/hosted-family-objects/main.rs)

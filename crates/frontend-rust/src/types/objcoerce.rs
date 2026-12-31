@@ -218,7 +218,8 @@ impl Typed {
 
     /// Normalizes the projections among the arguments of a trait's or
     /// object's supertraits `refs`: `dyn B<K>` with `trait B<X: Own>:
-    /// A<X::In>` is an `A<u32>` for `<K as Own>::In = u32`. One that names
+    /// A<X::In>` is an `A<u32>` for `<K as Own>::In = u32`, with the
+    /// lifetimes that the object's arguments give it. One that names
     /// a parameter is what the assumptions of the code that asks make it
     /// ([`Body::object_bounds`]). Whether no other is left: an impl may not
     /// be indexed yet.
@@ -231,7 +232,7 @@ impl Typed {
             let mut items = self.types.list(r.targs).to_vec();
             for t in items.iter_mut().skip(1) {
                 if closed(&self.types, *t) {
-                    *t = self.normalize(*t);
+                    *t = self.normalize_kept(*t, None);
                     normal &= !closed(&self.types, *t);
                 }
             }
@@ -460,6 +461,24 @@ impl Cx<'_> {
             };
             out.supers[at - 1].push(j as u32);
         }
+    }
+
+    /// Whether a supertrait of object `ty`'s principal has an argument or
+    /// an equality's value that names an associated type.
+    pub(super) fn projects_supertraits(&self, ty: TyId) -> bool {
+        let types = &self.out.types;
+        let TyKind::Dynamic { shape, .. } = types.kind(ty) else {
+            return false;
+        };
+        let closure = self
+            .out
+            .object_closures
+            .get(&types.dyn_shape(shape).principal);
+        closure.is_some_and(|c| {
+            let mut args = c.apps.iter().flat_map(|a| types.list(a.targs));
+            args.any(|&t| types.has_projections(t))
+                || c.fixed.iter().any(|f| types.has_projections(f.2))
+        })
     }
 
     /// Trait `def`'s [`ObjectClosure`], computed once.

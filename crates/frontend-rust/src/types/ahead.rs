@@ -334,6 +334,7 @@ impl Row for (u64, Fact) {
             | Fact::Inherited { ty, .. }
             | Fact::Method { callee: ty, .. }
             | Fact::Callable { receiver: ty, .. }
+            | Fact::Invoked { callee: ty }
             | Fact::OffsetStep { callee: ty, .. }
             | Fact::Asm { signature: ty, .. } => to.ty(ty),
             Fact::Binary { left, right, .. } | Fact::Assign { left, right, .. } => {

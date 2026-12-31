@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-calls-of-wrapped-closures/main.rs",
+  "source_sha256": "8a9e9a9887769a0acc9933f9994d8a7354dd199529b84cef06459001400c6150",
+  "opponents": [
+    {
+      "cfg": "scope",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "capture",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "inner_box",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "melon\nbo\nada\n16\n"
+}
