@@ -2774,7 +2774,7 @@ impl super::Typed {
             }
         }
         let impls = self.traits.candidates(&self.types, owner, self_ty);
-        let mut found: Vec<(u32, Vec<TyId>)> = Vec::new();
+        let mut headers = Vec::new();
         for candidate in impls {
             let (self_def, tref) = {
                 let i = &self.traits.impls[candidate as usize];
@@ -2800,7 +2800,23 @@ impl super::Typed {
             {
                 continue;
             }
+            headers.push((candidate, out.to_vec(), deferred));
+        }
+        let several = headers.len() > 1;
+        let mut found: Vec<(u32, Vec<TyId>)> = Vec::with_capacity(headers.len());
+        for (candidate, mut out, deferred) in headers {
             if out.contains(&NONE) {
+                // What its equalities say of one that does not apply may
+                // have no end (`impl<T, Tab, V> Target for T where T:
+                // Named<Table = Tab>, Find<Tab, T::Id>: Target<Clause = V>`
+                // beside the one for `Find<..>` itself, which has a table
+                // but is not `Named`).
+                if several && !self.candidate_applies(candidate, &out, nx.env) {
+                    continue;
+                }
+                let self_def = self.traits.impls[candidate as usize].self_def;
+                let mut params = Short::<u32, 16>::new(NONE);
+                params.extend(self.params_of(self_def).iter().map(|p| p.def));
                 self.bind_equalities_at(self_def, &params, &mut out, nx, (w, depth + 1));
             }
             // A header projection over the impl's parameters is its normal
@@ -2824,7 +2840,7 @@ impl super::Typed {
                 }
                 return None;
             }
-            found.push((candidate, out.to_vec()));
+            found.push((candidate, out));
         }
         if found.is_empty() {
             if let Some(mark) = mark {
@@ -2841,10 +2857,7 @@ impl super::Typed {
                 let self_def = self.traits.impls[*imp as usize].self_def;
                 !out.contains(&NONE)
                     && self.sized_args_hold(self_def, out)
-                    && match nx.env {
-                        Some(env) => self.where_may_hold_under(*imp, out, env),
-                        None => self.where_may_hold(*imp, out),
-                    }
+                    && self.candidate_applies(*imp, out, nx.env)
             });
             // One another specializes does not apply
             // ([`super::specialize`]).
@@ -2890,6 +2903,15 @@ impl super::Typed {
         let mut out = out;
         out.extend_from_slice(family.1);
         self.assoc_definition(candidate, def, &out, family.0)
+    }
+
+    /// Whether the where-clauses of impl `imp` under its arguments `out` may
+    /// hold, under the assumptions `env` when they are known.
+    fn candidate_applies(&mut self, imp: u32, out: &[TyId], env: Option<&[TraitRef]>) -> bool {
+        match env {
+            Some(env) => self.where_may_hold_under(imp, out, env),
+            None => self.where_may_hold(imp, out),
+        }
     }
 
     /// Whether the header types `header` of the impl whose member is read
