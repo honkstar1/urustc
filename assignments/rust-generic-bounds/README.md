@@ -280,6 +280,10 @@ further down. The method's clauses may name
 projection: with `type Point = Edwards`, `J::Item: Borrow<Edwards>` is the
 trait's `J::Item: Borrow<Self::Point>`. Normalize the trait's clauses for the
 impl before you compare, and match them up by subject as well as by trait.
+Normalize both signatures too. In an impl for `&'a C` with
+[`type Iter<'b> = C::Iter<'a>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-families-of-borrowed-collections/main.rs),
+the method's `Self::Iter<'_>` and the trait's are both `C::Iter<'a>`, whatever
+lifetime each of them has written.
 
 Apply the pinned rules for required where clauses on GAT declarations, including
 requirements inferred from method uses, their intersection across multiple uses
