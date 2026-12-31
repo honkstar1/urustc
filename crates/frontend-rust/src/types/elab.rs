@@ -1647,9 +1647,12 @@ impl Cx<'_> {
     /// Declares aggregate `alias`'s inherent impls when an early inherent
     /// member path's prefix names it ([`super::readiness::Readiness::prefix_owner`]).
     fn ready_prefix_owner(&mut self, alias: u32) -> TResult<()> {
-        if self.ready.prefix_owner == Some(alias) {
-            self.ready.prefix_owner = None;
-            self.ready_inherent(alias)?;
+        if let Some((_, name)) = self
+            .ready
+            .prefix_owner
+            .take_if(|(owner, _)| *owner == alias)
+        {
+            self.ready_inherent_named(alias, name)?;
         }
         Ok(())
     }

@@ -657,7 +657,7 @@ impl Body<'_, '_> {
             owners.push(adt_def);
         }
         for adt_def in owners {
-            self.cx.ready_inherent(adt_def)?;
+            self.cx.ready_inherent(adt_def, name)?;
             // An imported member its provider could not transport.
             if let Some(&member) = k
                 .names
