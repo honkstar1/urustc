@@ -409,6 +409,11 @@ a trait can have such methods: elaborate the signature that a
 [call in a field's type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-const-traits-in-lengths/main.rs)
 names and make the trait's impls ready, then select the method as usual. A
 signature that needs its own method for a length is a cycle.
+A parameter's type can be
+[what an impl says](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-projected-signatures-in-lengths/main.rs).
+For `read(Volt(2))` with `const fn read(unit: <Meter as Port>::Unit)`, make that
+impl ready first. The signature belongs to the function item's type: look for
+projections there too, and not only in the types that the body writes.
 
 [`mem::variant_count`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-variant-count/main.rs)
 counts the variants that an enum declares, so `Option<!>` has two. The type

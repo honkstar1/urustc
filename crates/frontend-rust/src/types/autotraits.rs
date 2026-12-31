@@ -376,12 +376,35 @@ impl Cx<'_> {
     /// Checks function body `def`, then the defining bodies its recorded
     /// goals waited on, then those goals again. Iterative: a chain of
     /// bodies each waiting on the next nests one frame per body.
+    ///
+    /// A failure leaves none of them as checked: where the body was only
+    /// guessed at ([`Cx::reach_named`]), its turn comes again.
     pub(super) fn check_leaking(
         &mut self,
         scratch: &mut super::body::Scratch,
         def: u32,
     ) -> TResult<()> {
-        let mut frames = vec![self.begin_leaking(scratch, def)?];
+        let recorded = self.leaks.records.len();
+        let mut entered = vec![def];
+        let checked = self.check_waiting(scratch, &mut entered);
+        if checked.is_err() {
+            self.leaks.records.truncate(recorded);
+            for def in entered {
+                self.leaks.active.remove(&def);
+                self.leaks.early.remove(&def);
+            }
+        }
+        checked
+    }
+
+    /// [`Cx::check_leaking`] for the only one of `entered`, which lists
+    /// each body it checks.
+    fn check_waiting(
+        &mut self,
+        scratch: &mut super::body::Scratch,
+        entered: &mut Vec<u32>,
+    ) -> TResult<()> {
+        let mut frames = vec![self.begin_leaking(scratch, entered[0])?];
         while let Some(top) = frames.last_mut() {
             // The defining bodies a goal waits on first: their errors
             // precede the goals'.
@@ -397,6 +420,7 @@ impl Cx<'_> {
                     continue;
                 }
                 self.leaks.early.insert(owner, ());
+                entered.push(owner);
                 let frame = self.begin_leaking(scratch, owner)?;
                 frames.push(frame);
                 continue;
