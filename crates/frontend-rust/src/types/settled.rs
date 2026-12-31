@@ -51,6 +51,10 @@ enum Answer {
 enum Asked {
     /// Anyone's: the types are settled.
     Settled,
+    /// Anyone's, for a normal form that keeps the lifetimes its definition
+    /// binds: `type F = fn(&u8) -> &u8` is a `for<'a> fn(&'a u8) -> &'a u8`
+    /// there, and names `'static` with its regions erased.
+    Keeping,
     /// A body's, about types that are steady to it.
     Body,
     /// The search of candidates that may apply: a body's, an instance's.
@@ -163,18 +167,25 @@ impl Types {
         }
     }
 
+    fn value_key(&self, def: u32, targs: List, keeping: bool) -> Key {
+        match keeping {
+            true => (def, targs, Asked::Keeping),
+            false => (def, targs, self.asked(targs)),
+        }
+    }
+
     /// The normal form found for associated type `def` of the steady
-    /// application `targs`.
-    pub fn known_value(&self, def: u32, targs: List) -> Option<TyId> {
-        match self.settled.known.get(&(def, targs, self.asked(targs))) {
+    /// application `targs`, `keeping` its lifetimes or erasing them.
+    pub fn known_value(&self, def: u32, targs: List, keeping: bool) -> Option<TyId> {
+        match self.settled.known.get(&self.value_key(def, targs, keeping)) {
             Some(&Answer::Is(value)) => Some(value),
             _ => None,
         }
     }
 
     /// Records the normal form of [`Types::known_value`].
-    pub fn set_known_value(&mut self, def: u32, targs: List, value: TyId) {
-        let key = (def, targs, self.asked(targs));
+    pub fn set_known_value(&mut self, def: u32, targs: List, keeping: bool, value: TyId) {
+        let key = self.value_key(def, targs, keeping);
         self.settled.add(key, Answer::Is(value));
     }
 
@@ -252,23 +263,35 @@ mod tests {
         let outer = types.mark();
         let old = types.intern_list(&[U8]);
         types.set_known(8, &[U8], ignored);
-        types.set_known_value(9, old, U32);
+        types.set_known_value(9, old, false, U32);
         let pair = types.tuple(&[U8, BOOL]);
         let inner = types.mark();
         types.set_known(7, &[pair], ignored);
-        types.set_known_value(10, old, pair);
+        types.set_known_value(10, old, false, pair);
         let triple = types.tuple(&[U8, U8, U8]);
-        types.set_known_value(11, old, triple);
+        types.set_known_value(11, old, false, triple);
         types.rollback(inner);
         // The pair is still there, the list of it and the triple are not.
         assert!(!types.is_known(7, &[pair], ignored));
-        assert_eq!(types.known_value(10, old), Some(pair));
-        assert_eq!(types.known_value(11, old), None);
+        assert_eq!(types.known_value(10, old, false), Some(pair));
+        assert_eq!(types.known_value(11, old, false), None);
         types.rollback(outer);
-        assert_eq!(types.known_value(10, old), None);
-        assert_eq!(types.known_value(9, old), Some(U32));
+        assert_eq!(types.known_value(10, old, false), None);
+        assert_eq!(types.known_value(9, old, false), Some(U32));
         assert!(types.is_known(7, &[U8], ignored) && types.is_known(8, &[U8], ignored));
         assert!(!types.is_known(9, &[U8], ignored));
+    }
+
+    #[test]
+    fn a_value_with_lifetimes_is_not_the_erased_one() {
+        let mut types = Types::new();
+        types.settled.kept = true;
+        let of = types.intern_list(&[U8]);
+        types.set_known_value(9, of, false, U32);
+        assert_eq!(types.known_value(9, of, true), None);
+        types.set_known_value(9, of, true, BOOL);
+        assert_eq!(types.known_value(9, of, true), Some(BOOL));
+        assert_eq!(types.known_value(9, of, false), Some(U32));
     }
 
     #[test]

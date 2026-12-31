@@ -286,6 +286,10 @@ impls are known.
 Normalize projections through aliases, nominal fields, callable signatures,
 method contracts and demanded bodies. Preserve declaration-time formation and
 lifetime obligations even if the resulting type no longer mentions their inputs.
+The normal form keeps [the lifetimes that the type binds](../../validation/suite/rust-trait-solving/tests/spec/hosted-aliased-associated-signatures/main.rs):
+a local of type `Form<u32>` with `type Form = fn(&str) -> &str` takes a new
+lifetime at each call. If you erase lifetimes for some questions, remember
+those answers apart from the full ones.
 Keep retained declaration field types available for variance while layout consumes
 normalized storage. Associated equality is not injective: equal output types do
 not establish equality of Self or any trait argument. An associated equality
