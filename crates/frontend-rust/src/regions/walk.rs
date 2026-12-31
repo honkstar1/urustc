@@ -1185,9 +1185,16 @@ impl<'r, 'a> Walk<'r, 'a> {
                         NEVER
                     } else if self.adopts_empty(init, v)
                         || self.built_aggregate(init) && self.takes_whole(stmt.pat)
-                        || self.shares_type(Some(stmt.pat), init, v.ty)
                     {
                         v.ty
+                    } else if self.shares_type(Some(stmt.pat), init, v.ty) {
+                        // A value may be put into a mutable binding later
+                        // that lives shorter than what the call names (`let
+                        // mut v = Vec::<&'a u8>::new();`).
+                        match self.mutable_binding(stmt.pat) {
+                            true => self.fresh_binding(v.ty, init.index()),
+                            false => v.ty,
+                        }
                     } else {
                         let (fresh, at) = self.let_copy(stmt.pat, init, v.ty);
                         self.relate_binding(v.ty, fresh, at);
@@ -1361,8 +1368,11 @@ impl<'r, 'a> Walk<'r, 'a> {
         let ty = if v.ty == NEVER {
             self.reachable = false;
             self.node_type(left)
-        } else if self.adopts_empty(right, v) || self.shares_type(None, right, v.ty) {
+        } else if self.adopts_empty(right, v) {
             v.ty
+        } else if self.shares_type(None, right, v.ty) {
+            // (Another branch may give it another value.)
+            self.fresh_binding(v.ty, right.index())
         } else {
             // The view gives a deferred reference no region of its own.
             let fresh = match self.is_reference(v.ty) && self.rx.rec.is_some() {
