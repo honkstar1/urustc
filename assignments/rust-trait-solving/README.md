@@ -972,6 +972,10 @@ as controls. Preserve rust-trait-objects's separate rules for auto traits.
 An equality such as `T: Deref<Target = C>` decides `C` only if `T: Deref` holds.
 Check that before [an earlier condition on `C`](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-ask-again/main.rs),
 which could ask for the same implementation again.
+The same goes for an implementation that matches beside others: leave it out if
+one of its clauses cannot hold, before you follow [its equalities](../../validation/suite/rust-trait-solving/tests/spec/hosted-equalities-of-other-impls/main.rs).
+With `R: Record, Row<R::Key>: Target<Filter = F>`, a `Row<u8>` that is no
+`Record` asks about a `Row<_>` again, without an end.
 
 Two implementations can [require each other](../../validation/suite/rust-trait-solving/tests/spec/hosted-mutual-impls-reject/main.rs).
 With an undecided argument, each turn of that cycle asks about a new variable.

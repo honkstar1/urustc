@@ -2947,6 +2947,7 @@ impl Cx<'_> {
         let mut memo = FxMap::default();
         let head = erase_outer(&mut self.out.types, goal[0], 0, &mut memo);
         let impls = self.out.traits.candidates(&self.out.types, trait_def, head);
+        let several = impls.len() > 1;
         for imp in impls {
             self.proofs.step.iter_mut().for_each(Vec::clear);
             let (self_def, tref) = {
@@ -3000,7 +3001,13 @@ impl Cx<'_> {
             // A parameter only an associated equality fixes (`impl<I, U>
             // Super for Wrap<I> where I: Source<Out = U>`) is its
             // projection's normal form; an unconstrained one is rejected
-            // elsewhere.
+            // elsewhere. The equalities of one among several that does not
+            // apply are not followed, which may have no end (`impl<T, V>
+            // Target for T where T: Named, Find<T::Id>: Target<Clause = V>`
+            // beside the one for `Find<u8>`, which is not `Named`).
+            if out.contains(&NONE) && several && !self.out.where_may_hold_under(imp, &out, env) {
+                continue;
+            }
             if out.contains(&NONE)
                 && !self.bind_from_equalities(
                     env,
