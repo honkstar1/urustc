@@ -11,6 +11,10 @@ use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::vector;
 use crate::failure::Failure;
 
+#[cfg(unix)]
+#[path = "darwin.rs"]
+mod darwin;
+
 pub fn select_standard_includes(arg: &ByteString, includes: &mut StandardIncludes) -> bool {
     if arg.as_bytes() == b"-nostdinc" {
         *includes = StandardIncludes::None;
@@ -846,6 +850,13 @@ pub fn add_host_environment(
             return Ok(false);
         }
         InstallationDirectories(&built, &named, paths, &mut options.system_include_paths)?;
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    if target_model::is_darwin(host)
+        && !gcc
+        && darwin::relocate(paths, &mut options.system_include_paths)?
+    {
         return Ok(true);
     }
     let missing = if c_only {

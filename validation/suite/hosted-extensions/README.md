@@ -171,11 +171,15 @@ with, so it may agree, and a flag that disagrees is refused rather than
 honoured -- honouring it would compile against one library's headers while
 claiming another.
 
-The course solution adds one case for its released binaries, which run on
-machines other than the build machine. When the baked C++ library directory
-is not there, it reads the directories of a GCC installation on that machine
-(`--gcc-install-dir=<dir>` names one). It runs no program, and the predefined
-macros stay the baked ones. Your compiler does not need this.
+Released binaries may run on a machine without the build machine's headers.
+The course solution can find another GCC installation
+(`--gcc-install-dir=<dir>` names one). On macOS, when a recorded directory
+is missing, it looks for the SDK, libc++ and Clang headers in the selected
+developer tools, Command Line Tools or Xcode. It keeps the original search
+order and respects `-nostdinc` and `-nostdinc++`. Try compiling
+[`200-hosted-cstdint.t`](tests/compile/200-hosted-cstdint.t) on a Mac
+with a different Xcode installation. The fallback runs no program and
+keeps the build-time predefined macros. Implementing it is optional.
 
 ### Starter Kit
 
@@ -304,7 +308,9 @@ cppgm -print-search-dirs
 
 `cppgm -E` shall write the same structured posttoken/preprocessor stream
 format used by the PA4 `preproc` frontend. When `-o <outfile>` is present, that
-stream is written to `<outfile>`.
+stream is written to `<outfile>`. Use `-E -P` for expanded source text.
+Neither form supplies GCC line markers. Tools that use those markers to
+separate system headers from user code need a preprocessor that emits them.
 
 `cppgm -c` shall continue to write host-linker-compatible relocatable object
 files as in PA27/PA28.
