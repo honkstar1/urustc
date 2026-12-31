@@ -61,6 +61,11 @@ const LIVE: u8 = 1;
 const NAMED: u8 = 2;
 const BOUND_LAST: u8 = 4;
 
+/// The first number of a region that [`RTypes::import_placed`] has still to
+/// place, above every graph region ([`super::graph`]'s hidden ones come last)
+/// and within the 30 bits that [`Region::var`] holds.
+const PLACES: Rg = 0x3800_0000;
+
 #[derive(Clone)]
 pub struct RTypes {
     pub t: Types,
@@ -529,6 +534,51 @@ impl RTypes {
             self.plain.insert(ty, out);
         }
         out
+    }
+
+    /// Type checking type `ty` with `regions`, those that [`visit_free`] visits
+    /// in its order: also those of the closures that `ty` names, whose
+    /// environments it leaves out.
+    pub fn import_placed(&mut self, types: &Types, ty: TyId, regions: &[Region]) -> RTy {
+        let mut own = regions.iter().copied();
+        if in_order(types, ty) {
+            return self.import(types, ty, &mut |r, depth| match r.as_bound() {
+                Some((d, _)) if d < depth => r,
+                _ => own.next().unwrap_or(r),
+            });
+        }
+        // An import meets an object's bound and its arguments in another
+        // order: each region is numbered first.
+        let fill = std::mem::replace(&mut self.fill, true);
+        let known = std::mem::take(&mut self.closure_args);
+        let mut count = 0;
+        let marked = self.fold(
+            Src::Typer(types),
+            ty,
+            0,
+            &mut |r, depth| match r.as_bound() {
+                Some((d, _)) if d < depth => r,
+                _ => {
+                    count += 1;
+                    region(PLACES + count - 1)
+                }
+            },
+        );
+        (self.fill, self.closure_args) = (fill, known);
+        let place = |r: Region| {
+            rg(r)
+                .and_then(|rg| rg.checked_sub(PLACES))
+                .filter(|&n| n < count)
+        };
+        let mut placed = vec![Region::AUTOREF; count as usize];
+        self.visit(marked, 0, &mut |r, _| {
+            if let Some(n) = place(r) {
+                placed[n as usize] = own.next().unwrap_or(Region::AUTOREF);
+            }
+        });
+        self.fold(Src::Own, marked, 0, &mut |r, _| {
+            place(r).map_or(r, |n| placed[n as usize])
+        })
     }
 
     /// A type checking type with its regions as they are.

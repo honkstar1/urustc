@@ -138,6 +138,7 @@
     "pa24/tests/hosted-captured-literal-borrows.json",
     "pa24/tests/hosted-captured-literal-returned-reject.json",
     "pa24/tests/hosted-captured-literal-thread-reject.json",
+    "pa24/tests/hosted-captured-opaque-values.json",
     "pa24/tests/hosted-captured-clone-lifetime-reject.json",
     "pa24/tests/hosted-captured-copy-lifetime-reject.json",
     "pa24/tests/hosted-captured-send-lifetime-reject.json",
