@@ -1143,6 +1143,19 @@ fn start_of(
         Some(site) if !import.absolute && matches!(text, "crate" | "self" | "super") => {
             k.def_site_start(import.module, site, text, name)
         }
+        // The injected prelude is the library's own, whichever crate the
+        // root names `std` (`extern crate no_std_compat as std;`).
+        _ if import.absolute
+            && let prelude = k.prelude_import_of(import.module)
+            && prelude != NONE
+            && (
+                k.imports[prelude as usize].file,
+                k.imports[prelude as usize].offset,
+            ) == (import.file, import.offset)
+            && let Some(root) = k.imported.extern_root(text) =>
+        {
+            PathStart::External(Some(super::lookup::synthetic(root, name, Ns::Type)))
+        }
         _ => k.path_start(import.scope, text, import.absolute),
     }
 }

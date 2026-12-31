@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-untaken-branches-parse/main.rs",
+  "source_sha256": "ca918acfd806bf20610f8e66f8a2b5218e4e7dda503edcc5be3196a94010bf55",
+  "opponents": [
+    {
+      "cfg": "does_not_parse",
+      "oracle": "function parameter requires a type"
+    }
+  ],
+  "stdout": "Some(9)\n7\n"
+}

@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-crates-named-core-and-std/facade.rs": "77b669abe6243396b75eac50f6a9de97075ee5638082b43573fb4cd116c9a824",
+    "spec/hosted-crates-named-core-and-std/main.rs": "030a37ece9305d14cdd811deacc6cba19c6838601ac2c22c294b91c1c62f0a1d",
+    "spec/hosted-crates-named-core-and-std/serial.rs": "1dffcdf7b53649154acfdcacf53a9c8dba365c193e07c48c96a3f418e95ca6ff"
+  },
+  "guests": [
+    {
+      "name": "serial",
+      "edition": "2024",
+      "source": "spec/hosted-crates-named-core-and-std/serial.rs"
+    },
+    {
+      "name": "facade",
+      "edition": "2024",
+      "source": "spec/hosted-crates-named-core-and-std/facade.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-crates-named-core-and-std/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "real_core",
+      "oracle": "unresolved value name"
+    }
+  ],
+  "stdout": "<9600> Port { rate: 9600 } Port { rate: 0 }\n[9600, 9600] facade\nSome(None)\n"
+}

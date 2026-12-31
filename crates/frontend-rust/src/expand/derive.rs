@@ -36,7 +36,7 @@ use super::{
 };
 use crate::attr::{AttrInput, AttrKind};
 use crate::lexer::{Lexer, Punct, Span, Token, TokenKind};
-use crate::names::{NONE, NameError, walk};
+use crate::names::{DefKind, NONE, NameError, Ns, walk};
 use crate::syntax::generated::{Grammar, ItemContext, OpaqueRef};
 use crate::syntax::{Ast, ItemKind, Kind, NodeId, Shape, Tok, TyFlavor, classify};
 use crate::tree::{Delim, NodeKind, ident_name};
@@ -1167,17 +1167,24 @@ impl Cx<'_> {
 }
 
 /// The graph crate declaring derive macro `mac`, when no crate is named
-/// `core` for its impls' paths to start at.
+/// `core` for its impls' paths to start at, or the root gives another one
+/// that name (`extern crate serial_core as core;`).
 fn foreign_core(k: &crate::names::Crate, state: &super::State, mac: u32) -> Option<u32> {
+    let renamed = (k.names.find("core"))
+        .filter(|_| k.extern_prelude != NONE)
+        .and_then(|name| k.binding(k.extern_prelude, Ns::Type, name))
+        .map(|named| k.defs[named.def as usize])
+        .filter(|def| def.kind == DefKind::ExternCrate);
     // Every other crate has a `core` of its own.
-    if !k.no_core {
+    if renamed.is_none() && !(k.no_core && k.imported.extern_crate("core").is_none()) {
         return None;
     }
     let MacroKind::Rules { def, .. } = state.macros[mac as usize].kind else {
         return None;
     };
     let (c, _) = k.imported.macro_origin(def)?;
-    k.imported.extern_crate("core").is_none().then_some(c)
+    let core = k.defs[k.imported.roots[c as usize] as usize].members;
+    renamed.is_none_or(|def| def.members != core).then_some(c)
 }
 
 const CRATE: &str = "crate";

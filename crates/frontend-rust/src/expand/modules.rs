@@ -251,7 +251,17 @@ impl Session<'_> {
             (target, library) = match (i, text) {
                 (0, _) if absolute => {
                     let name = self.c.krate.names.intern_ident(text);
-                    let def = self.c.krate.extern_crate_binding(module, name)?.def;
+                    // (The injected prelude's is the library's own.)
+                    let library = (self.c.krate.imported.extern_root(text)).filter(|_| {
+                        self.c
+                            .pa8
+                            .as_ref()
+                            .is_some_and(|s| s.is_implicit(file, span.lo))
+                    });
+                    let def = match library {
+                        Some(root) => root,
+                        None => self.c.krate.extern_crate_binding(module, name)?.def,
+                    };
                     let d = self.c.krate.defs[def as usize];
                     if !matches!(d.kind, names::DefKind::Module | names::DefKind::ExternCrate)
                         || d.members == NONE

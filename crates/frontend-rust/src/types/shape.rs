@@ -52,6 +52,12 @@ impl Body<'_, '_> {
                         len_hi: h2,
                     },
                 ) if (l1, h1) == (l2, h2) => stack.push((x, y)),
+                // (A length has no regions.)
+                (TyKind::ArrayN { elem: x, len: l }, TyKind::ArrayN { elem: y, len: m })
+                    if l == m =>
+                {
+                    stack.push((x, y))
+                }
                 (TyKind::Tuple(x), TyKind::Tuple(y)) => {
                     let (x, y) = (types.list(x), types.list(y));
                     if x.len() != y.len() {

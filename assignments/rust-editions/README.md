@@ -160,6 +160,8 @@ Report each as `unreachable_cfg_select_predicates`, a lint of the group
 `unused`. After `_` or `true` that is every branch. Otherwise look only at
 options without a value and at `not` of one: a branch that asks for an option
 again is never taken, and neither is any after an option and its negation.
+Every branch [has to parse](../../validation/suite/rust-editions/tests/spec/hosted-untaken-branches-parse/main.rs), but names are
+looked up only in the one that is taken.
 
 Some names are [closed to a stable crate](../../validation/suite/rust-editions/tests/spec/hosted-unstable-names/main.rs)
 wherever it writes them:

@@ -401,7 +401,7 @@ impl Session<'_> {
             platform: state.config.platform,
         };
         let children = forest.children(0);
-        let mut scratch = Ast::empty();
+        let mut scratch = Ast::with_capacity(0);
         let mut branches = Vec::new();
         let mut at = children.start;
         while at < children.end {
@@ -500,7 +500,7 @@ impl Session<'_> {
             whole_statements: state.engine.macros.fragments.whole_statements,
             platform: state.config.platform,
         };
-        let mut scratch = Ast::empty();
+        let mut scratch = Ast::with_capacity(0);
         let mut placed = None;
         for (at, &(_, Span { lo, hi })) in branches.iter().enumerate() {
             let first = toks.partition_point(|tok| tok.span.lo < lo);

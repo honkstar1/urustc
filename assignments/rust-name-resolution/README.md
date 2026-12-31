@@ -211,6 +211,9 @@ crate's name in the extern prelude. Yet [a public import may widen it](../../val
 that is the lint `pub_use_of_private_extern_crate`, denied by default, and the
 import keeps its own visibility. `use NAME::{self as OTHER}` names the crate's
 root instead, which is public.
+The root can give another crate [the name `std` or `core`](../../validation/suite/rust-name-resolution/tests/spec/hosted-crates-named-core-and-std/main.rs).
+Then `std::fmt` starts at that crate. The prelude, the library's own macros and
+what `#[derive]` generates still have to find the real library.
 
 Explicit crate-root `extern crate self as NAME` declarations make that actual
 crate available through the extern prelude, including in nested modules and

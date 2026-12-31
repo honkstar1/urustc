@@ -1228,7 +1228,7 @@ impl Ast {
         }
     }
 
-    fn with_capacity(source_len: usize) -> Ast {
+    pub(super) fn with_capacity(source_len: usize) -> Ast {
         // Heavily documented Rust source (such as `core`) averages ~1 node per
         // 24 bytes; reserving 1/4 over-allocates ~90 MB upfront.
         Ast {
