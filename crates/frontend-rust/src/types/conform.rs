@@ -743,19 +743,25 @@ impl Cx<'_> {
         // well-formed: `fn f<'b>(x: &'b Self) -> &'b &'b u8` for `->
         // Self::Out<'b>` with `type Out<'a> = &'a &'p u8` needs `'b: 'p`).
         let written: Vec<TyId> = params.iter().copied().chain([result]).collect();
-        let mut normal = written.clone();
-        for t in normal.iter_mut() {
-            if !self.out.traits.families.is_empty() && family_projections(&self.out.types, *t) {
-                self.ready_projections(*t);
-                self.map_selected(*t);
-                *t = self.out.normalize_kept(*t, imp);
+        let settled = |cx: &mut Self, t: TyId| {
+            if cx.out.traits.families.is_empty() || !family_projections(&cx.out.types, t) {
+                return t;
             }
-        }
+            cx.ready_projections(t);
+            cx.map_selected(t);
+            cx.out.normalize_kept(t, imp)
+        };
+        let mut normal: Vec<TyId> = written.iter().map(|&t| settled(self, t)).collect();
         if normal == written {
             normal.clear();
         }
         let own_written: Vec<TyId> = mine.iter().copied().chain([my_result]).collect();
         let mut own_normal: Vec<TyId> = own_written.iter().map(|&t| kept(self, t)).collect();
+        // Both sides' where the trait's has one: `Self::Iter<'_>` against the
+        // `G::Iter<'a>` it is, an application of the same associated type.
+        if !normal.is_empty() {
+            own_normal.iter_mut().for_each(|t| *t = settled(self, *t));
+        }
         if own_normal == own_written {
             own_normal.clear();
         }
