@@ -9,7 +9,7 @@
 
 use super::Walk;
 use crate::names::node_key;
-use crate::regions::graph::{Rg, STATIC};
+use crate::regions::graph::{self, Rg, STATIC};
 use crate::regions::rty::{self, RTy};
 use crate::syntax::NodeId;
 use crate::types::ty::{self, Region};
@@ -51,19 +51,29 @@ impl Walk<'_, '_> {
             return None;
         }
         let mut slots: Vec<Rg> = Vec::new();
-        for &t in self.rx.rt.list(targs) {
-            self.rx.rt.visit(t, 0, &mut |r, depth| match r.as_bound() {
-                Some((d, _)) if d < depth => {}
-                _ => slots.push(rty::rg(r).unwrap_or(STATIC)),
-            });
-        }
+        self.targ_slots(targs, true, &mut slots);
         if slots.len() != norm.slots as usize {
             return None;
         }
+        // A closure's result has its signature's regions, as in a call's
+        // ([`Walk::use_types`]).
+        let universals = self.rx.g.universals;
+        let item = |r: Region| match (r.as_var(), r.as_bound()) {
+            (Some(n), _) if n >= 1 => match (n as usize - 1).checked_sub(args.len()) {
+                None => args.get(n as usize - 1).copied(),
+                Some(k) => slots.get(k).copied(),
+            },
+            (_, Some((0, j))) => (j < universals).then(|| graph::universal(j)),
+            _ => None,
+        };
+        let values = (self.rx).value_regions(&[ty], node.index(), &mut |r, _| item(r));
         // The body owner's lifetimes (an assumption's equality) are their
         // universal aliases, made only when named.
         let owner = std::cell::Cell::new(false);
         let map = |r: Region, depth: u32, aliases: &[Rg]| match (r.as_var(), r.as_bound()) {
+            (Some(_), _) if let Some(&(_, rg)) = values.iter().find(|v| v.0 == r) => {
+                rty::region(rg)
+            }
             (Some(n), _) if n >= 1 => {
                 let n = n as usize - 1;
                 let rg = match n.checked_sub(args.len()) {

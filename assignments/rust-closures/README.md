@@ -1031,6 +1031,10 @@ may ask for more than is known of a closure. If one impl is for `F: FnMut(char)
 unknown type stands for one type, which can't be `&'a char` for every `'a`. A
 condition such as `F: Clone` depends on the captures. Keep it until the body is
 checked, and let method lookup go on.
+A struct's field can have [the type of a closure's result](../../validation/suite/rust-closures/tests/spec/hosted-fields-of-closure-results/main.rs):
+`back: Option<I::Item>` with `I = Map<Lines<'a>, F>`. Give the field the lifetimes that the
+result has in this value's type. They may be shorter than `'a`, so that `back`
+takes a borrow of a local variable.
 
 ### Callback arguments and results
 
