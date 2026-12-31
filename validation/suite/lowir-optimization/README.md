@@ -1259,6 +1259,12 @@ reads the number: no order is 2 (`not_above`). Otherwise keep a number that
 something else reads (`kept`), or of which one input is unknown (`unknown`). A
 test that only a branch reads is better off with jump threading.
 
+A mask can make one half of a number that was put together needless. In
+`846-the-sign-under-a-mask` (`tests/regression/o3`) the halves are joined without
+a sign and then read as a signed number. If the mask keeps the top bit, do not
+hand it the unsigned value (`sign`, `upper`, `small`): the shift that follows
+would copy a zero.
+
 In `778-sums-under-a-mask` (`tests/regression/o3`), a mask keeps the low bits
 of a sum. No carry comes down, so leave out a constant that has none of these
 bits, also below another sum (`palette_index`). `15 - x` has the low four bits

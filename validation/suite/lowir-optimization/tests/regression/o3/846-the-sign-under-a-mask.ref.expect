@@ -1,0 +1,9 @@
+# explicit-outcomes
+
+# The mask reads nothing of the lower byte.
+none(/%low$/) in @magnitude
+none(/%low$/) in @unsigned
+# The mask keeps the sign, so it has to read a signed number.
+count(/copy i16/) == 1 in @sign
+count(/copy i16/) == 1 in @upper
+count(/copy i8/) == 1 in @small

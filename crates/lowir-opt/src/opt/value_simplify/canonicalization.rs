@@ -1362,6 +1362,17 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         if source == inst.ops[0] {
             return false;
         }
+        // The value may come from the unsigned type of the same width. A
+        // register extends it with zeros, so its top bit is not yet a sign.
+        let top = 1u64 << (8 * storage_bytes(inst.r#type) - 1);
+        let narrow = matches!(inst.r#type.kind(), TypeKind::I8 | TypeKind::I16);
+        if narrow
+            && bits.low & top != 0
+            && source.is(ValueKind::Temp)
+            && self.body().temps[source.index as usize].r#type != inst.r#type
+        {
+            return false;
+        }
         self.inst_mut(id).ops[0] = source;
         true
     }
