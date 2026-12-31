@@ -741,18 +741,22 @@ impl Typed {
         if own.len() != given.len() {
             return None;
         }
-        let mut selected = |this: &mut Self, mut ty: TyId| {
-            if this.types.has_projections(ty) {
-                ty = normal(this, ty);
-            }
-            match this.opaques.revealing && this.types.has_trait_results(ty) {
-                true => this.reveal(ty),
-                false => ty,
-            }
+        // Once hidden types are final, signatures show them
+        // ([`Typed::reveal_closures`]), but not an input that is an opaque
+        // type's associated type (`<opt(..) as Future>::Output` of `async
+        // fn opt(..) -> impl V`).
+        let selected = |this: &mut Self, ty: TyId| match this.opaques.revealing
+            && this.types.has_opaques(ty)
+        {
+            true => this.reveal(ty),
+            false => ty,
         };
-        for (mut input, given) in own.into_iter().zip(given) {
+        for (mut input, mut given) in own.into_iter().zip(given) {
             if input != given {
-                input = selected(self, input);
+                if self.types.has_projections(input) {
+                    input = normal(self, input);
+                }
+                (input, given) = (selected(self, input), selected(self, given));
             }
             if !super::assoc::same_erased(&self.types, input, given) {
                 return None;
