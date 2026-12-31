@@ -14,7 +14,6 @@ use crate::lowered::Program;
 use crate::metadata::export;
 use crate::metadata::inlining;
 use crate::metadata::link::Link;
-use crate::metadata::macros::DOC_BODY;
 use crate::metadata::profiles::{ROW_ZERO_PROFILE, SourceRole};
 use crate::metadata::reach;
 use crate::monomorphization;
@@ -354,15 +353,7 @@ fn export_artifact(
             break written;
         }
     };
-    written.map_err(|what| match what {
-        DOC_BODY => {
-            diagnostics::error(format_args!(
-                "file 0: 0: {DOC_BODY} are outside the macro metadata profile"
-            ));
-            Stopped::Error
-        }
-        what => report::unimplemented(what),
-    })
+    written.map_err(report::unimplemented)
 }
 
 /// What the crate's metadata and its link state of its object: its

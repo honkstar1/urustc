@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-documented-macros-of-macros/guest.rs": "1845f5b379789c999e309db3befb37e05d0c7880855709b59b3b9477c4f9291b",
+    "spec/hosted-documented-macros-of-macros/main.rs": "94f3f7a09988c006783f60795fc0da0f014748db72a01322aef18be3d93e2983"
+  },
+  "guests": [
+    {
+      "name": "guest",
+      "edition": "2024",
+      "source": "spec/hosted-documented-macros-of-macros/guest.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-documented-macros-of-macros/main.rs"
+    }
+  ],
+  "stdout": "Amount { value: 5000, sign: 'k' }\n5\n5\nAmount { value: 12, sign: 'd' }\n[\"doc = r\\\" from inside\\\"\", \"doc = r\\\" $ twice\\\"\", \"Amount\"]\n[\"doc = r\\\" outside\\\"\", \"inline\", \"name\"]\n"
+}
