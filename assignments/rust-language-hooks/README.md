@@ -678,6 +678,11 @@ the common type a new lifetime, which the earlier arms must reach as well.
 Redo the second arm's coercion from its own type then. Reborrowing it once
 more would start from the `&String`.
 
+If a `&Level` is expected, coerce [each branch](../../validation/suite/rust-language-hooks/tests/spec/hosted-branches-that-dereference/main.rs)
+by itself. A branch that names a field `&mut Gauge` behind `&self` is a place:
+call `deref` on it there. Moving the branches to one `&mut Gauge` first would
+need exclusive access to `self`.
+
 An [optional opaque iterator](../../validation/suite/rust-language-hooks/tests/spec/hosted-optional-iterator/main.rs)
 has the same representation as the option of its concrete iterator.
 When the iterator leaves an invalid bit pattern for `None`, both the

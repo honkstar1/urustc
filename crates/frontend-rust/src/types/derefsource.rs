@@ -650,6 +650,15 @@ impl Body<'_, '_> {
             outer.push(node);
             node = inner;
         }
+        // There an `if`'s or `match`'s branches do, each its own place
+        // (`{ match self { A(x) => x.inner, .. } }` with `inner: &mut W`
+        // behind `&self` as `&T`).
+        if !outer.is_empty() && self.coerce_join(node, to)? {
+            for n in outer {
+                self.record(n, to);
+            }
+            return Ok(true);
+        }
         let lang = if mutable {
             (Lang::DerefMut, "deref_mut")
         } else {
