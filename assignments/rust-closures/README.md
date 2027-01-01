@@ -318,6 +318,9 @@ LowIR instances.
   `trait Rule: Fn(&u32) -> bool`. Each elided lifetime in that bound is the
   signature's own, chosen by each call
   ([example](../../validation/suite/rust-closures/tests/spec/hosted-callable-supertrait-objects/main.rs)).
+  This holds [while the object's arguments are open](../../validation/suite/rust-closures/tests/spec/hosted-open-callable-supertrait-objects/main.rs)
+  too. A closure for a `&dyn Compare<_>` cannot keep an input, whatever type a
+  later argument puts in the hole.
   The signature is known before [the trait's arguments](../../validation/suite/rust-closures/tests/spec/hosted-closures-for-traits-with-callable-supertraits/main.rs)
   are: for `dyn Update<_>` with `trait Update<V>: Fn(V) -> Vec<V>`, the
   closure's parameter is that `_`.
@@ -340,9 +343,6 @@ LowIR instances.
   Type inference doesn't need the `'t`, but the borrow check does, so normalize
   the bound once more with its lifetimes. In a `dyn Fn` or `fn` type, the
   function's own lifetimes are one binder further out than in its bounds.
-  This holds [while the object's arguments are open](../../validation/suite/rust-closures/tests/spec/hosted-open-callable-supertrait-objects/main.rs)
-  too. A closure for a `&dyn Compare<_>` cannot keep an input, whatever type a
-  later argument puts in the hole.
   A `&mut dyn FnMut(u32, u32) -> u32` can be called itself, so a reference to it
   can [become a callable object again](../../validation/suite/rust-closures/tests/spec/hosted-reunsized-callable-object/main.rs).
   The new vtable's entry receives the arguments as one tuple, like every entry of
@@ -372,8 +372,8 @@ LowIR instances.
   A value of an [opaque type with such a bound](../../validation/suite/rust-closures/tests/spec/hosted-opaque-callables-by-supertrait/main.rs),
   `impl Stage<W>`, is called with the supertrait's signature too: the result
   borrows what `W` borrows, not what the opaque type itself keeps.
-  So does a call of an [`impl Rule` that another crate returns](../../validation/suite/rust-closures/tests/spec/hosted-imported-callable-results/main.rs).
-  Import the supertraits of such a bound before you check the call's lifetimes.
+  The same goes for an [`impl Rule` that another crate returns](../../validation/suite/rust-closures/tests/spec/hosted-imported-callable-results/main.rs).
+  Import the supertraits of its bound before you check the call's lifetimes.
   Under a binder a supertrait such as `FnMut(A, B) -> Self::Out` gives no
   signature, since its result depends on the closure: the closure's
   [own annotations](../../validation/suite/rust-closures/tests/spec/hosted-traits-that-name-a-closures-result/main.rs)
@@ -488,7 +488,7 @@ LowIR instances.
   To find out is a question about types. Where items are references, a
   [loop over `&keyed(row.iter(), |item| *item)`](../../validation/suite/rust-closures/tests/spec/hosted-loops-over-keyed-items/main.rs)
   must not require more of their lifetimes because you asked it.
-  A direct call is no such bound. `f(key)` reaches
+  A direct call needs no callable bound. `f(key)` reaches
   [an `extern "C"` pointer](../../validation/suite/rust-closures/tests/spec/hosted-boxed-foreign-functions/main.rs)
   through any references and boxes around it. Take the lifetimes of the inputs
   and the result from that pointer's type, or the result may outlive `key`.
@@ -516,7 +516,7 @@ LowIR instances.
   `op: fn(&Input<'text>) -> &'text str`. Its `'text` belongs to the function that
   is called. Give the closure the lifetime that this call has for it, not one of
   the calling function.
-  The type may be `_` and [come from a later use](../../validation/suite/rust-closures/tests/spec/hosted-closures-cast-to-a-later-type/main.rs).
+  The type in a cast may be `_` and [come from a later use](../../validation/suite/rust-closures/tests/spec/hosted-closures-cast-to-a-later-type/main.rs).
   Then keep the closure and the open type apart, and check the cast at the end
   of the body. If you made them one type instead, a closure could go as a
   function pointer of another signature, or without the values that it captures.
@@ -977,8 +977,7 @@ LowIR instances.
   When you give the type of a closure lifetimes of its own, keep each in its
   place: a captured [`&dyn Print<&'text str>`](../../validation/suite/rust-closures/tests/spec/hosted-closures-that-capture-objects/main.rs)
   names one for the object's bound and another for its argument.
-  `impl Trait + 'b` and for a closure that another one captures.
-  Ask it of [the closure at the call](../../validation/suite/rust-closures/tests/spec/hosted-queued-callbacks-outlive/main.rs),
+  Ask the same of [the closure at the call](../../validation/suite/rust-closures/tests/spec/hosted-queued-callbacks-outlive/main.rs),
   also if the signature names a projection, as in
   `fn push<F: FnOnce() -> u32 + 'static>(job: F) -> Handle<F::Output>`. If
   you keep closure types without lifetimes in normalized signatures, give them
@@ -1097,29 +1096,32 @@ LowIR instances.
   [argument itself decides](../../validation/suite/rust-closures/tests/spec/hosted-undecided-argument-moves-reject/main.rs)
   the parameter, it moves. That holds for the parameter of a called value as well,
   as in `push()(bytes)` with `fn push<W>() -> fn(W) -> bool`.
-- To ask whether a closure meets a bound, you may try a type for an open
-  variable and take it back. Take back what you derived from it as well. In
-  [`any.map(|_| None)`](../../validation/suite/rust-closures/tests/spec/hosted-closures-asked-about-open-items/main.rs)
-  the closure takes the `Token` of an unknown input. That token is still open
-  after the question, until a later argument says what the input is.
-  the parameter, it moves.
+  A reborrow is one also while the referent's type is
+  [still open](../../validation/suite/rust-closures/tests/spec/hosted-slots-of-open-types/main.rs):
+  record it with the variable, or a closure that calls `take(slot)` seems to
+  give its `slot` away and can be called only once.
   The argument can be open as well. In `Err(error) => report(&error)`, with a
   `report` that takes a `&str`, solve what
   [earlier calls left pending](../../validation/suite/rust-closures/tests/spec/hosted-borrows-decided-by-earlier-calls/main.rs)
   before you coerce. The `collect()` above it makes `error` a `String`, where the
   borrow alone would make it a `str`.
-  The same question decides [what a closure captures](../../validation/suite/rust-closures/tests/spec/hosted-captures-of-decided-operands/main.rs).
+  Do the same where a closure's body uses a parameter of a type that is still
+  open. In `table.add(|line| length(line))` with `R: Register<Line>`, the
+  [only clause for the method's trait](../../validation/suite/rust-closures/tests/spec/hosted-clauses-type-closure-inputs/main.rs)
+  makes `line` a `&Line`, which then dereferences to the `&Text` that `length`
+  takes. With a clause for `Register<Text>` too, the body decides.
+  Whether a call reborrows also decides [what a closure captures](../../validation/suite/rust-closures/tests/spec/hosted-captures-of-decided-operands/main.rs).
   In `values.iter().map(|value| || offset + value)`, the only `Add` of `offset`
   takes a `&u8` of any lifetime. So `value` is reborrowed, and the inner closure
   captures `*value` and can outlive the variable. Ask the operators, the index
   of a map, elements of a tuple and the trait of an object like a call's bounds.
   With two such implementations, or in `let kept = value;`, `value` gives its own
   type and the closure borrows the variable.
-- Do the same where a closure's body uses a parameter of a type that is still
-  open. In `table.add(|line| length(line))` with `R: Register<Line>`, the
-  [only clause for the method's trait](../../validation/suite/rust-closures/tests/spec/hosted-clauses-type-closure-inputs/main.rs)
-  makes `line` a `&Line`, which then dereferences to the `&Text` that `length`
-  takes. With a clause for `Register<Text>` too, the body decides.
+- To ask whether a closure meets a bound, you may try a type for an open
+  variable and take it back. Take back what you derived from it as well. In
+  [`any.map(|_| None)`](../../validation/suite/rust-closures/tests/spec/hosted-closures-asked-about-open-items/main.rs)
+  the closure takes the `Token` of an unknown input. That token is still open
+  after the question, until a later argument says what the input is.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no
