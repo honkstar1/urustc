@@ -603,6 +603,11 @@ declares of `Item`. Look for it at every level of a projection, as in
 means than trait bounds, for example to tell a move from a copy, they have to
 know these bounds too.
 
+Only such bounds tell what [`walk(7).step().step()`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-chains-of-open-results/main.rs)
+gives while the `7` has no type. Each call asks about the result of the call
+before it. Ask once at each level: two questions about the one before double the
+work with every call.
+
 Before edition 2024 an opaque result captures only
 [the lifetimes that its bounds name](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-that-bounds-name/main.rs).
 Collect them from the source of the bounds. With `type Step<'text> = usize`, the

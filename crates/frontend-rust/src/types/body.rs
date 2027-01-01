@@ -445,9 +445,8 @@ pub struct Body<'c, 'a> {
     /// sized type ([`Body::struct_unsizing`]).
     pub(super) unsizing_open: bool,
     /// The pending projections that [`Body::is_open_application`] is asking
-    /// about: one that its own `Self` depends on is none (`T: Add<Output =
-    /// T>`).
-    pub(super) asked_applications: Vec<usize>,
+    /// about, and its answers.
+    pub(super) asked_applications: super::openapplication::Asked,
     /// The patterns that shaped a pending projection's variable
     /// ([`Body::pattern_mismatch`]).
     pub(super) pattern_shapes: Vec<(T, super::pattern::PatShape)>,
@@ -997,7 +996,7 @@ impl<'c, 'a> Body<'c, 'a> {
             result_projections: Vec::new(),
             open_source: None,
             unsizing_open: false,
-            asked_applications: Vec::new(),
+            asked_applications: Default::default(),
             pattern_shapes: Vec::new(),
             open_definition: None,
             partial: Vec::new(),

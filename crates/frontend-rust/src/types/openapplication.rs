@@ -10,7 +10,67 @@ use super::body::Body;
 use super::infer::{Projection, T};
 use super::traits::TraitRef;
 use super::ty::{Region, Subst, TyId, TyKind};
+use crate::names::FxMap;
 use crate::short::Short;
+
+/// The projections for which [`Body::is_open_application`] is asked while it
+/// answers for another: each of a chain of calls asks for all that the one
+/// before it stands for.
+///
+/// One that is asked for again below itself is none (`T: Add<Output = T>`).
+/// A "no" that rests on that holds as long as the other one is asked for, and
+/// for good if that turns out to be none either. So each of several that all
+/// depend on each other is asked for once, not once for every order of them.
+#[derive(Default)]
+pub(super) struct Asked {
+    /// Those to be answered, outermost first.
+    active: Vec<usize>,
+    /// The outermost of them that an answer below the innermost rests on.
+    reached: Option<usize>,
+    /// The answers since the outermost was asked for, each with the outermost
+    /// active one that it rests on.
+    known: FxMap<usize, (bool, Option<usize>)>,
+    /// The answers that rest on one, in order.
+    resting: Vec<usize>,
+    /// How much was bound and how many projections there were then: the
+    /// answers hold as long as nothing else is bound.
+    state: (usize, usize),
+}
+
+impl Asked {
+    /// An answer rests on active projection `on`.
+    fn rest_on(&mut self, on: Option<usize>) {
+        self.reached = self.reached.into_iter().chain(on).min();
+    }
+
+    /// Projection `at`, the innermost active one, was asked for when there
+    /// were `mark` resting answers and the one around it rested on `outer`:
+    /// notes its answer `kept`, for the others only if it is `steady`.
+    fn answer(&mut self, at: usize, kept: bool, mark: usize, outer: Option<usize>, steady: bool) {
+        self.active.pop();
+        let own = self.reached.filter(|&r| r < self.active.len());
+        self.reached = outer;
+        self.rest_on(own);
+        if kept || own.is_none() {
+            for resting in self.resting.drain(mark..) {
+                match kept {
+                    true => self.known.remove(&resting),
+                    false => self.known.insert(resting, (false, None)),
+                };
+            }
+        } else {
+            for resting in &self.resting[mark..] {
+                self.known.insert(*resting, (false, own));
+            }
+            if steady {
+                self.resting.push(at);
+            }
+        }
+        if steady && !(kept && own.is_some()) {
+            self.known.insert(at, (kept, own));
+        }
+    }
+}
 
 impl Body<'_, '_> {
     /// Whether pending projection `at` stays as it is whatever the open
@@ -36,16 +96,31 @@ impl Body<'_, '_> {
         if !opaque && !self.is_general(subject) {
             return false;
         }
+        let state = (self.inf.undo_len(), self.inf.projections.len());
+        let asked = &mut self.asked_applications;
+        if let Some(active) = asked.active.iter().position(|&a| a == at) {
+            asked.rest_on(Some(active));
+            return false;
+        }
+        if asked.active.is_empty() {
+            asked.known.clear();
+            asked.resting.clear();
+            asked.state = state;
+        }
+        let steady = asked.state.0 == state.0 && at < asked.state.1;
+        if steady && let Some(&(kept, on)) = asked.known.get(&at) {
+            asked.rest_on(on);
+            return kept;
+        }
         let p = self.inf.projections[at].clone();
         if self.trait_part(&p) != p.targs.len() {
             return false;
         }
-        if self.asked_applications.contains(&at) {
-            return false;
-        }
-        self.asked_applications.push(at);
+        let asked = &mut self.asked_applications;
+        asked.active.push(at);
+        let (mark, outer) = (asked.resting.len(), asked.reached.take());
         let kept = self.keeps_application(&p, &p.targs);
-        self.asked_applications.pop();
+        (self.asked_applications).answer(at, kept, mark, outer, steady);
         kept
     }
 
@@ -57,28 +132,32 @@ impl Body<'_, '_> {
         let kept = match self.inf.is_local_opaque(targs[0]) {
             true => self.open_opaque_bound(p.owner, targs) && self.open_opaque_value(p).is_none(),
             false => {
-                self.open_application_bound(p.owner, targs)
-                    && self.open_application_value(p).is_none()
+                let ats = self.applications_of(targs[0]);
+                self.application_bound(&ats, p.owner, targs)
+                    && self.application_value(&ats, p).is_none()
             }
         };
         self.inf.rollback();
         kept
     }
 
-    /// The declared bounds that name `wanted` of the open applications
-    /// ([`Body::is_open_application`]) that variable `subject` stands for:
-    /// each one's type arguments.
-    fn application_refs(&mut self, subject: T, wanted: u32) -> Vec<Vec<T>> {
-        let mut out = Vec::new();
-        if !self.is_general(subject) {
-            return out;
-        }
+    /// The open applications ([`Body::is_open_application`]) that variable
+    /// `subject` stands for.
+    fn applications_of(&mut self, subject: T) -> Short<usize, 4> {
         let mut ats: Short<usize, 4> = Short::new(0);
-        self.inf.pending_projections_of(subject, &mut ats);
-        for &at in ats.iter() {
-            if self.is_open_application(at) {
-                self.item_refs(at, subject, wanted, &mut out);
-            }
+        if self.is_general(subject) {
+            self.inf.pending_projections_of(subject, &mut ats);
+            ats.retain(|&at| self.is_open_application(at));
+        }
+        ats
+    }
+
+    /// The declared bounds that name `wanted` of open applications `ats`, for
+    /// which variable `subject` stands: each one's type arguments.
+    fn application_refs(&mut self, ats: &[usize], subject: T, wanted: u32) -> Vec<Vec<T>> {
+        let mut out = Vec::new();
+        for &at in ats {
+            self.item_refs(at, subject, wanted, &mut out);
         }
         out
     }
@@ -128,7 +207,13 @@ impl Body<'_, '_> {
     /// application's variable, meets a declared bound of that; the
     /// arguments then meet the bound's.
     pub(super) fn open_application_bound(&mut self, trait_def: u32, targs: &[T]) -> bool {
-        (self.application_refs(targs[0], trait_def).into_iter())
+        let ats = self.applications_of(targs[0]);
+        self.application_bound(&ats, trait_def, targs)
+    }
+
+    /// [`Self::open_application_bound`] of open applications `ats`.
+    fn application_bound(&mut self, ats: &[usize], trait_def: u32, targs: &[T]) -> bool {
+        (self.application_refs(ats, targs[0], trait_def).into_iter())
             .any(|own| own.len() == targs.len() && self.meets_open(&own, targs, true))
     }
 
@@ -137,9 +222,7 @@ impl Body<'_, '_> {
     /// (`IntoIterator` of the `Iterator` that `args().into_iter()` is).
     pub(super) fn blanket_application(&mut self, p: &Projection) -> Option<T> {
         let &subject = p.targs.first()?;
-        let mut ats: Short<usize, 4> = Short::new(0);
-        self.inf.pending_projections_of(subject, &mut ats);
-        if !ats.iter().any(|&at| self.is_open_application(at)) {
+        if self.applications_of(subject).is_empty() {
             return None;
         }
         let targs = &p.targs[..self.trait_part(p)];
@@ -167,7 +250,14 @@ impl Body<'_, '_> {
     /// application's variable (`IntoIter: Iterator<Item = Self::Item>`).
     pub(super) fn open_application_value(&mut self, p: &Projection) -> Option<T> {
         let &subject = p.targs.first()?;
-        let found = (self.application_refs(subject, p.def).into_iter())
+        let ats = self.applications_of(subject);
+        self.application_value(&ats, p)
+    }
+
+    /// [`Self::open_application_value`] of open applications `ats`.
+    fn application_value(&mut self, ats: &[usize], p: &Projection) -> Option<T> {
+        let &subject = p.targs.first()?;
+        let found = (self.application_refs(ats, subject, p.def).into_iter())
             .find(|own| own.len() == p.targs.len() + 1 && self.meets_open(own, &p.targs, false))?;
         found.last().copied()
     }
