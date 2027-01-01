@@ -1875,6 +1875,8 @@
     "pa13/tests/hosted-variants-of-associated-enums.json",
     "pa15/tests/hosted-types-of-unit-patterns-reject.json",
     "pa15/tests/hosted-types-of-unit-variants-reject.json",
-    "pa15/tests/hosted-types-of-unit-variants.json"
+    "pa15/tests/hosted-types-of-unit-variants.json",
+    "pa9/tests/hosted-bounds-of-open-results.json",
+    "pa9/tests/hosted-two-bounds-of-open-results-reject.json"
   ]
 }

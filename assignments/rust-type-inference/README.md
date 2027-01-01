@@ -130,6 +130,16 @@ from deciding its open input parameter before coercing arguments, nor may a
 single blanket impl whose `where`-clauses bind that parameter leave it open
 ([concrete receivers after opaque calls](../../validation/suite/rust-type-inference/tests/spec/hosted-trait-inputs-after-opaque-receivers/main.rs)).
 
+The bounds of an `impl Trait` result hold while its arguments are still open.
+For `fn shelf<T>(..) -> impl Shelf<Slot: Holds<Thing = T>>`, what is removed
+from [a slot of `shelf([7, 8, 9])`](../../validation/suite/rust-type-inference/tests/spec/hosted-bounds-of-open-results/main.rs)
+is the `T`, and passing it as a `u8` decides the numbers. Look for bounds on the
+associated type in its trait and in the declaration of the `impl Trait`. If
+[two of them name the trait](../../validation/suite/rust-type-inference/tests/spec/hosted-two-bounds-of-open-results-reject/main.rs)
+that a goal is about, take neither until the arguments are known, even if both
+say the same. `IntoIterator` gives its `IntoIter` the bound `Iterator`, and
+`IntoIter: ExactSizeIterator` is a second one.
+
 Without an expected type, branches and array elements meet
 [at the type of one of them](../../validation/suite/rust-type-inference/tests/spec/hosted-joins-move-their-own-type/main.rs).
 A later value is coerced to the type so far or, if it cannot be, the earlier ones

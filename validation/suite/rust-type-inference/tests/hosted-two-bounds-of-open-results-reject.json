@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "source": "spec/hosted-two-bounds-of-open-results-reject/main.rs",
+  "source_sha256": "0bc81b7c315413365ae245b03163afdf155308213494bad13c6087caf6d9ace0",
+  "compile_error": {
+    "rustc_status": 1,
+    "rustgm": "trait obligation requires an unambiguous matching assumption or implementation"
+  }
+}
