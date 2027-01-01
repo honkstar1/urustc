@@ -1054,6 +1054,14 @@ completed results under the full environment, query mode and binder scope.
 Reused evidence with fresh lifetime identities must be rebased before use.
 Repeated subgoals should share work without sharing permissions across callers.
 
+An undecided answer is worth keeping too, for the rest of one search. While the
+kind of a row [is not known](../../validation/suite/rust-trait-solving/tests/spec/hosted-undecided-rows/main.rs),
+every column tries the implementations for rows of all sizes, and each of them
+asks the same about columns that are just as unknown. Compare these questions up
+to the names of their variables as well. Keep only an answer that rests on
+nothing but the question: another goal or a projection may still decide one of
+its variables.
+
 A limit on the depth of the search is not enough. With `impl<T> Measured for
 Deep<Deep<T>> where Deep<T>: Measured, Deep<T>: Measured`, a goal
 [`Deep<_>: Measured`](../../validation/suite/rust-trait-solving/tests/spec/hosted-conditions-that-spread/main.rs)

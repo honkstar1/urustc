@@ -18,6 +18,16 @@
 //! The active open goals' shapes lie in one arena, pushed and popped with
 //! the evaluation: a goal's cost is its own size and a comparison with
 //! the active goals of its trait.
+//!
+//! One search asks much of the same again, each time of other variables. A
+//! row of fifty columns meets `Row<_>` if each column meets `Column<_>`,
+//! and each of those goes through the implementations for tuples of up to
+//! sixty-four types, with a condition on every one. What took long to leave
+//! undecided stays so for the rest of the search, whatever the variables
+//! are called ([`OpenGoals::undecided`]), like in rustc's evaluation cache.
+//! That holds only for a goal that depends on nothing but its shape: none of
+//! its variables is the value of a projection that waits, and no goal below
+//! it repeated one above it.
 
 use super::TResult;
 use super::body::Body;
@@ -28,11 +38,28 @@ use super::ty::{Subst, TyId, TyKind, Types};
 use crate::names::FxMap;
 use crate::short::Short;
 
+/// An evaluation of this many goals is worth a look at what was left
+/// undecided before.
+const LONG: u64 = 16;
+
+/// An active nested open goal.
+struct Goal {
+    def: u32,
+    /// Where its shape starts in [`OpenGoals::shapes`].
+    start: u32,
+    /// [`OpenGoals::reached`] outside it.
+    outer: Option<usize>,
+    /// Whether its shape tells all about it.
+    shaped: bool,
+    /// The search's work and what it waits for when the goal was entered.
+    work: u64,
+    waits: (usize, u32),
+}
+
 /// The active nested open goals, outermost first.
 #[derive(Default)]
 pub(super) struct OpenGoals {
-    /// Each goal's trait and where its shape starts in `shapes`.
-    goals: Vec<(u32, u32)>,
+    goals: Vec<Goal>,
     /// Shapes, a head before its children: its count of children where
     /// that varies, its tag and what tells it from another of the tag; a
     /// variable's kind and its number by first occurrence.
@@ -41,6 +68,16 @@ pub(super) struct OpenGoals {
     numbers: FxMap<u32, u32>,
     /// The goal whose candidates a commit evaluates.
     root: Option<Root>,
+    /// Whether the shape being written has a type that only its number in
+    /// the inference tables tells.
+    local: bool,
+    /// The outermost active goal that a goal below the innermost repeated.
+    reached: Option<usize>,
+    /// The goals that this search left undecided after much work: each one's
+    /// shape, its trait, and what is known of its variables.
+    undecided: FxMap<Vec<u32>, ()>,
+    /// The type table's rollbacks when they were written.
+    rollbacks: u32,
 }
 
 /// An open goal to commit.
@@ -52,11 +89,23 @@ pub(super) struct Root {
 }
 
 impl OpenGoals {
-    /// Drops the innermost goal.
-    pub(super) fn pop(&mut self) {
-        if let Some((_, start)) = self.goals.pop() {
-            self.shapes.truncate(start as usize);
+    /// A new search starts.
+    pub(super) fn start_search(&mut self) {
+        if !self.undecided.is_empty() {
+            self.undecided.clear();
         }
+    }
+
+    /// Whether an open goal of trait `def` may repeat an active one or one
+    /// that was left undecided.
+    pub(super) fn may_know(&self, def: u32) -> bool {
+        !self.undecided.is_empty() || self.goals.iter().any(|goal| goal.def == def)
+    }
+
+    /// Notes that the goal of `shape` ([`Body::leave_open_goal`]) was left
+    /// undecided.
+    pub(super) fn leave_undecided(&mut self, shape: Vec<u32>) {
+        self.undecided.insert(shape, ());
     }
 }
 
@@ -102,26 +151,116 @@ impl Body<'_, '_> {
     }
 
     /// Makes the open goal of trait `def` over `targs` active, to be
-    /// dropped with [`OpenGoals::pop`]; `false` (and nothing to drop) if
-    /// it repeats an active one.
+    /// dropped with [`Self::leave_open_goal`]; `false` (and nothing to drop)
+    /// if it repeats an active one or one that was left undecided.
     pub(super) fn enter_open_goal(&mut self, def: u32, targs: &[T]) -> bool {
         self.note_open_root(def, targs);
         let start = self.open_goals.shapes.len();
         self.open_goals.numbers.clear();
+        self.open_goals.local = false;
         for &t in targs {
             self.push_shape(t);
         }
-        let goals = &self.open_goals;
+        let goals = &mut self.open_goals;
         let shape = &goals.shapes[start..];
-        let ends = goals.goals.iter().skip(1).map(|g| g.1 as usize);
+        let ends = goals.goals.iter().skip(1).map(|g| g.start as usize);
         let mut active = goals.goals.iter().zip(ends.chain([start]));
-        let repeats =
-            active.any(|(&(d, from), to)| d == def && goals.shapes[from as usize..to] == *shape);
-        match repeats {
-            true => self.open_goals.shapes.truncate(start),
-            false => self.open_goals.goals.push((def, start as u32)),
+        let repeated =
+            active.position(|(g, to)| g.def == def && goals.shapes[g.start as usize..to] == *shape);
+        if let Some(at) = repeated {
+            goals.reached = Some(goals.reached.map_or(at, |r| r.min(at)));
+            goals.shapes.truncate(start);
+            return false;
         }
-        !repeats
+        let rollbacks = self.cx.out.types.rollbacks();
+        if goals.rollbacks != rollbacks {
+            goals.rollbacks = rollbacks;
+            goals.undecided.clear();
+        }
+        let shaped = !goals.local && self.refusal.is_none();
+        if shaped && !goals.undecided.is_empty() {
+            let end = goals.shapes.len();
+            let vars = self.open_vars(targs);
+            self.push_marks(def, &vars);
+            let goals = &mut self.open_goals;
+            let known = goals.undecided.contains_key(&goals.shapes[start..]);
+            goals.shapes.truncate(end);
+            if known && !self.is_awaited(&vars) {
+                self.open_goals.shapes.truncate(start);
+                return false;
+            }
+        }
+        let waits = self.search_waits();
+        let goals = &mut self.open_goals;
+        goals.goals.push(Goal {
+            def,
+            start: start as u32,
+            outer: goals.reached.take(),
+            shaped,
+            work: self.trait_work,
+            waits,
+        });
+        true
+    }
+
+    /// Drops the innermost open goal, which is over `targs`: its shape if
+    /// the goal is undecided for the rest of the search, should it be so now.
+    pub(super) fn leave_open_goal(&mut self, targs: &[T]) -> Option<Vec<u32>> {
+        let waits = self.search_waits();
+        let goals = &mut self.open_goals;
+        let goal = goals.goals.pop()?;
+        let own = goals.reached.filter(|&at| at < goals.goals.len());
+        goals.reached = match (goal.outer, own) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let search = &self.autos.provisional;
+        let alone = own.is_none()
+            && self.cycles.is_none()
+            && !(search.mixed || search.crossed)
+            && goal.waits == waits;
+        let long = self.trait_work.saturating_sub(goal.work) >= LONG;
+        let start = goal.start as usize;
+        let mut shape = None;
+        if goal.shaped && alone && long {
+            let vars = self.open_vars(targs);
+            if !self.is_awaited(&vars) {
+                self.push_marks(goal.def, &vars);
+                shape = Some(self.open_goals.shapes[start..].to_vec());
+            }
+        }
+        self.open_goals.shapes.truncate(start);
+        shape
+    }
+
+    /// What the evaluation has met that is not decided yet
+    /// ([`Body::enter_goal`]).
+    fn search_waits(&self) -> (usize, u32) {
+        (self.cx.leaks.found.len(), self.cx.closure_owed.waits)
+    }
+
+    /// The variables of `targs`, in an order that their shape sets.
+    fn open_vars(&mut self, targs: &[T]) -> Vec<u32> {
+        let mut vars = Vec::new();
+        for &t in targs {
+            self.unbound_vars(t, &mut vars);
+        }
+        vars
+    }
+
+    /// Appends to the innermost shape its trait and what is known of its
+    /// variables.
+    fn push_marks(&mut self, def: u32, vars: &[u32]) {
+        let shapes = &mut self.open_goals.shapes;
+        shapes.push(def);
+        shapes.extend(vars.iter().map(|&var| self.inf.var_marks(var)));
+    }
+
+    /// Whether one of `vars` is the value of a projection that waits, whose
+    /// bounds and inputs say more about it.
+    fn is_awaited(&mut self, vars: &[u32]) -> bool {
+        vars.iter()
+            .any(|&var| self.inf.pending_projection_var(self.inf.var_t(var)))
     }
 
     /// Appends the shape of `t`.
@@ -195,6 +334,7 @@ impl Body<'_, '_> {
                 View::Len(n) => out.shapes.extend([14, n as u32, (n >> 32) as u32]),
                 // A local object or opaque application is only itself.
                 View::Rigid | View::Never | View::Prim | View::Closure(_) => {
+                    out.local = true;
                     out.shapes.extend([15, t.0]);
                 }
             }

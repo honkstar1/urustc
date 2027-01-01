@@ -2020,6 +2020,7 @@ impl Body<'_, '_> {
         // grow with the body, not with one selection's search.
         if depth == 0 {
             self.trait_work = 0;
+            self.open_goals.start_search();
             self.search_site = commit.map_or(self.root, |c| c.node);
         }
         self.trait_work += 1;
@@ -2118,10 +2119,25 @@ impl Body<'_, '_> {
         if self.cx.is_trait_alias(trait_def) {
             return self.select_alias(trait_def, targs, depth, commit);
         }
+        // An open goal that repeats another is undecided whatever implements
+        // its trait (one of diesel's for all tuples asks the same of each
+        // type of sixty-four, of 259 implementations).
+        let early = depth > 0
+            && commit.is_none()
+            && self.open_goals.may_know(trait_def)
+            && !self.cx.out.traits.is_auto(trait_def)
+            && targs.iter().any(|&t| self.has_vars(t));
+        if early && !self.enter_open_goal(trait_def, targs) {
+            self.autos.fresh = false;
+            return Ok(Outcome::Ambiguous);
+        }
         // A known `Self` meets only the impls of its head and the blanket
         // ones (in definition order, as the full list would visit them).
         let impls = self.goal_candidates(trait_def, targs.first().copied());
         if self.open_between(&impls, targs) {
+            if early {
+                self.leave_open_goal(targs);
+            }
             return Ok(Outcome::Ambiguous);
         }
         // An auto trait's type without an implementation of its own meets
@@ -2165,8 +2181,8 @@ impl Body<'_, '_> {
             }
             entered = Some(self.enter_goal(k));
         }
-        let open = key.is_none() && depth > 0;
-        if open && !self.enter_open_goal(trait_def, targs) {
+        let open = early || key.is_none() && depth > 0;
+        if open && !early && !self.enter_open_goal(trait_def, targs) {
             return Ok(Outcome::Ambiguous);
         }
         // A cycle of auto trait goals holds.
@@ -2177,9 +2193,10 @@ impl Body<'_, '_> {
             let proved = matches!(found.as_deref(), Ok([(_, Outcome::Proved)]));
             self.leave_goal(entered, proved);
         }
-        if open {
-            self.open_goals.pop();
-        }
+        let shape = match open {
+            true => self.leave_open_goal(targs),
+            false => None,
+        };
         let again = before.is_some_and(|before| self.leave_open_root(before));
         let mut viable = found?;
         if again && viable.len() == 1 {
@@ -2213,6 +2230,11 @@ impl Body<'_, '_> {
                     .iter()
                     .any(|&b| b != imp && traits.specializes(b, imp))
             });
+        }
+        if let Some(shape) = shape
+            && !matches!(viable[..], [] | [(_, Outcome::Proved)])
+        {
+            self.open_goals.leave_undecided(shape);
         }
         match viable.as_slice() {
             [] => Ok(Outcome::Failed),

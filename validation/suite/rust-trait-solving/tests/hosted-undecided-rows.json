@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-undecided-rows/main.rs",
+  "source_sha256": "812b18b0cabcaa9f7ebf23b21a86c2e095b1d6bea66ce09a7836d6d0e57c295f",
+  "opponents": [
+    {
+      "cfg": "wrong_kind",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "(Some(\"text 1\"), None, Some((\"text 3\", None)), Some(\"text 5\"), None, Some(\"text 7\"), None, Some(\"text 9\"))\n(\"t?t?tt??t?t?t?t?t?\", 9)\n"
+}

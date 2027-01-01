@@ -85,6 +85,13 @@ impl Infer {
         }
     }
 
+    /// What is known of unbound variable `var` beside its kind.
+    pub fn var_marks(&mut self, var: u32) -> u32 {
+        let root = self.root(var);
+        let var = &self.vars[root as usize];
+        u32::from(var.sized) | u32::from(var.diverging) << 1
+    }
+
     /// Whether `t` is an unbound variable that a never coercion targets.
     pub fn is_diverging(&mut self, t: T) -> bool {
         match self.view_shallow_var(t) {

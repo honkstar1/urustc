@@ -1704,6 +1704,7 @@
     "pa20/tests/hosted-supertraits-keep-impls-apart.json",
     "pa20/tests/hosted-supertraits-state-implied-bounds.json",
     "pa20/tests/hosted-trait-paths-through-modules.json",
+    "pa20/tests/hosted-undecided-rows.json",
     "pa20/tests/hosted-unsized-types-keep-impls-apart.json",
     "pa20/tests/hosted-variants-of-associated-types.json",
     "pa20/tests/hosted-variants-of-projected-enums.json",
