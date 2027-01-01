@@ -1,13 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Host Linux, macOS and WASI file descriptors and pathname ABIs.
 
-use super::HostStat;
+use super::{FolderNames, HostStat, RegularFile};
 use crate::process_abi::{close, dup2, fcntl, read, write};
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::fs::File;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// `stat` alone tells whether the file was read before.
+#[inline]
+pub fn find_regular(path: &CStr) -> Option<RegularFile> {
+    let record = stat_path(path)?;
+    (record.mode & 0o170000 == 0o100000).then_some(RegularFile {
+        device: record.device,
+        inode: record.inode,
+        opened: None,
+    })
+}
+
+/// A failed open is cheaper here than any listing.
+pub const LISTS_FOLDERS: bool = false;
+
+pub fn folder_names(_: &[u8]) -> FolderNames {
+    FolderNames::Unknown
+}
 
 #[cfg(target_os = "wasi")]
 const O_RDONLY: c_int = 0x04000000;

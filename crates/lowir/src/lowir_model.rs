@@ -307,6 +307,8 @@ impl Keyword {
     pub const Export: Self = Self(20);
     pub const Tail: Self = Self(21);
     pub const Unaligned: Self = Self(22);
+    pub const Prefix: Self = Self(23);
+    pub const LinkerOptions: Self = Self(24);
 }
 
 /// Fixed-underlying C++ byte enum; unnamed byte values remain representable.
@@ -339,6 +341,13 @@ impl DataItemKind {
     pub const Zero: Self = Self(2);
 
     pub const UnalignedAddress: Self = Self(3);
+
+    /// Four bytes: the address less the base of the image (COFF `ADDR32NB`).
+    pub const ImageRelative: Self = Self(4);
+
+    /// A pointer that lies before its global's address: COFF puts the symbol
+    /// after it. Microsoft's vftables have their object locator there.
+    pub const Prefix: Self = Self(5);
 }
 
 pub const kTypeKindCount: u32 = TypeKind::V256.0 as u32 + 1;
@@ -359,7 +368,7 @@ pub const kValueKindCount: u32 = ValueKind::Float.0 as u32 + 1;
 
 pub const kNamedLiteralCount: u32 = NamedLiteral::SignalingNaN.0 as u32 + 1;
 
-pub const kKeywordCount: u32 = Keyword::Unaligned.0 as u32 + 1;
+pub const kKeywordCount: u32 = Keyword::LinkerOptions.0 as u32 + 1;
 
 pub fn spelling_TypeKind(value: TypeKind) -> &'static CStr {
     static kTypeKinds: [&CStr; kTypeKindCount as usize] = [
@@ -503,6 +512,8 @@ pub fn spelling_Keyword(value: Keyword) -> &'static CStr {
         c"export",
         c"tail",
         c"unaligned",
+        c"prefix",
+        c"linker_options",
     ];
     kKeywords[value.0 as usize]
 }

@@ -557,6 +557,23 @@ impl Parse<'_> {
         crate::compat::cpp_try!(vector::push(&mut self.program.function_bindings, binding));
         Ok(())
     }
+    /// `linker_options "text"`, which adds to those before it.
+    fn parse_linker_options(&mut self) -> ParseResult<()> {
+        if !self.at(TokenKind::String) || self.token().name == 0 {
+            return self
+                .fail(ByteString::from_bytes(b"expected quoted linker options")?.as_bytes());
+        }
+        let text = self.program.names.spelling_bytes(self.token().name);
+        crate::compat::cpp_try!(
+            self.program
+                .linker_options
+                .try_reserve(text.len())
+                .map_err(|_| crate::compat::BadAlloc)
+        );
+        self.program.linker_options.extend_from_slice(text);
+        crate::compat::cpp_try!(self.advance());
+        Ok(())
+    }
     pub(super) fn parse_top_level_item(&mut self) -> ParseResult<()> {
         if crate::compat::cpp_try!(self.accept_keyword(Keyword::Declare)) {
             if crate::compat::cpp_try!(self.accept_keyword(Keyword::Global)) {
@@ -585,6 +602,8 @@ impl Parse<'_> {
             crate::compat::cpp_try!(self.parse_assembly_global());
         } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::AssemblyFunction)) {
             crate::compat::cpp_try!(self.parse_assembly_function());
+        } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::LinkerOptions)) {
+            crate::compat::cpp_try!(self.parse_linker_options());
         } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::Assembly)) {
             crate::compat::cpp_try!(self.parse_assembly());
         } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::DebugType)) {
@@ -807,14 +826,18 @@ impl Parse<'_> {
                 crate::compat::cpp_try!(self.advance());
             } else {
                 item.r#type = crate::compat::cpp_try!(self.parse_place_type());
-                if item.r#type.is_pointer()
+                // A four-byte address is relative to the image's base.
+                if (item.r#type.is_pointer() || item.r#type.kind() == TypeKind::I32)
                     && crate::compat::cpp_try!(
                         self.accept_word(WordClass::Opcode, Opcode::Addr.0 as u32)
                     )
                 {
-                    item.kind = if crate::compat::cpp_try!(self.accept_keyword(Keyword::Unaligned))
-                    {
+                    item.kind = if !item.r#type.is_pointer() {
+                        DataItemKind::ImageRelative
+                    } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::Unaligned)) {
                         DataItemKind::UnalignedAddress
+                    } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::Prefix)) {
+                        DataItemKind::Prefix
                     } else {
                         DataItemKind::Address
                     };
@@ -1303,6 +1326,17 @@ impl Parse<'_> {
             && self.lexer.text(self.token()) == spelling.to_bytes()
     }
     pub(super) fn parse_object_classes(&mut self, r#type: Option<Type>) -> ParseResult<u8> {
+        if r#type.is_some_and(|r#type| r#type.is_pointer()) && self.at(TokenKind::Word) {
+            let text = self.lexer.text(self.token());
+            let length = self.token().length as usize;
+            if let Some(&(_, classes)) = kResultAddressSpellings
+                .iter()
+                .find(|(word, _)| detail::same_spelling(word, text, length))
+            {
+                crate::compat::cpp_try!(self.advance());
+                return Ok(classes);
+            }
+        }
         if let Some(r#type) = r#type
             && !r#type.is_object()
             && r#type.kind() != TypeKind::I128
@@ -1568,7 +1602,7 @@ impl Parse<'_> {
                     );
                 }
             }
-            MetadataKey::TlsFor
+            MetadataKey::NoOptimize
             | MetadataKey::ForceInline
             | MetadataKey::InlineHint
             | MetadataKey::NoInline
@@ -1701,6 +1735,19 @@ impl Parse<'_> {
             MetadataKey::Object => {
                 symbol.object = value.name;
             }
+            MetadataKey::Dll => {
+                let length = value.length as usize;
+                let Some(dll) = [DLL_IMPORT, DLL_EXPORT]
+                    .into_iter()
+                    .find(|&dll| detail::same_spelling(dll_spelling(dll), text, length))
+                else {
+                    return self.fail(
+                        ByteString::from_bytes(b"dll metadata must be import or export")?
+                            .as_bytes(),
+                    );
+                };
+                symbol.facts.dll = dll;
+            }
             _ => {
                 if value.length != 3 || text[..3] != *metadata_yes_spelling().to_bytes() {
                     return self.fail(
@@ -1713,6 +1760,7 @@ impl Parse<'_> {
                 match key {
                     MetadataKey::NoBuiltin => symbol.facts.no_builtin = true,
                     MetadataKey::Avx2 => symbol.facts.avx2 = true,
+                    MetadataKey::NoOptimize => symbol.facts.no_optimize = true,
                     _ => symbol.facts.flags |= symbol_flag_of(key),
                 }
             }

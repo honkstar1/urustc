@@ -6,9 +6,49 @@ use std::{cell::Cell, ffi::c_void, marker::PhantomData, mem::size_of, ptr, slice
 
 // SAFETY: these declarations are the pinned host C allocator ABI. They
 // provide storage only and do not call a reference compiler implementation.
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
 unsafe extern "C" {
     fn calloc(count: usize, size: usize) -> *mut c_void;
     fn free(storage: *mut c_void);
+}
+
+/// On 64-bit Windows these blocks come from the global allocator, whose memory
+/// a snapshot saves, and not from the C library. Each keeps its size in the 16
+/// bytes before it.
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+unsafe extern "C" fn calloc(count: usize, size: usize) -> *mut c_void {
+    let Some(layout) = count
+        .checked_mul(size)
+        .and_then(|bytes| std::alloc::Layout::from_size_align(bytes.checked_add(16)?, 16).ok())
+    else {
+        return ptr::null_mut();
+    };
+    // SAFETY: the layout's size is at least 16.
+    let block = unsafe { std::alloc::alloc_zeroed(layout) };
+    if block.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: the block is 16-aligned and holds at least the size and padding.
+    unsafe {
+        block.cast::<usize>().write(layout.size());
+        block.add(16).cast()
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+unsafe fn free(storage: *mut c_void) {
+    if !storage.is_null() {
+        // SAFETY: the pointer is a live block of `calloc` above, whose size
+        // lies 16 bytes before it.
+        unsafe {
+            let block = storage.cast::<u8>().sub(16);
+            let size = block.cast::<usize>().read();
+            std::alloc::dealloc(
+                block,
+                std::alloc::Layout::from_size_align_unchecked(size, 16),
+            );
+        }
+    }
 }
 
 /// Original ZeroedAllocator allocation request. The returned bytes have not

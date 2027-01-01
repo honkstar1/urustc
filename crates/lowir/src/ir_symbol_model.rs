@@ -1,6 +1,7 @@
 use std::ffi::CStr;
 
 use crate::compat::byte_string::{ByteString, StringError};
+use urc_common::target_model_h::{Target, is_msvc};
 
 /// Fixed-underlying C++ byte enum; unnamed byte values remain representable.
 #[repr(transparent)]
@@ -144,6 +145,15 @@ pub const CCV_DEFAULT: CallConvention = CallConvention(0);
 /// That of C on 64-bit Windows, on any x86-64 target.
 pub const CCV_WIN64: CallConvention = CallConvention(1);
 
+/// The convention that a signature of a C function of `target` states.
+pub const fn default_c_convention(target: Target) -> CallConvention {
+    if is_msvc(target) {
+        CCV_WIN64
+    } else {
+        CCV_DEFAULT
+    }
+}
+
 /// Fixed-underlying C++ byte enum; unnamed byte values remain representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -230,6 +240,12 @@ pub const OC_COMPLEX_X87: ObjectClassBits = ObjectClassBits(64);
 
 pub const OC_STATED: ObjectClassBits = ObjectClassBits(128);
 pub const OC_SSE256: ObjectClassBits = ObjectClassBits(0x83);
+/// On a pointer parameter of a `win64` signature: the address of the result,
+/// which the function also returns.
+pub const OC_RESULT_ADDRESS: u8 = OC_STATED.0 | OC_MEMORY.0;
+/// The same for a member function, whose `this` (the next parameter) is
+/// passed before it.
+pub const OC_RESULT_AFTER_THIS: u8 = OC_STATED.0 | OC_X87.0;
 pub const OC_SSE512: ObjectClassBits = ObjectClassBits(0x87);
 
 pub fn object_vector_bytes(classes: u8) -> u32 {
@@ -287,6 +303,8 @@ impl MetadataKey {
     pub const Below: Self = Self(36);
     pub const Convention: Self = Self(37);
     pub const Unkept: Self = Self(38);
+    pub const Dll: Self = Self(39);
+    pub const NoOptimize: Self = Self(40);
 }
 
 pub const kSymbolRoleCount: u32 = SR_XSTATE_QUERY.0 as u32 + 1;
@@ -315,7 +333,7 @@ pub const kIndexProjectionKindCount: u32 = IPK_FIELD.0 as u32 + 1;
 
 pub const kEightbyteClassCount: u32 = EB_SSEUP.0 as u32 + 1;
 
-pub const kMetadataKeyCount: u32 = MetadataKey::Unkept.0 as u32 + 1;
+pub const kMetadataKeyCount: u32 = MetadataKey::NoOptimize.0 as u32 + 1;
 
 pub fn spelling_SymbolRole(value: SymbolRole) -> &'static CStr {
     static kRoles: [&CStr; kSymbolRoleCount as usize] = [
@@ -472,6 +490,8 @@ pub fn spelling_MetadataKey(value: MetadataKey) -> &'static CStr {
         c"below",
         c"convention",
         c"unkept",
+        c"dll",
+        c"no_optimize",
     ];
     kKeys[value.0 as usize]
 }
@@ -643,6 +663,8 @@ pub fn is_symbol_key(key: MetadataKey) -> bool {
         || key == MetadataKey::Visibility
         || key == MetadataKey::NoBuiltin
         || key == MetadataKey::Avx2
+        || key == MetadataKey::Dll
+        || key == MetadataKey::NoOptimize
 }
 pub fn is_parameter_key(key: MetadataKey) -> bool {
     (key >= MetadataKey::Pass && key <= MetadataKey::Shape)
@@ -675,6 +697,20 @@ pub fn symbol_flag_of(key: MetadataKey) -> u8 {
         0
     }
 }
+/// The `dll` metadata of `DLL_IMPORT` and `DLL_EXPORT`.
+pub fn dll_spelling(dll: u8) -> &'static CStr {
+    if dll == DLL_IMPORT {
+        c"import"
+    } else {
+        c"export"
+    }
+}
+/// The `classes` of a pointer parameter that states `OC_RESULT_ADDRESS` and
+/// `OC_RESULT_AFTER_THIS`.
+pub const kResultAddressSpellings: [(&CStr, u8); 2] = [
+    (c"result_address", OC_RESULT_ADDRESS),
+    (c"result_after_this", OC_RESULT_AFTER_THIS),
+];
 pub fn metadata_yes_spelling() -> &'static CStr {
     c"yes"
 }
@@ -814,7 +850,18 @@ pub struct SymbolFacts {
     pub no_builtin: bool,
     /// The function runs only on processors that have AVX2.
     pub avx2: bool,
+    /// `DLL_IMPORT` or `DLL_EXPORT`, on a PE target.
+    pub dll: u8,
+    /// The optimizer leaves the function as it is lowered: it runs a part of
+    /// a `__try` statement, and reaches locals that a fault there leaves to
+    /// be read.
+    pub no_optimize: bool,
 }
+
+/// The symbol is defined in another image and reached through `__imp_`.
+pub const DLL_IMPORT: u8 = 1;
+/// The image that links this definition gives it to others.
+pub const DLL_EXPORT: u8 = 2;
 impl Default for SymbolFacts {
     fn default() -> Self {
         Self {
@@ -826,6 +873,8 @@ impl Default for SymbolFacts {
             flags: 0,
             no_builtin: false,
             avx2: false,
+            dll: 0,
+            no_optimize: false,
         }
     }
 }

@@ -372,7 +372,61 @@ impl<'a> LocalNames<'a> {
             }
         }
         crate::compat::cpp_try!(self.ordinals(body));
+        crate::compat::cpp_try!(self.repeats(body));
         Ok(())
+    }
+
+    /// Lowering may give several slots or blocks of a body one name, which
+    /// the text must tell apart: a later one gets `__` and its count.
+    fn repeats(&mut self, body: &FunctionBody) -> Result<(), StringError> {
+        self.block_repeats_.clear();
+        let mut counts = FlatMap::<NameId, u32, NameHash>::new();
+        for (index, block) in body.blocks.iter().enumerate() {
+            if block.kind != BlockKind::Plain || block.name == 0 {
+                continue;
+            }
+            if let Some(count) = counts.find_mut(&block.name) {
+                let before = *count;
+                *count = before.wrapping_add(1);
+                if self.block_repeats_.is_empty() {
+                    crate::compat::cpp_try!(vector::assign(
+                        &mut self.block_repeats_,
+                        body.blocks.len(),
+                        0,
+                    ));
+                }
+                self.block_repeats_[index] = before;
+            } else {
+                crate::compat::cpp_try!(counts.insert(&block.name, &1));
+            }
+        }
+        let mut counts = FlatMap::<NameId, u32, NameHash>::new();
+        for (index, slot) in body.slots.iter().enumerate() {
+            if slot.kind != SlotKind::Plain || slot.name == 0 {
+                continue;
+            }
+            if let Some(count) = counts.find_mut(&slot.name) {
+                self.slot_ordinals_[index] = *count;
+                *count = count.wrapping_add(1);
+            } else {
+                crate::compat::cpp_try!(counts.insert(&slot.name, &1));
+            }
+        }
+        Ok(())
+    }
+
+    fn repeated(
+        program: &Program,
+        scratch: &mut ByteString,
+        out: &mut ByteString,
+        taken: &mut Taken,
+        name: NameId,
+        before: u32,
+    ) -> Result<(), StringError> {
+        crate::compat::cpp_try!(scratch.assign(program.names.spelling_bytes(name)));
+        crate::compat::cpp_try!(scratch.append(b"__"));
+        crate::compat::cpp_try!(append_number(scratch, u64::from(before)));
+        Self::unique(program, scratch, out, taken)
     }
 
     fn ordinals(&mut self, body: &FunctionBody) -> Result<(), StringError> {
@@ -578,6 +632,17 @@ impl<'a> LocalNames<'a> {
         );
         let slot = &body.slots[id as usize];
         if slot.kind == SlotKind::Plain && slot.name != 0 {
+            let before = self.slot_ordinals_[id as usize];
+            if before != 0 {
+                return Self::repeated(
+                    program,
+                    &mut self.scratch_,
+                    out,
+                    &mut self.values_,
+                    slot.name,
+                    before,
+                );
+            }
             crate::compat::cpp_try!(out.append(program.names.spelling_bytes(slot.name)));
             return Ok(());
         }
@@ -637,6 +702,18 @@ impl<'a> LocalNames<'a> {
         );
         let block = &body.blocks[id as usize];
         if block.kind == BlockKind::Plain && block.name != 0 {
+            if let Some(&before) = self.block_repeats_.get(id as usize)
+                && before != 0
+            {
+                return Self::repeated(
+                    program,
+                    &mut self.scratch_,
+                    out,
+                    &mut self.blocks_,
+                    block.name,
+                    before,
+                );
+            }
             crate::compat::cpp_try!(out.append(program.names.spelling_bytes(block.name)));
             return Ok(());
         }

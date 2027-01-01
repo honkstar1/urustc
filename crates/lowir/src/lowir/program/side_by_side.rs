@@ -485,6 +485,7 @@ impl Program {
             explicit_target: self.explicit_target,
             deferred_constant_probes: self.deferred_constant_probes,
             exception_abi: self.exception_abi,
+            linker_options: self.linker_options.clone(),
             names: self.names.over()?,
             symbols: self.symbols.over(),
             symbol_by_name: self.symbol_by_name.over(),

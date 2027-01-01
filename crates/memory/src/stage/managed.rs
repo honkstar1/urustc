@@ -63,6 +63,11 @@ mod sealed {
         type Saved;
         fn fresh() -> Self;
         fn rooted(&self, key: &Key);
+        /// A root goes on from a complete one, both of them made by
+        /// [`ManagedStage::run`]: what was kept is valid as long as the arena.
+        fn continued(&self, key: &Key) {
+            self.rooted(key)
+        }
         fn save(&self, key: &Key) -> Self::Saved;
         fn restore(&self, key: &Key, saved: &Self::Saved, core: &StageCore<'_>, mark: &Mark);
         fn kept(&self, _: &Key, _: &Self::Saved) {}
@@ -91,6 +96,7 @@ macro_rules! fields {
             fn fresh() -> Self { ($($name::fresh(),)+) }
             #[inline(always)]
             fn rooted(&self, key: &Key) { $(self.$index.rooted(key);)+ }
+            fn continued(&self, key: &Key) { $(self.$index.continued(key);)+ }
             #[inline(always)]
             fn save(&self, key: &Key) -> Self::Saved { ($(self.$index.save(key),)+) }
             #[inline(always)]
@@ -143,6 +149,8 @@ pub struct ManagedStage<'a, H: StageState> {
     state: H,
     fields: H::Fields,
     core: StageCore<'a>,
+    /// The last root was [`ManagedStage::run`]'s and came to its end.
+    complete: bool,
     _invariant: PhantomData<fn(H) -> H>,
 }
 
@@ -152,6 +160,7 @@ impl<'a, H: StageState> ManagedStage<'a, H> {
             state,
             fields: H::Fields::fresh(),
             core,
+            complete: false,
             _invariant: PhantomData,
         }
     }
@@ -177,12 +186,45 @@ impl<'a, H: StageState> ManagedStage<'a, H> {
     {
         self.core.rooted();
         self.rooted();
+        self.root_at_arena::<L, E>(body)
+    }
+
+    /// [`ManagedStage::run`] for more of the same input: the tables of a
+    /// complete run stay, as the state's indices into them do. Every brand
+    /// of `run` is lent for the arena's whole life and its body is the same
+    /// for all of them, so that nothing of a shorter life is in the tables.
+    /// After any other root, this is `run`.
+    pub fn run_on<L: Liftable + 'a, E>(
+        &mut self,
+        body: impl for<'s, 'p> FnOnce(Spec<'p, 's, Self>, Outlives<'a, 's>) -> Result<L::At<'s>, E>,
+    ) -> Result<L::At<'a>, E>
+    where
+        H: 'a,
+    {
+        if !std::mem::take(&mut self.complete) {
+            return self.run::<L, E>(body);
+        }
+        self.core.rooted();
+        self.state.rooted();
+        self.fields.continued(&KEY);
+        self.root_at_arena::<L, E>(body)
+    }
+
+    fn root_at_arena<L: Liftable + 'a, E>(
+        &mut self,
+        body: impl for<'s, 'p> FnOnce(Spec<'p, 's, Self>, Outlives<'a, 's>) -> Result<L::At<'s>, E>,
+    ) -> Result<L::At<'a>, E>
+    where
+        H: 'a,
+    {
         let root: Spec<'_, 'a, Self> = Spec {
             host: self,
             _brand: PhantomData,
             _not_sync: PhantomData,
         };
-        body(root, Outlives::new())
+        let result = body(root, Outlives::new())?;
+        self.complete = true;
+        Ok(result)
     }
 }
 impl<H: StageState> Deref for ManagedStage<'_, H> {
@@ -244,6 +286,7 @@ unsafe impl<H: StageState> StageHost for ManagedStage<'_, H> {
     }
     #[inline(always)]
     fn rooted(&mut self) {
+        self.complete = false;
         self.state.rooted();
         self.fields.rooted(&KEY)
     }

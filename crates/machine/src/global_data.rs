@@ -11,4 +11,6 @@ pub struct GlobalAddress {
     pub offset: u64,
     pub target: SymbolId,
     pub addend: i64,
+    /// Four bytes that hold the address less the image's base.
+    pub image_relative: bool,
 }

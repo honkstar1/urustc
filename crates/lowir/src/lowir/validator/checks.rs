@@ -1,5 +1,7 @@
 use super::asm_model_h as asm;
-use super::ir_symbol_model_h::object_vector_bytes;
+use super::ir_symbol_model_h::{
+    DLL_EXPORT, OC_RESULT_ADDRESS, OC_RESULT_AFTER_THIS, object_vector_bytes,
+};
 use super::lowir_argument_facts_h::*;
 use super::lowir_assembly_h::*;
 use super::lowir_assembly_validation_h::validate_assembly_module;
@@ -25,6 +27,26 @@ const kCodeAddress: u32 = 4;
 
 fn name_bytes(program: &Program, name: NameId) -> &[u8] {
     program.spelling_bytes(name)
+}
+/// A pointer parameter that states it holds the result's address is the
+/// first of a `win64` signature.
+fn result_address_problem(program: &Program, signature: &Signature) -> Option<&'static CStr> {
+    let list = program.parameter_list(signature);
+    for (index, parameter) in list.iter().enumerate() {
+        let classes = parameter.metadata.classes;
+        if !parameter.r#type.is_pointer()
+            || classes != OC_RESULT_ADDRESS && classes != OC_RESULT_AFTER_THIS
+        {
+            continue;
+        }
+        if signature.boundary.convention != CCV_WIN64
+            || index != 0
+            || classes == OC_RESULT_AFTER_THIS && list.len() < 2
+        {
+            return Some(c"a result address is the first parameter of a win64 signature");
+        }
+    }
+    None
 }
 fn cpu_query_declaration(program: &Program, symbol: &Symbol) -> bool {
     if symbol.kind != SymbolKind::FunctionDeclaration
@@ -695,7 +717,9 @@ impl<'a> Validator<'a> {
                     symbol.name,
                 ));
             }
-            if metadata.tls_for != kNoId {
+            // On a global in a named section it names the variable the global
+            // belongs to.
+            if metadata.tls_for != kNoId && (function || metadata.section == 0) {
                 let target = &self.program_.symbols[metadata.tls_for as usize];
                 if !function {
                     return Ok(self.fail(c"tls_for metadata requires a function", symbol.name));
@@ -913,6 +937,9 @@ impl<'a> Validator<'a> {
             return false;
         }
         let symbols = self.program_.symbols.len() as u64;
+        if !self.program_.linker_options.is_empty() && !target::is_msvc(self.program_.target) {
+            return self.fail(c"linker options require Microsoft's target", 0);
+        }
         for signature in &self.program_.signatures {
             let boundary = &signature.boundary;
             if signature.first_parameter as u64 + signature.parameter_count as u64
@@ -926,6 +953,9 @@ impl<'a> Validator<'a> {
                 return self.fail(c"invalid signature", 0);
             }
             if let Some(problem) = win64_problem(self.program_, signature) {
+                return self.fail(problem, 0);
+            }
+            if let Some(problem) = result_address_problem(self.program_, signature) {
                 return self.fail(problem, 0);
             }
             if boundary.repeatable && boundary.effects == CFXM_DEFAULT {
@@ -1045,6 +1075,14 @@ impl<'a> Validator<'a> {
             if metadata.facts.avx2 && !is_function_kind(symbol.kind) {
                 return self.fail(c"avx2 metadata requires a function", symbol.name);
             }
+            if metadata.facts.no_optimize && !is_function_kind(symbol.kind) {
+                return self.fail(c"no_optimize metadata requires a function", symbol.name);
+            }
+            if metadata.facts.dll > DLL_EXPORT
+                || metadata.facts.dll == DLL_EXPORT && metadata.facts.binding == SBM_INTERNAL
+            {
+                return self.fail(c"invalid dll metadata", symbol.name);
+            }
             if is_function_kind(symbol.kind) {
                 let signature = self.program_.functions[symbol.detail as usize].signature;
                 if signature as usize >= self.program_.signatures.len()
@@ -1075,6 +1113,9 @@ impl<'a> Validator<'a> {
                 let item = &self.program_.data_items[global.first_item.wrapping_add(i) as usize];
                 if item.has_address() && item.address as u64 >= symbols {
                     return self.fail(c"invalid global initializer", symbol.name);
+                }
+                if item.kind == DataItemKind::Prefix && (i != 0 || !item.r#type.is_pointer()) {
+                    return self.fail(c"a prefix address is a global's first pointer", symbol.name);
                 }
                 i = i.wrapping_add(1);
             }
@@ -2076,7 +2117,11 @@ impl<'a> Validator<'a> {
             );
         };
         if (inst.flags & IF_SIGNATURE.0) != 0 {
-            if inst.r#type != signature.result {
+            // Microsoft's destructors return `this`, which a caller can drop.
+            let dropped = target::is_msvc(self.program_.target)
+                && inst.r#type.is_void()
+                && signature.result.is_pointer();
+            if inst.r#type != signature.result && !dropped {
                 return self.fail(c"call signature return mismatch", 0);
             }
             if direct {

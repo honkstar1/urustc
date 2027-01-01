@@ -7,7 +7,10 @@ use super::byte_string::{ByteString, StringError};
 use super::host_file::{
     EIO, HostMallocBlock, errno_window, fill_prefix, open_read_only, refill_prefix,
 };
-pub use super::host_file::{open_nonblocking_read, stat_path};
+pub use super::host_file::{
+    FolderNames, LISTS_FOLDERS, RegularFile, find_regular, folder_names, open_nonblocking_read,
+    stat_path,
+};
 use super::stream::InputStreamBuffer;
 use super::{BadAlloc, RuntimeError};
 use std::ffi::{CStr, c_int};
@@ -142,10 +145,15 @@ impl FileInput {
     /// A failed open frees the block; a failed buffer request closes the
     /// descriptor, then frees the block, then reports `BadAlloc`.
     pub fn open(path: &ByteString) -> Result<Option<Self>, BadAlloc> {
+        Self::open_found(path, None)
+    }
+
+    /// The same for a file that finding it may have opened.
+    pub fn open_found(path: &ByteString, opened: Option<File>) -> Result<Option<Self>, BadAlloc> {
         let Some(block) = HostMallocBlock::new(FILE_BLOCK_BYTES) else {
             return Ok(None);
         };
-        let Some(file) = open_read_only(path_prefix(path)) else {
+        let Some(file) = opened.or_else(|| open_read_only(path_prefix(path))) else {
             return Ok(None);
         };
         let mut buffer = Vec::new();

@@ -61,6 +61,12 @@ pub fn parse(text: &ByteString, result: &mut Target) -> Result<bool, StringError
         *result = Target::MacOS;
         return Ok(true);
     }
+    if text == super::target_model_h::spelling(Target::WindowsMsvc).to_bytes()
+        || text == b"x86_64-windows-msvc"
+    {
+        *result = Target::WindowsMsvc;
+        return Ok(true);
+    }
     if text == b"linux" {
         *result = Target::Linux;
         return Ok(true);

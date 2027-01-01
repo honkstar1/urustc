@@ -14,7 +14,11 @@ pub mod host_time;
 pub const MACRO_READS: &str = include_str!("macro_reads.rs");
 pub mod output_buffer;
 pub mod process_abi;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod region_heap;
 pub mod resource;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod snapshot;
 pub mod static_destructors;
 pub mod stdio;
 #[cfg(any(

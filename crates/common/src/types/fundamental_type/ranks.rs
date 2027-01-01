@@ -83,6 +83,9 @@ pub fn FundamentalTypeSizeForTarget(r#type: FundamentalType, target: Target) -> 
     if r#type == FundamentalType::LongInt || r#type == FundamentalType::UnsignedLongInt {
         return layout.long_bytes as u32;
     }
+    if r#type == FundamentalType::WcharT && target_model::short_wide_character(target) {
+        return 2;
+    }
     if r#type == FundamentalType::NullptrT {
         return layout.pointer_bytes as u32;
     }

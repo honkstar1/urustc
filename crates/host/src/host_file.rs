@@ -24,6 +24,20 @@ pub use windows::*;
 #[cfg(windows)]
 use windows::{EINTR, read_once};
 
+/// A regular file by its numbers, open for reading if finding them opened it.
+pub struct RegularFile {
+    pub device: u64,
+    pub inode: u64,
+    pub opened: Option<File>,
+}
+
+/// What a folder is known to hold.
+pub enum FolderNames {
+    Known(Vec<Box<[u8]>>),
+    Missing,
+    Unknown,
+}
+
 /// Retry only an interrupted filebuf read, preserving every other errno.
 #[inline]
 fn read_some(file: &File, output: &mut [MaybeUninit<u8>]) -> Result<usize, c_int> {

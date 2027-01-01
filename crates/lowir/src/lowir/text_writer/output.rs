@@ -170,7 +170,23 @@ impl<'a> Writer<'a> {
         self.out_.push_back(b' ')
     }
     fn symbol(&mut self, id: SymbolId) -> Result<(), StringError> {
-        self.name(b'@', self.program_.symbols[id as usize].name, id)
+        self.global_name(self.program_.symbols[id as usize].name, id)
+    }
+    /// A symbol's name after `@`, quoted when it has bytes no name can, as
+    /// Microsoft's mangled names do.
+    fn global_name(&mut self, name: NameId, fallback: u32) -> Result<(), StringError> {
+        let program = self.program_;
+        if name != 0
+            && !program
+                .names
+                .spelling_bytes(name)
+                .iter()
+                .all(|&c| c >= 0x80 || c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$'))
+        {
+            self.out_.push_back(b'@')?;
+            return self.debug_name(name);
+        }
+        self.name(b'@', name, fallback)
     }
     fn flush(&mut self) -> bool {
         if let Some(slot) = self.sink_.as_deref_mut()
@@ -485,10 +501,19 @@ impl<'a> Writer<'a> {
             for (stated, key) in [
                 (s.facts.no_builtin, MetadataKey::NoBuiltin),
                 (s.facts.avx2, MetadataKey::Avx2),
+                (s.facts.no_optimize, MetadataKey::NoOptimize),
             ] {
                 if stated {
                     Self::item(self.out_, &mut open, key, metadata_yes_spelling())?;
                 }
+            }
+            if s.facts.dll != 0 {
+                Self::item(
+                    self.out_,
+                    &mut open,
+                    MetadataKey::Dll,
+                    dll_spelling(s.facts.dll),
+                )?;
             }
             if (s.facts.flags & SF_REPLACEABLE.0) != 0 {
                 crate::compat::cpp_try!(Self::item(
@@ -582,11 +607,17 @@ impl<'a> Writer<'a> {
             }
             if p.metadata.classes != 0 {
                 crate::compat::cpp_try!(Self::key(self.out_, &mut open, MetadataKey::Classes,));
-                crate::compat::cpp_try!(append_object_classes(
-                    self.out_,
-                    p.metadata.classes,
-                    object_classes_bytes(p.r#type),
-                ));
+                match kResultAddressSpellings
+                    .iter()
+                    .find(|(_, classes)| p.r#type.is_pointer() && *classes == p.metadata.classes)
+                {
+                    Some((text, _)) => Self::text(self.out_, text)?,
+                    None => append_object_classes(
+                        self.out_,
+                        p.metadata.classes,
+                        object_classes_bytes(p.r#type),
+                    )?,
+                }
             }
             if p.metadata.shape.element != AggregateElement::None {
                 Self::key(self.out_, &mut open, MetadataKey::Shape)?;
@@ -624,11 +655,11 @@ impl<'a> Writer<'a> {
         &mut self,
         target: SymbolId,
         addend: i64,
-        unaligned: bool,
+        marker: Option<Keyword>,
     ) -> Result<(), StringError> {
         crate::compat::cpp_try!(self.head(Opcode::Addr));
-        if unaligned {
-            crate::compat::cpp_try!(self.word(spelling_Keyword(Keyword::Unaligned)));
+        if let Some(marker) = marker {
+            crate::compat::cpp_try!(self.word(spelling_Keyword(marker)));
         }
         crate::compat::cpp_try!(self.symbol(target));
         if addend > 0 {
@@ -658,7 +689,8 @@ impl<'a> Writer<'a> {
         self.out_.push_back(b')')
     }
     fn write(&mut self) -> Result<(), StringError> {
-        if self.program_.explicit_target {
+        // Microsoft's facts are read only for Microsoft's target.
+        if self.program_.explicit_target || target_model::is_msvc(self.program_.target) {
             self.word(spelling_Keyword(Keyword::Target))?;
             self.word(target_model::lowir_spelling(self.program_.target))?;
             Self::text(self.out_, c"1")?;
@@ -743,6 +775,11 @@ impl<'a> Writer<'a> {
             crate::compat::cpp_try!(self.symbol(entry.target));
             crate::compat::cpp_try!(self.out_.push_back(b'\n'));
         }
+        if !self.program_.linker_options.is_empty() {
+            self.word(spelling_Keyword(Keyword::LinkerOptions))?;
+            self.quoted(&self.program_.linker_options)?;
+            self.out_.push_back(b'\n')?;
+        }
         for binding in &self.program_.function_bindings {
             self.word(spelling_Keyword(if binding.imported {
                 Keyword::Import
@@ -763,7 +800,7 @@ impl<'a> Writer<'a> {
     fn global_declaration(&mut self, symbol: &Symbol) -> Result<(), StringError> {
         let global = &self.program_.globals[symbol.detail as usize];
         crate::compat::cpp_try!(Self::text(self.out_, c"declare global "));
-        crate::compat::cpp_try!(self.name(b'@', symbol.name, 0));
+        crate::compat::cpp_try!(self.global_name(symbol.name, 0));
         if global.typed {
             crate::compat::cpp_try!(Self::text(self.out_, c" : "));
             crate::compat::cpp_try!(self.r#type(global.r#type));
@@ -772,13 +809,16 @@ impl<'a> Writer<'a> {
         self.out_.push_back(b'\n')
     }
     fn debug_name(&mut self, id: NameId) -> Result<(), StringError> {
-        crate::compat::cpp_try!(self.out_.push_back(b'"'));
         let name = if id != 0 {
             self.program_.spelling_cstr(id)
         } else {
             c""
         };
-        for &c in name.to_bytes() {
+        self.quoted(name.to_bytes())
+    }
+    fn quoted(&mut self, text: &[u8]) -> Result<(), StringError> {
+        crate::compat::cpp_try!(self.out_.push_back(b'"'));
+        for &c in text {
             if c == b'\\' || c == b'"' || c == b'\n' || c == b'\r' || c == b'\t' {
                 crate::compat::cpp_try!(self.out_.push_back(b'\\'));
             }
@@ -828,7 +868,7 @@ impl<'a> Writer<'a> {
             crate::compat::cpp_try!(self.word(spelling_Keyword(Keyword::DebugScope)));
             crate::compat::cpp_try!(self.number(id as u64));
             crate::compat::cpp_try!(self.out_.push_back(b' '));
-            crate::compat::cpp_try!(self.name(b'@', debug.scopes[id as usize].owner, 0));
+            crate::compat::cpp_try!(self.global_name(debug.scopes[id as usize].owner, 0));
             crate::compat::cpp_try!(self.out_.push_back(b' '));
             crate::compat::cpp_try!(self.number(debug.scopes[id as usize].parent as u64));
             crate::compat::cpp_try!(self.out_.push_back(b'\n'));
@@ -863,7 +903,7 @@ impl<'a> Writer<'a> {
     fn function_declaration(&mut self, symbol: &Symbol) -> Result<(), StringError> {
         let id = self.program_.functions[symbol.detail as usize].signature;
         Self::text(self.out_, c"declare function ")?;
-        self.name(b'@', symbol.name, 0)?;
+        self.global_name(symbol.name, 0)?;
         if id == kNoId {
             self.metadata(Some(&symbol.metadata), None, None)?;
         } else {
@@ -880,7 +920,7 @@ impl<'a> Writer<'a> {
     fn global_definition(&mut self, symbol: &Symbol) -> Result<(), StringError> {
         let global = &self.program_.globals[symbol.detail as usize];
         crate::compat::cpp_try!(Self::text(self.out_, c"global "));
-        crate::compat::cpp_try!(self.name(b'@', symbol.name, 0));
+        crate::compat::cpp_try!(self.global_name(symbol.name, 0));
         if global.init != GlobalInit::Data || global.typed {
             crate::compat::cpp_try!(Self::text(self.out_, c" : "));
             crate::compat::cpp_try!(self.r#type(global.r#type));
@@ -899,7 +939,7 @@ impl<'a> Writer<'a> {
                 return Ok(());
             }
             GlobalInit::Address => {
-                crate::compat::cpp_try!(self.address(global.address, global.addend, false));
+                crate::compat::cpp_try!(self.address(global.address, global.addend, None));
                 crate::compat::cpp_try!(self.out_.push_back(b'\n'));
                 return Ok(());
             }
@@ -919,7 +959,11 @@ impl<'a> Writer<'a> {
                     crate::compat::cpp_try!(self.address(
                         data.address,
                         data.amount,
-                        data.kind == DataItemKind::UnalignedAddress
+                        match data.kind {
+                            DataItemKind::UnalignedAddress => Some(Keyword::Unaligned),
+                            DataItemKind::Prefix => Some(Keyword::Prefix),
+                            _ => None,
+                        }
                     ));
                 } else {
                     crate::compat::cpp_try!(self.constant(&data.constant, data.r#type.kind()));
@@ -940,7 +984,7 @@ impl<'a> Writer<'a> {
         self.body_ = CurrentBody::Program(body);
         crate::compat::cpp_try!(self.names_.as_mut().unwrap().reset(body));
         crate::compat::cpp_try!(Self::text(self.out_, c"function "));
-        crate::compat::cpp_try!(self.name(b'@', symbol.name, 0));
+        crate::compat::cpp_try!(self.global_name(symbol.name, 0));
         crate::compat::cpp_try!(self.parameters(signature, true));
         crate::compat::cpp_try!(self.metadata(
             Some(&symbol.metadata),

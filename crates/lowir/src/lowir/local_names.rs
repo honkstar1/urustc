@@ -9,6 +9,9 @@ pub struct LocalNames<'a> {
     pub(super) body_: Option<&'a FunctionBody>,
     pub(super) slot_ordinals_: Vec<u32>,
     pub(super) temp_ordinals_: Vec<u32>,
+    /// For each block, how many before it have its explicit name. Empty when
+    /// no name repeats.
+    pub(super) block_repeats_: Vec<u32>,
     pub(super) values_: Taken,
     pub(super) blocks_: Taken,
     pub(super) scratch_: ByteString,
@@ -24,6 +27,7 @@ impl<'a> LocalNames<'a> {
             body_: None,
             slot_ordinals_: Vec::new(),
             temp_ordinals_: Vec::new(),
+            block_repeats_: Vec::new(),
             values_: Taken {
                 any: false,
                 names: FlatMap::new(),
@@ -57,6 +61,7 @@ impl Drop for LocalNames<'_> {
         drop(std::mem::replace(&mut self.scratch_, ByteString::new()));
         drop(std::mem::replace(&mut self.blocks_.names, FlatMap::new()));
         drop(std::mem::replace(&mut self.values_.names, FlatMap::new()));
+        drop(std::mem::take(&mut self.block_repeats_));
         drop(std::mem::take(&mut self.temp_ordinals_));
         drop(std::mem::take(&mut self.slot_ordinals_));
     }

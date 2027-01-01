@@ -109,7 +109,7 @@ fn write_constant(out: &mut [u8], r#type: Type, c: &Constant) -> Result<(), BadA
 }
 
 fn item_type(program: &Program, item: &DataItem) -> Type {
-    if item.has_address() {
+    if item.has_address() && item.kind != DataItemKind::ImageRelative {
         program.pointer_type()
     } else {
         item.r#type
@@ -205,6 +205,7 @@ pub fn write_global(
                     offset: 0,
                     target: g.address,
                     addend: g.addend,
+                    image_relative: false,
                 },
             ));
         }
@@ -227,6 +228,7 @@ pub fn write_global(
                     offset: at,
                     target: item.address,
                     addend: item.amount,
+                    image_relative: item.kind == DataItemKind::ImageRelative,
                 },
             ));
         } else {

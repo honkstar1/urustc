@@ -30,6 +30,9 @@ pub mod char_classes_h;
 #[path = "support/codegen_error.rs"]
 pub mod codegen_error;
 pub mod compat;
+/// Saving a computation's memory to a file and going on from it.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use urc_host::snapshot;
 #[path = "support/floating/extended_float.rs"]
 pub mod extended_float_h;
 #[path = "support/file_handle.rs"]

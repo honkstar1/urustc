@@ -2,12 +2,13 @@
 //! Files on Windows, whose C library reads paths in the system's code page
 //! and changes line ends. The standard library does neither.
 
-use super::{HostStat, zeroed_window};
-use std::ffi::{CStr, c_int};
-use std::fs::File;
+use super::{FolderNames, HostStat, RegularFile, zeroed_window};
+use std::ffi::{CStr, c_int, c_void};
+use std::fs::{File, OpenOptions};
 use std::io::{Error, Read, Write};
 use std::mem::MaybeUninit;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 
 /// No call of Windows is interrupted.
 pub(super) const EINTR: c_int = c_int::MIN;
@@ -19,17 +20,53 @@ fn named(path: &CStr) -> Option<&str> {
     path.to_str().ok()
 }
 
-/// What the C library's `stat` says that the compiler uses. A file has no
-/// number there, so two names of one file are two files.
+/// `BY_HANDLE_FILE_INFORMATION`: thirteen 32-bit words, of which the volume's
+/// number is at 7 and the two halves of the file's number are at 11 and 12.
+type FileInformation = [u32; 13];
+
+// SAFETY: this is the declaration of kernel32, with the record as words. It
+// writes the record during the call and keeps no pointer.
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetFileInformationByHandle(file: *mut c_void, information: *mut FileInformation) -> c_int;
+}
+
+/// The volume and the number of an open file or folder, by which the C++
+/// preprocessor knows a header or a search folder that it had before.
+fn identity(file: &File) -> Option<(u64, u64)> {
+    let mut words: FileInformation = [0; 13];
+    // SAFETY: the handle is open for the call, and the record is writable and
+    // has the size and the alignment that the system expects.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), &mut words) } == 0 {
+        return None;
+    }
+    Some((
+        u64::from(words[7]),
+        u64::from(words[11]) << 32 | u64::from(words[12]),
+    ))
+}
+
+/// What the C library's `stat` says that the compiler uses, with the numbers
+/// that `stat` itself leaves out on Windows.
 pub fn stat_path(path: &CStr) -> Option<HostStat> {
     const FOLDER: u32 = 0o040_755;
     const REGULAR: u32 = 0o100_644;
-    let metadata = std::fs::metadata(named(path)?).ok()?;
+    // A folder can only be opened with this flag, and neither needs access.
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(named(path)?)
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    let (device, inode) = identity(&file)?;
     // From 1601 in units of 100 ns to 1970 in seconds.
     let seconds = |time: u64| (time / 10_000_000) as i64 - 11_644_473_600;
     let nanoseconds = |time: u64| (time % 10_000_000 * 100) as i64;
     let (read, written) = (metadata.last_access_time(), metadata.last_write_time());
     Some(HostStat {
+        device,
+        inode,
         links: 1,
         mode: if metadata.is_dir() { FOLDER } else { REGULAR },
         size: metadata.len() as i64,
@@ -43,6 +80,45 @@ pub fn stat_path(path: &CStr) -> Option<HostStat> {
         ],
         ..HostStat::default()
     })
+}
+
+/// Opening the file is most of the cost of its numbers, so it stays open. A
+/// folder cannot be opened this way.
+pub fn find_regular(path: &CStr) -> Option<RegularFile> {
+    let file = open_read_only(path)?;
+    let (device, inode) = identity(&file)?;
+    Some(RegularFile {
+        device,
+        inode,
+        opened: Some(file),
+    })
+}
+
+/// A failed open costs more here than a share of its folder's listing.
+pub const LISTS_FOLDERS: bool = true;
+
+/// The names of everything in the folder at a path of UTF-8.
+pub fn folder_names(path: &[u8]) -> FolderNames {
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+    const ERROR_PATH_NOT_FOUND: i32 = 3;
+    const ERROR_DIRECTORY: i32 = 267;
+    let Ok(path) = std::str::from_utf8(path) else {
+        return FolderNames::Unknown;
+    };
+    let names = std::fs::read_dir(path).and_then(|entries| {
+        entries
+            .map(|entry| Ok(entry?.file_name().into_encoded_bytes().into()))
+            .collect()
+    });
+    match names {
+        Ok(names) => FolderNames::Known(names),
+        Err(error) => match error.raw_os_error() {
+            Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_DIRECTORY) => {
+                FolderNames::Missing
+            }
+            _ => FolderNames::Unknown,
+        },
+    }
 }
 
 #[inline]
@@ -164,6 +240,13 @@ mod tests {
             Ok(&b"a\n\x1a"[..])
         );
         assert_eq!(read_link(&path, &mut [0; 8]), -1);
+        // Two files differ, and so do a file and its folder.
+        let folder = CString::new(std::env::temp_dir().to_str().expect("a name")).expect("a name");
+        let folder = stat_path(&folder).expect("a folder");
+        assert_eq!(folder.mode & 0o170_000, 0o040_000);
+        assert_ne!((record.device, record.inode), (folder.device, folder.inode));
+        let again = stat_path(&path).expect("a file");
+        assert_eq!((record.device, record.inode), (again.device, again.inode));
         // The name of an open file stays until it is closed.
         drop(file);
         std::fs::remove_file(named(&path).expect("a name")).expect("the file");

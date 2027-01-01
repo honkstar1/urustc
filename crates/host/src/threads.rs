@@ -274,7 +274,13 @@ fn seated(work: &(dyn Fn() + Sync)) {
     crate::thread_arena::on_worker(work);
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn seated(work: &(dyn Fn() + Sync)) {
+    crate::region_heap::on_worker(work);
+}
+
 #[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
     all(target_os = "linux", target_pointer_width = "64"),
     target_os = "wasi"
 )))]

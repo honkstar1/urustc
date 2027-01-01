@@ -59,6 +59,9 @@ impl<'a, K: Copy, A, D, B> Fields for LinkedTables<'a, K, A, D, B> {
         self.records.borrow_mut().clear();
         self.rows.borrow_mut().clear();
         self.definitions.borrow_mut().clear();
+        self.continued(&KEY);
+    }
+    fn continued(&self, _: &Key) {
         self.shared.replace(None);
         self.undo.borrow_mut().clear();
         self.active.set(false);
@@ -282,7 +285,8 @@ impl<'s, 'a: 's, K: Copy, A: 'a, D: 'a, B: 'a> Tables<'_, 's, 'a, K, A, D, B> {
     pub fn definition(&self, index: usize) -> Option<RefNode<'s, D>> {
         let ptr = *self.fields.definitions.borrow().get(index)?;
         // SAFETY: only published nodes enter the table. The entry is
-        // emptied before a rewind of its region, or at the next root.
+        // emptied before a rewind of its region, or at the next root that
+        // does not go on from this one.
         unsafe { RefNode::from_nullable(ptr) }
     }
     pub fn push_definition(&self, definition: RefNode<'s, D>) -> Result<usize, BadAlloc> {

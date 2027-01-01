@@ -1,7 +1,8 @@
 use super::ir_symbol_model_h::{
-    CRM_NORETURN, GSM_THREAD_LOCAL, LLM_C, SBM_INTERNAL, SBM_WEAK, SF_COLD, SF_OBJECT_ROOT,
+    CRM_NORETURN, CUM_NO, GSM_THREAD_LOCAL, LLM_C, SBM_INTERNAL, SBM_WEAK, SF_COLD, SF_OBJECT_ROOT,
     SV_DEFAULT,
 };
+use super::lowir_assembly_h::assembly_may_unwind;
 use super::lowir_instruction_h::*;
 use super::lowir_name_table_h::{NameId, NameTable};
 use super::lowir_program_h::*;
@@ -118,6 +119,11 @@ impl Program {
 
     pub fn literal_assembly_root(&self, symbol: SymbolId) -> bool {
         let metadata = &self.symbols[symbol as usize].metadata;
+        // As clang does for Windows: a discardable function that only the text
+        // of an asm names needs the used attribute.
+        if target_model::describe(self.target).object_format == target_model::ObjectFormat::Coff {
+            return (metadata.facts.flags & SF_OBJECT_ROOT.0) != 0;
+        }
         let requires_used = self.target == target_model::Target::Linux
             || self.target == target_model::Target::AArch64Linux;
         !requires_used
@@ -164,6 +170,7 @@ impl Program {
             explicit_target: false,
             deferred_constant_probes: false,
             exception_abi: ExceptionAbi::Opaque,
+            linker_options: Vec::new(),
             function_writes: Table::new(),
             unkept_parameters: Table::new(),
             function_bindings: Vec::new(),
@@ -326,7 +333,31 @@ impl Program {
         Ok(())
     }
 
+    /// Gives a function that was only declared an empty body to fill.
+    pub fn define_declared_function(&mut self, id: SymbolId) -> Result<(), BadAlloc> {
+        let pointer_bytes = target_model::data_layout(self.target).pointer_bytes;
+        let symbol = &mut self.symbols[id as usize];
+        debug_assert!(symbol.kind == SymbolKind::FunctionDeclaration);
+        symbol.kind = SymbolKind::FunctionDefinition;
+        let body = Owned::try_new_with(|| Ok::<_, BadAlloc>(FunctionBody::default()));
+        let function = &mut self.functions[symbol.detail as usize];
+        function.body.reset(Some(crate::compat::cpp_try!(body)));
+        function.body.get_mut().unwrap().pointer_bytes = pointer_bytes;
+        Ok(())
+    }
+
     /// The borrowed call boundary. None is the source's null result.
+    /// Whether an exception may leave `inst`.
+    pub fn may_unwind(&self, inst: &Instruction) -> bool {
+        match inst.op {
+            Opcode::Throw | Opcode::Resume => true,
+            Opcode::Call => self
+                .call_signature(inst)
+                .is_none_or(|called| called.boundary.unwind != CUM_NO),
+            _ => assembly_may_unwind(self, inst),
+        }
+    }
+
     pub fn call_signature(&self, call: &Instruction) -> Option<&Signature> {
         if (call.flags & IF_SIGNATURE.0) != 0 {
             return Some(&self.signatures[call.immediate as SignatureId as usize]);

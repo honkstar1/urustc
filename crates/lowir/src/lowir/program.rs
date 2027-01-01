@@ -296,9 +296,31 @@ pub struct DataItem {
     pub amount: i64,
 }
 
+impl Global {
+    /// The bytes of the global's data that lie before its address.
+    pub fn prefix_bytes(&self, program: &Program) -> u64 {
+        match self.init {
+            GlobalInit::Data
+                if self.item_count != 0
+                    && program.data_items[self.first_item as usize].kind
+                        == DataItemKind::Prefix =>
+            {
+                8
+            }
+            _ => 0,
+        }
+    }
+}
+
 impl DataItem {
     pub fn has_address(&self) -> bool {
-        self.kind == DataItemKind::Address || self.kind == DataItemKind::UnalignedAddress
+        matches!(
+            self.kind,
+            DataItemKind::Address
+                | DataItemKind::UnalignedAddress
+                | DataItemKind::ImageRelative
+                | DataItemKind::Prefix
+        )
     }
 
     pub fn placement_alignment(&self, storage: Type) -> u64 {
@@ -393,6 +415,9 @@ pub struct Program {
     pub explicit_target: bool,
     pub deferred_constant_probes: bool,
     pub exception_abi: ExceptionAbi,
+    /// The options the object states for the linker, as the text of COFF's
+    /// `.drectve` section.
+    pub linker_options: Vec<u8>,
     // Its backing arena may neither be replaced nor rewound independently.
     pub(super) names: NameTable,
     pub symbols: Table<Symbol>,

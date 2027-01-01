@@ -17,6 +17,7 @@ pub fn valid_object_classes(r#type: Type, classes: u8, target: target_model::Tar
             target_model::Target::Linux
                 | target_model::Target::MacOS
                 | target_model::Target::Windows
+                | target_model::Target::WindowsMsvc
         ) && r#type.is_object()
             && r#type.bytes() == u64::from(bytes)
             && r#type.align_log2() == if bytes == 32 { 5 } else { 6 };
@@ -98,7 +99,10 @@ pub fn win64_problem(program: &Program, signature: &Signature) -> Option<&'stati
     if target_model::describe(program.target).architecture != target_model::Architecture::X86_64 {
         return Some(c"the win64 convention requires an x86-64 target");
     }
+    // Microsoft's target passes and returns `__int128` its own way.
+    let msvc = target_model::is_msvc(program.target);
     let fits = |t: Type| match t.kind() {
+        TypeKind::I128 if msvc => true,
         TypeKind::Obj => matches!(t.bytes(), 1 | 2 | 4 | 8),
         kind => !matches!(
             kind,
@@ -112,7 +116,8 @@ pub fn win64_problem(program: &Program, signature: &Signature) -> Option<&'stati
     {
         return Some(c"a win64 parameter has one, two, four or eight bytes");
     }
-    if matches!(signature.result.kind(), TypeKind::I128 | TypeKind::F80) {
+    let wide = signature.result.kind() == TypeKind::I128 && !msvc;
+    if wide || signature.result.kind() == TypeKind::F80 {
         return Some(c"a win64 result is neither i128 nor f80");
     }
     None

@@ -120,6 +120,20 @@ impl<'i> Lexer<'i> {
         let name_kind = sigil(c);
         if name_kind != TokenKind::Invalid {
             self.bump();
+            // A symbol's name that no bare word can spell.
+            if name_kind == TokenKind::Global && self.peek() == Some(b'"') {
+                self.current_.text = self.position();
+                crate::compat::cpp_try!(self.scan_string(names));
+                if self.current_.kind == TokenKind::String && self.current_.name != 0 {
+                    self.current_.kind = TokenKind::Global;
+                    return Ok(());
+                }
+                self.current_.kind = TokenKind::Invalid;
+                if self.current_.problem.is_none() {
+                    self.current_.problem = Some(&c"expected a name after its sigil");
+                }
+                return Ok(());
+            }
             let scanned = self.scan_word(names, name_kind, self.rest_.as_slice());
             if scanned.is_ok() && self.current_.length == 0 {
                 self.current_.kind = TokenKind::Invalid;
