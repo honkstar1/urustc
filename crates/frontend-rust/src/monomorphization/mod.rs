@@ -284,6 +284,9 @@ pub struct Mono {
     /// `main`'s instance when it defines an opaque result (`fn main()
     /// -> impl Termination`, lowered only as an instance), or [`NONE`].
     pub entry_main: u32,
+    /// The roots no code can call ([`Walk::skip_uncallable`]), which have
+    /// no procedure.
+    pub uncallable: Vec<u32>,
 }
 
 /// std's start function the entry roots: `start::<result>`, whose
@@ -837,6 +840,9 @@ pub fn instantiate(
         objects,
         async_drops: FxMap::default(),
     };
+    for &root in roots.iter().chain(provided) {
+        walk.skip_uncallable(root);
+    }
     if checked_only && let Some(start) = start {
         walk.main_result(start)?;
     }
