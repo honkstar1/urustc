@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "110da94a228068a4cdf5fe2cf8aa598f56932dc0",
+    "after": "c124a20858a1797dd62d0f5b51027ef105c2b9f8",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -2791,5 +2791,12 @@
     "before": "82b8f59ea92dca262429c97a3107688913fc2ce4",
     "after": "06352453b1025ee86eb56db5cd51cb519033c168",
     "reason": "The second of two neighboring vector loads moves up to the first, so that Arm64 loads both with one instruction. The broadcast stays where it was."
+  },
+  {
+    "test": "rust-pattern-matching/tests/spec/hosted-bindings-in-place/main.rs",
+    "path": "rust-pattern-matching/tests/README.md",
+    "before": "78632a7db458fb6198a44b122b9d87ea06b59be5",
+    "after": "0c12dd86182d59d828a2ddb9e4b9cd31b66b19f8",
+    "reason": "Says which bindings need no copy of what they move out of a call's result. The text on the fixtures is the same."
   }
 ]

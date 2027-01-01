@@ -121,6 +121,9 @@ pub struct Direct {
     /// The one value that reads each local whole, [`NONE`] before any and
     /// [`MANY`] once the local is used otherwise.
     pub(super) reader: Vec<u32>,
+    /// The value that reads what the last store of each local stores there
+    /// from a part of another object, or [`NONE`].
+    pub(super) source: Vec<u32>,
     /// The parameters before the body's own: the caller's object.
     leading: u32,
 }
@@ -155,7 +158,7 @@ impl Direct {
     }
 
     /// Whether value `v` has one use but for cleanups.
-    fn used_once(&self, v: u32) -> bool {
+    pub(super) fn used_once(&self, v: u32) -> bool {
         self.uses[v as usize] & !CLEANED == 1
     }
 
@@ -417,6 +420,8 @@ impl Lower<'_> {
         plan.given.resize(locals.len(), (NONE, NONE));
         plan.joined.clear();
         plan.joined.resize(locals.len(), false);
+        plan.source.clear();
+        plan.source.resize(locals.len(), NONE);
         plan.through.clear();
         plan.through.resize(locals.len(), NONE);
         // (Here, the wide pointers that only one borrow goes through.)
@@ -969,6 +974,11 @@ impl Lower<'_> {
         };
         let record = self.b.values[frame.values + source as usize];
         if let Place::Local(l) = place
+            && matches!(record.rvalue, Rvalue::Read(Place::Projection(_)))
+        {
+            plan.source[l as usize] = source;
+        }
+        if let Place::Local(l) = place
             && at > span.first
             && matches!(self.b.stmts[at as usize - 1].kind, StmtKind::Live(live) if live == l)
         {
@@ -1097,6 +1107,7 @@ impl Lower<'_> {
             return NONE;
         }
         match self.f.direct.home[v as usize] {
+            NONE => self.matched_slot(v).unwrap_or(NONE),
             local if local < RESULT_SLOT - PARAMS => self.f.local_slots[local as usize],
             slot => slot,
         }

@@ -264,6 +264,7 @@ impl Lower<'_> {
                 || !self.f.used_locals[index]
                 || self.passes(index)
                 || self.is_returned(index)
+                || self.part_slot(index).is_some()
             {
                 continue;
             }

@@ -89,6 +89,8 @@ pub struct Scratch {
     pub use_scratch: Vec<u32>,
     /// Where the body's object values are made ([`super::direct`]).
     pub direct: super::direct::Direct,
+    /// The locals that are a part of another object ([`super::inside`]).
+    pub parts: super::inside::Parts,
     /// The slot the next call's object result goes to, or [`NONE`].
     pub call_home: u32,
     /// The statement being lowered, and its body block.
@@ -298,6 +300,7 @@ impl Lower<'_> {
         self.survey(frame, at);
         let object = (result_repr.out_pointer() && !c_abi).then_some(result_repr);
         self.plan_direct(frame, at, object);
+        self.plan_parts(frame, at);
         self.local_places(frame, locals.clone())?;
         self.flag_slots(at);
         self.reset_values(values.len(), projections.len());
@@ -536,6 +539,10 @@ impl Lower<'_> {
                 .then_some(super::direct::RESULT_SLOT);
             let shared = self.made_for(frame, index).map(|_| super::direct::SHARED);
             if let Some(slot) = returned.or(passed).or(shared) {
+                self.f.local_slots.push(slot);
+                continue;
+            }
+            if let Some(slot) = self.part_slot(index) {
                 self.f.local_slots.push(slot);
                 continue;
             }
@@ -792,6 +799,12 @@ impl Lower<'_> {
         (place, value): (Place, u32),
         node: u32,
     ) -> LResult<()> {
+        // The local is the part of an object that its one store would copy.
+        if let Place::Local(l) = place
+            && self.part_slot(l as usize).is_some()
+        {
+            return Ok(());
+        }
         if let Place::Local(local) = place
             && self.f.local_slots[local as usize] == NONE
         {
@@ -884,6 +897,10 @@ impl Lower<'_> {
             }
             Rvalue::Read(place) if self.holds_value(value) => {
                 Some(self.read_held(frame, (v.ty, place), node)?)
+            }
+            Rvalue::Read(_) if let Some(slot) = self.part_read(value) => {
+                self.f.val_slots[value as usize] = slot;
+                None
             }
             Rvalue::Read(place) => {
                 let at = self.place_at(frame, place, node)?;
@@ -1020,6 +1037,7 @@ impl Lower<'_> {
                 if operand.is_none() && self.holds_value(value) {
                     operand = Some(self.load_held(v.ty, slot));
                 }
+                let slot = self.settle_matched(frame, value, slot);
                 self.f.val_slots[value as usize] = slot;
                 operand
             }

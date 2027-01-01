@@ -14,8 +14,8 @@
 //! have no storage; a zero-sized local whose address is needed gets a
 //! slot of its alignment on first use.
 
-use super::direct::FIRST_PARAM_SLOT;
 use super::func::Frame;
+use super::inside::FIRST_PART_SLOT;
 use super::{LResult, Lower, Native, UNSUPPORTED};
 use crate::bodies::{Place, ProjKind};
 use crate::lowered::{BinOp, Inst, MEMMOVE, Operand, Pred, SYM_MEMORY, Ty};
@@ -228,7 +228,7 @@ impl Lower<'_> {
     /// Slot `slot` as an end of a `copyobj`: in an object build the slot
     /// itself, whose address a copy does not take.
     pub(super) fn copy_slot(&mut self, slot: u32) -> Operand {
-        match self.rich_lowering() && slot < FIRST_PARAM_SLOT {
+        match self.rich_lowering() && slot < FIRST_PART_SLOT {
             true => Operand::Slot(slot),
             false => self.slot_addr(slot),
         }

@@ -31,6 +31,18 @@ a type alias, a macro and a match through two references. The rejection
 cases change the enum, require a payload or omit an arm. Tuple and record
 suffixes on a qualified path require an unstable feature.
 
+[Bindings in place](hosted-bindings-in-place.json) match the results of calls.
+The result has no name, so what a pattern moves out of it has no other reader:
+the binding can be that part of the result instead of a copy (`m_if`, `m_try`).
+A copy would also have to wait for what the call has just written. Keep the
+copy where the two can differ. Another binding of the pattern may hold some of
+the same bytes (`k_whole`), and a guard may look at them before they are bound
+(`k_guard`). An assignment in a loop gives a variable its next value
+(`k_assigned`): the old one is still there while the call runs and is destroyed
+after it. Only a call outside the scope of the binding can write to its place.
+The result also must not be destroyed later, since that may read a tag from
+bytes that now belong to the binding.
+
 These are authored course fixtures drawn from declared maintainer controls.
 Every input and auxiliary module appears in the manifest. Preserve their bytes:
 spans, node ordering, diagnostics and serialized output are grading inputs.

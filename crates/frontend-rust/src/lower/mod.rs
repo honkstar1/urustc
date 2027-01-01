@@ -67,6 +67,7 @@ mod helperids;
 mod image;
 mod implcall;
 mod initvalid;
+mod inside;
 mod intintrinsic;
 mod intrinsics;
 mod library;
@@ -1362,6 +1363,7 @@ impl Lower<'_> {
         f.location = None;
         f.any_stored = false;
         f.direct.reset();
+        f.parts.reset();
         f.merges = None;
         f.slot_types.clear();
         f.slot_objs.clear();
@@ -1400,6 +1402,7 @@ impl Lower<'_> {
             return self.emit_framed(inst);
         }
         let inst = self.in_param(inst);
+        let inst = self.in_part(inst);
         self.push_inst(inst);
     }
 

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-bindings-in-place/main.rs",
+  "source_sha256": "82bcb64ae896916ff6e99e4303e01e7157d98b3297e11a23e02cd57a9c263666",
+  "stdout": "Hit { name: \"hit\", at: [1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0] }\nHit { name: \"hit\", at: [2.0, 0.5, 2.0, 2.0, 2.0, 2.0, 2.0] }\n4.0\n5.0\nOwned { text: \"t0!\", cells: [0, 0, 0] }\nOwned { text: \"t0\", cells: [0, 0, 1] }\nOk(()) 1\nErr(1) 1\nOwned { text: \"t2!\", cells: [2, 2, 2] }\nOwned { text: \"t2\", cells: [2, 2, 3] }\nOk(()) 3\n  1 111\n  drop 1\n  then 1\n  drop 111\nSome(Hit { name: \"hit\", at: [7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0] })\nHit { name: \"changed\", at: [-1.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0] }\n  last 3\n  drop 3\n  last 4\n  drop 4\n  last 5\n  end 5\n  drop 5\nnone\nHit { name: \"hit\", at: [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 9.0] }\n\"hit\"\n",
+  "lowir_checks": [
+    "@m_if lacks copyobj",
+    "@m_loop lacks copyobj",
+    "@m_try lacks copyobj",
+    "@m_match lacks copyobj",
+    "@m_two lacks copyobj",
+    "@k_assigned has copyobj 40x8 \\$s\\d+, \\$s\\d+",
+    "@k_guard has copyobj 48x8 \\$s\\d+, \\$s\\d+"
+  ]
+}
