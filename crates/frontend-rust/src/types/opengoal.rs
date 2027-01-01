@@ -347,11 +347,20 @@ impl Body<'_, '_> {
             }
             for &at in ats.iter() {
                 let n = self.inf.projections[at].targs.len();
+                let input = |b: &Self, j: usize| b.inf.projections[at].targs[j];
                 let open = (0..n).any(|j| {
-                    let t = self.inf.projections[at].targs[j];
+                    let t = input(self, j);
                     self.has_vars(t)
                 });
-                if !open {
+                // One of its own value (`F: Add<Output = F>`) settles only
+                // once the argument is known.
+                let circular = |b: &mut Self| {
+                    (0..n).any(|j| {
+                        let t = input(b, j);
+                        b.inf.holds_var(t, arg)
+                    })
+                };
+                if !open || circular(self) {
                     continue;
                 }
                 let pdef = self.inf.projections[at].def;

@@ -398,6 +398,13 @@ as in `label as fn(u8) -> _`. Give its signature fresh lifetimes first: a
 parameter of `label` inside the `_` has no meaning in the body, and would keep a
 projection of the pointer type from its implementation.
 
+An equality can also give a projection the value that it is waiting for. Under
+`T: Gives<F>, F: Join<Output = F>`, a call
+[`one(from).join(one(from))`](../../validation/suite/rust-trait-solving/tests/spec/hosted-sums-of-their-own-type/main.rs)
+asks for `T: Gives<?F>` and `?F: Join<Output = ?F>`. The projection settles only
+once `?F` is known, so do not let the first goal wait for it. The one bound of
+the caller that fits `T: Gives<?F>` decides `?F`.
+
 In [nested pairs](../../validation/suite/rust-trait-solving/tests/spec/projections/nested-pairs/), the rule
 `A: Sequence, B: Sequence<Item = A::Item>` uses the left input twice.
 After proving the two trait bounds, reuse the left proof when checking
