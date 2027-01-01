@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-variants-of-projected-enums/main.rs",
+  "source_sha256": "c804db48495c397c680f9b63fbdef486e363171898429fc46e52d679269d4a78",
+  "opponents": [
+    {
+      "cfg": "missing",
+      "oracle": "non-exhaustive match; missing { $ = Column::Name }"
+    },
+    {
+      "cfg": "other_type",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "behind_a_reference",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "unknown",
+      "oracle": "aggregate path requires a resolved constructor"
+    }
+  ],
+  "stdout": "Ada 36\n1101 1020 1002\nfalse true\n"
+}

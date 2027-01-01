@@ -544,6 +544,11 @@ One more name selects [a variant of an enum](../../validation/suite/rust-trait-s
 `Self::Error::Empty` and `Self::Error::Long { .. }` are values and patterns. The
 alias `type Same<T> = T` names a struct as well, the one that its argument is.
 
+A pattern can name [a variant or a constant](../../validation/suite/rust-trait-solving/tests/spec/hosted-variants-of-projected-enums/main.rs)
+of such a type, as `<Self::Table as Table>::Column::Name` does. Normalize what
+stands before the last name, then look for the name in the resulting type. An
+associated type that stays abstract has no variants.
+
 Inside a generic trait implementation, `Self::Member` normally resolves to
 the implementation's selected type. A trait method's bound can imply the
 implementation's own trait, directly or through a supertrait, as

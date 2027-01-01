@@ -783,6 +783,11 @@ impl Body<'_, '_> {
             }
             self.typed_path = Some((pat, t));
         }
+        // A variant of an associated type peels, a constant of it matches a
+        // reference itself.
+        if derefs && self.projects_member(pat) {
+            derefs = self.names_projected_unit(pat)?;
+        }
         // An input that is a pending projection normalizes first, as rustc
         // resolves a scrutinee structurally before peeling its references
         // or matching a reference pattern (core's `while let Some([l, r]) =
@@ -816,6 +821,12 @@ impl Body<'_, '_> {
         self.record(pat, input);
         let ast = self.ast;
         let kind = match ast.node(pat).kind {
+            // An associated type's variant, `<T as Tr>::Item::V`.
+            Kind::Qualified { .. } if self.names_projected_unit(pat)? => {
+                let (def, t) = self.typed_unit(pat)?;
+                self.unify(pat, input, t)?;
+                self.path_pattern(pat, def, None, input)?
+            }
             // A projected constant typed before its peel (above), whose
             // typing resolved its path.
             _ if self.typed_path.is_some_and(|(typed, _)| typed == pat) => {
@@ -1468,6 +1479,47 @@ impl Body<'_, '_> {
         };
         self.unify(pat, input, t)?;
         Ok(Some(def))
+    }
+
+    /// Whether pattern `pat`, a path through an associated type of a trait
+    /// (`<T as Tr>::Item::V`), names a variant of the enum that it is. The
+    /// path is typed as a value's, which [`Self::assoc_pattern`] takes over
+    /// for a constant.
+    fn names_projected_unit(&mut self, pat: NodeId) -> TResult<bool> {
+        if !self.projects_member(pat) {
+            return Ok(false);
+        }
+        if self.typed_path.is_none_or(|(typed, _)| typed != pat) {
+            let t = self.path(pat)?;
+            self.typed_path = Some((pat, t));
+        }
+        let key = super::ref_key(self.file, pat.index(), Ns::Value);
+        let def = self.cx.refs.get(&key).copied();
+        Ok(def.is_some_and(|def| self.variant_of_def(def).is_some()))
+    }
+
+    /// The variant that [`Self::names_projected_unit`] found, and its type.
+    fn typed_unit(&mut self, pat: NodeId) -> TResult<(u32, T)> {
+        let key = super::ref_key(self.file, pat.index(), Ns::Value);
+        match (self.cx.refs.get(&key).copied(), self.typed_path.take()) {
+            (Some(def), Some((_, t))) => Ok((def, t)),
+            _ => Err(self.error(pat, NOT_CONSTRUCTOR)),
+        }
+    }
+
+    /// Whether value path `node` names a member of an associated type that it
+    /// qualifies by its trait: `<T as Tr>::Item::V`.
+    fn projects_member(&self, node: NodeId) -> bool {
+        let Kind::Qualified {
+            trait_path: Some(_),
+            rest,
+            ..
+        } = self.ast.node(node).kind
+        else {
+            return false;
+        };
+        matches!(self.ast.node(rest).kind, Kind::Path { segments, .. }
+            if self.ast.list(segments).len() == 2)
     }
 
     /// The variant a value path names, if it is a constructor.
