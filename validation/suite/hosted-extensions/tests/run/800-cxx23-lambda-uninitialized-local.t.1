@@ -1,0 +1,33 @@
+// A constexpr lambda may leave a local uninitialized (P1331, C++20).
+extern "C" int printf(const char *, ...);
+struct Buffer { char data[4]; };
+template <int N> struct Digits {
+    static constexpr Buffer value = []() consteval {
+        Buffer out;
+        for (int i = 0; i != 4; ++i)
+            out.data[i] = static_cast<char>('0' + (N + i) % 10);
+        return out;
+    }();
+};
+constexpr int sum = [](int n) constexpr {
+    int total;
+    total = 0;
+    for (int i = 1; i <= n; ++i)
+        total += i;
+    return total;
+}(4);
+constexpr auto pick = [](bool first) {
+    int value;
+    if (first)
+        value = 1;
+    else
+        value = 2;
+    return value;
+};
+static_assert(sum == 10);
+static_assert(Digits<7>::value.data[3] == '0');
+static_assert(pick(true) + pick(false) == 3);
+int main() {
+    printf("%d %.4s %d\n", sum, Digits<7>::value.data, pick(false));
+    return 0;
+}

@@ -1,0 +1,29 @@
+// A lambda inside a pack expansion may name the packs the expansion expands, also within a generic lambda (C++ [temp.variadic]).
+template<class... T> constexpr int join(T... t) { int r = 0; ((r = r * 10 + t), ...); return r; }
+
+int main() {
+    auto folded = [](auto... values) {
+        int h = 0;
+        ([&]() { h = h * 10 + values; }(), ...);
+        return h;
+    };
+    auto captured = [](auto... values) { return (0 + ... + [&values] { return values; }()); };
+    auto arguments = [](auto... values) { return join([&] { int local = values; return local + 1; }()...); };
+    auto nested = [](auto... values) {
+        int h = 0;
+        ([&] { [&] { h = h * 10 + values; }(); }(), ...);
+        return h;
+    };
+    auto listed = [](auto... values) {
+        int all[] = {[values] { return values * 2; }()...};
+        return all[0] * 10 + all[1];
+    };
+    auto unused = [](auto... values) { return (0 + ... + [&] { return values; }()); };
+    if (folded(1, 2, 3) != 123) return 1;
+    if (captured(1, 2, 3) != 6) return 2;
+    if (arguments(1, 2, 3) != 234) return 3;
+    if (nested(4, 5) != 45) return 4;
+    if (listed(1, 2) != 24) return 5;
+    if (unused() != 0) return 6;
+    return 0;
+}

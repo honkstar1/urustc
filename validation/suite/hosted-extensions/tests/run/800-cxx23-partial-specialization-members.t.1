@@ -1,0 +1,22 @@
+// Members of a partial specialization are defined outside it when its arguments are written with alias templates.
+template <bool B, class T = void> struct Enable {};
+template <class T> struct Enable<true, T> { using Type = T; };
+template <bool B, class T = void> using EnableT = typename Enable<B, T>::Type;
+template <class T> inline constexpr bool small = sizeof(T) < 4;
+template <class T> struct SmallS { static constexpr bool v = sizeof(T) < 4; };
+struct Outer {
+  template <class T, class E = void> class H;
+  template <class T> class H<T, EnableT<small<T>>> { public: H(); ~H(); bool check() const; int k; };
+  template <class T> class H<T, EnableT<!small<T>>> { public: H(); bool check() const; int k; };
+};
+template <class T> Outer::H<T, EnableT<small<T>>>::H() : k(1) {}
+template <class T> Outer::H<T, EnableT<small<T>>>::~H() {}
+template <class T> bool Outer::H<T, EnableT<small<T>>>::check() const { return k == 1; }
+template <class T> Outer::H<T, EnableT<!small<T>>>::H() : k(2) {}
+template <class T> bool Outer::H<T, EnableT<!small<T>>>::check() const { return k == 2; }
+template <class T, class E = void> class G;
+template <class T> class G<T, typename Enable<SmallS<T>::v>::Type> { public: G(); int k; };
+template <class T> G<T, typename Enable<SmallS<T>::v>::Type>::G() : k(3) {}
+int main() {
+  return Outer::H<char>().check() && Outer::H<int>().check() && G<char>().k == 3 ? 0 : 1;
+}

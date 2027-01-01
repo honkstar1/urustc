@@ -301,14 +301,11 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             || (following.kind == ParseTokenKind::Simple && is_keyword_specifier(following.simple)))
     }
 
-    /// Parser::parse_c_atomic_qualifier.
+    /// Parser::parse_c_atomic_qualifier. C++ has `_Atomic T` as an extension.
     pub(super) fn parse_c_atomic_qualifier<'s>(
         mut this: Ps<'_, 's, 'a, E>,
         list: &mut RecordFrame<'_, 's, DeclSpecifier>,
     ) -> Result<bool, ParserFailure<E>> {
-        if !this.st().c_source_ {
-            return Ok(false);
-        }
         // C++ `tok(0).is_identifier()` then `tok(0).identifier`: one demand
         // of token 0 (contract R6).
         let Some(identifier) = this.st().identifier_at(0)? else {
@@ -319,12 +316,14 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
         {
             return Ok(false);
         }
-        let token = this.st().tok(0)?;
-        this.require_c_extension_token(
-            &token,
-            CEdition::C11,
-            c"the _Atomic qualifier is a C11 extension",
-        )?;
+        if this.st().c_source_ {
+            let token = this.st().tok(0)?;
+            this.require_c_extension_token(
+                &token,
+                CEdition::C11,
+                c"the _Atomic qualifier is a C11 extension",
+            )?;
+        }
         let location = this.st().location()?;
         list.push(kind_draft(DeclSpecKind::AtomicQualifier, location))?;
         this.st().next();
@@ -974,6 +973,8 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
             info.sign_only = false;
             return Ok(true);
         }
+        // After another specifier a name cannot begin an expression.
+        let after_specifier = !list.is_empty();
         let kept = Self::tentative::<
             (
                 LiftVal<NamedParts>,
@@ -1056,6 +1057,14 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                         !q.st().at_identifier_named(override_ident)?
                     })
                     || q.st().at(TokenKind::KW_OPERATOR, 0)?
+                    // `const J::F::Et& r`, `virtual Et* f()`: there is no
+                    // implicit int, so the name is the type, also when a base
+                    // the scope tree does not link declares it.
+                    || (after_specifier
+                        && !info.has_type
+                        && (q.st().at(TokenKind::OP_STAR, 0)?
+                            || q.st().at(TokenKind::OP_AMP, 0)?
+                            || q.st().at(TokenKind::OP_LAND, 0)?))
                     // C++ `components.at(0)`: a parsed name has a component.
                     || (n
                         .components
@@ -1105,8 +1114,11 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                 && name_info.prefix != PrefixState::Unqualified
                 && n.last_component().kind == NameComponentKind::Identifier
                 && (if r#type {
+                    // An alias of a template definition can hide the
+                    // dependence of its specialization from the parser.
                     name_info.prefix != PrefixState::Known
                         || name_info.prefix_dependent
+                        || (name_info.prefix_specialization && q.st().in_template_definition())
                         || name_info.category == NameCategory::TypeTemplate
                 } else {
                     name_info.category == NameCategory::None
@@ -1462,7 +1474,7 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                 Self::type_attributes(&this, &mut attributes, None, list)?;
             }
             let (token, identifier) = this.st().tokens().tok_ident(0)?;
-            if Self::parse_c_atomic_qualifier(this.rb(), list)? {
+            if token.is_identifier() && Self::parse_c_atomic_qualifier(this.rb(), list)? {
                 continue;
             }
             if token.kind == ParseTokenKind::Simple {
@@ -1923,6 +1935,27 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
         Ok(parsed)
     }
 
+    /// Reads `_Noreturn` as the attribute it stands for.
+    fn parse_c_no_return(
+        mut this: Ps<'_, '_, 'a, E>,
+        token: &ParseToken,
+    ) -> Result<(), ParserFailure<E>> {
+        this.require_c_extension_token(token, CEdition::C11, c"_Noreturn is a C11 extension")?;
+        let mut attribute = Self::draft::<Attribute>(&this)?;
+        attribute.update_tagged_head(
+            |a| &a.head,
+            |h| {
+                h.kind = AttributeKind::NoReturn;
+                h.standard = true;
+            },
+        );
+        let location = this.st().location()?;
+        attribute.set(|a| &a.location, location);
+        Self::prepend_pending(&this, attribute);
+        this.st().next();
+        Ok(())
+    }
+
     /// Each round advances the C++ `added` link to the end of the pending
     /// list. Reads and removals see the same list, including any stores
     /// that must wait for an enclosing tentative parse to commit.
@@ -1984,26 +2017,10 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                 continue;
             }
             if gnu == GnuNames::kCNoReturn {
-                this.require_c_extension_token(
-                    &token,
-                    CEdition::C11,
-                    c"_Noreturn is a C11 extension",
-                )?;
-                let mut attribute = Self::draft::<Attribute>(&this)?;
-                attribute.update_tagged_head(
-                    |a| &a.head,
-                    |h| {
-                        h.kind = AttributeKind::NoReturn;
-                        h.standard = true;
-                    },
-                );
-                let location = this.st().location()?;
-                attribute.set(|a| &a.location, location);
-                Self::prepend_pending(&this, attribute);
-                this.st().next();
+                Self::parse_c_no_return(this.rb(), &token)?;
                 continue;
             }
-            if Self::parse_c_atomic_qualifier(this.rb(), list)? {
+            if token.is_identifier() && Self::parse_c_atomic_qualifier(this.rb(), list)? {
                 continue;
             }
             if token.kind == ParseTokenKind::Simple {

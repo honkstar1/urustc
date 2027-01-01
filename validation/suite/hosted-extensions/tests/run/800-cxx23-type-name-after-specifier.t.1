@@ -1,0 +1,29 @@
+// A name after `const` or `virtual` that only a base the parser cannot see declares is a type.
+namespace N { struct Iface { struct Tag { int v; }; virtual int f() = 0; }; }
+template<class...> struct Forward {};
+template<class E, class I> struct Forward<E, I> : I {};
+using Base = Forward<int, N::Iface>;
+template<class> struct Fn {};
+struct Db : public Base {
+    Fn<void(const Iface& context, int row)> visit;
+    int f() override { return 1; }
+};
+struct Events { struct Changed { int v; }; };
+template<class T> struct Component : public T {};
+struct Controls : public Component<Events> {
+    struct Table { Fn<void(const Changed&)> on; const Changed* last = nullptr; } table;
+};
+template<class T> struct Receiver { struct Request { int v; }; virtual Request& request() = 0; };
+template<class B, class T> struct Mixin : public B {};
+template<class T> struct ThreadSafe : public Mixin<Receiver<T>, T> {};
+struct Widget : public ThreadSafe<int> {
+    Request value{7};
+    virtual Request& request() override { return value; }
+};
+int main() {
+    Db db; Controls controls; Widget widget;
+    if (db.f() != 1) return 1;
+    if (controls.table.last) return 2;
+    if (widget.request().v != 7) return 3;
+    return 0;
+}

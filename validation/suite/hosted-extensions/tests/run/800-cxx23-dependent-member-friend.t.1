@@ -1,0 +1,20 @@
+// A class template befriends a member function of the specialization with its own arguments.
+template <class T, int D> class Base {
+ public:
+  int m = 1;
+  static Base<T, D>* make(int);
+ protected:
+  int p = 2;
+};
+template <class T, int D> class Impl : public Base<T, D> {
+  friend Base<T, D>* Base<T, D>::make(int);
+  Impl() {}
+ public:
+  int extra = 3;
+};
+template <class T, int D> Base<T, D>* Base<T, D>::make(int n) {
+  static Impl<T, D> one;
+  one.m = n + one.extra;
+  return &one;
+}
+int main() { return Base<int, 3>::make(4)->m == 7 ? 0 : 1; }

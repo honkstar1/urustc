@@ -1,0 +1,33 @@
+// A member variable template of a class template's pattern is dependent, and a friend template
+// declared by a pattern before the template itself is redeclared with the same constraints.
+template<bool B> struct Pick { using type = int; };
+template<> struct Pick<false> { using type = char; };
+template<class T> inline constexpr bool word = sizeof(T) == sizeof(int);
+
+template<class... V> struct Outer {
+    template<bool K> struct Base {};
+    template<bool K> requires (K || sizeof...(V) > 0) struct Base<K> {
+        template<class Tag> static constexpr bool all = (word<V> && ...);
+        using type = typename Pick<all<void>>::type;
+    };
+};
+
+template<class... W> struct Zip {
+    struct Iterator {
+        template<class F, class... V> requires (sizeof(F) > 0) friend class Transform;
+        int x = 1;
+    };
+};
+template<class F, class... V> requires (sizeof(F) > 0) struct Transform {
+    static int get() { typename Zip<int>::Iterator i; return i.x; }
+};
+
+int main() {
+    Outer<int, int>::Base<false>::type a = 0;
+    Outer<int, char>::Base<true>::type b = 0;
+    if (sizeof(a) != sizeof(int)) return 1;
+    if (sizeof(b) != 1) return 2;
+    Zip<int>::Iterator i;
+    if (Transform<int, int>::get() != i.x) return 3;
+    return 0;
+}

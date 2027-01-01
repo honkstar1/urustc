@@ -1,0 +1,18 @@
+// A zero-length array of a class without a default constructor needs no element initializer.
+inline void* operator new(decltype(sizeof 0), void* p) noexcept { return p; }
+struct Id { unsigned v; explicit Id(unsigned x) : v(x) {} };
+union Bit { explicit Bit(int) {} private: int k : 2; int j; };
+struct S { Id id; short r; short n; Bit tail[0]; };
+struct T { int d; short n; Bit tail[0]; };
+int main() {
+  alignas(8) char memory[64];
+  S h = {Id(1), 1, 2};
+  S* s = new (memory) S{h};
+  if (s->id.v != 1 || s->n != 2) return 1;
+  T t{3, 4};
+  T k{t};
+  T j = k;
+  if (j.d != 3 || j.n != 4) return 2;
+  T* q = new (memory + 32) T{5, 6};
+  return q->d == 5 && q->n == 6 && sizeof(T) == 8 ? 0 : 3;
+}

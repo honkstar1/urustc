@@ -1,0 +1,48 @@
+// Generic lambdas as defaults of, and conversions to, function pointer types.
+template <class T, class U> constexpr bool same = false;
+template <class T> constexpr bool same<T, T> = true;
+inline constexpr auto deref = [](auto& it) -> decltype(auto) { return *it; };
+constexpr auto add = [](auto a, auto b) { return a + b; };
+constexpr auto count = [](auto... values) noexcept { return static_cast<int>(sizeof...(values)); };
+constexpr auto twice = []<class T>(T value) -> T { return static_cast<T>(value * 2); };
+
+template <class Iterator, class Operator = decltype(*Iterator()) (*)(Iterator&)>
+constexpr int first(Iterator it, Operator op = deref) { return op(it); }
+
+template <class T> concept to_int_pointer = requires(T t, void (*use)(int (*)(int))) { use(t); };
+template <class T> concept to_bool = requires(T t, void (*use)(bool)) { use(t); };
+constexpr auto capturing = [](int n) { return [n](auto x) { return n + static_cast<int>(x); }; };
+static_assert(to_int_pointer<decltype(twice)>);
+static_assert(!to_int_pointer<decltype(add)>);
+static_assert(!to_int_pointer<decltype(capturing(1))>);
+static_assert(!to_bool<decltype(twice)>);
+
+constexpr int (*constant)(int, int) = add;
+static_assert(constant(3, 4) == 7);
+int (*global)(int, long, char) noexcept = count;
+
+int apply(int (*f)(int), int value) { return f(value); }
+double apply(double (*f)(double, double), double value) { return f(value, value); }
+int counter(int (*f)(int)) { return f(0); }
+
+int main() {
+  int values[] = {41, 5};
+  int* p = values;
+  if (first(p) != 41) return 1;
+  int& (*reference)(int*&) = deref;
+  reference(p) = 6;
+  if (values[0] != 6) return 2;
+  if (global(1, 2, 'c') != 3) return 3;
+  if (apply(twice, 21) != 42) return 4;
+  if (apply([](auto a, auto b) { return a * b; }, 1.5) != 2.25) return 5;
+  int (*first_use)(int) = twice;
+  int (*second_use)(int) = twice;
+  short (*other)(short) = twice;
+  if (first_use != second_use || other(4) != 8) return 6;
+  auto statics = [](auto x) { static int calls = 0; return calls += x; };
+  int (*s)(int) = statics;
+  s(2);
+  if (statics(3) != 5) return 7;
+  if (static_cast<long (*)(long)>(twice)(8) != 16) return 8;
+  return counter([](auto) { return 0; });
+}

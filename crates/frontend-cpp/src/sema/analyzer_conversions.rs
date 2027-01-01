@@ -451,7 +451,11 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(false);
         }
+        // A converting constructor cannot bind a non-const lvalue reference, so
+        // the referenced class stays uninstantiated (13.9.2p10).
+        let constructible = target.kind != TypeKind::LValueReference || object.cv & kConst != 0;
         if let Some(entity) = entity
+            && constructible
             && (!entity.templ.is_null() || !entity.complete.get())
         {
             crate::compat::cpp_try!(self.require_complete(Some(entity)));
@@ -485,9 +489,9 @@ impl<'a> Analyzer<'a> {
         }
         if constructors
             && let Some(entity) = entity
+            && constructible
             && crate::compat::cpp_try!(self.require_complete(Some(entity)))
             && let Some(entity_scope) = entity.scope.get()
-            && !(reference && target.kind == TypeKind::LValueReference && object.cv & kConst == 0)
         {
             let entry = self
                 .names_
@@ -696,6 +700,11 @@ impl<'a> Analyzer<'a> {
             } else {
                 target
             };
+            if let Some(conversion) =
+                crate::compat::cpp_try!(self.generic_closure_conversion(source, required))
+            {
+                crate::compat::cpp_try!(self.conversion_scratch_.push(conversion));
+            }
             let mut k = functions;
             while k < self.conversion_scratch_.len() {
                 let mut func_node = self.conversion_scratch_.at(k);

@@ -124,6 +124,27 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 crate::compat::cpp_try!(self.place(next));
             }
             let _ = region;
+            // A returned reference is read before it is converted further;
+            // an array or function it refers to decays instead.
+            let mut value = value;
+            let mut returned = returned;
+            let decays = conversion.after.borrow().is_some_and(|after| {
+                matches!(
+                    after.first,
+                    super::super::expression_facts_h::LvalueTransform::ArrayToPointer
+                        | super::super::expression_facts_h::LvalueTransform::FunctionToPointer
+                )
+            });
+            if returned.is_reference() && !decays {
+                let referred = returned.element_type().must();
+                if referred.unqualified_type().class_entity().is_none() {
+                    let mut place: Place = crate::compat::zeroed::zeroed();
+                    place.storage = value.value;
+                    let storage = crate::compat::cpp_try!(self.lowering_.storage_type(referred));
+                    value = crate::compat::cpp_try!(self.load(storage, &place));
+                    returned = referred;
+                }
+            }
             let Some(after) = conversion.after.borrow() else {
                 return Ok(value);
             };
@@ -858,6 +879,36 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             _ => Ok(()),
         }
     }
+    // Stores a member pointer that is returned in memory and returns nothing.
+    fn member_return(
+        &self,
+        value: Node<'u, Expr>,
+        result: &'u Type,
+    ) -> Result<(), EmissionFailure> {
+        let inst =
+            super::super::lowir_builder_cpp::make_instruction(Opcode::Return, self.result_type_);
+        let shared = crate::compat::cpp_try!(self.shared_return(true));
+        let first = self.cleanups_.len();
+        self.hidden_context_.set(true);
+        let region = crate::compat::cpp_try!(self.begin_full_expression(Some(value), false, false));
+        let storage = crate::compat::cpp_try!(self.lowering_.storage_type(result));
+        let operand = crate::compat::cpp_try!(self.operand(value, ConversionContext::Return));
+        let operand = crate::compat::cpp_try!(self.fit(&operand, result));
+        let mut place: Place = crate::compat::zeroed::zeroed();
+        place.storage = self.result_destination_.get();
+        crate::compat::cpp_try!(self.store(storage, &operand, &place));
+        crate::compat::cpp_try!(self.destroy_temporaries(first, true, None));
+        crate::compat::cpp_try!(self.end_full_expression(region));
+        if shared {
+            let entry = crate::compat::cpp_try!(self.return_entry());
+            crate::compat::cpp_try!(self.jump(entry));
+            crate::compat::cpp_try!(self.place_chain_blocks());
+            return Ok(());
+        }
+        crate::compat::cpp_try!(self.return_from_body(&inst));
+        Ok(())
+    }
+
     pub fn class_return(
         &self,
         stmt: Node<'u, ValueStmt>,

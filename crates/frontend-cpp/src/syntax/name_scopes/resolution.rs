@@ -265,6 +265,10 @@ impl<'a> NameScopes<'a> {
     pub fn ever_template(&self, name: &Identifier) -> bool {
         self.marks(name) & kTemplate != 0
     }
+    /// Whether a namespace has declared a function template of this name.
+    pub fn ever_function_template(&self, name: &Identifier) -> bool {
+        self.marks(name) & kNamespaceTemplateValue != 0
+    }
     #[inline(never)]
     pub fn declare(
         &mut self,

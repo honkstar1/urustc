@@ -60,6 +60,15 @@ fn BitFieldRangeFits(facts: &ExprFacts, source: IntegralKind, target: IntegralKi
 }
 
 impl<'a> Analyzer<'a> {
+    /// A closure whose default constructor and copy assignment are defaulted.
+    pub(super) fn defaultable_closure(&self, entity: &'a ClassEntity) -> bool {
+        self.cxx20_.get()
+            && self
+                .graph_
+                .closure_facts_ref(ptr::from_ref(entity))
+                .is_some_and(|facts| facts.stateless())
+    }
+
     #[inline(never)]
     pub(super) fn implicit_constructor(
         &self,
@@ -83,6 +92,7 @@ impl<'a> Analyzer<'a> {
         }
         let mut found: Option<&'a FunctionEntity> = None;
         let mut found_node: Option<ArenaNode<'a, FunctionEntity>> = None;
+        let mut several = SmallList::<Candidate<'a>, 2>::new();
         if let Some(scope) = entity.scope.get() {
             let entry = self.names_.find(scope, self.constructor_key_.get().must());
             let mut node_in = entry.and_then(|entry| entry.functions);
@@ -103,11 +113,41 @@ impl<'a> Analyzer<'a> {
                         .is_some_and(|defaults| !defaults[i as usize].is_null());
                     i += 1;
                 }
-                if !matches || function.templated.get() {
+                if !matches
+                    || function.templated.get()
+                    || !crate::compat::cpp_try!(self.function_constraints_satisfied(Some(function)))
+                {
                     node_in = current_in.get_same_link(|n| &n.next);
                     continue;
                 }
-                if found.is_some() {
+                if let Some(first) = found_node {
+                    for function in [first, func_node]
+                        .into_iter()
+                        .skip(usize::from(!several.as_slice().is_empty()))
+                    {
+                        crate::compat::cpp_try!(several.push(Candidate {
+                            function: Some(function),
+                            first: 0,
+                            from_template: false,
+                            comparison: 0,
+                            incompatible_pointer: false,
+                        }));
+                    }
+                } else {
+                    found = Some(function);
+                    found_node = Some(func_node);
+                }
+                node_in = current_in.get_same_link(|n| &n.next);
+            }
+            if !several.as_slice().is_empty() {
+                let mut chosen = Candidate::zeroed();
+                if crate::compat::cpp_try!(self.select_candidate(
+                    several.as_slice(),
+                    0,
+                    false,
+                    &mut chosen,
+                )) == Resolution::Ambiguous
+                {
                     crate::compat::cpp_try!(Self::substitution_error(
                         self,
                         0,
@@ -116,9 +156,8 @@ impl<'a> Analyzer<'a> {
                     ));
                     return Ok(None);
                 }
-                found = Some(function);
-                found_node = Some(func_node);
-                node_in = current_in.get_same_link(|n| &n.next);
+                found_node = chosen.function;
+                found = found_node.map(ArenaNode::as_ref);
             }
             if let Some(entry) = entry
                 && found.is_none()
@@ -261,9 +300,10 @@ impl<'a> Analyzer<'a> {
         function.defined.set(true);
         function.is_inline.set(true);
         function.inline_member.set(true);
-        function
-            .deleted
-            .set(self.graph_.closure_call(ptr::from_ref(entity)).is_some());
+        function.deleted.set(
+            self.graph_.closure_call(ptr::from_ref(entity)).is_some()
+                && !self.defaultable_closure(entity),
+        );
         entity_node.set_same_link(|c| &c.default_constructor, Some(function));
         if self.semantic() && !function.deleted.get() {
             crate::compat::cpp_try!(self.implicit_default_facts(entity, function.as_in_arena()));
@@ -541,6 +581,12 @@ impl<'a> Analyzer<'a> {
                 let saved_extensions = self.c_explicit_extension_.get();
                 self.c_explicit_extension_
                     .set(self.c_explicit_extension_.get() | initializer.explicit_c_extension);
+                crate::compat::cpp_try!(self.gather_aggregate_arguments(
+                    RefNode::from_ref(initializer),
+                    ty,
+                    scope,
+                    location,
+                ));
                 let constructor = crate::compat::cpp_try!(self.initialize_object_view(
                     ty,
                     DraftView::from_ref(initializer),
@@ -714,6 +760,16 @@ impl<'a> Analyzer<'a> {
     ) -> Result<bool, AnalyzerFailure> {
         let list = list.must();
         let reference = parameter.is_reference();
+        let designated = list.get().items.has_designators();
+        if designated {
+            // [over.ics.list]p2: a designated list converts only to an aggregate.
+            let class = ClassOfRef(parameter.referee().unwrap_or(parameter));
+            if !crate::compat::cpp_try!(self.require_complete(class))
+                || !class.is_some_and(IsAggregateClass)
+            {
+                return Ok(false);
+            }
+        }
         if let Some(bound_element) =
             crate::compat::cpp_try!(self.reference_list_element(list, parameter, None))
         {
@@ -728,7 +784,7 @@ impl<'a> Analyzer<'a> {
             return self.initializer_list_sequence(list, parameter, element, out);
         }
         let list_ref = list.get();
-        if list_ref.elements.len() == 1 {
+        if !designated && list_ref.elements.len() == 1 {
             let first = list_ref.elements.as_slice()[0].get().must();
             if let Some(facts) = first.get().facts.get()
                 && let Some(ty) = facts.r#type.get()
@@ -760,7 +816,7 @@ impl<'a> Analyzer<'a> {
         let mut sequence = ConversionDraft::zeroed();
         sequence.form = ConversionForm::Standard;
         sequence.rank = ConversionRank::Exact;
-        if IsVoid(target) || (list_ref.items.has_designators() && ClassOfRef(target).is_none()) {
+        if IsVoid(target) {
             return Ok(false);
         }
         if target.kind == TypeKind::Array {
@@ -831,7 +887,7 @@ impl<'a> Analyzer<'a> {
             }
             sequence.rank = ConversionRank::UserDefined;
             if IsAggregateClass(class) {
-                if !list_ref.items.has_designators() && list_ref.elements.len() == 1 {
+                if !designated && list_ref.elements.len() == 1 {
                     let first = list_ref.elements.as_slice()[0].get().must();
                     if first.kind != ExprKind::BracedInit
                         && crate::compat::cpp_try!(self.same_class_source(class, first))
@@ -927,7 +983,7 @@ impl<'a> Analyzer<'a> {
         scope: Option<ArenaNode<'a, Scope>>,
     ) -> Result<Option<Node<'a, Expr>>, AnalyzerFailure> {
         let list_ref = list.get();
-        if !ty.is_reference() || list_ref.elements.len() != 1 {
+        if !ty.is_reference() || list_ref.elements.len() != 1 || list_ref.items.has_designators() {
             return Ok(None);
         }
         let element = list_ref.elements.as_slice()[0].get().must();
@@ -1120,13 +1176,11 @@ impl<'a> Analyzer<'a> {
                 && !InitializesSubaggregate(ty, element)
             {
                 let mut conversion = ConversionDraft::zeroed();
-                if scope.is_none()
-                    || !crate::compat::cpp_try!(self.subaggregate_conversion(
-                        ty,
-                        element,
-                        &mut conversion,
-                    ))
-                {
+                if !crate::compat::cpp_try!(self.subaggregate_conversion(
+                    ty,
+                    element,
+                    &mut conversion,
+                )) {
                     let mut braced = DraftVal::<'a, BracedInitList>::zeroed();
                     braced
                         .sub_mut(|b| &b.base_)
@@ -1600,7 +1654,14 @@ impl<'a> Analyzer<'a> {
         if ty.unqualified_type().kind == TypeKind::Class {
             let cls = ClassOfRef(ty);
             let mut view = DraftVal::<'a, Initializer>::zeroed();
-            view.set(|i| &i.kind, InitializerKind::Assign);
+            view.set(
+                |i| &i.kind,
+                if list_ref.direct.get() {
+                    InitializerKind::Braced
+                } else {
+                    InitializerKind::Assign
+                },
+            );
             view.set_child(|i| &i.expression, Some(list.upcast()));
             view.set(|i| &i.location, list_ref.base_.location);
             crate::compat::cpp_try!(self.initialize_class_view(
@@ -1821,6 +1882,13 @@ impl<'a> Analyzer<'a> {
             );
         }
         variable.initializer_used().set(true);
+        if let Some(expr) = variable
+            .member_initializer
+            .get()
+            .and_then(|init| init.expression.get())
+        {
+            crate::compat::cpp_try!(self.use_default_argument(expr));
+        }
         if variable.throwing_initializer().get() {
             self.potentially_throwing_
                 .set(self.potentially_throwing_.get().wrapping_add(1));
@@ -1863,10 +1931,15 @@ impl<'a> Analyzer<'a> {
         if *next >= len {
             if !ty.is_reference() {
                 let mut object = ty;
+                let mut empty = false;
                 while let Some(element) = object.array_element() {
+                    empty = empty || object.zero_length_array();
                     object = element;
                 }
-                if let Some(cls) = ClassOfRef(object) {
+                // A zero-length array has no element to construct.
+                if let Some(cls) = ClassOfRef(object)
+                    && !empty
+                {
                     if !IsAggregateClass(cls) {
                         crate::compat::cpp_try!(self.value_initialize(cls, location));
                     } else if cls.empty_list_mark.get() != self.empty_list_epoch_.get() {
@@ -2731,9 +2804,50 @@ impl<'a> Analyzer<'a> {
         function: &'a FunctionEntity,
         call: bool,
     ) -> Result<bool, AnalyzerFailure> {
-        if self.default_argument_demand_.is_null() {
+        if self.default_argument_demand_.is_null()
+            || self
+                .default_argument_demand_
+                .with_top_mut(|demands| demands.member.is_some())
+                .unwrap_or(false)
+        {
             return Ok(false);
         }
+        crate::compat::cpp_try!(self.record_deferred_function(function, call));
+        Ok(true)
+    }
+
+    /// An instantiation named by a default member initializer is defined only
+    /// once the initializer is used (6.3), as a default argument's is.
+    pub(super) fn defer_member_instantiation(
+        &self,
+        function: &'a FunctionEntity,
+        call: bool,
+    ) -> Result<bool, AnalyzerFailure> {
+        if self.default_argument_demand_.is_null() || function.is_constexpr.get() {
+            return Ok(false);
+        }
+        let member = self
+            .default_argument_demand_
+            .with_top_mut(|demands| demands.member)
+            .flatten();
+        let inside = member.is_some_and(|member| {
+            self.body_field(|body| &body.function).flatten().is_none()
+                && self
+                    .body_field(|body| &body.closure_context)
+                    .flatten()
+                    .is_some_and(|context| std::ptr::addr_eq(&*context, member))
+        });
+        if inside {
+            crate::compat::cpp_try!(self.record_deferred_function(function, call));
+        }
+        Ok(inside)
+    }
+
+    fn record_deferred_function(
+        &self,
+        function: &'a FunctionEntity,
+        call: bool,
+    ) -> Result<(), AnalyzerFailure> {
         let node = crate::compat::cpp_try!(self.arena_.alloc_node(DemandList {
             function: Link::null(),
             call: Cell::new(call),
@@ -2748,7 +2862,7 @@ impl<'a> Analyzer<'a> {
             }
             demands.tail = Some(node);
         });
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn use_default_argument(

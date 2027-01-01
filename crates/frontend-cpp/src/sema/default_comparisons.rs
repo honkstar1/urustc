@@ -85,12 +85,11 @@ impl<'a> Analyzer<'a> {
                 Message::new(c"invalid defaulted comparison declaration"),
             ));
         };
-        if !first
-            || ty.variadic
+        if ty.variadic
             || function_ref.is_static.get()
             || (function_ref.member.get()
                 && (ty.param_count() != 1
-                    || ty.function_cv != kConst
+                    || ty.object_cv() != kConst
                     || ty.r#ref == RefQualifier::RValue))
             || (!function_ref.member.get() && ty.param_count() != 2)
         {
@@ -136,9 +135,12 @@ impl<'a> Analyzer<'a> {
         }
         function_ref.defined.set(true);
         function_ref.synthesized.set(true);
-        function_ref.defaulted.set(true);
-        function_ref.is_inline.set(true);
-        function_ref.inline_member.set(true);
+        // One defaulted after its first declaration keeps what that declared.
+        if first {
+            function_ref.defaulted.set(true);
+            function_ref.is_inline.set(true);
+            function_ref.inline_member.set(true);
+        }
         let mut parameters_draft = cpp_try!(
             self.arena_
                 .as_discard_arena()
@@ -472,7 +474,7 @@ impl<'a> Analyzer<'a> {
             boolean,
             original.param_list(),
             false,
-            original.function_cv,
+            original.function_form(),
             original.r#ref,
         ));
         let function = cpp_try!(self.new_entity_node::<FunctionEntity>(
@@ -615,7 +617,7 @@ impl<'a> Analyzer<'a> {
                 cast.set(|e| &e.cast, TokenKind::KW_STATIC_CAST);
                 let operand =
                     cpp_try!(self.comparison_object(function_ref, i as u32, scope, location));
-                cast.set_child(|e| &e.operand, Some(operand));
+                cast.set_child_cell(|e| &e.operand, Some(operand));
                 let cast_node = cast.publish_derived().upcast();
                 let ty = cpp_try!(
                     self.types_
@@ -730,10 +732,11 @@ impl<'a> Analyzer<'a> {
         for &param in fn_type.param_list() {
             eligible = eligible && cpp_try!(self.literal_type(param));
         }
+        let first = function_ref.defaulted.get();
         function_ref
             .is_constexpr
-            .set(function_ref.is_constexpr.get() || eligible);
-        if !function_ref.exception_spec.get() {
+            .set(function_ref.is_constexpr.get() || (first && eligible));
+        if first && !function_ref.exception_spec.get() {
             function_ref.nothrow.set(nothrow);
         }
         cpp_try!(vector::push(
@@ -774,7 +777,7 @@ fn copy_subobject_use<'a>(
             let src = source.cast::<CastExpr>();
             let mut cast = cpp_try!(analyzer.arena_.as_discard_arena().copy_node(src));
             let operand = cpp_try!(copy_subobject_use(analyzer, src.get().operand.get().must(),));
-            cast.set_child(|c| &c.operand, Some(operand));
+            cast.set_child_cell(|c| &c.operand, Some(operand));
             cast.publish_derived().upcast()
         }
         ExprKind::Unary => {
@@ -857,7 +860,7 @@ impl<'a> Analyzer<'a> {
         );
         type_id.set_list_cell(|t| &t.specifiers, spec_slice.publish());
         cast.set_ref(|e| &e.r#type, Some(type_id.publish_ref()));
-        cast.set_child(|e| &e.operand, operand);
+        cast.set_child_cell(|e| &e.operand, operand);
         Ok(cast.publish_derived().upcast())
     }
 }

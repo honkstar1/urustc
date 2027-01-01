@@ -75,6 +75,7 @@ impl<'s, 'a> ScratchContext<'s, 'a> {
 pub struct InstantiationContext<'s, 'a> {
     pub(super) a_: &'s Analyzer<'a>,
     pub(super) limit_: u32,
+    pub(super) member_limit_: u32,
     pub(super) dependent_uses_: u64,
     pub(super) value_parameter_uses_: u64,
     pub(super) instantiation_depth_: u32,

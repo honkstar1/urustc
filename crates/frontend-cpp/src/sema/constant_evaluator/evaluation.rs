@@ -390,7 +390,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
             KindOf(promoted_type_ref(types, right.r#type.must())),
             right.bits,
             &mut bits,
-            self.analyzer_.c_before_c99_.get(),
+            self.analyzer_.left_shift_wraps(),
         );
         value.bits = bits;
         if !shifted {
@@ -820,7 +820,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
         let number = crate::compat::cpp_try!(ClassifyNumberForTarget(
             text,
             spelling.length(),
-            NumberDialect::Gnu,
+            NumberDialect::Spelled,
             self.analyzer_.types_.target(),
         ));
         if number.kind == NumberLiteralKind::Floating {
@@ -1302,10 +1302,19 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
             None
         };
         if target.is_none() {
-            let spec_type = crate::compat::cpp_try!(
-                self.analyzer_
-                    .specifiers_type(&expr.get().r#type, self.scope_node())
-            );
+            // `C{x}` that deduces the arguments of `C` has a class type.
+            let written = &expr.get().r#type;
+            let spec_type = if self.analyzer_.cxx17_.get()
+                && crate::compat::cpp_try!(
+                    self.analyzer_
+                        .deduction_template(written.as_slice(), self.scope_node())
+                )
+                .is_some()
+            {
+                None
+            } else {
+                crate::compat::cpp_try!(self.analyzer_.specifiers_type(written, self.scope_node()))
+            };
             let Some(spec_type) = spec_type else {
                 return Ok(self.fail(
                     expr.base_.location,
@@ -1483,6 +1492,9 @@ impl<'a> Analyzer<'a> {
             crate::compat::cpp_try!(self.instantiate_variable(variable));
         }
         if variable.constant.get() != ConstantState::Value {
+            if variable.constant.get() == ConstantState::Evaluating {
+                self.note_unfinished_variable();
+            }
             return Ok(false);
         }
         *value = variable.value.get();
@@ -1504,9 +1516,21 @@ impl<'a> Analyzer<'a> {
         if variable.constant.get() != ConstantState::Value
             && variable.constant.get() != ConstantState::Object
         {
+            if variable.constant.get() == ConstantState::Evaluating {
+                self.note_unfinished_variable();
+            }
             return Ok(None);
         }
         self.evaluated_value(variable)
+    }
+
+    /// A constant expression read a variable whose own initializer is being
+    /// evaluated: as with an incomplete class, what failed on it may hold
+    /// later, so no memo keeps the failure.
+    #[inline(never)]
+    pub(super) fn note_unfinished_variable(&self) {
+        self.incomplete_classes_seen_
+            .set(self.incomplete_classes_seen_.get().wrapping_add(1));
     }
 
     #[inline(never)]
@@ -1971,8 +1995,14 @@ impl<'a> Analyzer<'a> {
             {
                 return Ok(());
             }
-            let spec_type =
-                crate::compat::cpp_try!(self.specifiers_type(&cast.get().r#type, scope));
+            let written = &cast.get().r#type;
+            if self.cxx17_.get()
+                && crate::compat::cpp_try!(self.deduction_template(written.as_slice(), scope))
+                    .is_some()
+            {
+                return Ok(());
+            }
+            let spec_type = crate::compat::cpp_try!(self.specifiers_type(written, scope));
             let spec_cls = spec_type.and_then(|ty| ty.unqualified_type().class_entity());
             if !spec_cls.is_some_and(|spec_cls| ptr::eq(spec_cls, cls)) {
                 return Ok(());

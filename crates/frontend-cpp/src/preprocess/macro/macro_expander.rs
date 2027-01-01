@@ -292,6 +292,9 @@ pub(super) struct Arguments {
     pub(super) outer: u32,
     pub(super) disabled_top: u32,
     pub(super) disabled_root: u32,
+    /// Whether the variable arguments were left out with their comma, in a
+    /// mode that then drops the comma before them.
+    pub(super) elided: bool,
 }
 
 #[repr(C)]
@@ -334,6 +337,7 @@ pub struct MacroExpander<'env, 'tu> {
     pub(super) binary_exponents_: bool,
     pub(super) digit_separators_: bool,
     pub(super) hosted_recursion_: bool,
+    pub(super) comma_elision_: bool,
     pub(super) conditional_escapes_: bool,
     pub(super) assembler_: bool,
     pub(super) unicode_literal_prefixes_: bool,

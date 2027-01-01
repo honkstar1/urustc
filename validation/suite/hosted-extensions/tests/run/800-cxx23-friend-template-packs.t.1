@@ -1,0 +1,17 @@
+// A friend template defined in a class template over a pack expands the pack in its body.
+template <auto... Args> struct Cases {
+  template <class U> friend constexpr bool operator==(const U& left, Cases) { return (... || (left == Args)); }
+  template <class U> friend constexpr bool operator!=(const U& left, Cases) { return (... && (left != Args)); }
+  template <class U> friend constexpr int find(const U& left, Cases) { int n = 0; (void)(... || (++n, left == Args)); return n; }
+};
+template <auto... Args> constexpr Cases<Args...> cases{};
+enum class K { A, B, C };
+constexpr bool in(K k) { return k == cases<K::A, K::B>; }
+static_assert(in(K::A) && !in(K::C) && (K::C != cases<K::A, K::B>));
+static_assert(99 == cases<1, 2, 'c'> && 98 != cases<1, 2, 'c'>);
+template <class T> bool one_of(T t) { return t == cases<K::A, K::C>; }
+int main() {
+  volatile int n = 2;
+  if (!(n == cases<1, 2>) || (n != cases<1, 2>) || find(n, cases<1, 2, 3>) != 2) return 1;
+  return one_of(K::C) && !one_of(K::B) ? 0 : 2;
+}

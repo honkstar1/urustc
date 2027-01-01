@@ -20,7 +20,7 @@ use super::integral_arithmetic_h::{
 use super::lookup_h::NameLookup;
 use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{BindingKind, ScopeKind};
-use super::semantic_types_h::{Type, TypeKind, kAtomic, kConst, kRestrict};
+use super::semantic_types_h::{Type, TypeKind, kAtomic, kConst};
 use super::type_table_h::TypeTable;
 use super::vtable_records_h::VirtualBaseView;
 use crate::compat::derived::GraphRef;
@@ -326,6 +326,7 @@ fn SimilarLevels(mut a: &Type, mut b: &Type, added: &mut bool, convertible: &mut
     *convertible = true;
     let mut const_so_far = true;
     let mut level = 0u32;
+    // [conv.qual]; as in GCC and clang, `__restrict` counts as a cv-qualifier.
     loop {
         a = a.unqualified_type();
         b = b.unqualified_type();
@@ -348,7 +349,7 @@ fn SimilarLevels(mut a: &Type, mut b: &Type, added: &mut bool, convertible: &mut
         }
         if ca != cb {
             *added = true;
-            if !const_so_far || (level != 0 && (ca ^ cb) & kRestrict != 0) {
+            if !const_so_far {
                 *convertible = false;
             }
         }
@@ -1247,7 +1248,7 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
             result,
             source.param_list(),
             source.variadic,
-            source.function_cv,
+            source.function_form(),
             source.r#ref,
         ));
         Ok(ptr::eq(throwing, target))
@@ -1533,7 +1534,7 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
             result,
             parameters,
             shape.variadic,
-            shape.function_cv,
+            shape.function_form(),
             shape.r#ref,
         )?;
         if shape.c_unprototyped() {
@@ -1606,7 +1607,7 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
                 };
                 return Ok(true);
             }
-            if valid && IsVoid(to) && !IsVoid(pointee) && pointee.cv & !to.cv == 0 {
+            if valid && IsVoid(to) && !IsVoid(pointee) && pointee.cv & !(to.cv | kAtomic) == 0 {
                 return Ok(true);
             }
             let qualified = pointee.cv & !to.cv == 0 && (pointee.cv ^ to.cv) & kAtomic == 0;
@@ -1920,7 +1921,9 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
             let Some(void) = rules.types_.fundamental_ref(FundamentalType::Void) else {
                 return Ok(false);
             };
-            let qualified = crate::compat::cpp_try!(rules.types_.qualified(void, CvOf(pointee)));
+            // `_Atomic` belongs to the object that the pointer leaves behind.
+            let cv = CvOf(pointee) & !kAtomic;
+            let qualified = crate::compat::cpp_try!(rules.types_.qualified(void, cv));
             let adjusted = crate::compat::cpp_try!(rules.types_.pointer(qualified));
             out.second = ValueConversion::PointerToVoid;
             out.qualification = !ptr::eq(adjusted, goal);
@@ -2102,6 +2105,17 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
             return Ok(if ra.bound < rb.bound { 1 } else { -1 });
         }
         if a_user && a.constructor != b.constructor {
+            // A braced list that only an explicit constructor takes is no
+            // match beside one that converts; alone it is diagnosed.
+            let excluded = |sequence: &ConversionDraft<'a>| {
+                sequence
+                    .constructor
+                    .is_some_and(|constructor| constructor.as_ref().is_explicit.get())
+            };
+            let a_excluded = excluded(a);
+            if a_excluded != excluded(b) {
+                return Ok(if a_excluded { -1 } else { 1 });
+            }
             return Ok(0);
         }
         if a_user && let (Some(a_after), Some(b_after)) = (a.after, b.after) {

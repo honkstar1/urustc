@@ -1,0 +1,34 @@
+// A using-declaration names members of a recursive base that is specialized over a pack.
+template <class... Ts> class Visitor {
+  template <class... I> class Chain;
+  template <class I> class Chain<I> {
+   public:
+    virtual ~Chain<I>() = default;
+    virtual void visit(I&) {}
+  };
+  template <class F, class... R> class Chain<F, R...> : public Chain<R...> {
+   public:
+    using Chain<R...>::visit;
+    virtual void visit(F&) {}
+  };
+ protected:
+  class Root : public Chain<Ts...> {};
+ public:
+  template <class T> class Leaf : public Root {
+   public:
+    using Root::visit;
+    int n = 0;
+    virtual void visit(T&) override final { n = 7; }
+  };
+};
+struct A {};
+struct B {};
+int main() {
+  Visitor<A, B>::Leaf<B> leaf;
+  A a;
+  B b;
+  leaf.visit(a);
+  int before = leaf.n;
+  leaf.visit(b);
+  return before == 0 && leaf.n == 7 ? 0 : 1;
+}

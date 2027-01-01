@@ -958,6 +958,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 if bare.function_cv & kVolatile != 0 {
                     qualifiers |= ABI_QUALIFIER_VOLATILE.0 as u32;
                 }
+                // Part of a function type's name, not of a member's own.
+                if bare.function_cv & kRestrict != 0 {
+                    qualifiers |= ABI_QUALIFIER_RESTRICT.0 as u32;
+                }
                 if bare.r#ref == RefQualifier::LValue {
                     qualifiers |= ABI_QUALIFIER_LVALUE_REF.0 as u32;
                 } else if bare.r#ref == RefQualifier::RValue {
@@ -1135,6 +1139,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if r#type.cv & kVolatile != 0 {
             cv |= ABI_QUALIFIER_VOLATILE.0 as u32;
         }
+        if r#type.cv & kRestrict != 0 {
+            cv |= ABI_QUALIFIER_RESTRICT.0 as u32;
+        }
         Ok(if cv != 0 {
             crate::compat::cpp_try!(self.abi_graph_.qualified(node, cv))
         } else {
@@ -1255,6 +1262,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         r#type: &'u SemanticType,
         mut bits: u64,
     ) -> Result<AbiNode, SymbolFailure> {
+        if super::super::conversions_h::IsFloating(r#type) {
+            let ty = self.abi_type(r#type)?;
+            return Ok(self.abi_graph_.floating_literal(ty, bits)?);
+        }
         let mut kind =
             super::super::integral_arithmetic_h::IntegralKind::new(0, false, false, false);
         let unsigned_value = r#type.unqualified_type().kind == SemanticTypeKind::Enum

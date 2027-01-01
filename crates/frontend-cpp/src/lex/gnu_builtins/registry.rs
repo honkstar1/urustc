@@ -1,6 +1,6 @@
 //! GNU intrinsic spellings and signatures in strcmp order.
-use super::kGnuLibraryStringCompare;
 use super::{GnuBuiltin, GnuBuiltinEntry, StaticCStr, StdcBitOp, VectorLanewiseOp};
+use super::{kGnuFunctionSignature, kGnuLibraryStringCompare};
 use std::ffi::CStr;
 
 type Builtin = (&'static CStr, GnuBuiltinEntry);
@@ -45,6 +45,13 @@ const fn vector_lane(
 pub(super) static kGnuBuiltins: &[Builtin] = &[
     builtin(c"__builtin_COLUMN", GnuBuiltin::SourceLocation, 3, None, 0),
     builtin(c"__builtin_FILE", GnuBuiltin::SourceLocation, 0, None, 0),
+    builtin(
+        c"__builtin_FUNCSIG",
+        GnuBuiltin::SourceLocation,
+        kGnuFunctionSignature,
+        None,
+        0,
+    ),
     builtin(
         c"__builtin_FUNCTION",
         GnuBuiltin::SourceLocation,
@@ -2891,6 +2898,13 @@ pub(super) static kGnuBuiltins: &[Builtin] = &[
     builtin(c"__builtin_va_copy", GnuBuiltin::VaList, 2, None, 0),
     builtin(c"__builtin_va_end", GnuBuiltin::VaList, 1, None, 0),
     builtin(c"__builtin_va_start", GnuBuiltin::VaList, 0, None, 0),
+    builtin(
+        c"__builtin_verbose_trap",
+        GnuBuiltin::Trap,
+        0,
+        Some(c"vCc*Cc*"),
+        0,
+    ),
     builtin(
         c"__builtin_vsnprintf",
         GnuBuiltin::Library,

@@ -40,10 +40,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     break;
                 }
                 facts = f.original();
-                if e.kind == ExprKind::Binary
-                    && let Some(orig) = facts
-                    && orig.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                        == kRewrittenComparison
+                if let Some(orig) = facts
+                    && orig.rewrites(e.kind)
                 {
                     e = orig.replacement().must();
                     facts = e.get().facts.get();
@@ -759,10 +757,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             if facts.flags() & (kUserConverted | kImmediateValue) == kUserConverted {
                 facts = facts.original().must();
-                if e.kind == ExprKind::Binary
-                    && facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                        == kRewrittenComparison
-                {
+                if facts.rewrites(e.kind) {
                     e = facts.replacement().must();
                     facts = e.get().facts.get().must();
                 }

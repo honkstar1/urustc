@@ -258,7 +258,7 @@ impl<'a> Analyzer<'a> {
         };
         let fn_type = req(function.base.r#type.get());
         let r#ref = fn_type.canonical_type().r#ref;
-        let qualified = crate::compat::cpp_try!(self.types_.qualified(owner, fn_type.function_cv));
+        let qualified = crate::compat::cpp_try!(self.types_.qualified(owner, fn_type.object_cv()));
         let parameter = crate::compat::cpp_try!(
             self.types_
                 .reference(qualified, r#ref == RefQualifier::RValue)
@@ -1241,6 +1241,15 @@ impl<'a> Analyzer<'a> {
             node = current.get_same_link(|f| &f.next);
         }
         let Some(head) = head else {
+            // The arguments may find the template that these hide (P0846).
+            if self.cxx20_.get()
+                && !name.get().qualified()
+                && last.kind == NameComponentKind::Identifier
+                && ptr::eq(callee_expr.as_ptr(), named.upcast().as_ptr())
+            {
+                *undeclared = true;
+                return Ok(None);
+            }
             return Err(Self::error(
                 self,
                 named.get().base_.location,
@@ -1770,9 +1779,7 @@ impl<'a> Analyzer<'a> {
         scope: ArenaNode<'a, Scope>,
         move_argument: Option<&'a ExprFacts>,
     ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
-        if !self.cxx20_.get() {
-            return self.call_form(expr, scope, None);
-        }
+        let move_argument = move_argument.filter(|_| self.cxx20_.get());
         let facts = crate::compat::cpp_try!(self.call_form(expr, scope, move_argument));
         if let Some(facts) = facts
             && let Some(function) = facts.entity.get_as::<FunctionEntity>()
@@ -1936,7 +1943,9 @@ impl<'a> Analyzer<'a> {
                 return self.c_unprototyped_call(expr, callee_facts, function);
             }
         }
-        let bound = self.names_.dependent_uses() == if template_call { callee_uses } else { uses };
+        // An undeclared template-id read its arguments with the callee.
+        let from_callee = template_call || (undeclared && !explicit_arguments.is_empty());
+        let bound = self.names_.dependent_uses() == if from_callee { callee_uses } else { uses };
         self.expression_scope_.set(Some(scope));
         self.adl_functions_.clear();
         if let Some(callee_facts) = callee
@@ -2224,7 +2233,12 @@ impl<'a> Analyzer<'a> {
                 if target.unqualified_type().kind == TypeKind::Class {
                     let mut view = DraftVal::<'a, Initializer>::zeroed();
                     view.set(|i| &i.kind, InitializerKind::Parenthesized);
-                    view.set_opt_child_nodes(|i| &i.arguments, expr.get().arguments.as_nodes());
+                    view.set_opt_child_list_cell(
+                        |i| &i.arguments,
+                        crate::compat::arena_slice::ArenaSlice::from_opt_nodes(
+                            expr.get().arguments.as_nodes(),
+                        ),
+                    );
                     view.set(|i| &i.location, expr.get().base_.location);
                     return self
                         .class_prvalue(expr.upcast(), target, view.as_view(), Some(scope))

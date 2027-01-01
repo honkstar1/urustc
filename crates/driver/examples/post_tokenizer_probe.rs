@@ -189,7 +189,7 @@ fn main() -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let mut pos = 0;
     while pos < input.len() {
-        let dialect = NumberDialect(get(&input, &mut pos, 1) as u8);
+        let dialect = NumberDialect(get(&input, &mut pos, 1) as u16);
         let options = get(&input, &mut pos, 1) as u8;
         let reuse = options & 1 != 0;
         let mode = get(&input, &mut pos, 1);

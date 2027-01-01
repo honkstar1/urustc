@@ -156,6 +156,9 @@ impl<'a> NameBinding<'a> {
     pub const kDependent: u8 = 2;
     pub const kSpecialization: u8 = 4;
     pub const kTag: u8 = 8;
+    /// A function's name, which may begin the name of a template that its
+    /// arguments find.
+    pub const kFunction: u8 = 16;
     pub fn approximate(&self) -> bool {
         self.flags & Self::kApproximate != 0
     }
@@ -212,6 +215,16 @@ pub struct NameScopes<'a> {
     uncertain_: bool,
 }
 impl<'a> NameScopes<'a> {
+    /// Free the tables of a unit that is parsed to its end. The counters
+    /// stay; no name can be declared or looked up any more.
+    pub fn release(&mut self) {
+        self.slots_ = Vec::new();
+        self.log_ = Vec::new();
+        self.pending_ = Vec::new();
+        self.marks_ = Vec::new();
+        self.memo_ = Vec::new();
+        self.name_epochs_ = Vec::new();
+    }
     pub fn set_c_source(&mut self, on: bool) {
         self.c_source_ = on;
     }

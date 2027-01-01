@@ -1,0 +1,18 @@
+// constexpr static members of class type without an initializer use the default constructor.
+struct View {
+  const char* p;
+  unsigned long n;
+  constexpr View() : p(nullptr), n(0) {}
+  constexpr View(const char* q) : p(q), n(1) {}
+};
+struct Plain { inline static constexpr View empty; };
+template <class T> struct Named {
+  inline static constexpr View name = "x";
+  inline static constexpr View space;
+  static constexpr View old;
+};
+static_assert(Plain::empty.n == 0 && Named<int>::space.p == nullptr && Named<int>::old.n == 0 && Named<int>::name.n == 1);
+int main() {
+  const View* v = &Named<long>::space;
+  return v->n == 0 && Named<long>::old.p == nullptr && Plain::empty.p == nullptr ? 0 : 1;
+}

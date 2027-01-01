@@ -73,11 +73,21 @@ impl<'a> Analyzer<'a> {
                 element_packs = element_packs || element;
             }
         }
+        // The element's types follow in the key, its names in the expression.
+        let mut bound = Vec::new();
+        if let Some(element) = given.bound_element {
+            crate::compat::cpp_try!(self.bound_element_renames(
+                placeholder,
+                element,
+                &mut canonical,
+                &mut bound
+            ));
+        }
         self.substituted_value(
             placeholder,
             (placeholder, None),
             substitution.depth,
-            canonical.as_slice(),
+            (canonical.as_slice(), &bound),
             dependent,
             if element_packs {
                 Some(elements.as_slice())
@@ -85,6 +95,52 @@ impl<'a> Analyzer<'a> {
                 None
             },
         )
+    }
+    /// The packs of instantiated levels that an expression in a pack
+    /// expansion names stand for their `element`th elements.
+    fn bound_element_renames(
+        &self,
+        placeholder: &'a TemplateParameterEntity,
+        element: u32,
+        key: &mut TypeList<'a>,
+        renames: &mut Vec<(&'a Identifier, &'a Identifier)>,
+    ) -> Result<(), AnalyzerFailure> {
+        let mut open = PackList::new();
+        let mut packs = TypeList::new();
+        crate::compat::cpp_try!(Self::unexpanded_packs(
+            placeholder.packs.get(),
+            kAnyDepth,
+            &mut open,
+            Some(&mut packs),
+            true,
+        ));
+        if packs.is_empty() {
+            return Ok(());
+        }
+        let mut scope = placeholder.expression_scope.get();
+        while let Some(current) = scope {
+            let mut binding = current.bindings.get();
+            while let Some(entry) = binding {
+                if let Some(ty) = entry.r#type.get()
+                    && ty.kind == TypeKind::BoundPack
+                    && packs
+                        .as_slice()
+                        .iter()
+                        .any(|&pack| pack.is_some_and(|p| ptr::eq(p, ty.unqualified_type())))
+                    && let Some(name) = entry.name.borrow()
+                    && let Some(&item) = ty
+                        .element_type()
+                        .and_then(|held| held.param_list().get(element as usize))
+                {
+                    let selected = crate::compat::cpp_try!(self.pack_element_name(name, element));
+                    crate::compat::cpp_try!(vector::push(renames, (name, selected)));
+                    crate::compat::cpp_try!(key.push(Some(item.canonical_type())));
+                }
+                binding = entry.next.get();
+            }
+            scope = current.parent.get();
+        }
+        Ok(())
     }
     pub(in super::super) fn substitute_decltype(
         &self,
@@ -274,11 +330,14 @@ impl<'a> Analyzer<'a> {
                 keyed,
                 (placeholder, earlier),
                 if last { given.depth } else { levels[i].depth },
-                if whole.is_some() {
-                    complete.as_slice()
-                } else {
-                    base_slice
-                },
+                (
+                    if whole.is_some() {
+                        complete.as_slice()
+                    } else {
+                        base_slice
+                    },
+                    &[],
+                ),
                 dependent,
                 if whole.is_some() {
                     Some(elements.as_slice())
@@ -611,7 +670,10 @@ impl<'a> Analyzer<'a> {
                 return Ok(false);
             }
         }
-        if made.placement.len() > 0xffff || count > 0xffff {
+        if made.placement.len() > 0xffff
+            || count > 0xffff
+            || crate::compat::cpp_try!(self.new_deduction(raw_type.get(), scope)).is_some()
+        {
             return Ok(false);
         }
         let Some(ty) =
@@ -1003,6 +1065,33 @@ impl<'a> Analyzer<'a> {
         self.keyed_dependent_.set(enclosing);
         Ok(keyed)
     }
+    /// The concept a name in a constraint denotes. A call's name may have no
+    /// declaration yet: only its arguments find one (14.6.4.2), once the
+    /// constraint is substituted.
+    #[inline(never)]
+    fn named_concept(
+        &self,
+        name: &'a Name,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<GraphRef<'a, Entity>>, AnalyzerFailure> {
+        let last = name.last_component();
+        if last.kind != NameComponentKind::Identifier {
+            return Ok(None);
+        }
+        let found = if name.qualified() || name.global {
+            crate::compat::cpp_try!(self.lookup_name(name, scope, LookupFilter::Ordinary))
+        } else {
+            crate::compat::cpp_try!(self.names_.unqualified(
+                scope.as_ref(),
+                last.identifier().must(),
+                LookupFilter::Ordinary,
+            ))
+        };
+        Ok(found
+            .binding
+            .filter(|binding| !found.ambiguous && binding.kind == BindingKind::Concept)
+            .and_then(|binding| binding.as_ref().entity.handle()))
+    }
     #[inline(never)]
     pub(in super::super) fn name_words(
         &self,
@@ -1017,20 +1106,11 @@ impl<'a> Analyzer<'a> {
         let name_start = self.decltype_words_.len();
         let components = name.components.as_slice();
         let last_component = name.last_component();
-        let mut concept_entity: Option<GraphRef<'a, Entity>> = None;
-        if self.constraint_keying_.get()
-            && resolve
-            && last_component.kind == NameComponentKind::Identifier
-        {
-            let found =
-                crate::compat::cpp_try!(self.lookup_name(name, scope, LookupFilter::Ordinary));
-            if let Some(binding) = found.binding
-                && !found.ambiguous
-                && binding.kind == BindingKind::Concept
-            {
-                concept_entity = binding.as_ref().entity.handle();
-            }
-        }
+        let concept_entity = if self.constraint_keying_.get() && resolve {
+            crate::compat::cpp_try!(self.named_concept(name, scope))
+        } else {
+            None
+        };
         crate::compat::cpp_try!(self.decltype_words_.push_u64(Word(
             kWordName,
             if concept_entity.is_none() {
@@ -1059,6 +1139,20 @@ impl<'a> Analyzer<'a> {
                     kWordName,
                     (c.op.0 as u64) << 1 | u64::from(c.array_form),
                 )));
+            } else if c.kind == NameComponentKind::Decltype
+                && self.constraint_keying_.get()
+                && resolve
+                && i == 0
+            {
+                // `decltype(e)::m`: the type the prefix denotes.
+                let Some(ty) = self.decltype_type(c.decltype_operand(), Some(scope))? else {
+                    return Ok(false);
+                };
+                let ty = ty.canonical_type();
+                self.decltype_words_.push_u64(kWordType)?;
+                self.decltype_words_.push_p0(Some(ty))?;
+                self.keyed_dependent_
+                    .set(self.keyed_dependent_.get() || self.dependent_type(ty));
             } else if c.kind != NameComponentKind::Identifier {
                 return Ok(false);
             } else if !resolve || i != 0 || name.global {
@@ -1543,10 +1637,10 @@ impl<'a> Analyzer<'a> {
                 self.fixed_access_depth_
                     .set(self.instantiation_depth_.get());
             }
-            self.template_depth_.set(0);
             let ty = if value {
-                self.template_value(operand, scope, evaluation_target.or(target), unknown)
+                self.fixed_member_value(operand, scope, evaluation_target.or(target), unknown)
             } else {
+                self.template_depth_.set(0);
                 self.decltype_type(Some(operand), Some(scope))
             };
             // On a propagated error retire the probe before returning.
@@ -1723,6 +1817,7 @@ impl<'a> Analyzer<'a> {
         entity.set_same_link(|e| &e.canonical, Some(entity));
         entity.set_link_ref(|e| &e.value_type, target);
         placeholder.ordinal.set(self.definition_point());
+        placeholder.members.set(self.graph_.bindings.get().into());
         entity.set_link_ref(|e| &e.this_type, self.body_this_type());
         entity.set_link_node(|e| &e.expression, Some(operand));
         entity.set_same_link(|e| &e.expression_scope, Some(scope));

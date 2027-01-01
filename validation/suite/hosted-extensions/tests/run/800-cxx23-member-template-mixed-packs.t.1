@@ -1,0 +1,25 @@
+// A pattern naming a class's pack and its member template's pack takes the same element of both, in decltype operands too (C++ [temp.variadic]).
+template<class... Ts> struct L {};
+struct Both {
+    template<class A, class B> A operator()(const A&, const B&) const;
+};
+template<class A, class B> using Result = decltype(Both{}(A(), B()));
+
+template<class... Rest> struct Types {
+    template<class... O> L<decltype(Rest() + O())...> direct(L<O...>) { return {}; }
+    template<class... O> auto trailing(L<O...>) -> L<decltype(O() + Rest())...> { return {}; }
+    template<class... O> L<Result<Rest, O>...> aliased(L<O...>) { return {}; }
+    template<class... O> L<Result<O, Rest>...> swapped(L<O...>) { return {}; }
+};
+
+template<class A, class B> constexpr bool same = __is_same(A, B);
+
+int main() {
+    Types<char, long> t;
+    L<short, int> other;
+    if (!same<decltype(t.direct(other)), L<int, long>>) return 1;
+    if (!same<decltype(t.trailing(other)), L<int, long>>) return 2;
+    if (!same<decltype(t.aliased(other)), L<char, long>>) return 3;
+    if (!same<decltype(t.swapped(other)), L<short, int>>) return 4;
+    return 0;
+}

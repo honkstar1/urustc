@@ -3,9 +3,10 @@
 use super::analyzer_h::AnalyzerFailure;
 use super::ast_expressions_h::*;
 use super::ast_names_h::{Name, NameComponent, NameComponentKind};
-use super::entity_records_h::ClassEntity;
+use super::entity_records_h::{ClassEntity, VariableEntity};
+use super::function_records_h::FunctionEntity;
 use super::gnu_builtins_h::{GnuTrait, IsGnuTypeTransform, IsTypeofOperand};
-use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
+use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
 use super::template_fixed_expressions_cpp::Dependence;
 use super::template_records_h::TemplateRole;
 use super::token_kind_h::TokenKind;
@@ -26,6 +27,90 @@ fn templated_class(scope: &Scope) -> bool {
 pub(super) fn templated_class_scope(mut scope: Option<&Scope>) -> bool {
     while let Some(current) = scope {
         if templated_class(current) {
+            return true;
+        }
+        scope = current.parent.get();
+    }
+    false
+}
+
+/// Whether a class around `scope` is one instantiation of a pattern, whose members the same
+/// syntax names in every other.
+pub(super) fn instantiated_class_scope(mut scope: Option<&Scope>) -> bool {
+    while let Some(current) = scope {
+        if current.kind == ScopeKind::Class
+            && current.entity.get_as::<ClassEntity>().is_some_and(|class| {
+                class
+                    .templ
+                    .get()
+                    .is_some_and(|facts| facts.role.get() == TemplateRole::Specialization)
+            })
+        {
+            return true;
+        }
+        scope = current.parent.get();
+    }
+    false
+}
+
+fn has_known_base(class: &ClassEntity, owner: &Scope, depth: u32) -> bool {
+    let mut next = class.bases.get();
+    while let Some(record) = next {
+        if let Some(base) = record.base.get()
+            && (base
+                .scope
+                .get()
+                .is_some_and(|scope| std::ptr::eq(scope, owner))
+                || (depth < 64 && has_known_base(base, owner, depth + 1)))
+        {
+            return true;
+        }
+        next = record.next.get();
+    }
+    false
+}
+
+/// A qualified name of a non-static member of a class that may still turn out to be a base:
+/// whether it means `this->` is known only once the dependent bases are ([class.mfct.non.static]).
+fn member_of_unseen_base(scope: Option<&Scope>, binding: &Binding) -> bool {
+    let is_static = if let Some(function) = binding.entity.get_as::<FunctionEntity>() {
+        function.is_static.get()
+    } else if let Some(variable) = binding.entity.get_as::<VariableEntity>() {
+        variable.is_static.get()
+    } else {
+        return false;
+    };
+    let Some(owner) = binding.declared_in.get() else {
+        return false;
+    };
+    if is_static || owner.kind != ScopeKind::Class {
+        return false;
+    }
+    let mut unseen = false;
+    let mut next = scope;
+    while let Some(current) = next {
+        if let Some(class) = current.entity.get_as::<ClassEntity>()
+            && current.kind == ScopeKind::Class
+        {
+            if std::ptr::eq(current, owner) || has_known_base(class, owner, 0) {
+                return false;
+            }
+            unseen |= class.dependent_bases.get();
+        }
+        next = current.parent.get();
+    }
+    unseen
+}
+
+/// Whether a class around `scope` has bases only an instantiation knows.
+pub(super) fn has_unseen_bases(mut scope: Option<&Scope>) -> bool {
+    while let Some(current) = scope {
+        if current.kind == ScopeKind::Class
+            && current
+                .entity
+                .get_as::<ClassEntity>()
+                .is_some_and(|class| class.dependent_bases.get())
+        {
             return true;
         }
         scope = current.parent.get();
@@ -252,6 +337,9 @@ impl<'g, 'a> Dependence<'g, 'a> {
             && owner.kind == ScopeKind::Class
             && templated_class_scope(Some(owner))
         {
+            return Ok(true);
+        }
+        if name.qualified() && member_of_unseen_base(self.scope(), binding) {
             return Ok(true);
         }
         Ok(match binding.kind {

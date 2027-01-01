@@ -25,9 +25,9 @@ pub struct NumberLiteral {
 
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NumberDialect(pub u8);
+pub struct NumberDialect(pub u16);
 pub mod number_syntax {
-    pub type Feature = u8;
+    pub type Feature = u16;
 
     pub const Binary: Feature = 1 << 0;
     pub const Separators: Feature = 1 << 1;
@@ -37,6 +37,8 @@ pub mod number_syntax {
     pub const GnuCharacter: Feature = 1 << 5;
     pub const QuadSuffix: Feature = 1 << 6;
     pub const Imaginary: Feature = 1 << 7;
+    /// The C++23 `z` suffix (5.13.2).
+    pub const SizeSuffix: Feature = 1 << 8;
     pub const Hosted: Feature = ExtendedFloat | ReservedSuffix | GnuCharacter | QuadSuffix;
 }
 
@@ -45,6 +47,8 @@ impl NumberDialect {
     pub const Cxx14: Self = Self(number_syntax::Binary | number_syntax::Separators);
     pub const Cxx17: Self = Self(Self::Cxx14.0 | number_syntax::HexFloat);
     pub const Gnu: Self = Self(Self::Cxx17.0 | number_syntax::Hosted);
+    /// For a spelling that the lexer has already read as a literal.
+    pub const Spelled: Self = Self(Self::Gnu.0 | number_syntax::SizeSuffix);
     pub const GnuC: Self = Self(Self::Gnu.0 | number_syntax::Imaginary);
     pub const GnuCBeforeC23: Self = Self(Self::GnuC.0 & !number_syntax::Separators);
     pub const GnuStream: Self = Self(Self::Gnu.0 & !number_syntax::ReservedSuffix);

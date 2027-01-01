@@ -13,7 +13,7 @@ use super::entity_records_h::{
 };
 use super::expression_facts_h::{
     Conversion, ValueCategory, ValueConversion, kImmediateValue, kInitializerList, kIntrinsic,
-    kOperatorCall, kReferenceCast, kRewrittenComparison, kUserConverted, kUserLiteral,
+    kOperatorCall, kReferenceCast, kUserConverted, kUserLiteral,
 };
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{
@@ -159,6 +159,23 @@ impl<'s, 'u: 's> InitView<'s, 'u> {
             Self::Assign(expr) => Some(expr),
             Self::Parenthesized(_) => None,
         }
+    }
+
+    /// What initializes an array member: a braced list, the string literal of a
+    /// character array, or nothing for `()`.
+    fn array_item(self) -> Option<Option<Node<'u, Expr>>> {
+        if let Some(list) = self.braced_list() {
+            return Some(Some(list.upcast()));
+        }
+        let single = match self.arguments() {
+            [] if self.kind() == InitializerKind::Parenthesized => return Some(None),
+            [] => self.expression(),
+            [argument] => *argument,
+            _ => None,
+        };
+        single
+            .filter(|expr| WithoutParentheses(*expr).kind == ExprKind::Literal)
+            .map(Some)
     }
 
     fn elided_source(self) -> Option<Node<'u, Expr>> {

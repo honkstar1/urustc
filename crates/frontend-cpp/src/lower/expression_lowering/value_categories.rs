@@ -31,13 +31,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if facts.flags() & super::super::expression_facts_h::kImmediateValue != 0 {
             return self.immediate_rvalue(e);
         }
-        if e.kind == ExprKind::Binary
-            && facts.flags()
-                & (super::super::expression_facts_h::kRewrittenComparison
-                    | kUserConverted
-                    | super::super::expression_facts_h::kImmediateValue)
-                == super::super::expression_facts_h::kRewrittenComparison
-        {
+        if facts.rewrites(e.kind) {
             return self.rvalue(facts.replacement().must());
         }
         if facts.flags() & kUserConverted != 0 {
@@ -578,13 +572,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             return self.non_odr_place(variable, facts.r#type.get().must(), e.location);
         }
-        if e.kind == ExprKind::Binary
-            && facts.flags()
-                & (super::super::expression_facts_h::kRewrittenComparison
-                    | kUserConverted
-                    | super::super::expression_facts_h::kImmediateValue)
-                == super::super::expression_facts_h::kRewrittenComparison
-        {
+        if facts.rewrites(e.kind) {
             return self.glvalue(facts.replacement().must());
         }
         if facts.flags() & kUserConverted != 0 {

@@ -510,6 +510,7 @@ impl<'a> Analyzer<'a> {
             let result =
                 crate::compat::cpp_try!(self.alias_specialization(alias, &mut arguments, 0));
             return match result {
+                Some(result) if self.restrict_substitution_fails(result, ty.cv) => Ok(None),
                 Some(result) => Ok(Some(crate::compat::cpp_try!(
                     self.types_.qualified(result, ty.cv)
                 ))),
@@ -783,7 +784,10 @@ impl<'a> Analyzer<'a> {
             depth,
             true,
             placeholder.ordinal.get(),
-            || self.array_bound(copy, scope_node, None, None),
+            || {
+                self.names_.limit_members_to(placeholder);
+                self.array_bound(copy, scope_node, None, None)
+            },
         ));
         if self.failed() {
             return Ok(None);
@@ -862,7 +866,10 @@ impl<'a> Analyzer<'a> {
             depth,
             true,
             placeholder.ordinal.get(),
-            || self.array_bound(copy, scope_node, None, None),
+            || {
+                self.names_.limit_members_to(placeholder);
+                self.array_bound(copy, scope_node, None, None)
+            },
         ));
         if self.failed() {
             return Ok(None);
@@ -1556,6 +1563,15 @@ impl<'a> super::super::analyzer_h::Analyzer<'a> {
             }
             let facts = expr.get().facts.get();
             if self.cxx20_.get()
+                && !address
+                && facts
+                    .and_then(|f| f.r#type.get())
+                    .is_some_and(super::super::conversions_h::IsFloating)
+                && target.is_none_or(|target| target.unqualified_type().class_entity().is_none())
+            {
+                return self.floating_argument(expr, false);
+            }
+            if self.cxx20_.get()
                 && let Some(target_ty) = target
                 && (target_ty.unqualified_type().class_entity().is_some()
                     || DeducedClassParameter(target_ty))
@@ -1618,6 +1634,9 @@ impl<'a> super::super::analyzer_h::Analyzer<'a> {
                 let Some(conversion) = conversion else {
                     return Ok(None);
                 };
+                if self.cxx20_.get() && super::super::conversions_h::IsFloating(target_ty) {
+                    return self.floating_argument(expr, true);
+                }
                 // Test representability before the selected conversion's second sequence.
                 let before = conversion.as_view_before_after();
                 let mut converted = Constant::zero();
@@ -1714,11 +1733,9 @@ impl<'a> super::super::analyzer_h::Analyzer<'a> {
                 != target.map_or(ptr::null(), ptr::from_ref)
             || unknown
         {
-            let depth = self.template_depth_.get();
-            self.template_depth_.set(0);
-            let value = crate::compat::cpp_try!(self.template_value(expr, scope, target, unknown));
-            self.template_depth_.set(depth);
-            let Some(value) = value else {
+            let Some(value) =
+                crate::compat::cpp_try!(self.fixed_member_value(expr, scope, target, unknown))
+            else {
                 return Ok(None);
             };
             let placeholder_in = self.arena_.own_ref(placeholder);
@@ -1726,6 +1743,163 @@ impl<'a> super::super::analyzer_h::Analyzer<'a> {
             placeholder_in.set_link_ref(|p| &p.fixed_target, target);
         }
         Ok(placeholder.fixed_value.get())
+    }
+
+    /// The value of an argument no template parameter in scope can change. A member template's
+    /// head is shared by every instantiation of its class, so a copy takes the facts of this one.
+    pub(in super::super) fn fixed_member_value(
+        &self,
+        expr: Node<'a, super::super::ast_expressions_h::Expr>,
+        scope: ArenaNode<'a, Scope>,
+        target: Option<&'a Type>,
+        unknown: bool,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        use super::super::template_dependence_cpp::instantiated_class_scope;
+        let expr = if instantiated_class_scope(Some(scope.as_ref())) {
+            crate::compat::cpp_try!(self.argument_copy(expr, scope))
+        } else {
+            expr
+        };
+        let depth = self.template_depth_.get();
+        self.template_depth_.set(0);
+        let value = crate::compat::cpp_try!(self.template_value(expr, scope, target, unknown));
+        self.template_depth_.set(depth);
+        Ok(value)
+    }
+
+    fn argument_copy(
+        &self,
+        expr: Node<'a, super::super::ast_expressions_h::Expr>,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Node<'a, super::super::ast_expressions_h::Expr>, AnalyzerFailure> {
+        use super::super::ast_clone_h::{CloneFailureKind, SyntaxCloner};
+        use super::super::template_packs_h::FrameExpander;
+        let mut expander = crate::compat::cpp_try!(FrameExpander::new(self, Some(scope.as_ref())));
+        let mut cloner = SyntaxCloner::new(self.arena_.as_discard_arena(), true, expander.get());
+        let copy = cloner.expr(Some(expr)).map_err(|e| match e.into_kind() {
+            CloneFailureKind::Allocation(e) => AnalyzerFailure::Allocation(e),
+            CloneFailureKind::Expansion(e) => e,
+        });
+        Ok(crate::compat::cpp_try!(copy).must())
+    }
+
+    /// An explicit argument that names several functions, when the templates it may be for are
+    /// several too: each selects by its own parameter (13.10.4).
+    pub(in super::super) fn overloaded_argument(
+        &self,
+        argument: &'a super::super::ast_names_h::TemplateArgument,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        use super::super::ast_expressions_h::{ExprKind, IdExpr, ParenExpr, UnaryExpr};
+        use super::super::entity_records_h::EntityKind;
+        use super::super::lookup_h::LookupFilter;
+        use super::super::semantic_graph_h::BindingKind;
+        let Some(expr) = argument.expression.get() else {
+            return Ok(None);
+        };
+        if !self.semantic() || self.template_depth_.get() != 0 {
+            return Ok(None);
+        }
+        let mut named = expr;
+        loop {
+            named = if let Some(paren) = named.downcast::<ParenExpr>() {
+                paren.get().inner.get()
+            } else if named.kind == ExprKind::Unary
+                && let unary = named.cast::<UnaryExpr>().get()
+                && unary.op == super::super::token_kind_h::TokenKind::OP_AMP
+                && let Some(operand) = unary.operand.get()
+            {
+                operand
+            } else {
+                break;
+            };
+        }
+        if named.kind != ExprKind::Id {
+            return Ok(None);
+        }
+        let name = named.cast::<IdExpr>().get().name.get().must().get();
+        let last = name.last_component();
+        if last.kind != super::super::ast_names_h::NameComponentKind::Identifier
+            || last.has_arguments
+        {
+            return Ok(None);
+        }
+        let found = crate::compat::cpp_try!(self.lookup_name(name, scope, LookupFilter::Ordinary));
+        let several = found.functions.is_some_and(|set| {
+            let set = set.as_ref();
+            !set.next.is_null()
+                || set
+                    .binding
+                    .get()
+                    .and_then(|b| b.entity.get_as::<FunctionEntity>())
+                    .is_some_and(|f| f.templated.get())
+        });
+        if self.failed()
+            || !several
+            || found
+                .binding
+                .is_none_or(|b| b.kind != BindingKind::Function)
+        {
+            return Ok(None);
+        }
+        let entity = crate::compat::cpp_try!(self.new_entity_node::<TemplateParameterEntity>(
+            EntityKind::TemplateParameter,
+            self.value_key_.get(),
+            None,
+            None,
+        ));
+        entity.as_ref().non_type.set(true);
+        entity.as_ref().overloaded.set(true);
+        entity.set_same_link(|e| &e.canonical, Some(entity));
+        entity.set_link_node(|e| &e.expression, Some(expr));
+        entity.set_same_link(|e| &e.expression_scope, Some(scope));
+        let ty = crate::compat::cpp_try!(
+            self.types_
+                .named(TypeKind::TemplateParameter, entity.upcast())
+        );
+        entity.set_link_ref(|e| &e.base.r#type, Some(ty));
+        Ok(Some(ty))
+    }
+
+    /// The function `parameter` selects from an overloaded argument, if one.
+    pub(in super::super) fn selected_overload(
+        &self,
+        parameter: &'a TemplateParameterEntity,
+        argument: &'a Type,
+        earlier: &TypeList<'a>,
+        element: Option<&'a Type>,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        use super::super::instantiation_context_h::SoftSubstitution;
+        use super::super::template_addresses_cpp::AddressParameterType;
+        use super::super::template_records_h::Substitution;
+        let mut target = element.or_else(|| parameter.value_type.get()).must();
+        if self.holds_auto(Some(target)) {
+            return Ok(None);
+        }
+        if self.dependent_type(target) {
+            let Some(known) = crate::compat::cpp_try!(self.substitute(
+                Some(target),
+                &Substitution {
+                    depth: u32::from(parameter.depth.get()),
+                    arguments: earlier.as_slice(),
+                    elements: &[],
+                    bound_element: None,
+                },
+            )) else {
+                return Ok(None);
+            };
+            target = known;
+        }
+        if self.dependent_type(target) || !AddressParameterType(target) {
+            return Ok(None);
+        }
+        let set = self.types_.template_param_node(argument).must();
+        let scope = set.get_same_link(|e| &e.expression_scope).must();
+        let expr = set.as_ref().expression.node().must();
+        let soft = SoftSubstitution::new(self);
+        let copy = crate::compat::cpp_try!(self.argument_copy(expr, scope));
+        let value = crate::compat::cpp_try!(self.template_value(copy, scope, Some(target), false));
+        Ok(if soft.failed() { None } else { value })
     }
 }
 

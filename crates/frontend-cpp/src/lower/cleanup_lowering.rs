@@ -764,10 +764,8 @@ fn WithoutParentheses<'a>(mut expr: Node<'a, Expr>) -> Node<'a, Expr> {
     loop {
         if let Some(paren) = expr.downcast::<ParenExpr>() {
             expr = paren.get().inner.get();
-        } else if expr.kind == ExprKind::Binary
-            && let Some(facts) = expr.get().facts.get()
-            && facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
+        } else if let Some(facts) = expr.get().facts.get()
+            && facts.rewrites(expr.kind)
         {
             expr = facts.replacement().must();
         } else {

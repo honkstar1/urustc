@@ -36,7 +36,7 @@ pub(super) fn deduce_class_declaration<'a, 'id>(
         } else {
             deduce_class_type(
                 query,
-                declaration.class(),
+                declaration.template(),
                 arguments,
                 location,
                 written.is_copy(),
@@ -66,7 +66,11 @@ pub(super) fn deduction_template<'a, 'id>(
     }
     let templ = query.template_name_type(found)?;
     Ok(templ
-        .filter(|ty| ty.template_template_parameter() || ty.class_entity())
+        .filter(|&ty| {
+            ty.template_template_parameter()
+                || ty.class_entity()
+                || query.alias_deduction(ty).is_some()
+        })
         .map(|ty| ty.as_ref()))
 }
 
@@ -95,12 +99,18 @@ fn class_deduction_copy_source<'a, 'id>(
 
 pub(super) fn deduce_class_type<'a, 'id>(
     query: Query<'_, 'a, 'id>,
-    templ: Class<'a, 'id>,
+    named: Deduced<'a, 'id>,
     arguments: Arguments<'_, 'a, 'id>,
     location: u32,
     copy_initialization: bool,
     list: Option<Braced<'a, 'id>>,
 ) -> Result<Option<Deduced<'a, 'id>>, AnalyzerFailure> {
+    let (templ, alias) = if named.class_entity() {
+        (named.class(), None)
+    } else {
+        let alias = query.alias_deduction(named).must();
+        (alias.templ(), Some(alias))
+    };
     for i in 0..arguments.len() {
         let argument = arguments.at(i);
         if let Some(braced) = argument.braced() {
@@ -165,5 +175,15 @@ pub(super) fn deduce_class_type<'a, 'id>(
         )?;
         return Ok(None);
     }
-    Ok(selected.result_type())
+    let result = selected.result_type();
+    if let (Some(alias), Some(result)) = (alias, result)
+        && !query.deducible_from_alias(alias, result)?
+    {
+        query.error(
+            location,
+            c"the deduced class is not a specialization the alias template names",
+        )?;
+        return Ok(None);
+    }
+    Ok(result)
 }

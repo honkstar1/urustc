@@ -1,0 +1,8 @@
+#include "100-defaulted-constructor-after-zeroing-cross-tu.shared.h"
+
+// Value-initialization zeroes the storage and then calls its constructor.
+void own()
+{
+  Owner<int> owner;
+  use(&owner);
+}

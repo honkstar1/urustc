@@ -876,7 +876,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             .get()
             .is_some_and(|constructor| constructor.is_consteval().get())
         {
-            return self.copy_immediate_object(declaration, ty, place, location);
+            let first = self.cleanups_.len();
+            crate::compat::cpp_try!(self.begin_construction(None));
+            crate::compat::cpp_try!(self.copy_immediate_object(declaration, ty, place, location));
+            return self.complete_local_object(
+                (variable, ty),
+                place,
+                initialization,
+                first,
+                (None, false),
+                false,
+            );
         }
         let array_source = initializer
             .filter(|init| init.array_copy.get())
@@ -1243,6 +1253,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         Ok(region)
     }
 
+    /// Copies the known value of a constexpr local instead of running its
+    /// initializer again: of a copy of a static member that no unit may
+    /// define, and where the initializer calls a function or constructor.
     fn try_copy_constexpr_object(
         &self,
         declaration: &'u VariableEntity,
@@ -1253,42 +1266,68 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     ) -> Result<bool, EmissionFailure> {
         if !self.static_local_.get()
             && declaration.is_constexpr.get()
-            && let Some(source) = source
-            && source.kind == ExprKind::Id
-            && let Some(facts) = source.get().facts.get()
-            && let Some(origin) = facts.entity.get_as::<VariableEntity>()
-            && origin.is_static.get()
-            && origin.is_constexpr.get()
-            && !origin.defined.get()
-            && let Some(constructor) = declaration.constructor.get()
-            && crate::compat::cpp_try!(self.copies_storage(constructor))
             && !Self::needs_destruction(ty)
+            && (source.is_some_and(|source| source.kind == ExprKind::Call)
+                || crate::compat::cpp_try!(self.constructs_constexpr_object(declaration, source)))
         {
             let value = crate::compat::cpp_try!(
                 self.lowering_
                     .evaluated_value(declaration)
                     .map_err(super::super::symbol_lowering_cpp::SymbolFailure::from)
             );
-            let symbol = if let Some(value) = value {
-                crate::compat::cpp_try!(self.lowering_.constant_temporary(Some(value), location))
-            } else {
-                kNoId
-            };
-            if symbol != kNoId {
-                if self.terminated_.get() {
-                    let block = crate::compat::cpp_try!(self.new_block(BlockKind::Unreachable));
-                    crate::compat::cpp_try!(self.place(block));
+            if let Some(value) = value {
+                let image =
+                    crate::compat::cpp_try!(self.lowering_.value_image(ty, value, location));
+                if image.zero || image.symbol != kNoId {
+                    if self.terminated_.get() {
+                        let block = crate::compat::cpp_try!(self.new_block(BlockKind::Unreachable));
+                        crate::compat::cpp_try!(self.place(block));
+                    }
+                    let destination = crate::compat::cpp_try!(self.address_of(place));
+                    crate::compat::cpp_try!(self.copy_image(image, ty, destination, location));
+                    return Ok(true);
                 }
-                let mut constant: Place = zeroed();
-                constant.storage = Value::symbol(symbol);
-                let destination = crate::compat::cpp_try!(self.address_of(place));
-                let source = crate::compat::cpp_try!(self.address_of(&constant));
-                crate::compat::cpp_try!(self.copy_object(Some(ty), source, destination, location));
-                return Ok(true);
             }
         }
 
         Ok(false)
+    }
+
+    /// Gives the object of type `ty` at `object` the value in `image`.
+    pub(in super::super) fn copy_image(
+        &self,
+        image: super::super::program_lowering_h::ConstantImage,
+        ty: &'u Type,
+        object: Value,
+        location: u32,
+    ) -> Result<(), EmissionFailure> {
+        if !image.zero {
+            return self.copy_object(Some(ty), Value::symbol(image.symbol), object, location);
+        }
+        let size = crate::compat::cpp_try!(self.lowering_.size_of(ty, location));
+        let alignment = crate::compat::cpp_try!(self.lowering_.alignment_of(ty, location));
+        crate::compat::cpp_try!(self.zero_bytes(object, size, alignment));
+        Ok(())
+    }
+
+    fn constructs_constexpr_object(
+        &self,
+        declaration: &'u VariableEntity,
+        source: Option<Node<'u, Expr>>,
+    ) -> Result<bool, EmissionFailure> {
+        let Some(constructor) = declaration.constructor.get() else {
+            return Ok(false);
+        };
+        if !crate::compat::cpp_try!(self.copies_storage(constructor)) {
+            return Ok(!constructor.trivial.get());
+        }
+        let origin = source
+            .filter(|source| source.kind == ExprKind::Id)
+            .and_then(|source| source.get().facts.get())
+            .and_then(|facts| facts.entity.get_as::<VariableEntity>());
+        Ok(origin.is_some_and(|origin| {
+            origin.is_static.get() && origin.is_constexpr.get() && !origin.defined.get()
+        }))
     }
 
     fn copy_immediate_object(
@@ -1310,14 +1349,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             ))
             .into());
         };
-        let mut source: Place = zeroed();
-        source.storage = Value::symbol(crate::compat::cpp_try!(
-            self.lowering_.constant_temporary(Some(value), location)
-        ));
-        // Both addresses emit instructions. Allocate the destination temporary first.
         let destination = crate::compat::cpp_try!(self.address_of(place));
-        let source_address = crate::compat::cpp_try!(self.address_of(&source));
-        self.copy_object(Some(ty), source_address, destination, location)
+        self.immediate_object(value, ty, destination, location)
     }
 
     pub fn construct_array(
@@ -2460,59 +2493,34 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let variable_ref = variable.get();
         let ty = variable_ref.base.r#type.get().must();
         if ty.kind == TypeKind::Array {
-            if let Some(list) = written.braced_list() {
-                let first = self.path_steps_.len();
-                let amount =
-                    crate::compat::cpp_try!(self.this_member_offset(variable_ref, location));
-                crate::compat::cpp_try!(self.path_steps_.push(PathStep {
-                    kind: PathStepKind::Field,
-                    amount,
-                    element: IrType(0),
-                    size: 0,
-                    untyped: Self::union_member(Some(variable)),
-                }));
-                crate::compat::cpp_try!(self.aggregate_array(
-                    ty,
-                    &AddressPath {
-                        root: AddressPathRoot::This,
-                        base: Value::none(),
-                        first_step: first,
-                    },
-                    Some(list.upcast()),
+            let Some(item) = written.array_item() else {
+                return Err(crate::compat::cpp_try!(LoweringError::new(
                     location,
-                ));
-                self.path_steps_.truncate(first);
-                return Ok(());
-            }
-            if written.kind() == InitializerKind::Parenthesized && written.arguments().is_empty() {
-                let first = self.path_steps_.len();
-                let amount =
-                    crate::compat::cpp_try!(self.this_member_offset(variable_ref, location));
-                crate::compat::cpp_try!(self.path_steps_.push(PathStep {
-                    kind: PathStepKind::Field,
-                    amount,
-                    element: IrType(0),
-                    size: 0,
-                    untyped: Self::union_member(Some(variable)),
-                }));
-                crate::compat::cpp_try!(self.aggregate_array(
-                    ty,
-                    &AddressPath {
-                        root: AddressPathRoot::This,
-                        base: Value::none(),
-                        first_step: first,
-                    },
-                    None,
-                    location,
-                ));
-                self.path_steps_.truncate(first);
-                return Ok(());
-            }
-            return Err(crate::compat::cpp_try!(LoweringError::new(
+                    c"an array member initialized from an expression",
+                ))
+                .into());
+            };
+            let first = self.path_steps_.len();
+            let amount = crate::compat::cpp_try!(self.this_member_offset(variable_ref, location));
+            crate::compat::cpp_try!(self.path_steps_.push(PathStep {
+                kind: PathStepKind::Field,
+                amount,
+                element: IrType(0),
+                size: 0,
+                untyped: Self::union_member(Some(variable)),
+            }));
+            crate::compat::cpp_try!(self.aggregate_array(
+                ty,
+                &AddressPath {
+                    root: AddressPathRoot::This,
+                    base: Value::none(),
+                    first_step: first,
+                },
+                item,
                 location,
-                c"an array member initialized from an expression",
-            ))
-            .into());
+            ));
+            self.path_steps_.truncate(first);
+            return Ok(());
         }
         let storage = if ty.is_reference() {
             self.program_.pointer_type()

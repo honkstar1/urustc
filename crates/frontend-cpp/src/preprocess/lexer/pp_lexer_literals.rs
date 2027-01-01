@@ -174,6 +174,11 @@ impl PPLexer<'_, '_> {
             crate::compat::cpp_try!(self.take(introducer));
             return Ok(());
         }
+        if (c == b'x' as i32 || c == b'u' as i32 || c == b'o' as i32)
+            && self.opens_delimited_escape(introducer)?
+        {
+            return self.take_delimited_escape(backslash, introducer);
+        }
         if c_string && c != kEndOfSource && c != b'\n' as i32 {
             let mut ucn = UniversalCharacterName::default();
             if (c == b'u' as i32 || c == b'U' as i32)
@@ -243,6 +248,49 @@ impl PPLexer<'_, '_> {
             )
             .map_err(SourceFailure::Allocation)
         )))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn opens_delimited_escape(&self, introducer: SourceChar) -> Result<bool, SourceFailure> {
+        Ok(self.peek_after(introducer)?.code_point == b'{' as i32)
+    }
+
+    /// `take` for rare characters, whose inlined copies would cost the hot
+    /// paths theirs.
+    #[cold]
+    #[inline(never)]
+    fn take_rare(&mut self, c: SourceChar) -> Result<(), SourceFailure> {
+        self.take(c)
+    }
+
+    /// A C++23 `\x{..}`, `\o{..}` or `\u{..}` (5.13.3), left for the literal's
+    /// reader to decode.
+    #[cold]
+    fn take_delimited_escape(
+        &mut self,
+        backslash: SourceChar,
+        introducer: SourceChar,
+    ) -> Result<(), SourceFailure> {
+        self.take_rare(backslash)?;
+        self.take_rare(introducer)?;
+        self.take_rare(self.cur_)?;
+        let octal = introducer.code_point == b'o' as i32;
+        let first = self.cur_.begin;
+        while if octal {
+            IsOctalDigit(self.cur_.code_point)
+        } else {
+            IsHexDigit(self.cur_.code_point)
+        } {
+            self.take_rare(self.cur_)?;
+        }
+        if self.cur_.begin == first || self.cur_.code_point != b'}' as i32 {
+            return Err(SourceFailure::Lexical(
+                SourceError::new(backslash.begin, b"invalid delimited escape sequence")
+                    .map_err(SourceFailure::Allocation)?,
+            ));
+        }
+        self.take_rare(self.cur_)
     }
 
     fn lex_literal_universal_character_name(

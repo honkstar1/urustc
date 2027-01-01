@@ -362,7 +362,9 @@ impl<'a> Analyzer<'a> {
                     .must()
                     .downcast::<FunctionEntity>()
                     .must();
-                if func.as_ref().gnu_builtin.get() != GnuBuiltin::None {
+                if func.as_ref().gnu_builtin.get() != GnuBuiltin::None
+                    || spelling.starts_with(b"__builtin_ia32_")
+                {
                     return Ok(Some(func));
                 }
                 node = current.get_same_link(|n| &n.next);
@@ -509,6 +511,16 @@ impl<'a> Analyzer<'a> {
             )
             .map(Some)
             .map_err(Into::into)
+    }
+}
+
+/// The lane size of a vector letter of `Sequence::signature`.
+fn lane_bytes(letter: u8) -> u64 {
+    match letter {
+        b'A'..=b'C' => 1,
+        b'H'..=b'J' => 2,
+        b'W' | b'X' | b'F' | b'G' => 4,
+        _ => 8,
     }
 }
 
@@ -1953,9 +1965,10 @@ impl<'a> Analyzer<'a> {
                 &mut alignment,
                 &mut high,
             )) || high != 0
-                || alignment.bits == 0
                 || alignment.bits > i32::MAX as u64
-                || alignment.bits & (alignment.bits - 1) != 0
+                // Microsoft's <coroutine> passes 0, which asks for no more
+                // than the handle's own alignment.
+                || alignment.bits & alignment.bits.wrapping_sub(1) != 0
             {
                 cpp_try!(Self::substitution_error(
                     self,

@@ -1,0 +1,32 @@
+// one-argument subscripts that a static operator[] or a default argument takes
+struct Text { int size; Text(int n) : size(n) {} Text(const Text& t) : size(t.size) {} ~Text() { ++gone; } static int gone; };
+int Text::gone = 0;
+int made = 0;
+struct Static { static constexpr int operator[](int a, int b = 5) { return a * b; } };
+struct Counted { Counted() { ++made; } static int& operator[](int i) { static int cells[4]; return cells[i]; } };
+struct Defaults { int bias = 1; int operator[](int a, int b = 3) const { return a + b + bias; } };
+struct Object { static Text operator[](int n) { return Text(n); } Text operator[](const char*, int n = 9) { return Text(n); } };
+struct Braced { static int operator[](Text t) { return t.size; } };
+struct Quiet { static void operator[](int) noexcept {} static int operator[](long); };
+template <class T> struct Table { static T operator[](T v, T w = T(2)) { return v * w; } };
+template <class T> auto read(T t) { return t[4]; }
+struct Derived : Static {};
+int main() {
+  static_assert(Static{}[2] == 10 && Static{}[2, 3] == 6);
+  static_assert(noexcept(Quiet{}[1]) && !noexcept(Quiet{}[1L]));
+  Counted{}[2] = 7;
+  if (made != 1 || Counted{}[2] != 7 || made != 2) return 1;
+  Defaults d;
+  if (d[2] != 6 || d[2, 0] != 3) return 2;
+  { Object o; if (o[4].size != 4 || o["x"].size != 9) return 3; Text kept = o[6]; if (kept.size != 6) return 4; const Text& longer = o[8]; if (longer.size != 8) return 5; }
+  if (Text::gone != 4) return 6;
+  if (Braced{}[{3}] != 3) return 7;
+  if (Text::gone != 5) return 11;
+  if (read(Table<int>{}) != 8 || read(Table<double>{}) != 8.0 || read(Derived{}) != 20) return 8;
+  Quiet{}[1];
+  int total = 0;
+  for (int i = 0; Static{}[i] < 20; ++i) total += Static{}[i];
+  if (total != 30 || (Static{}[1] == 5 ? 0 : 1)) return 9;
+  try { Object o; o[1]; throw 1; } catch (int) { if (Text::gone != 6) return 10; }
+  return 0;
+}

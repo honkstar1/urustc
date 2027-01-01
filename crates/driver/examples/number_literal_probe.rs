@@ -63,7 +63,7 @@ fn main() -> std::io::Result<()> {
         let mut bits = BitIntLiteral::default();
         let mut suffix = 0;
         let code = if mode == 0 {
-            match ClassifyNumberForTarget(text, length, NumberDialect(arg), target) {
+            match ClassifyNumberForTarget(text, length, NumberDialect(u16::from(arg)), target) {
                 Ok(n) => {
                     number = n;
                     1
@@ -73,9 +73,9 @@ fn main() -> std::io::Result<()> {
         } else if mode == 1 {
             u8::from(UserIntegerValue(text, length, &mut value))
         } else if mode == 3 {
-            suffix = BitIntSuffixLength(text, length, NumberDialect(arg));
+            suffix = BitIntSuffixLength(text, length, NumberDialect(u16::from(arg)));
             if suffix != 0 {
-                bits = ClassifyBitInt(text, length - suffix, suffix, NumberDialect(arg));
+                bits = ClassifyBitInt(text, length - suffix, suffix, NumberDialect(u16::from(arg)));
             }
             1
         } else {

@@ -221,10 +221,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             return self.write(target, &draft, node.location);
         }
         let constructor = facts.entity.get_as::<FunctionEntity>();
-        if node.kind == ExprKind::Binary
-            && facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
-        {
+        if facts.rewrites(node.kind) {
             return self.materialize(facts.replacement().must(), target);
         }
         if let Some(binary) = node.downcast::<BinaryExpr>()
@@ -276,7 +273,8 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             ExprKind::Lambda => return self.closure_object(node.cast::<LambdaExpr>(), target),
             ExprKind::FunctionalCast => {
                 let cast = node.cast::<FunctionalCastExpr>().get();
-                let init = if let Some(braced) = cast.braced.get() {
+                let init = if let Some(braced) = cast.braced.get().or_else(|| cast.aggregate.node())
+                {
                     ConstructInit::View(InitializerView::Braced(braced, node.location))
                 } else {
                     ConstructInit::Parenthesized(ConstructArgs::Slice(cast.arguments.as_slice()))
@@ -604,6 +602,10 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         };
         if let Some(list) = init.braced_list() {
             if let Some(source) = list.get().result_source.node() {
+                let conversion = Conversion::recorded_on(source);
+                if ConversionFunction(conversion) {
+                    return self.initialize_from(source, conversion, target);
+                }
                 return self.materialize(source, target);
             }
             if constructor.is_none()
@@ -1045,15 +1047,32 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             &elements,
             Some(members[0].get().base.r#type.get().must().unqualified_type()),
         );
+        let second_type = members[1].get().base.r#type.get().must().unqualified_type();
+        let count = u64::from(list.elements.len());
+        // An empty array has no elements to subtract pointers in: a list of
+        // two pointers holds nulls, as its default constructor leaves it.
+        if count == 0 && second_type.kind == TypeKind::Pointer {
+            for place in &places {
+                let Some(value) = cpp_try!(self.locate_mut(place, location)) else {
+                    return Ok(false);
+                };
+                cpp_try!(self.zero_into(value));
+            }
+            return Ok(true);
+        }
+        // A list of two pointers has the address of the array's end.
+        let second = if second_type.kind == TypeKind::Pointer {
+            let size = cpp_try!(self.size_of(array.element_type().must(), location));
+            elements.offset = elements
+                .offset
+                .wrapping_add(count.wrapping_mul(size) as i64);
+            elements.flags |= kPastEnd;
+            PointerTo(&elements, Some(second_type))
+        } else {
+            IntegerValue(Some(second_type), count)
+        };
         Ok(cpp_try!(self.write(&places[0], &address, location))
-            && cpp_try!(self.write(
-                &places[1],
-                &IntegerValue(
-                    Some(members[1].get().base.r#type.get().must().unqualified_type(),),
-                    u64::from(list.elements.len()),
-                ),
-                location,
-            )))
+            && cpp_try!(self.write(&places[1], &second, location)))
     }
 
     pub(super) fn aggregate(
@@ -1538,7 +1557,8 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             return Ok(false);
         }
         let home = owner_class();
-        let initialized = self.is_constructing_place(target);
+        let initialized = self.is_constructing_place(target)
+            || (target.root == RootKind::Object && target.generation == self.result_generation_);
         if !initialized && !cpp_try!(self.analyzer_.literal_type(home.base.r#type.get().must())) {
             return Ok(self.fail(
                 location,

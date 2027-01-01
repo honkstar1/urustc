@@ -1,0 +1,6 @@
+template <class T> struct Limits { static const int depth; };
+template <> constexpr int Limits<int>::depth = 7;
+struct Plain { static const int width; };
+constexpr int Plain::width = 9;
+const int* plain() { return &Plain::width; }
+const int* other() { return &Limits<int>::depth; }

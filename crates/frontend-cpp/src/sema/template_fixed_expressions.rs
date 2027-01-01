@@ -3,7 +3,7 @@
 use super::analysis_records_h::QualifiedNameFrame;
 use super::analyzer_h::{Analyzer, AnalyzerFailure, Message, NameTypeUse};
 use super::ast_expressions_h::*;
-use super::ast_names_h::{Name, NameComponentKind, TemplateArgument};
+use super::ast_names_h::{Name, NameComponent, NameComponentKind, TemplateArgument};
 use super::ast_types_h::TypeId;
 use super::conversions_h::{IsArithmetic, Operand};
 use super::expression_facts_h::{ConversionDraft, ValueCategory, kNullLiteral};
@@ -139,7 +139,7 @@ fn FixedLiteral<'a>(
     let number = crate::compat::cpp_try!(ClassifyNumberForTarget(
         text,
         length,
-        NumberDialect::Gnu,
+        NumberDialect::Spelled,
         types.target(),
     ));
     let mut out = Unknown();
@@ -964,6 +964,9 @@ impl<'g, 'a> Dependence<'g, 'a> {
         &self,
         id: RefNode<'a, TypeId>,
     ) -> Result<bool, AnalyzerFailure> {
+        if self.analyzer.new_deduction(id.get(), self.scope)?.is_some() {
+            return Ok(false);
+        }
         let ty = self.analyzer.type_id(id.get(), self.scope)?;
         Ok(ty.is_none_or(|ty| self.analyzer.dependent_type(ty)))
     }
@@ -1173,6 +1176,35 @@ impl<'a> Analyzer<'a> {
             scope,
         }
         .type_dependent(expr)
+    }
+
+    /// Whether no argument of the template-id `component` is dependent.
+    pub(super) fn fixed_template_arguments(
+        &self,
+        component: &'a NameComponent,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<bool, AnalyzerFailure> {
+        Dependence {
+            analyzer: self,
+            scope,
+        }
+        .fixed_template_arguments(component)
+    }
+
+    /// Whether `expr` names a member that may belong to a dependent base, which
+    /// `instantiation_dependent` cannot tell from the names it lists.
+    pub(super) fn uses_unseen_base(
+        &self,
+        expr: Option<Node<'a, Expr>>,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<bool, AnalyzerFailure> {
+        if !super::template_dependence_cpp::has_unseen_bases(Some(scope.as_ref())) {
+            return Ok(false);
+        }
+        let precise = self.precise_dependence_.replace(true);
+        let dependent = self.type_dependent(expr, scope);
+        self.precise_dependence_.set(precise);
+        dependent
     }
 
     #[inline(never)]

@@ -376,6 +376,24 @@ impl<'a> Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
+    /// A member function type without its `__restrict`, which does not tell
+    /// two declarations apart.
+    pub(super) fn without_restrict_this(
+        &self,
+        ty: &'a super::semantic_types_h::Type,
+    ) -> Result<&'a super::semantic_types_h::Type, AnalyzerFailure> {
+        if ty.kind != TypeKind::Function || ty.function_cv & kRestrict == 0 {
+            return Ok(ty);
+        }
+        Ok(crate::compat::cpp_try!(self.types_.function(
+            ty.element_type().must(),
+            ty.param_list(),
+            ty.variadic,
+            ty.function_form() & !kRestrict,
+            ty.r#ref,
+        )))
+    }
+
     pub(super) fn signature_of(
         &self,
         function: &'a super::semantic_types_h::Type,
@@ -389,7 +407,8 @@ impl<'a> Analyzer<'a> {
             void,
             canonical.param_list(),
             canonical.variadic,
-            canonical.function_cv,
+            // `__restrict` does not tell two declarations apart.
+            canonical.function_form() & !kRestrict,
             canonical.r#ref,
         )))
     }
@@ -922,7 +941,7 @@ use super::integral_arithmetic_h::IsIntegralType;
 use super::lookup_h::LookupFilter;
 use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
-use super::semantic_types_h::{Type, TypeKind, kConst};
+use super::semantic_types_h::{Type, TypeKind, kConst, kRestrict};
 use super::template_records_h::IsClassTemplate;
 use crate::compat::byte_string::BorrowedCStr;
 use std::ptr;
@@ -1455,9 +1474,10 @@ pub(super) mod deduction_queries {
     use super::super::analyzer_h::{Analyzer, AnalyzerFailure, Message};
     use super::super::ast_declarations_h::InitDeclarator;
     use super::super::ast_expressions_h::{BracedInitList, Expr, ExprKind, FunctionalCastExpr};
-    use super::super::ast_names_h::{Name, OptChildList};
+    use super::super::ast_names_h::Name;
     use super::super::ast_types_h::{DeclSpecKind, DeclSpecifier, Initializer, InitializerKind};
     use super::super::class_deduction_cpp;
+    use super::super::class_deduction_guides_cpp::AliasDeduction;
     use super::super::conversions_h::ClassOfRef;
     use super::super::declaration_records_h::Specifiers;
     use super::super::entity_records_h::{BaseClass, ClassEntity, EntityKind};
@@ -1527,7 +1547,21 @@ pub(super) mod deduction_queries {
         }
     }
 
-    impl<'a> Deduced<'a, '_> {
+    #[derive(Clone, Copy)]
+    pub(in super::super) struct Alias<'a, 'id>(AliasDeduction<'a>, Brand<'id>);
+
+    impl<'a, 'id> Alias<'a, 'id> {
+        pub(in super::super) fn templ(self) -> Class<'a, 'id> {
+            Record(self.0.templ, PhantomData)
+        }
+    }
+
+    impl<'a, 'id> Deduced<'a, 'id> {
+        /// The class template `class_entity` found this to be.
+        pub(in super::super) fn class(self) -> Class<'a, 'id> {
+            Record(self.0.entity.get_as::<ClassEntity>().must(), PhantomData)
+        }
+
         pub(in super::super) fn as_ref(self) -> &'a Type {
             self.0
         }
@@ -1596,15 +1630,8 @@ pub(super) mod deduction_queries {
             self.specifiers.is_static
         }
 
-        pub(in super::super) fn class(self) -> Class<'a, 'id> {
-            let cls = self
-                .specifiers
-                .deduction
-                .must()
-                .entity
-                .get_as::<ClassEntity>()
-                .must();
-            Record(cls, PhantomData)
+        pub(in super::super) fn template(self) -> Deduced<'a, 'id> {
+            Record(self.specifiers.deduction.must(), PhantomData)
         }
     }
 
@@ -1806,7 +1833,7 @@ pub(super) mod deduction_queries {
             let empty = Initializer::new(
                 InitializerKind::Parenthesized,
                 OptChild::null(),
-                OptChildList::none(),
+                crate::compat::arena_slice::OptChildListCell::none(),
                 0,
             );
             let init_node = declaration.syntax.get().initializer.get();
@@ -1905,6 +1932,22 @@ pub(super) mod deduction_queries {
                 .analyzer
                 .template_name_type(binding, false)?
                 .map(|ty| Record(ty, PhantomData)))
+        }
+
+        pub(in super::super) fn alias_deduction(
+            &self,
+            named: Deduced<'arena, 'id>,
+        ) -> Option<Alias<'arena, 'id>> {
+            let alias = self.analyzer.alias_deduction(named.0)?;
+            Some(Alias(alias, PhantomData))
+        }
+
+        pub(in super::super) fn deducible_from_alias(
+            &self,
+            alias: Alias<'arena, 'id>,
+            result: Deduced<'arena, 'id>,
+        ) -> Result<bool, AnalyzerFailure> {
+            self.analyzer.deducible_from_alias(alias.0, result.0)
         }
 
         pub(in super::super) fn require_complete(
@@ -2028,7 +2071,7 @@ pub(super) mod deduction_queries {
         #[inline(never)]
         pub(in super::super) fn deduce_class_type(
             &self,
-            templ: &'a ClassEntity,
+            templ: &'a Type,
             arguments: &[Option<Node<'a, Expr>>],
             scope: ArenaNode<'a, Scope>,
             location: u32,

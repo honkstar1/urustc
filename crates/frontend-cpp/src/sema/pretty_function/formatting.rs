@@ -12,6 +12,7 @@ use super::subobject_address_h::{SubobjectAddress, SubobjectOf};
 use super::template_addresses_cpp::AddressArgument;
 use super::template_records_h::{TemplateHead, TemplateRole};
 use super::token_kind_h::TokenKind;
+use crate::ast_types_h::Declarator;
 use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::node::Must as _;
 use crate::compat::{decimal, vector};
@@ -624,6 +625,68 @@ fn AppendType(
         }
         return Ok(());
     }
+}
+
+/// The name `declarator` declares, and a colon.
+fn AppendDeclaratorId(declarator: &Declarator, out: &mut ByteString) -> Result<(), StringError> {
+    if let Some(name) = declarator.name.get() {
+        if let Some(identifier) = name
+            .components
+            .len()
+            .checked_sub(1)
+            .and_then(|last| name.components.get(last))
+            .and_then(|component| component.identifier())
+        {
+            crate::compat::cpp_try!(out.append(identifier.spelling_cstr().to_bytes()));
+            crate::compat::cpp_try!(out.push_back(b':'));
+        }
+        return Ok(());
+    }
+    match declarator.nested.get() {
+        Some(nested) => AppendDeclaratorId(&nested, out),
+        None => Ok(()),
+    }
+}
+
+/// `x:` before the `auto` of the parameter `x` of `function` whose type is the
+/// invented template parameter `invented`.
+fn AppendInvented(
+    function: &FunctionEntity,
+    invented: &[u8],
+    out: &mut ByteString,
+) -> Result<(), StringError> {
+    let (Some(r#type), Some(clause)) = (function.base.r#type.get(), function.parameters.get())
+    else {
+        return Ok(());
+    };
+    for (&parameter, declared) in r#type.param_list().iter().zip(clause.parameters.iter()) {
+        let mut inner = parameter;
+        while matches!(
+            inner.kind,
+            TypeKind::Pointer
+                | TypeKind::LValueReference
+                | TypeKind::RValueReference
+                | TypeKind::Array
+                | TypeKind::Expansion
+        ) {
+            inner = inner.element_type().must();
+        }
+        let named = inner
+            .entity
+            .get()
+            .and_then(|entity| entity.name.borrow())
+            .is_some_and(|name| name.spelling_cstr().to_bytes() == invented);
+        if !named {
+            continue;
+        }
+        if let Some(declared) = declared.get()
+            && let Some(declarator) = declared.declarator.get()
+        {
+            crate::compat::cpp_try!(AppendDeclaratorId(&declarator, out));
+        }
+        return Ok(());
+    }
+    Ok(())
 }
 
 fn AppendBindings<'a>(

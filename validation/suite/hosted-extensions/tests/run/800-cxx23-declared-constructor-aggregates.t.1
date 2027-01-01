@@ -1,0 +1,12 @@
+// A class that only deletes or defaults a constructor is not an aggregate in C++20.
+struct Copy { Copy(const Copy&) = delete; };
+struct Gone { Gone() = delete; };
+struct Kept { Kept() = default; int a; };
+static_assert(!__is_aggregate(Copy) && !__is_aggregate(Gone) && !__is_aggregate(Kept));
+template <class T> constexpr auto braced(int) -> decltype(T{}, 1) { return 1; }
+template <class T> constexpr int braced(...) { return 0; }
+static_assert(braced<int>(0) == 1 && braced<Copy>(0) == 0 && braced<Gone>(0) == 0 && braced<Kept>(0) == 1);
+template <class T> constexpr int listed(...) { return 0; }
+template <class T> constexpr auto listed(int) -> decltype(T{1}, 1) { return 1; }
+static_assert(listed<Kept>(0) == 0);
+int main() { Kept k{}; return k.a; }

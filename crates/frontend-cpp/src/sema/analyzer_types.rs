@@ -291,12 +291,28 @@ pub(super) fn CvBits(cv: &[TokenKind]) -> u8 {
     bits
 }
 
-fn SupportsCRestrict(mut ty: &Type) -> bool {
+/// Whether `__restrict` may qualify `ty`: a pointer, reference or pointer to
+/// member, not to a function, or an array of them.
+fn SupportsRestrict(mut ty: &Type) -> bool {
     while let Some(element) = ty.array_element() {
         ty = element;
     }
-    ty.pointee()
-        .is_some_and(|pointee| pointee.kind != TypeKind::Function)
+    matches!(
+        ty.kind,
+        TypeKind::Pointer
+            | TypeKind::LValueReference
+            | TypeKind::RValueReference
+            | TypeKind::MemberPointer
+    ) && ty
+        .element_type()
+        .is_some_and(|element| element.kind != TypeKind::Function)
+}
+
+impl Analyzer<'_> {
+    /// Whether a substituted `argument` cannot take the `__restrict` of `cv`.
+    pub(super) fn restrict_substitution_fails(&self, argument: &Type, cv: u8) -> bool {
+        cv & kRestrict != 0 && !self.dependent_type(argument) && !SupportsRestrict(argument)
+    }
 }
 
 #[inline(always)]
@@ -1048,11 +1064,16 @@ impl<'a> Analyzer<'a> {
                 }
             }
             if component.has_arguments && prefix.dependent.is_none() {
+                let saved_home = self.placeholder_home_.get();
+                if declared && let Some(templ) = binding.entity.get() {
+                    self.member_arguments_home(templ);
+                }
                 let specialized = crate::compat::cpp_try!(self.template_id_binding(
                     binding_ref,
                     component,
                     scope
                 ));
+                self.placeholder_home_.set(saved_home);
                 if self.failed() {
                     return Ok(empty);
                 }
@@ -1190,6 +1211,14 @@ impl<'a> Analyzer<'a> {
         }
         if skip_outer_array {
             self.declarator_flags_.set(DECLARATOR_SKIP_OUTER_ARRAY);
+        }
+        // The specifiers keep the qualifiers of `const auto` apart from it.
+        if self.auto_declarator_.get()
+            && specs.cv != 0
+            && let Some(auto) = self.auto_placeholder_ref()
+            && specs.r#type.is_some_and(|ty| ptr::eq(ty, auto))
+        {
+            specs.r#type = Some(self.types_.qualified(auto, specs.cv)?);
         }
         let info = crate::compat::cpp_try!(self.declarator(
             written.declarator.get().map(RefNode::get),
@@ -1583,7 +1612,7 @@ impl<'a> Analyzer<'a> {
                 Message::new(c"cannot infer a void object"),
             ));
         }
-        if specifiers.cv & kRestrict != 0 && !SupportsCRestrict(decayed) {
+        if specifiers.cv & kRestrict != 0 && !SupportsRestrict(decayed) {
             return Err(Self::error(
                 self,
                 decl_ref.base_.location,

@@ -1611,6 +1611,9 @@ pub struct PairedOptChildListHead<E, D> {
     pub elements: PairedElements<E>,
     pub trailing_comma: Cell<bool>,
     pub has_c_designators: Cell<bool>,
+    /// The list follows its designator without `=` (`.member{...}`), so it
+    /// direct-initializes that member.
+    pub direct: Cell<bool>,
     designators: ArrayLinkCell<D>,
 }
 
@@ -1639,6 +1642,7 @@ impl<E, D> PairedOptChildListCell<E, D> {
             elements: PairedElements(OptChildListCell::none()),
             trailing_comma: Cell::new(false),
             has_c_designators: Cell::new(false),
+            direct: Cell::new(false),
             designators: ArrayLinkCell::null(),
         })
     }

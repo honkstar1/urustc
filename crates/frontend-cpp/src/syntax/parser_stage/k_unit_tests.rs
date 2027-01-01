@@ -147,6 +147,11 @@ impl<'a> ConstraintDeps<'a, ()> for TestGrammar {
     ) -> Result<Option<RefNode<'s, ParameterClause>>, Failure> {
         unreachable!()
     }
+    fn parse_requires_parameters<'s>(
+        _: Ps<'_, 's, 'a, ()>,
+    ) -> Result<Option<RefNode<'s, ParameterClause>>, Failure> {
+        unreachable!()
+    }
 }
 
 impl<'a> UnitDeps<'a, ()> for TestGrammar {

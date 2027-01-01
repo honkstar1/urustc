@@ -1,0 +1,21 @@
+// A template with an unused trailing pack is less specialized where an explicit specialization, explicit instantiation or target type selects it.
+template <class T> int g(T&) { return 1; }
+template <class T, class... Ts> int g(T&, Ts&...) { return 2; }
+struct R {
+  template <class T> int Read(T&) { return 3; }
+  template <class T, class... Ts> int Read(T&, Ts&...) { return 4; }
+};
+struct U {};
+template <> int R::Read(U&) { return 5; }
+template <> int g(U&) { return 6; }
+template int g(char&);
+int main() {
+  int (*p)(int&) = g;
+  int v = 0;
+  U u;
+  R r;
+  if (p(v) != 1) return 1;
+  if (r.Read(u) != 5) return 2;
+  if (g(u) != 6) return 3;
+  return 0;
+}

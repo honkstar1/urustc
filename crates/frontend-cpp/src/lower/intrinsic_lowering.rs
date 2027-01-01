@@ -19,7 +19,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
 use super::ast_expressions_h::WithoutParentheses;
 use super::ast_expressions_h::{BinaryExpr, CastExpr, Expr, ExprKind, MemberExpr, UnaryExpr};
 use super::conversions_h::IsIntegralOrUnscopedEnum;
-use super::entity_records_h::{ClassEntity, EntityKind, VariableEntity};
+use super::entity_records_h::{EntityKind, VariableEntity};
 use super::expression_facts_h::{kFolded, kOverflowPredicate, kOverflowResultWidthShift};
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{ConversionContext, Place, RValue};
@@ -644,10 +644,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if owner.kind != ScopeKind::Class {
                 return None;
             }
-            let class = owner.entity.get_as::<ClassEntity>()?;
-            self.lowering_
-                .unit_graph()
-                .closure_facts_ref(std::ptr::from_ref(class))
+            self.lowering_.unit_graph().closure_facts_of(function)
         });
         if let Some(closure) = closure
             && let Some(invoker) = closure.invoker.get()

@@ -769,6 +769,11 @@ impl<'a> Analyzer<'a> {
         if ptr::eq(first, second) {
             return Ok(true);
         }
+        // A placeholder takes any value the argument's parameter does
+        // (P0522): it is at least as specialized as the argument.
+        if match_argument && self.cxx17_.get() && self.holds_auto(Some(first)) {
+            return Ok(self.deduced_value_placeholder(first, second)?.is_some());
+        }
         let own_type_parameter = |r#type: &Type, depth: u32| {
             r#type.kind == TypeKind::TemplateParameter
                 && r#type.cv == 0
@@ -1190,6 +1195,30 @@ impl<'a> Analyzer<'a> {
 }
 
 impl<'a> Analyzer<'a> {
+    /// Notes the arguments that partial ordering takes as the defaults of what
+    /// `name` stands for. False when another argument took others.
+    fn order_default_arguments(
+        &self,
+        name: &'a TemplateParameterEntity,
+        rest: &[Option<&'a Type>],
+        arguments: &TypeList<'a>,
+    ) -> Result<bool, BadAlloc> {
+        let tail = crate::compat::cpp_try!(self.types_.pack(all_some_refs(rest).must()));
+        self.ordering_template_defaults_
+            .with_top_mut(|defaults_list| -> Result<bool, BadAlloc> {
+                crate::compat::cpp_try!(defaults_list.try_resize(arguments.len(), None));
+                let slot = &mut defaults_list[name.index.get() as usize];
+                if let Some(existing) = *slot
+                    && !ptr::eq(existing, tail)
+                {
+                    return Ok(false);
+                }
+                *slot = Some(tail);
+                Ok(true)
+            })
+            .must()
+    }
+
     #[inline(never)]
     pub(super) fn deduce_stand_in(
         &self,
@@ -1253,13 +1282,30 @@ impl<'a> Analyzer<'a> {
         let actual_args = actual.argument_types().unwrap_or(&[]);
         let pattern_args = pattern.argument_types().unwrap_or(&[]);
         let mut count = actual.argument_count();
-        if !Self::IsStandIn(actual.pattern.get())
-            && count > pattern.argument_count()
+        let surplus = count > pattern.argument_count()
             && !pattern_args
                 .last()
                 .and_then(|t| *t)
-                .is_some_and(|t| t.kind == TypeKind::Expansion)
-        {
+                .is_some_and(|t| t.kind == TypeKind::Expansion);
+        let ordering = !self.ordering_template_defaults_.is_null()
+            && u32::from(name.depth.get()) == depth
+            && (name.index.get() as usize) < arguments.len();
+        if surplus && Self::IsStandIn(actual.pattern.get()) {
+            // Between two templates, the arguments that a template parameter
+            // has beyond the pattern's are defaults of it (CWG2398), so the
+            // one that names them all is more specialized.
+            let first = pattern.argument_count();
+            let rest = &actual_args[first as usize..];
+            if !ordering
+                || rest
+                    .iter()
+                    .any(|t| t.is_none_or(|t| t.kind == TypeKind::Expansion))
+                || !crate::compat::cpp_try!(self.order_default_arguments(name, rest, arguments))
+            {
+                return Ok(false);
+            }
+            count = first;
+        } else if surplus {
             let pat_ref = actual.pattern.get().must();
             let head_node = self
                 .types_
@@ -1270,37 +1316,15 @@ impl<'a> Analyzer<'a> {
                 .get_same_link(|t| &t.head)
                 .must();
             let head = head_node.as_ref();
-            if !self.ordering_template_defaults_.is_null()
-                && u32::from(name.depth.get()) == depth
-                && (name.index.get() as usize) < arguments.len()
-                && count <= head.parameter_count()
-            {
+            if ordering && count <= head.parameter_count() {
                 let mut first = count;
                 while first > pattern.argument_count() && HasDefault(head, first - 1) {
                     first -= 1;
                 }
                 if first == pattern.argument_count() {
-                    let tail_slice =
-                        all_some_refs(&actual_args[first as usize..count as usize]).must();
-                    let tail = crate::compat::cpp_try!(self.types_.pack(tail_slice));
-                    let ok = crate::compat::cpp_try!(
-                        self.ordering_template_defaults_
-                            .with_top_mut(|defaults_list| -> Result<bool, BadAlloc> {
-                                crate::compat::cpp_try!(
-                                    defaults_list.try_resize(arguments.len(), None)
-                                );
-                                let slot = &mut defaults_list[name.index.get() as usize];
-                                if let Some(existing) = *slot
-                                    && !ptr::eq(existing, tail)
-                                {
-                                    return Ok(false);
-                                }
-                                *slot = Some(tail);
-                                Ok(true)
-                            })
-                            .must()
-                    );
-                    if !ok {
+                    let rest = &actual_args[first as usize..count as usize];
+                    if !crate::compat::cpp_try!(self.order_default_arguments(name, rest, arguments))
+                    {
                         return Ok(false);
                     }
                     count = first;
@@ -1329,6 +1353,7 @@ impl<'a> Analyzer<'a> {
                     && !super::template_addresses_cpp::AddressArgument(argument)
                     && let Some(value_type) = parameter.value_type.get()
                     && !self.dependent_type(value_type)
+                    && !self.holds_auto(Some(value_type))
                     && !ptr::eq(
                         argument.element_type().must().canonical_type(),
                         value_type.canonical_type().unqualified_type(),
@@ -1734,7 +1759,7 @@ impl<'a> Analyzer<'a> {
                         result,
                         parameters.as_slice(),
                         ty.variadic,
-                        ty.function_cv,
+                        ty.function_form(),
                         ty.r#ref,
                         ty.owner_type(),
                     )

@@ -326,6 +326,9 @@ impl<'a> ProgramLowering<'a> {
             visibility_inlines_hidden_: Slot::new(false),
             popcnt_: Slot::new(false),
             exceptions_: Slot::new(true),
+            rtti_: Slot::new(true),
+            rtti_data_: Slot::new(true),
+            externc_nounwind_: Slot::new(false),
             may_alias_kinds_: Slot::new(0),
             stack_base_: Slot::new(0),
             stack_budget_: super::stack_budget_h::stack_budget_bytes(),
@@ -1167,7 +1170,7 @@ impl From<super::codegen_error::Error> for ReleaseFailure {
 impl ProgramLowering<'_> {
     #[inline(never)]
     pub fn release_definition(&self, symbol: SymbolId) -> Result<(), ReleaseFailure> {
-        self.release_with_boundaries(symbol, || self.state_forward_boundaries(symbol))
+        self.release_with_boundaries(symbol, &|at| self.state_forward_boundaries(at))
     }
 
     #[inline(never)]
@@ -1178,7 +1181,7 @@ impl ProgramLowering<'_> {
     fn release_with_boundaries(
         &self,
         symbol: SymbolId,
-        boundaries: impl FnOnce() -> Result<(), SymbolFailure>,
+        boundaries: &dyn Fn(SymbolId) -> Result<(), SymbolFailure>,
     ) -> Result<(), ReleaseFailure> {
         if !self.exceptions_.get() {
             let definition = self.program_.symbol(symbol as usize);
@@ -1208,7 +1211,7 @@ impl ProgramLowering<'_> {
             return Ok(());
         }
         if self.stream_needs_boundaries() {
-            crate::compat::cpp_try!(boundaries());
+            crate::compat::cpp_try!(boundaries(symbol));
         }
         crate::compat::cpp_try!(self.stream_append(symbol));
         let detail = self.program_.symbol(symbol as usize).detail;
@@ -1277,7 +1280,7 @@ impl ProgramLowering<'_> {
 impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     #[inline(never)]
     pub fn release_definition(&self, symbol: SymbolId) -> Result<(), ReleaseFailure> {
-        self.release_with_boundaries(symbol, || self.state_forward_boundaries(symbol))
+        self.release_with_boundaries(symbol, &|at| self.state_forward_boundaries(at))
     }
 
     #[inline(never)]
@@ -1518,7 +1521,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             && !function.body.is_null();
         if !copied {
             crate::compat::cpp_try!(self.demand(function, EntryVariant::Complete));
-            return self.function_symbol(function);
+            return if function.destructor.get() {
+                self.entry_symbol(function, EntryVariant::Complete)
+            } else {
+                self.function_symbol(function)
+            };
         }
         let key = ptr::from_ref(function).cast();
         let known = self.inline_copies_.find(key);

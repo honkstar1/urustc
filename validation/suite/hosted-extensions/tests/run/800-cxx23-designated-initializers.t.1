@@ -1,0 +1,23 @@
+// Designated initializers of members with deleted, explicit or earlier-member initialization.
+struct W { int v = 0; };
+struct In { int n; operator W() & { return W{n}; } operator W() const& = delete; };
+struct Info { const char* name; W in; W out; W last = out; };
+int read(const Info& i) { return i.in.v * 100 + i.out.v * 10 + i.last.v; }
+struct Pass { int got; Pass(const Info& i) : got(read(i)) {} Pass(Pass&&) = default; Pass(decltype(nullptr)) : got(-1) {} };
+
+struct Path { int kind; explicit Path(int k) : kind(k) {} Path(const Path& o) : kind(o.kind + 10) {} };
+struct Pair { Path a; Path b; int c[2]; };
+Path make() { return Path(4); }
+Pair pair() { return Pair{.a{1}, .b{make()}, .c{5, 6}}; }
+template <class T> struct Box { T a; T b; };
+template <class T> int boxed(T v) { Box<Path> b{.a{v}, .b{v + 1}}; return b.a.kind * 10 + b.b.kind; }
+int main() {
+  In p{7};
+  Info s{.name = "a", .out = p};
+  if (read(s) != 77 || read({.name = "b", .in = p, .out = p}) != 777) return 1;
+  Pass r{{.name = "c", .out = p}};
+  if (r.got != 77) return 2;
+  Pair q = pair();
+  if (q.a.kind != 1 || q.b.kind != 4 || q.c[0] != 5 || q.c[1] != 6) return 3;
+  return boxed(2) == 23 ? 0 : 4;
+}

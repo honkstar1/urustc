@@ -284,6 +284,7 @@ impl<'env, 'tu> PreprocessorShared<'env, 'tu> {
             free_saved_macros_: Cell::new(None),
             saved_macros_: RefCell::new(FlatMap::new()),
             pack_stack_: RefCell::new(Vec::new()),
+            vtordisp_stack_: RefCell::new(Vec::new()),
             pack_: Cell::new(0),
             finished_: Cell::new(false),
             guarded_skips_: Cell::new(zero),
@@ -618,12 +619,13 @@ impl Preprocessor<'_, '_> {
                 Err(err) => return Err(init_error(err)),
             };
 
+        names.pragma_operator.set_handling(Identifier::kPragma);
+
         let mut preprocessor = Preprocessor {
             cursor_base_: PreprocessorCursor {
                 expander_: expander,
                 source_: source,
                 core_: &core,
-                pragma_operator_: names.pragma_operator.as_ref(),
                 base_: PPTokenCursorBase,
             },
             core_: &core,
@@ -780,24 +782,7 @@ impl Preprocessor<'_, '_> {
                     .wrapping_add(1),
             );
         }
-        let angle_paths = options.quote_include_paths.len();
-        let system_paths = angle_paths + options.include_paths.len();
-        shared.angle_paths_.set(angle_paths);
-        shared.system_paths_.set(system_paths);
-        let mut paths = shared.include_paths_.borrow_mut();
-        paths
-            .try_reserve_exact(system_paths + options.system_include_paths.len())
-            .map_err(|_| BadAlloc)?;
-        crate::compat::cpp_try!(vector::insert_strings(
-            &mut paths,
-            &options.quote_include_paths,
-        ));
-        crate::compat::cpp_try!(vector::insert_strings(&mut paths, &options.include_paths));
-        crate::compat::cpp_try!(vector::insert_strings(
-            &mut paths,
-            &options.system_include_paths,
-        ));
-        Ok(())
+        shared.install_search_paths(options)
     }
 
     pub fn dump_macros(&self, out: &mut dyn OutputStream) -> Result<(), BadAlloc> {
@@ -1475,7 +1460,7 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
                 return Ok(&self.expander_.current_);
             }
             if kind == PPTokenKind::Identifier
-                && identifier.is_some_and(|id| std::ptr::eq(id, self.pragma_operator_))
+                && identifier.is_some_and(|id| id.handling() == Identifier::kPragma)
             {
                 let pragma = self.expander_.current_;
                 crate::compat::cpp_try!(self.core_.run_pragma_operator(
@@ -1488,6 +1473,35 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
             return Ok(&self.expander_.current_);
         }
     }
+}
+
+impl PreprocessorShared<'_, '_> {
+    /// The include folders, in the order they are searched.
+    fn install_search_paths(&self, options: &PreprocessorOptions) -> Result<(), ExpansionFailure> {
+        let angle_paths = options.quote_include_paths.len();
+        let system_paths = angle_paths + options.include_paths.len();
+        self.angle_paths_.set(angle_paths);
+        self.system_paths_.set(system_paths);
+        let mut paths = self.include_paths_.borrow_mut();
+        paths
+            .try_reserve_exact(system_paths + options.system_include_paths.len())
+            .map_err(|_| BadAlloc)?;
+        crate::compat::cpp_try!(vector::insert_strings(
+            &mut paths,
+            &options.quote_include_paths,
+        ));
+        crate::compat::cpp_try!(vector::insert_strings(&mut paths, &options.include_paths));
+        crate::compat::cpp_try!(vector::insert_strings(
+            &mut paths,
+            &options.system_include_paths,
+        ));
+        Ok(())
+    }
+}
+
+#[cold]
+fn cannot_open_primary() -> Result<ExpansionFailure, ExpansionFailure> {
+    Ok(PreprocessError::new(0, c"cannot open the source file")?.into())
 }
 
 fn EarlierState<'s, 'tu>(

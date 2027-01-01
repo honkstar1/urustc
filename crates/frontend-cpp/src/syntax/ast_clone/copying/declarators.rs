@@ -688,7 +688,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         let expression = crate::compat::cpp_try!(self.opt_expr(initializer.expression.get()));
         result.set_child(|i| &i.expression, expression);
         let arguments = crate::compat::cpp_try!(self.opt_exprs(initializer.arguments.as_slice()));
-        result.set_opt_child_list(|i| &i.arguments, arguments);
+        result.set_opt_child_list_cell(|i| &i.arguments, arguments);
         Ok(Some(result.publish_ref()))
     }
     #[cold]

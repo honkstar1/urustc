@@ -1,0 +1,28 @@
+// An overloaded function given to a set of function templates is selected by each one's parameter.
+using Read = int (*)(int);
+using Write = int (*)(char);
+
+struct Codec {
+  static int run(int) { return 1; }
+  static int run(char) { return 2; }
+  template<class T> static int any(T) { return sizeof(T); }
+};
+constexpr unsigned size() { return 4; }
+
+template<Read R> int apply(int) { return R(0); }
+template<unsigned N, Read R, Write W> int apply(int) { return N * 100 + R(0) * 10 + W('0'); }
+template<Write W, Write V> int apply(int) { return 1000 + W('0') + V('0'); }
+template<class T, int (*F)(T)> int typed(T t) { return F(t); }
+template<int N> int typed(int) { return N; }
+
+template<class C> Read select() { return apply<size(), C::run, &C::run>; }
+
+int main() {
+  Read one = apply<Codec::run>;
+  if (one(0) != 1) return 1;
+  if (select<Codec>()(0) != 412) return 2;
+  if (apply<Codec::run, (&Codec::run)>(0) != 1004) return 3;
+  if (apply<2, Codec::any, Codec::any>(0) != 241) return 4;
+  if (typed<char, Codec::run>('0') != 2 || typed<int, Codec::run>(0) != 1) return 5;
+  return typed<7>(0) == 7 ? 0 : 6;
+}

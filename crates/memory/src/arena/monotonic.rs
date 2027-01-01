@@ -453,6 +453,22 @@ impl<'id> MonotonicArena<'id> {
         unsafe { cell.set(raw) };
     }
 
+    /// Replace an `OptChildCell<E>` member of an AST node with another child.
+    #[inline(always)]
+    pub fn set_ast_opt_child_cell<N, E: 'id>(
+        self,
+        node: crate::node::Node<'id, N>,
+        field: impl for<'h> FnOnce(&'h N) -> &'h crate::node::OptChildCell<E>,
+        child: crate::node::Node<'id, E>,
+    ) {
+        let holder = node.get();
+        let cell = field(holder);
+        check_field_in_holder(holder, cell);
+        // SAFETY: `cell` lies physically inside the stationary `'id` AST node
+        // `node`, and `child` is a linked node that lives for `'id`.
+        unsafe { cell.set(child.as_ptr()) };
+    }
+
     /// Replace an [`OptChildListCell<E>`] member of an AST [`Node<'id, N>`]
     /// with an `'id`-lived [`ArenaSlice<'id, OptChild<E>>`].
     #[inline(always)]
@@ -469,6 +485,28 @@ impl<'id> MonotonicArena<'id> {
         // SAFETY: `list` lies physically inside the stationary `'id` AST node
         // `node`, `OptChild<E>` is `#[repr(transparent)]` over `*mut E`, and
         // `slice` holds live linked children for `'id`.
+        unsafe {
+            list.set(crate::arena_slice::Slice::from_raw_parts(
+                raw.as_ptr().cast(),
+                raw.len(),
+            ));
+        }
+    }
+
+    /// [`Self::set_ast_opt_child_list_cell`] for a shared AST record.
+    #[inline(always)]
+    pub fn set_ast_ref_opt_child_list_cell<N, E: 'id>(
+        self,
+        node: crate::node::RefNode<'id, N>,
+        field: impl for<'h> FnOnce(&'h N) -> &'h crate::arena_slice::OptChildListCell<E>,
+        slice: crate::arena_slice::ArenaSlice<'id, crate::node::OptChild<E>>,
+    ) {
+        let holder = node.get();
+        let list = field(holder);
+        check_field_in_holder(holder, list);
+        let raw = slice.as_raw_slice();
+        // SAFETY: as `set_ast_opt_child_list_cell`, for a stationary `'id`
+        // record that `node` shares.
         unsafe {
             list.set(crate::arena_slice::Slice::from_raw_parts(
                 raw.as_ptr().cast(),

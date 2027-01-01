@@ -13,7 +13,9 @@ use super::lookup_h::{LookupFilter, LookupResult};
 use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{Access, RefQualifier, Type, TypeKind};
-use super::template_records_h::{DeductionHeadOrigins, TemplateHead, TypeList};
+use super::template_records_h::{
+    AliasTemplateEntity, DeductionHeadOrigins, TemplateHead, TemplateRole, TypeList,
+};
 use super::token_kind_h::TokenKind;
 use crate::compat::BadAlloc;
 use crate::compat::arena_h::ArenaNode;
@@ -131,6 +133,7 @@ impl<'a> Analyzer<'a> {
                     renamed.copy_link_from(|e| &e.pending, original, |e| &e.pending);
                     renamed.copy_typed_key_prefixed(|e| &e.key, original, |e| &e.key);
                     renamed.ordinal.set(original.ordinal.get());
+                    renamed.members.set(original.members.get());
                     renamed.sizeof_packs.set(original.sizeof_packs.get());
                     renamed.friend_keyed.set(original.friend_keyed.get());
                     renamed.fixed.set(original.fixed.get());
@@ -300,6 +303,15 @@ impl<'a> Analyzer<'a> {
         Ok(guide)
     }
 
+    /// The class template whose constructor an implicit guide came from.
+    pub(super) fn guided_class(&self, guide: &'a FunctionEntity) -> Option<&'a ClassEntity> {
+        let facts = guide.templ.get()?;
+        if facts.class_deduction_parameters.get() == 0 {
+            return None;
+        }
+        guide.base.r#type.get()?.element_type()?.class_entity()
+    }
+
     pub(super) fn class_deduction_defaults(
         &self,
         guide: ArenaNode<'a, FunctionEntity>,
@@ -371,9 +383,11 @@ impl<'a> Analyzer<'a> {
     ) -> Result<(), AnalyzerFailure> {
         let index = self.class_deduction_set(cls)? as usize;
         if self.class_deduction_sets_.second_is_empty(index) {
-            let entry = self
-                .names_
-                .find(cls.scope.get().must(), self.constructor_key_.get().must());
+            // Only a defined template contributes its constructors (12.2.2.9).
+            let entry = cls
+                .scope
+                .get()
+                .and_then(|scope| self.names_.find(scope, self.constructor_key_.get().must()));
             let mut node = entry.and_then(|entry| entry.functions);
             while let Some(current) = node {
                 let constructor = current
@@ -864,5 +878,64 @@ impl<'a> Analyzer<'a> {
             decl,
             scope,
         })
+    }
+}
+
+/// An alias template whose type-id names a specialization of a class template:
+/// what class template argument deduction through the alias needs (C++20,
+/// 12.2.2.9).
+#[derive(Clone, Copy)]
+pub(super) struct AliasDeduction<'a> {
+    pub(super) templ: &'a ClassEntity,
+    head: &'a TemplateHead,
+    pattern: &'a [Option<&'a Type>],
+}
+
+impl<'a> Analyzer<'a> {
+    pub(super) fn alias_deduction(&self, named: &'a Type) -> Option<AliasDeduction<'a>> {
+        let alias = named.entity.get_as::<AliasTemplateEntity>()?;
+        let defining = alias.base.r#type.get()?;
+        if defining.kind != TypeKind::Class {
+            return None;
+        }
+        let facts = defining.class_entity()?.templ.get()?;
+        if facts.role.get() != TemplateRole::Specialization {
+            return None;
+        }
+        let templ = facts.pattern.get()?;
+        if templ.templ.get()?.role.get() != TemplateRole::Template {
+            return None;
+        }
+        Some(AliasDeduction {
+            templ,
+            head: alias.head.get()?,
+            pattern: facts.argument_types()?,
+        })
+    }
+
+    /// The deduced specialization must be one the alias can name. The guides
+    /// are those of the class template itself, not rewritten for the alias.
+    pub(super) fn deducible_from_alias(
+        &self,
+        alias: AliasDeduction<'a>,
+        deduced: &'a Type,
+    ) -> Result<bool, AnalyzerFailure> {
+        let Some(facts) = deduced.class_entity().and_then(|cls| cls.templ.get()) else {
+            return Ok(false);
+        };
+        if !facts
+            .pattern
+            .get()
+            .is_some_and(|pattern| ptr::eq(pattern, alias.templ))
+        {
+            return Ok(false);
+        }
+        let mut arguments = TypeList::new();
+        self.deduce_partial_arguments(
+            alias.head,
+            alias.pattern,
+            facts.argument_types().unwrap_or(&[]),
+            &mut arguments,
+        )
     }
 }

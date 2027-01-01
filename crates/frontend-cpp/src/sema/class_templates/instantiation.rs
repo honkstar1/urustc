@@ -548,6 +548,22 @@ impl<'a> Analyzer<'a> {
         crate::compat::cpp_try!(self.qualifying_template(inner, scope, Some(&mut home)));
         Ok(home)
     }
+    /// The arguments that name a member template's partial specialization
+    /// outside its class are equivalent to those written in the class
+    /// (14.5.6.1). Returns the home to restore.
+    pub(in super::super) fn member_arguments_home(
+        &self,
+        templ: &'a Entity,
+    ) -> Option<ArenaNode<'a, Scope>> {
+        let saved = self.placeholder_home_.get();
+        if let Some(owner) = templ.owner.handle()
+            && owner.kind == ScopeKind::Class
+        {
+            self.placeholder_home_
+                .set(Some(self.arena_.own_graph(owner)));
+        }
+        saved
+    }
     pub(in super::super) fn named_partial(
         &self,
         templ: &'a ClassEntity,
@@ -570,6 +586,7 @@ impl<'a> Analyzer<'a> {
             .get_same_link(|t| &t.head)
             .must();
         let head = head_node.as_ref();
+        let saved_home = self.member_arguments_home(&templ.base);
         crate::compat::cpp_try!(self.template_arguments(
             component,
             scope,
@@ -583,6 +600,7 @@ impl<'a> Analyzer<'a> {
             component.location,
             None,
         ));
+        self.placeholder_home_.set(saved_home);
         self.template_depth_
             .set(self.template_depth_.get().wrapping_sub(1));
         let mut canonical = TypeList::new();
@@ -825,6 +843,9 @@ impl<'a> Analyzer<'a> {
             return self.instantiate_variable_specialization_ref(entity);
         }
         if facts.state.get() != FactState::NotStarted {
+            if facts.state.get() == FactState::InProgress {
+                self.note_unfinished_variable();
+            }
             return Ok(facts.state.get() == FactState::Done);
         }
         let entity_in = self.arena_.own_ref(entity);
@@ -1234,6 +1255,11 @@ impl<'a> Analyzer<'a> {
                         && pattern.defined.get()
                         && !function.defaulted.get()
                         && !Self::Excluded(function)
+                        // 13.9.3p12: only members whose constraints are
+                        // satisfied are explicitly instantiated.
+                        && crate::compat::cpp_try!(
+                            self.function_constraints_satisfied(Some(function))
+                        )
                     {
                         function.explicit_instantiation.set(true);
                         crate::compat::cpp_try!(self.explicit_instantiations_.push(function));
@@ -1699,7 +1725,8 @@ impl<'a> Analyzer<'a> {
         if let Some(def) = definition
             && def.synthesized.get()
             && !def.defaulted.get()
-            && def.body.is_null()
+            && (def.body.is_null()
+                || super::super::function_records_h::IsDefaultedComparison(def.as_ref()))
             && pattern_view(entity).is_some()
         {
             return self.instantiate_synthesized_definition(entity_node);

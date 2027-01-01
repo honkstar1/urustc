@@ -1,0 +1,15 @@
+// __builtin_coro_promise takes alignment 0, as Microsoft's <coroutine> passes it: the promise offset of the handle.
+static char frame[64];
+
+template <class P> struct handle {
+    static void *promise(void *p) { return __builtin_coro_promise(p, 0, false); }
+    static void *from(void *p) { return __builtin_coro_promise(p, 0, true); }
+};
+
+int main() {
+    void *promise = handle<int>::promise(frame);
+    if (promise != __builtin_coro_promise(frame, 1, false)) return 1;
+    if (promise != frame + 2 * sizeof(void *)) return 2;
+    if (handle<int>::from(promise) != frame) return 3;
+    return 0;
+}

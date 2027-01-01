@@ -1,0 +1,29 @@
+// A noexcept-specification sees its whole class, also when it is evaluated
+// for a call in the signature of another template.
+template <class T> T&& declared() noexcept;
+template <class T> struct Query {
+    static constexpr bool earlier = true;
+    static int value() noexcept(earlier) { return 1; }
+    static int named() noexcept(Query::later) { return 2; }
+    int unwrapped() const noexcept(noexcept(int(current))) { return current; }
+    template <class U> U converted(U) const noexcept(noexcept(U(current))) { return current; }
+    static constexpr bool later = false;
+    int current = 3;
+};
+
+template <class T, class Result = decltype(Query<T>::value())> struct Defaulted { Result held; };
+template <class T> auto trailing() -> decltype(Query<T>::named()) { return Query<T>::named(); }
+template <class T, class Result = decltype(declared<const Query<T>&>().unwrapped())>
+Result member(const Query<T>& query) { return query.unwrapped(); }
+template <class T> long parameter(decltype(declared<const Query<T>&>().converted(1L)) value) {
+    return value;
+}
+
+static_assert(noexcept(Query<int>::value()) && !noexcept(Query<int>::named()));
+static_assert(noexcept(Query<int>().converted(1L)));
+
+int main() {
+    Defaulted<int> held{Query<int>::value()};
+    if (held.held != 1 || trailing<char>() != 2) return 1;
+    return member(Query<short>()) == 3 && parameter<long>(4) == 4 ? 0 : 2;
+}

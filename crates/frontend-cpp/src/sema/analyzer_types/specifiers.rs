@@ -720,8 +720,19 @@ impl<'a> Analyzer<'a> {
                     Message::new(c"_Atomic qualifier requires an object type other than an array"),
                 ));
             }
-            if cv & kRestrict != 0 {
-                if !SupportsCRestrict(ty) {
+            // A placeholder or a dependent type is checked once it is known.
+            if cv & kRestrict != 0 && !is_auto && !self.dependent_type(ty) {
+                if !SupportsRestrict(ty) {
+                    if !self.c_source_.get() {
+                        crate::compat::cpp_try!(Self::substitution_error(
+                            self,
+                            out.location,
+                            Message::new(c"restrict requires a pointer or reference"),
+                            false,
+                        ));
+                        out.r#type = Some(ty);
+                        return Ok(());
+                    }
                     return Err(Self::error(
                         self,
                         out.location,
@@ -1152,11 +1163,13 @@ impl<'a> Analyzer<'a> {
                 crate::compat::cpp_try!(self.variable_template_binding(binding, last, scope));
         }
         let Some(specialization) = specialization else {
-            return Err(Self::error(
-                self,
+            // 13.10.3.1p8: a member that is no template fails a substitution.
+            self.substitution_error(
                 location,
                 Message::new(c"a template-id that names no class or variable template"),
-            ));
+                false,
+            )?;
+            return Ok(LookupResult::default());
         };
         self.last_prefix_.set(prefix);
         Ok(LookupResult {

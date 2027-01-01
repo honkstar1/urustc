@@ -731,7 +731,7 @@ impl<'a> Analyzer<'a> {
                 && from.kind == TypeKind::Fundamental
                 && from.fundamental == FundamentalType::NullptrT
                 && IsIntegralType(goal)
-            || IsIntegralOrUnscopedEnum(from) && IsPointer(goal)
+            || (IsIntegralOrUnscopedEnum(from) || IsScopedEnumeration(from)) && IsPointer(goal)
             || ptr::eq(from, goal)
         {
             true
@@ -766,6 +766,28 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         }
         self.expression_scope_.set(scope);
+        // `static_cast<A>(e)` also initializes an aggregate as `A x(e)` does
+        // (C++20 [expr.static.cast]p4): `A(e)` becomes the cast's operand.
+        let mut operand = operand;
+        if self.cxx20_.get()
+            && let Some(cast) = expr.downcast::<CastExpr>()
+        {
+            let arguments = crate::compat::cpp_try!(self.arena_.copy_slice(&[Some(operand)]));
+            if let Some(whole) = crate::compat::cpp_try!(self.aggregate_from_arguments(
+                goal,
+                arguments,
+                scope.must(),
+                expr.location,
+            )) {
+                operand = whole.as_slice()[0].get().must();
+                self.arena_
+                    .set_ast_opt_child_cell(cast, |c| &c.operand, operand);
+                self.expression_scope_.set(scope);
+            }
+        }
+        if self.failed() {
+            return Ok(None);
+        }
         let constructor = if crate::compat::cpp_try!(self.same_class_source(class, operand)) {
             crate::compat::cpp_try!(self.copy_initialization(
                 (Some(class), operand),
@@ -2181,6 +2203,96 @@ impl<'a> Analyzer<'a> {
         facts.as_ref().set_flags(operand.flags() & kBitField);
         Ok(Some(facts.as_ref()))
     }
+    /// The class of `object` when its operator[] takes one argument by a
+    /// static member or a default argument, which only a call states.
+    fn called_subscript(&self, object: &'a ExprFacts) -> Result<bool, AnalyzerFailure> {
+        let Some(cls) = object.r#type.get().and_then(ClassOfRef) else {
+            return Ok(false);
+        };
+        if !crate::compat::cpp_try!(self.require_complete(Some(cls))) {
+            return Ok(false);
+        }
+        let Some(scope) = cls.scope.get() else {
+            return Ok(false);
+        };
+        let key = crate::compat::cpp_try!(self.operator_key(TokenKind::OP_LSQUARE)).must();
+        let members =
+            crate::compat::cpp_try!(self.names_.qualified(scope, key, LookupFilter::Ordinary,));
+        let mut node = if members.found() && !members.ambiguous {
+            members.functions
+        } else {
+            None
+        };
+        while let Some(current) = node {
+            let function = current
+                .get_same_link(|n| &n.binding)
+                .must()
+                .get_same_link(|b| &b.entity)
+                .must()
+                .cast::<FunctionEntity>();
+            let defaulted = function
+                .as_ref()
+                .default_arguments_slice()
+                .is_some_and(|defaults| defaults.get(1).is_some_and(|next| !next.is_null()));
+            if function.is_static.get() || defaulted {
+                return Ok(true);
+            }
+            node = current.get_same_link(|n| &n.next);
+        }
+        Ok(false)
+    }
+
+    /// `base[index]` as `base.operator[](index)`.
+    fn subscript_call(
+        &self,
+        expr: Node<'a, SubscriptExpr>,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
+        let location = expr.get().base_.location;
+        let mut components = self.arena_.alloc_zeroed_draft_slice::<NameComponent>(1)?;
+        components.as_mut_slice()[0].update_tagged_head(
+            |c| &c.head,
+            |h| {
+                h.kind = NameComponentKind::Operator;
+                h.op = TokenKind::OP_LSQUARE;
+                h.location = location;
+            },
+        );
+        let components = components.publish();
+        let mut arguments = self
+            .arena_
+            .alloc_zeroed_draft_slice::<crate::compat::node::OptChild<Expr>>(1)?;
+        arguments.set_child(0, expr.get().index.get());
+        let arguments = arguments.publish();
+        let mut arena = self.arena_.as_discard_arena();
+        let mut name = arena.alloc_zeroed::<Name>()?;
+        name.set_list(|n| &n.components, components);
+        name.set(|n| &n.location, location);
+        let name = name.publish_ref();
+        let mut callee = arena.alloc_zeroed::<MemberExpr>()?;
+        callee
+            .sub_mut(|m| &m.base_)
+            .set(|e| &e.kind, ExprKind::Member);
+        callee.sub_mut(|m| &m.base_).set(|e| &e.location, location);
+        callee.set(|m| &m.op, TokenKind::OP_DOT);
+        callee.set_link_node(|m| &m.base, expr.get().base.get());
+        callee.set_ref(|m| &m.member, Some(name));
+        let callee = callee.publish_derived();
+        let mut call = arena.alloc_zeroed::<CallExpr>()?;
+        call.sub_mut(|c| &c.base_).set(|e| &e.kind, ExprKind::Call);
+        call.sub_mut(|c| &c.base_).set(|e| &e.location, location);
+        call.set_link_node(|c| &c.callee, Some(callee.upcast()));
+        call.set_opt_child_list_cell(|c| &c.arguments, arguments);
+        let call = call.publish_derived().upcast();
+        let Some(result) = self.typed(Some(call), scope)? else {
+            return Ok(None);
+        };
+        let facts = self.new_facts_node(expr.upcast(), result.r#type.get(), result.category())?;
+        facts.set_flags(super::super::expression_facts_h::kRewrittenComparison);
+        facts.set_tagged_node(|f| &f.data, Some(call));
+        Ok(Some(facts.as_ref()))
+    }
+
     #[inline(never)]
     pub(in super::super) fn subscript(
         &self,
@@ -2207,6 +2319,9 @@ impl<'a> Analyzer<'a> {
                     false,
                 ));
                 return Ok(None);
+            }
+            if crate::compat::cpp_try!(self.called_subscript(object)) {
+                return self.subscript_call(expr, scope);
             }
             crate::compat::cpp_try!(self.braced_argument(braced, scope));
             let operands = [Some(base_expr), Some(index_expr)];
@@ -2235,6 +2350,11 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         }
         let base = crate::compat::cpp_try!(self.typed_value(Some(base_expr), scope));
+        if let Some(object) = base
+            && crate::compat::cpp_try!(self.called_subscript(object))
+        {
+            return self.subscript_call(expr, scope);
+        }
         let index = if base.is_some() {
             crate::compat::cpp_try!(self.typed_value(Some(index_expr), scope))
         } else {

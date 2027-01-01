@@ -1,0 +1,32 @@
+// A tuple whose tail is its base, as Microsoft's library has it.
+using size_type = decltype(sizeof 0);
+template <class...> class tuple;
+template <> class tuple<> {};
+template <class First, class... Rest> class tuple<First, Rest...> : public tuple<Rest...> { public: First first; };
+template <size_type I, class T> struct element;
+template <size_type I> struct element<I, tuple<>> { static_assert(I != I, "tuple index out of bounds"); };
+template <class First, class... Rest> struct element<0, tuple<First, Rest...>> { using type = First; using holder = tuple<First, Rest...>; };
+template <size_type I, class First, class... Rest> struct element<I, tuple<First, Rest...>> : element<I - 1, tuple<Rest...>> {};
+template <size_type I, class... T> using element_t = typename element<I, tuple<T...>>::type;
+template <size_type I, class... T> using holder_t = typename element<I, tuple<T...>>::holder;
+
+template <size_type I, class... T> constexpr element_t<I, T...>& get(tuple<T...>& t) { return static_cast<holder_t<I, T...>&>(t).first; }
+template <size_type I, class... T> constexpr const element_t<I, T...>& get(const tuple<T...>& t) { return static_cast<const holder_t<I, T...>&>(t).first; }
+template <size_type I, class... T> constexpr element_t<I, T...>&& get(tuple<T...>&& t) { return static_cast<element_t<I, T...>&&>(static_cast<holder_t<I, T...>&>(t).first); }
+
+template <class... T> constexpr int count(const tuple<T...>&) { return sizeof...(T); }
+struct derived : tuple<int, char> {};
+struct further : derived {};
+
+int main() {
+  tuple<int, char, long> values;
+  get<0>(values) = 1;
+  get<1>(values) = 2;
+  get<2>(values) = 3;
+  const auto& constant = values;
+  if (get<2>(constant) != 3 || get<0>(constant) != 1) return 1;
+  if (get<2>(static_cast<tuple<int, char, long>&&>(values)) != 3) return 2;
+  if (count(values) != 3 || count(derived()) != 2 || count(further()) != 2) return 3;
+  const further f{};
+  return get<1>(f);
+}

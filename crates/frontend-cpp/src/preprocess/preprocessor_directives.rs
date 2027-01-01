@@ -20,16 +20,18 @@ use super::source_stack_h::{GuardState, SourceStack};
 use super::string_concatenation_h::StringLiteralSequence;
 use super::text_literal_h::{EncodingPrefix, SplitTextLiteral, TextLiteralParts};
 use super::token_kind_h::TokenKind;
+use crate::compat::BadAlloc;
 use crate::compat::arena_link::Link;
 use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::vector;
+use crate::entity_records_h::{kPackMask, kVtordispShift};
 use std::cell::Cell;
 use std::ffi::CStr;
 
 const kMaxIncludeDepth: usize = 200;
 const kMaxLineNumber: u64 = 2147483647;
 
-fn IsPunctuatorToken(token: &StablePPToken<'_>, kind: TokenKind) -> bool {
+pub(super) fn IsPunctuatorToken(token: &StablePPToken<'_>, kind: TokenKind) -> bool {
     token.kind() == PPTokenKind::PreprocessingOpOrPunc && IsPunctuator(token.punctuator(), kind)
 }
 
@@ -37,7 +39,7 @@ fn IsElifMacro(role: IdentifierRole) -> bool {
     matches!(role, IdentifierRole::Elifdef | IdentifierRole::Elifndef)
 }
 
-fn DecodeOrdinaryString(
+pub(super) fn DecodeOrdinaryString(
     token: &StablePPToken<'_>,
     text: &mut ByteString,
 ) -> Result<bool, StringError> {
@@ -923,7 +925,10 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             } else {
                 &inclusion.presumed_name
             };
-            let slash = current.as_bytes().iter().rposition(|&c| c == b'/');
+            let slash = current
+                .as_bytes()
+                .iter()
+                .rposition(|&c| std::path::is_separator(char::from(c)));
             crate::compat::cpp_try!(path.assign(&current.as_bytes()[..slash.map_or(0, |i| i + 1)]));
             slash
         };
@@ -1519,7 +1524,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
     fn run_pack_pragma(
         &self,
         source: &mut SourceStack<'_, 'tu>,
-        _directive: &StablePPToken<'tu>,
+        directive: &StablePPToken<'tu>,
     ) -> Result<(), ExpansionFailure> {
         let mut operands = Vec::new();
         loop {
@@ -1529,7 +1534,46 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             }
             crate::compat::cpp_try!(vector::push(&mut operands, token));
         }
+        if directive.spelling() == b"vtordisp" {
+            return Ok(self.apply_vtordisp_pragma(&operands)?);
+        }
         self.apply_pack_pragma(&operands)
+    }
+
+    // `#pragma vtordisp`'s mode travels with the packing limit, in the bits
+    // above it: 0 for none given, else the mode plus one.
+    pub(super) fn apply_vtordisp_pragma(
+        &self,
+        operands: &[StablePPToken<'_>],
+    ) -> Result<(), BadAlloc> {
+        let pack = self.shared_.pack_.get();
+        let (mut mode, mut push, mut pop) = (None, false, false);
+        for token in operands {
+            match token.spelling() {
+                b"push" => push = true,
+                b"pop" => pop = true,
+                b"off" | b"0" => mode = Some(0),
+                b"on" | b"1" => mode = Some(1),
+                b"2" => mode = Some(2),
+                _ => {}
+            }
+        }
+        let mut current = pack >> kVtordispShift;
+        if push {
+            vector::push(&mut self.shared_.vtordisp_stack_.borrow_mut(), current)?;
+        }
+        if pop && let Some(saved) = self.shared_.vtordisp_stack_.borrow_mut().pop() {
+            current = saved;
+        }
+        if let Some(mode) = mode {
+            current = mode + 1;
+        } else if !push && !pop {
+            current = 0;
+        }
+        self.shared_
+            .pack_
+            .set((pack & kPackMask) | (current << kVtordispShift));
+        Ok(())
     }
 
     pub(super) fn apply_pack_pragma(
@@ -1559,12 +1603,12 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         if push {
             crate::compat::cpp_try!(vector::push(
                 &mut self.shared_.pack_stack_.borrow_mut(),
-                self.shared_.pack_.get(),
+                self.shared_.pack_.get() & kPackMask,
             ));
         }
         if pop {
             if let Some(saved) = self.shared_.pack_stack_.borrow_mut().pop() {
-                self.shared_.pack_.set(saved);
+                self.set_pack_limit(saved);
             }
             if !has_value {
                 return Ok(());
@@ -1574,9 +1618,14 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             return Ok(());
         }
         if has_value || (!push && !pop) {
-            self.shared_.pack_.set(value);
+            self.set_pack_limit(value.min(kPackMask));
         }
         Ok(())
+    }
+
+    fn set_pack_limit(&self, limit: u32) {
+        let pack = self.shared_.pack_.get();
+        self.shared_.pack_.set((pack & !kPackMask) | limit);
     }
 
     pub(super) fn continue_macro_arguments_with(

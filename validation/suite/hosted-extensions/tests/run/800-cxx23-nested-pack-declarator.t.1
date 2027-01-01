@@ -1,0 +1,23 @@
+// The ellipsis inside a parenthesized declarator, `T (&...names)[N]`, declares a parameter pack.
+using size_t = decltype(sizeof(0));
+template<size_t... Lens>
+consteval int Total(const char (&... Texts)[Lens])
+{
+	int n = 0;
+	const auto Add = [&n](const char* t, size_t len) { n += int(len) * 100 + t[0]; };
+	(Add(Texts, Lens - 1), ...);
+	return n;
+}
+template<class... T> int Call(int (*... f)(T)) { return (f(T(3)) + ... + 0); }
+template<int... N> int Sizes(char (&&... a)[N]) { return sizeof...(a) * 100 + (N + ... + 0); }
+int Twice(int i) { return 2 * i; }
+int Code(char c) { return c; }
+int main()
+{
+	constexpr int total = Total("ab", "c");
+	if (total != 300 + 'a' + 'c') return 1;
+	if (Call(Twice, Code) != 9) return 2;
+	char a[2] = {}, b[3] = {};
+	if (Sizes(static_cast<char (&&)[2]>(a), static_cast<char (&&)[3]>(b)) != 205) return 3;
+	return 0;
+}

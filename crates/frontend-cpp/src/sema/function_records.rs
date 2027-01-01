@@ -741,11 +741,18 @@ pub struct ClosureCaptureFlags {
     // A captureless lambda's (5.1.2p6): its conversion function and the
     // function it yields are declared where first needed.
     pub convertible: Cell<bool>,
+    // No trailing return type: Microsoft names say so.
+    pub deduces_result: Cell<bool>,
+    // No lambda-capture: since C++20 the default constructor and the copy
+    // assignment are defaulted, not deleted (7.5.5.1p13).
+    pub stateless: Cell<bool>,
 }
 impl Zeroed for ClosureCaptureFlags {
     const ZEROED: Self = Self {
         member_context: Cell::new(false),
         convertible: Cell::new(false),
+        deduces_result: Cell::new(false),
+        stateless: Cell::new(false),
     };
 }
 
@@ -812,6 +819,26 @@ impl ClosureFacts {
     #[inline(always)]
     pub fn set_convertible(&self, value: bool) {
         self.captures.aux.convertible.set(value);
+    }
+
+    #[inline(always)]
+    pub fn deduces_result(&self) -> bool {
+        self.captures.aux.deduces_result.get()
+    }
+
+    #[inline(always)]
+    pub fn set_deduces_result(&self, value: bool) {
+        self.captures.aux.deduces_result.set(value);
+    }
+
+    #[inline(always)]
+    pub fn stateless(&self) -> bool {
+        self.captures.aux.stateless.get()
+    }
+
+    #[inline(always)]
+    pub fn set_stateless(&self, value: bool) {
+        self.captures.aux.stateless.set(value);
     }
 }
 impl Zeroed for ClosureFacts {
@@ -920,6 +947,13 @@ pub fn UsesFunctionBody(function: &FunctionEntity) -> bool {
     !function.defaulted.get()
         || (function.is_operator.get()
             && super::token_kind_h::IsComparisonOperatorToken(function.operator_token.get()))
+}
+
+/// A comparison operator defaulted on its first or a later declaration.
+pub fn IsDefaultedComparison(function: &FunctionEntity) -> bool {
+    function.synthesized.get()
+        && function.is_operator.get()
+        && super::token_kind_h::IsComparisonOperatorToken(function.operator_token.get())
 }
 
 pub const kLiteralOperatorPrefix: &[u8; 12] = b"operator\"\" \0";

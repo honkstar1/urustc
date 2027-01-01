@@ -1,0 +1,28 @@
+// constructors spelled as template-ids and optional typename
+template <class T, class U = int> struct Ray {
+  T v;
+  Ray<T, U>() : v(1) {}
+  explicit Ray<T, U>(T x) : v(x) {}
+  Ray<T, U>(const Ray<T, U>& o) : v(o.v + 1) {}
+  template <class V> Ray<T, U>(V a, V b) : v(a + b) {}
+  ~Ray<T, U>() {}
+};
+template <class T> struct Out { Out<T>(T a); T v; };
+template <class T> Out<T>::Out(T a) : v(a) {}
+template <class T> struct Traits { using Inner = Traits; using Type = T; struct Node { using Next = T; }; };
+template <class T> struct Use {
+  using A = Traits<T>;
+  using B = typename A::Inner;
+  using C = B::Inner;
+  C::Type member;
+};
+template <class T> concept Has = requires(T t, T::Type v) { t.member = v; };
+struct Good { using Type = int; long member; };
+struct Bad { long member; };
+int main() {
+  Ray<int> a, b(5), c(b), d(2, 3);
+  Out<int> o(9);
+  Use<int> u{3};
+  static_assert(Has<Good> && !Has<Bad>);
+  return a.v == 1 && b.v == 5 && c.v == 6 && d.v == 5 && o.v == 9 && u.member == 3 ? 0 : 1;
+}

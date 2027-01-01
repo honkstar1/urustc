@@ -460,6 +460,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 .get()
                 .result_source
                 .node()
+            && !Self::conversion_function(
+                WithoutParentheses(source)
+                    .get()
+                    .facts
+                    .get()
+                    .and_then(|facts| facts.conversion.borrow()),
+            )
         {
             return self.bind_converted(source, conversion, reference, context, persistent);
         }
@@ -2225,23 +2232,6 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         &self,
         function: &'u FunctionEntity,
     ) -> Option<&'u super::super::function_records_h::ClosureFacts> {
-        function
-            .base
-            .owner
-            .get()
-            .must()
-            .entity
-            .get()
-            .must()
-            .r#type
-            .get()
-            .must()
-            .unqualified_type()
-            .class_entity()
-            .and_then(|cls| {
-                self.lowering_
-                    .unit_graph()
-                    .closure_facts_ref(ptr::from_ref(cls))
-            })
+        self.lowering_.unit_graph().closure_facts_of(function)
     }
 }

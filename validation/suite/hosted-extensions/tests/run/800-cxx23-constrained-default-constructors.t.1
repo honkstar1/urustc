@@ -1,0 +1,22 @@
+// Of several default constructors the one whose constraints hold and are most constrained is used.
+template <class T> concept Small = sizeof(T) <= 4;
+template <class T> concept SmallInt = Small<T> && __is_integral(T);
+template <class T> struct Box {
+  int which;
+  constexpr Box() requires SmallInt<T> : which(1) {}
+  constexpr Box() requires Small<T> : which(2) {}
+  constexpr Box() requires (!Small<T>) : which(3) {}
+};
+template <class T> struct Only {
+  Only() requires Small<T> = default;
+  Only(int n) : v(n) {}
+  int v = 5;
+};
+static_assert(Box<int>().which == 1 && Box<float>().which == 2 && Box<long long>().which == 3);
+static_assert(__is_constructible(Only<int>) && !__is_constructible(Only<long long>) && __is_constructible(Only<long long>, int));
+struct Holder { Box<int> a; Box<long long> b; Only<char> c; };
+int main() {
+  Holder h;
+  Box<float> boxes[2];
+  return h.a.which == 1 && h.b.which == 3 && h.c.v == 5 && boxes[1].which == 2 ? 0 : 1;
+}

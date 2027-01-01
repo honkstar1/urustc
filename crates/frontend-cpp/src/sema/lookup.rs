@@ -26,6 +26,8 @@ impl LookupFilter {
     pub const Elaborated: Self = Self(1);
     pub const Prefix: Self = Self(2);
     pub const Namespace: Self = Self(3);
+    /// Unqualified `Ordinary` lookup that passes over class scopes.
+    pub const NonMember: Self = Self(4);
 }
 pub const kSeveralVirtualBases: u32 = 0xffffffff;
 
@@ -96,6 +98,7 @@ pub struct NameLookup<'g> {
     dependent_uses_: Cell<u64>,
     value_parameter_uses_: Cell<u64>,
     limit_: Cell<u32>,
+    member_limit_: Cell<u32>,
     c_source_: Cell<bool>,
     overload_count_: Cell<u32>,
     member_count_: Cell<u32>,
@@ -203,6 +206,21 @@ impl NameLookup<'_> {
     }
     pub fn set_limit(&self, limit: u32) {
         self.limit_.set(limit);
+    }
+    /// The last binding an unqualified name may find in an enclosing class.
+    pub fn member_limit(&self) -> u32 {
+        self.member_limit_.get()
+    }
+    pub fn set_member_limit(&self, limit: u32) {
+        self.member_limit_.set(limit);
+    }
+    /// Look up class members as a placeholder's expression does.
+    pub fn limit_members_to(&self, placeholder: &super::entity_records_h::TemplateParameterEntity) {
+        self.member_limit_
+            .set(match u32::try_from(placeholder.members.get()) {
+                Ok(members) if members != 0 => members,
+                _ => Self::kNoLimit,
+            });
     }
     pub fn dependent_uses(&self) -> u64 {
         self.dependent_uses_.get()

@@ -1,0 +1,22 @@
+// A noexcept function of an overload set has the type of a pointer without noexcept ([over.over]).
+double twice(double x) { return x * 2; }
+inline float twice(float x) noexcept { return x * 2; }
+template<class T> T half(T x) noexcept { return x / 2; }
+template<class T> T half(T* x) noexcept { return *x / 2; }
+struct S {
+    int get(int x) noexcept { return x + 1; }
+    int get(char) const { return 0; }
+    static int of(int x) noexcept { return x + 2; }
+    static int of(char*) { return 0; }
+};
+using F = float (*)(float);
+static constexpr F table[] = { twice, half, &half<float> };
+int call(F f) { return static_cast<int>(f(4)); }
+int call(int (*f)(int)) { return f(4); }
+int main() {
+    int (S::*member)(int) = &S::get;
+    S s;
+    float (&reference)(float) = twice;
+    return table[0](1) == 2 && table[1](4) == 2 && table[2](4) == 2 && (s.*member)(1) == 2 && call(&S::of) == 6
+        && call(twice) == 8 && reference(3) == 6 && static_cast<F>(twice)(3) == 6 ? 0 : 1;
+}

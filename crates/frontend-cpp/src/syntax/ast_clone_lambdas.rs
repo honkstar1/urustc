@@ -187,7 +187,13 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         crate::compat::cpp_try!(output.constraints());
         let mut initialized = 0;
         for capture in &source.captures {
-            if !capture.initializer.is_null() {
+            let length = crate::compat::cpp_try!(output.cloner().init_capture_pack(capture));
+            if let Some(length) = length {
+                crate::compat::cpp_try!(vector::push(
+                    &mut output.cloner().state.shadows_,
+                    (capture.name.get(), length)
+                ));
+            } else if !capture.initializer.is_null() {
                 let name = capture.name.get();
                 crate::compat::cpp_try!(vector::insert_fill(
                     &mut output.cloner().state.renames_,

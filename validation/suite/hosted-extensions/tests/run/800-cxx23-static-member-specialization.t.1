@@ -1,0 +1,17 @@
+// Explicit specializations of static data members of class templates.
+enum class E { A, B, M };
+struct X {};
+template <class T> struct R { static constexpr E v = E::A; };
+template <> constexpr E R<X*>::v = E::M;
+static_assert(R<X*>::v == E::M && R<X>::v == E::A);
+template <class T> struct N { static int count; static const char* name; };
+template <class T> int N<T>::count = 1;
+template <class T> const char* N<T>::name = "any";
+template <> int N<X>::count = 7;
+template <> const char* N<X>::name = "x";
+int main() {
+  if (N<int>::count != 1 || N<X>::count != 7) return 1;
+  if (N<int>::name[0] != 'a' || N<X>::name[0] != 'x') return 2;
+  const E* p = &R<X*>::v;
+  return *p == E::M ? 0 : 3;
+}

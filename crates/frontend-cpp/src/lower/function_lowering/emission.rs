@@ -1447,17 +1447,24 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let i8 = Type::scalar(TypeKind::I8);
         let mut flag: Place = crate::compat::zeroed::zeroed();
         flag.storage = Value::symbol(guard);
-        let run = crate::compat::cpp_try!(self.new_block(BlockKind::LocalStaticCtorRun));
+        let run = if guard != kNoId {
+            crate::compat::cpp_try!(self.new_block(BlockKind::LocalStaticCtorRun))
+        } else {
+            kNoId
+        };
         let done = crate::compat::cpp_try!(self.new_block(BlockKind::LocalStaticCtorDone));
-        let mut reached: Place = crate::compat::zeroed::zeroed();
-        reached.storage = crate::compat::cpp_try!(self.address_of(&flag));
-        let zero = crate::compat::cpp_try!(self.integer(i8, 0));
-        let loaded = crate::compat::cpp_try!(self.load(i8, &reached));
-        let test = crate::compat::cpp_try!(self.compare(ComparePredicate::Ne, i8, &loaded, &zero,));
-        crate::compat::cpp_try!(self.branch(&test, done, run));
-        crate::compat::cpp_try!(self.place(run));
-        let one = crate::compat::cpp_try!(self.integer(i8, 1));
-        crate::compat::cpp_try!(self.store(i8, &one, &flag));
+        if guard != kNoId {
+            let mut reached: Place = crate::compat::zeroed::zeroed();
+            reached.storage = crate::compat::cpp_try!(self.address_of(&flag));
+            let zero = crate::compat::cpp_try!(self.integer(i8, 0));
+            let loaded = crate::compat::cpp_try!(self.load(i8, &reached));
+            let test =
+                crate::compat::cpp_try!(self.compare(ComparePredicate::Ne, i8, &loaded, &zero,));
+            crate::compat::cpp_try!(self.branch(&test, done, run));
+            crate::compat::cpp_try!(self.place(run));
+            let one = crate::compat::cpp_try!(self.integer(i8, 1));
+            crate::compat::cpp_try!(self.store(i8, &one, &flag));
+        }
         for &init in inits {
             #[cfg(not(feature = "telemetry-off"))]
             {
@@ -1510,13 +1517,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let run = crate::compat::cpp_try!(self.new_block(BlockKind::LocalStaticCtorRun));
         let done = crate::compat::cpp_try!(self.new_block(BlockKind::LocalStaticCtorDone));
         let zero = crate::compat::cpp_try!(self.integer(i64, 0));
-        let loaded = crate::compat::cpp_try!(self.load(i64, &flag));
-        let test =
-            crate::compat::cpp_try!(self.compare(ComparePredicate::Ne, i64, &loaded, &zero,));
-        crate::compat::cpp_try!(self.branch(&test, done, run));
-        crate::compat::cpp_try!(self.place(run));
-        let one = crate::compat::cpp_try!(self.integer(i64, 1));
-        crate::compat::cpp_try!(self.store(i64, &one, &flag));
+        if guard != kNoId {
+            let loaded = crate::compat::cpp_try!(self.load(i64, &flag));
+            let test =
+                crate::compat::cpp_try!(self.compare(ComparePredicate::Ne, i64, &loaded, &zero,));
+            crate::compat::cpp_try!(self.branch(&test, done, run));
+            crate::compat::cpp_try!(self.place(run));
+            let one = crate::compat::cpp_try!(self.integer(i64, 1));
+            crate::compat::cpp_try!(self.store(i64, &one, &flag));
+        }
         if dynamic {
             self.lowering_.begin_owned_temporaries(variable);
         }
@@ -1545,8 +1554,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if registered {
             crate::compat::cpp_try!(self.register_destruction(global, ty, location, false));
         }
-        crate::compat::cpp_try!(self.jump(done));
-        crate::compat::cpp_try!(self.place(done));
+        if guard != kNoId {
+            crate::compat::cpp_try!(self.jump(done));
+            crate::compat::cpp_try!(self.place(done));
+        }
         Ok(())
     }
 
@@ -1708,30 +1719,16 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if coroutine.is_none()
                 && function_record.member.get()
                 && function_record.is_static.get()
+                && let Some(closure) = self
+                    .lowering_
+                    .unit_graph()
+                    .closure_facts_of(function_record)
+                && closure
+                    .invoker
+                    .get()
+                    .is_some_and(|invoker| std::ptr::eq(invoker, function_record))
             {
-                let r#type = function_record
-                    .base
-                    .owner
-                    .get()
-                    .must()
-                    .entity
-                    .get()
-                    .must()
-                    .r#type
-                    .get()
-                    .must();
-                if let Some(cls) = r#type.unqualified_type().class_entity()
-                    && let Some(closure) = self
-                        .lowering_
-                        .unit_graph()
-                        .closure_facts_ref(std::ptr::from_ref(cls))
-                    && closure
-                        .invoker
-                        .get()
-                        .is_some_and(|invoker| std::ptr::eq(invoker, function_record))
-                {
-                    return self.lower_coroutine_invoker(closure.call.get().must());
-                }
+                return self.lower_coroutine_invoker(closure.call.get().must());
             }
         }
         if function_record.naked().get() {

@@ -1,0 +1,27 @@
+// `~decltype(member)` names the destructor of the member's type, class, enumeration or scalar.
+inline void* operator new(decltype(sizeof 0), void* p) noexcept { return p; }
+int destroyed;
+struct N { ~N() { ++destroyed; } };
+enum class R { A };
+struct S {
+  N name; R role; bool b; float f;
+  static void k(S* p) {
+    p->name.~decltype(name)();
+    new (&p->name) decltype(name)();
+    p->role.~decltype(role)();
+    p->b.~decltype(b)();
+    (&p->f)->~decltype(f)();
+    const_cast<decltype(name)*>(&p->name)->~decltype(name)();
+    new (&p->name) decltype(name)();
+  }
+};
+template <class T> void destroy(T& t) { t.~decltype(t + T())(); }
+int main() {
+  alignas(S) unsigned char bytes[sizeof(S)];
+  S* s = new (bytes) S{};
+  S::k(s);
+  if (destroyed != 2) return 1;
+  int i = 0;
+  destroy(i);
+  return 0;
+}

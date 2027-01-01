@@ -400,7 +400,9 @@ pub struct Initializer {
     pub location: u32,
     // Assign: the clause; Braced: the list.
     pub expression: OptChild<Expr>,
-    pub arguments: OptChildList<Expr>,
+    // The analysis replaces the arguments that initialize the elements of an
+    // aggregate (C++20 P0960) by the one class prvalue `T(arguments)`.
+    pub arguments: crate::compat::arena_slice::OptChildListCell<Expr>,
     pub array_element: Link<Expr>,
 }
 
@@ -408,7 +410,7 @@ impl Initializer {
     pub fn new(
         kind: InitializerKind,
         expression: OptChild<Expr>,
-        arguments: OptChildList<Expr>,
+        arguments: crate::compat::arena_slice::OptChildListCell<Expr>,
         location: u32,
     ) -> Self {
         Self {
@@ -1070,7 +1072,7 @@ impl crate::compat::node::DraftCopy for Initializer {
             explicit_c_extension: src.explicit_c_extension,
             location: src.location,
             expression: crate::compat::node::OptChild::null(),
-            arguments: crate::compat::arena_slice::OptChildList::none(),
+            arguments: crate::compat::arena_slice::OptChildListCell::none(),
             array_element: crate::compat::arena_link::Link::null(),
         }
     }

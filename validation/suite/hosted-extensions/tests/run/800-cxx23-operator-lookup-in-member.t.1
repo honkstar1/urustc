@@ -1,0 +1,19 @@
+// A member operator does not hide non-member operators nominated inside a member function ([over.match.oper]p3).
+struct T { int v; };
+namespace N { static bool operator<(const T& a, const T& b) { return a.v < b.v; } }
+struct Base { bool operator<(const Base&) const { return false; } };
+struct C : Base {
+    T one{1}, two{2};
+    bool less() { using namespace N; return one < two; }
+};
+struct D {
+    T one{1}, two{2};
+    bool operator<(int) const { return false; }
+    bool less();
+};
+bool D::less() { using namespace N; return one < two; }
+int main() {
+    if (!C{}.less()) return 1;
+    if (!D{}.less()) return 2;
+    return 0;
+}

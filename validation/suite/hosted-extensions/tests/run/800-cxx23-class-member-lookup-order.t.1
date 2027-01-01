@@ -1,0 +1,14 @@
+// An expression in a class does not see the members declared after it, unless
+// it is in a complete-class context.
+template<class T> char get(T&); struct Big { char c[8]; };
+template<class E> struct Wrap {
+  template<class R> using Size = decltype(get(*(R*)0));
+  template<class R> static decltype(get(*(R*)0)) early();
+  template<class R, class = decltype(get(*(R*)0))> static R* defaulted();
+  int body() const { return sizeof(get()); }
+  Big get() const { return Big(); }
+};
+struct Plain { template<class R> using Size = decltype(get(*(R*)0)); int body() const { return sizeof(get()); } Big get() const { return Big(); } };
+static_assert(sizeof(Wrap<int>::Size<int>) == 1 && sizeof(Plain::Size<long>) == 1);
+static_assert(sizeof(Wrap<int>::early<int>()) == 1 && sizeof(*Wrap<int>::defaulted<Big>()) == 8);
+int main() { return Wrap<int>().body() + Plain().body() - 16; }

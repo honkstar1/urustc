@@ -7,7 +7,7 @@ use super::conversions_h::IsVoid;
 use super::entity_records_h::EntityKind;
 use super::expression_facts_h::{
     ValueCategory, kBitField, kDynamicType, kFolded, kImmediateValue, kIntrinsic, kOperatorCall,
-    kRewrittenComparison, kRuntimeSize, kStaticConstant, kUserConverted, kUserLiteral,
+    kRuntimeSize, kStaticConstant, kUserLiteral,
 };
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{ConversionContext, DebugScope, FunctionLowering, Place};
@@ -166,10 +166,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.immediate_result(expr));
             return Ok(());
         }
-        if expr.kind == ExprKind::Binary
-            && let Some(facts) = facts
-            && facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
+        if let Some(facts) = facts
+            && facts.rewrites(expr.kind)
         {
             return self.discard(facts.replacement().must());
         }

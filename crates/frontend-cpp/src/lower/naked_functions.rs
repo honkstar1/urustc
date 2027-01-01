@@ -43,6 +43,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let mut text = ByteString::new();
         let mut environment = 0;
         append_source(body.upcast(), &mut text, &mut environment).map_err(SymbolFailure::from)?;
+        self.lower_assembly_body(&text, environment, body.base_.location)
+    }
+
+    // A function body that is the assembly `text` alone.
+    pub(super) fn lower_assembly_body(
+        &self,
+        text: &ByteString,
+        environment: u32,
+        location: u32,
+    ) -> Result<(), EmissionFailure> {
+        let location = self.lowering_.debug_location(location)?;
         let mut packet = PacketInput::default();
         packet.definition.environment = self.lowering_.assembly_environment(environment);
         packet.definition.dialect = if is_aarch64(self.program_.target()) {
@@ -62,7 +73,6 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         };
         packet.pieces = std::slice::from_ref(&piece);
         let mut inst = make_instruction(Opcode::Asm, Type::scalar(TypeKind::Void));
-        let location = self.lowering_.debug_location(body.base_.location)?;
         inst.immediate = self
             .program_
             .add_assembly(&packet, &[], location)

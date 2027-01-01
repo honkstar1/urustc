@@ -1170,8 +1170,12 @@ impl<'out, 'ast> AstDumper<'out, 'ast> {
                 }
                 StmtKind::If => {
                     let branch = stmt.cast::<IfStmt>().get();
-                    crate::compat::cpp_try!(self.open(b"if-statement", b""));
-                    crate::compat::cpp_try!(self.condition(&branch.condition));
+                    if branch.is_consteval {
+                        crate::compat::cpp_try!(self.open(b"if-consteval-statement", b""));
+                    } else {
+                        crate::compat::cpp_try!(self.open(b"if-statement", b""));
+                        crate::compat::cpp_try!(self.condition(&branch.condition));
+                    }
                     crate::compat::cpp_try!(self.open(b"then", b""));
                     crate::compat::cpp_try!(
                         self.statement(branch.then_branch.get().expect("then_branch"))

@@ -125,6 +125,7 @@ static kTraitNames: &[&CStr] = &[
     c"__is_trivial",
     c"__is_trivially_copyable",
     c"__has_unique_object_representations",
+    c"__is_trivially_equality_comparable",
     c"__is_standard_layout",
     c"__is_pod",
     c"__is_literal_type",
@@ -261,12 +262,12 @@ pub static kGnuKeywords: [GnuKeyword; 17] = [
     GnuKeyword {
         spelling: StaticCStr::new(c"__restrict"),
         kind: TokenKind::KW_RESTRICT,
-        dropped: true,
+        dropped: false,
     },
     GnuKeyword {
         spelling: StaticCStr::new(c"__restrict__"),
         kind: TokenKind::KW_RESTRICT,
-        dropped: true,
+        dropped: false,
     },
     GnuKeyword {
         spelling: StaticCStr::new(c"__extension__"),

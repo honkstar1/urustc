@@ -1,0 +1,19 @@
+// Expand a class template's pack in the default template argument of a member template.
+template <bool... B> constexpr bool all = (B && ...);
+template <unsigned... Is> struct List {
+  template <class R, bool Any = ((Is == 0) || ...)> static constexpr int any() { return Any; }
+  template <class R, bool All = all<(Is == 0)...>> static constexpr int every() { return All; }
+  template <class R, unsigned Sum = (0u + ... + Is)> struct Total { static constexpr unsigned value = Sum; };
+  template <class R, unsigned Count = sizeof...(Is)> static constexpr unsigned count() { return Count; }
+};
+template <class... Ts> struct Types {
+  template <class R, bool Same = (__is_same(R, Ts) || ...)> static constexpr bool has() { return Same; }
+};
+
+int main() {
+  if (!List<0, 1>::any<int>() || List<1, 2>::any<int>()) return 1;
+  if (!List<0, 0>::every<int>() || List<0, 1>::every<int>()) return 2;
+  if (List<1, 2, 3>::Total<int>::value != 6) return 3;
+  if (List<1, 2, 3>::count<int>() != 3 || List<>::count<int>() != 0) return 4;
+  return Types<char, int>::has<int>() && !Types<char>::has<int>() ? 0 : 5;
+}

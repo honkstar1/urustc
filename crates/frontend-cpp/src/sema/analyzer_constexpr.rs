@@ -255,8 +255,16 @@ impl<'a> Analyzer<'a> {
             let variable = member.variable.get().must();
             if variable.kind() == EntityKind::Variable {
                 let ty = variable.r#type.get().must();
-                let eligible = cpp_try!(self.literal_type(ty))
-                    && (ty.is_reference() || ObjectType(ty).cv & kVolatile == 0);
+                let anonymous_union = Self::ObjectClassOf(ty).filter(|object| {
+                    variable.name.is_null() && object.key.get() == TokenKind::KW_UNION
+                });
+                let eligible = match anonymous_union {
+                    Some(object) if self.cxx20_.get() => cpp_try!(self.literal_variant(object)),
+                    _ => {
+                        cpp_try!(self.literal_type(ty))
+                            && (ty.is_reference() || ObjectType(ty).cv & kVolatile == 0)
+                    }
+                };
                 if !is_union {
                     literal = eligible;
                 } else {
@@ -305,6 +313,23 @@ impl<'a> Analyzer<'a> {
         }
         class.literal_state.set(if literal { 1 } else { 2 });
         Ok(literal)
+    }
+
+    /// Whether an anonymous union has a member of literal type. Its class
+    /// leaves the variant members alone in its destructor, so theirs may be
+    /// anything.
+    fn literal_variant(&self, object: &'a ClassEntity) -> Result<bool, AnalyzerFailure> {
+        let mut next_member = object.members.get();
+        while let Some(member) = next_member {
+            let ty = member.variable.get().must().r#type.get().must();
+            if cpp_try!(self.literal_type(ty))
+                && (ty.is_reference() || ObjectType(ty).cv & kVolatile == 0)
+            {
+                return Ok(true);
+            }
+            next_member = member.next.get();
+        }
+        Ok(object.members.is_null())
     }
 
     pub(super) fn present_mutable_subobjects(
@@ -524,12 +549,14 @@ impl<'a> Analyzer<'a> {
             }
             next_base = base.next.get();
         }
-        let mut next_member = cls.members.get();
+        // A destructor leaves variant members alone.
+        let is_union = |cls: &ClassEntity| cls.key.get() == TokenKind::KW_UNION;
+        let mut next_member = cls.members.get().filter(|_| !is_union(cls));
         while let Some(member) = next_member {
-            if !cpp_try!(self.constexpr_destructor(
-                Self::ObjectClassOf(member.variable.get().must().r#type.get().must(),),
-                depth + 1,
-            )) {
+            let variable = member.variable.get().must();
+            let object = Self::ObjectClassOf(variable.r#type.get().must());
+            let variant = variable.name.is_null() && object.is_some_and(is_union);
+            if !variant && !cpp_try!(self.constexpr_destructor(object, depth + 1)) {
                 return Ok(false);
             }
             next_member = member.next.get();
@@ -744,7 +771,7 @@ impl<'a> Analyzer<'a> {
                 return Ok(false);
             }
         }
-        Ok(!is_union || cls.members.is_null() || initialized == 1)
+        Ok(!is_union || self.cxx20_.get() || cls.members.is_null() || initialized == 1)
     }
 
     pub(super) fn constexpr_default_subobject(
@@ -781,7 +808,7 @@ impl<'a> Analyzer<'a> {
                     return Ok(false);
                 }
             }
-            if is_union && !inners.is_empty() && inner_initialized != 1 {
+            if is_union && !self.cxx20_.get() && !inners.is_empty() && inner_initialized != 1 {
                 return Ok(false);
             }
             *initialized = (*initialized).wrapping_add(u32::from(inner_initialized != 0));
@@ -1138,15 +1165,15 @@ impl<'a> Analyzer<'a> {
         &self,
         variable: &'a VariableEntity,
         initializer: Option<&Initializer>,
-        location: u32,
     ) -> Result<(), AnalyzerFailure> {
         if variable.is_extern.get() {
             return Ok(());
         }
-        let mut initialized = initializer.is_some();
+        // C++20 (P1331) lets a constexpr function leave a local uninitialized.
+        let mut initialized = initializer.is_some() || self.cxx20_.get();
         if !initialized && let Some(constructor) = variable.constructor.get() {
             initialized = !constructor.trivial.get()
-                || cpp_try!(self.constexpr_constructor(Some(constructor), location));
+                || cpp_try!(self.constexpr_constructor(Some(constructor), 0));
         }
         if !self
             .body_field(|body| &body.constexpr_lambda_ineligible)
@@ -1219,7 +1246,9 @@ impl<'a> Analyzer<'a> {
                 cpp_try!(self.check_constexpr_subobject(init, is_union, location));
             }
         }
-        if is_union && initialized == 0 && !cls.members.is_null() {
+        // C++20 lets a constexpr constructor leave a union without an active
+        // member, as any member uninitialized (P1331).
+        if is_union && initialized == 0 && !cls.members.is_null() && !self.cxx20_.get() {
             return Err(self.error(
                 location,
                 Message::new(c"a constexpr constructor of a union initializes no member"),
@@ -1286,7 +1315,7 @@ impl<'a> Analyzer<'a> {
                     cpp_try!(self.check_constexpr_subobject(inner, is_union || variant, location,));
                 }
             }
-            if is_union && initialized == 0 && !inners.is_empty() {
+            if is_union && initialized == 0 && !inners.is_empty() && !self.cxx20_.get() {
                 return Err(self.error(
                     location,
                     Message::new(

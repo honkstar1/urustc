@@ -1,0 +1,13 @@
+// `T x(T(*f()->g()))` and `T x((*f()->g()))` are objects initialized by expressions, not functions.
+struct N { int v; N(const char* s) : v(*s) {} N(char c) : v(c) {} };
+struct R { const char* g() { return "a"; } };
+R* source() { static R r; return &r; }
+struct Text { const char* operator*() { return "b"; } };
+struct Q { Text g() { return Text(); } };
+Q* other() { static Q q; return &q; }
+int main() {
+  N a(N(*source()->g()));
+  N b(N(*other()->g()));
+  N c((*other()->g()));
+  return a.v == 'a' && b.v == 'b' && c.v == 'b' ? 0 : 1;
+}

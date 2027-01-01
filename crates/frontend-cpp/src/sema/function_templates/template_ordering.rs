@@ -69,7 +69,7 @@ impl<'a> Analyzer<'a> {
                 result,
                 param_slice,
                 r#type.variadic,
-                r#type.function_cv,
+                r#type.function_form(),
                 r#type.r#ref,
                 exception,
             )
@@ -464,14 +464,14 @@ impl<'a> Analyzer<'a> {
             void_type,
             given.as_slice(),
             from.variadic,
-            from.function_cv,
+            from.function_form(),
             from.r#ref,
         ));
         let p = crate::compat::cpp_try!(self.types_.function(
             void_type,
             to.param_list(),
             to.variadic,
-            to.function_cv,
+            to.function_form(),
             to.r#ref,
         ));
         let other = head_of(second).must();
@@ -495,6 +495,89 @@ impl<'a> Analyzer<'a> {
         };
         self.deduce_type(to.element_type().must(), result, depth, &mut deduced, false)
     }
+    /// Whether the partial specialization `pattern` of `head` is at least as
+    /// specialized as `other_pattern`.
+    pub(in super::super) fn arguments_at_least_as_specialized(
+        &self,
+        head: &'a TemplateHead,
+        pattern: &[Option<&'a Type>],
+        other: &'a TemplateHead,
+        other_pattern: &[Option<&'a Type>],
+    ) -> Result<bool, AnalyzerFailure> {
+        self.ordering_template_defaults_
+            .with_frame(TypeList::new(), || {
+                self.compare_specialized_arguments(head, pattern, other, other_pattern)
+            })
+    }
+
+    fn compare_specialized_arguments(
+        &self,
+        head: &'a TemplateHead,
+        pattern: &[Option<&'a Type>],
+        other: &'a TemplateHead,
+        other_pattern: &[Option<&'a Type>],
+    ) -> Result<bool, AnalyzerFailure> {
+        let mut unique = TypeList::new();
+        for (i, &param) in head.parameter_list().iter().enumerate() {
+            let arg = crate::compat::cpp_try!(self.synthesized_argument(param, i as u32));
+            if param.pack.get() {
+                crate::compat::cpp_try!(unique.push(Some(arg)));
+                let expansion = crate::compat::cpp_try!(self.types_.expansion(arg));
+                let pack = crate::compat::cpp_try!(self.types_.pack(&[expansion]));
+                if let Some(slot) = unique.as_mut_slice().get_mut(i) {
+                    *slot = Some(pack);
+                }
+            } else {
+                crate::compat::cpp_try!(unique.push(Some(arg)));
+            }
+        }
+        let substitution = Self::substitution_of(head, unique.as_slice());
+        if pattern.len() != other_pattern.len() {
+            return Ok(false);
+        }
+        let other_params = other.parameter_list();
+        let mut deduced = crate::compat::cpp_try!(TypeList::try_with_len(other_params.len(), None));
+        let depth = other_params
+            .first()
+            .map_or(0, |param| u32::from(param.depth.get()));
+        for (&pat_opt, &other_pat_opt) in pattern.iter().zip(other_pattern.iter()) {
+            let given = crate::compat::cpp_try!(self.substitute(pat_opt, &substitution)).must();
+            if !crate::compat::cpp_try!(self.deduce_type(
+                other_pat_opt.must(),
+                given.canonical_type(),
+                depth,
+                &mut deduced,
+                false,
+            )) {
+                return Ok(false);
+            }
+        }
+        let check = Self::substitution_of(other, deduced.as_slice());
+        for (&pat_opt, &other_pat_opt) in pattern.iter().zip(other_pattern.iter()) {
+            if !Self::names_placeholder(other_pat_opt, 0) {
+                continue;
+            }
+            let soft = SoftSubstitution::new(self);
+            let checked = crate::compat::cpp_try!(self.substitute(other_pat_opt, &check));
+            let given = crate::compat::cpp_try!(self.substitute(pat_opt, &substitution));
+            if soft.failed() || checked.is_none() || given.is_none() {
+                return Ok(false);
+            }
+            if crate::compat::cpp_try!(self.same_ordering_type(checked, given, false)) {
+                continue;
+            }
+            // An alias that drops arguments names one type whatever they are,
+            // which a partial specialization may write itself (CWG 1558).
+            let aliased = checked.and_then(|checked| self.aliased_of(checked));
+            if aliased.is_none()
+                || !crate::compat::cpp_try!(self.same_ordering_type(aliased, given, false))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub(in super::super) fn result_at_least_as_specialized(
         &self,
         first: &'a FunctionEntity,
@@ -622,6 +705,19 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(false);
         }
+        // A class that matches but for its qualifiers is no match, and is not
+        // replaced by a base of it (14.8.2.1p4 takes a base only otherwise).
+        if a.cv & !p.cv != 0 {
+            let mut trial = crate::compat::cpp_try!(arguments.try_clone());
+            if crate::compat::cpp_try!(self.deduce_class(
+                p.unqualified_type(),
+                a.unqualified_type(),
+                depth,
+                &mut trial,
+            )) {
+                return Ok(false);
+            }
+        }
         let mut found = TypeList::new();
         let mut unique = true;
         let visit = self.conversions().new_visit();
@@ -706,7 +802,7 @@ impl<'a> Analyzer<'a> {
                 req(function.element_type()),
                 function.param_list(),
                 function.variadic,
-                function.function_cv,
+                function.function_form(),
                 function.r#ref,
             ));
             a = crate::compat::cpp_try!(self.types_.pointer(ty));
@@ -729,6 +825,7 @@ impl<'a> Analyzer<'a> {
         &self,
         p: &'a Type,
         mut functions: Option<&'a FunctionList>,
+        category: ValueCategory,
         depth: u32,
         arguments: &mut TypeList<'a>,
     ) -> Result<(), AnalyzerFailure> {
@@ -760,14 +857,13 @@ impl<'a> Analyzer<'a> {
                     .must();
                 a = crate::compat::cpp_try!(self.types_.member_pointer(owner_ty, a));
             }
+            // `&name` is a prvalue pointer, so a forwarding reference takes
+            // the pointer and not a reference to the function.
+            if category == ValueCategory::PRValue && a.kind == TypeKind::Function {
+                a = crate::compat::cpp_try!(self.types_.pointer(a));
+            }
             crate::compat::cpp_try!(trial.try_clone_from(arguments));
-            if !crate::compat::cpp_try!(self.deduce_argument(
-                p,
-                a,
-                ValueCategory::LValue,
-                depth,
-                &mut trial,
-            )) {
+            if !crate::compat::cpp_try!(self.deduce_argument(p, a, category, depth, &mut trial,)) {
                 functions = node.next.get();
                 continue;
             }

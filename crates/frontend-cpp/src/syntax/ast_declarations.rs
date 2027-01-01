@@ -198,7 +198,8 @@ pub struct MemInitializer {
     pub name: OptRef<Name>,
     pub braced: bool,
     pub pack: bool,
-    pub arguments: OptChildList<Expr>,
+    // Replaced by the analysis as `Initializer::arguments`.
+    pub arguments: crate::compat::arena_slice::OptChildListCell<Expr>,
     pub list: OptChild<BracedInitList>,
     pub location: u32,
 }
@@ -1309,7 +1310,7 @@ impl crate::compat::node::DraftCopy for MemInitializer {
             name: crate::compat::node::OptRef::null(),
             braced: src.braced,
             pack: src.pack,
-            arguments: crate::compat::arena_slice::OptChildList::none(),
+            arguments: crate::compat::arena_slice::OptChildListCell::none(),
             list: crate::compat::node::OptChild::null(),
             location: src.location,
         }

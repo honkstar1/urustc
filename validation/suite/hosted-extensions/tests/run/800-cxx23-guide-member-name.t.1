@@ -1,0 +1,20 @@
+// An implicit guide reads a constructor parameter's member names from the deduced specialization.
+enum class Mode { NotThreadSafe, ThreadSafe };
+template<class T, Mode M = Mode::ThreadSafe> struct Ref { T *p; };
+template<class T, Mode InMode = Mode::ThreadSafe> struct Ptr {
+    static constexpr Mode mode = InMode;
+    static constexpr int one = 1;
+    template<class O> Ptr(Ref<O, mode> const &, T *x) : p(x) {}
+    Ptr(T *x, Ref<T, mode> * = nullptr) : p(x) {}
+    T *p;
+};
+
+int main() {
+    int a = 3;
+    Ref<int> r{&a};
+    Ptr aliased(r, &a);
+    Ptr plain(&a);
+    if (*aliased.p != 3 || aliased.mode != Mode::ThreadSafe) return 1;
+    if (*plain.p != 3) return 2;
+    return 0;
+}

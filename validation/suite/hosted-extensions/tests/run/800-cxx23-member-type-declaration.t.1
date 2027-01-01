@@ -1,0 +1,12 @@
+// A declaration in a template names a member type through a member alias of a typedef without typename.
+template <class K, class V> struct Map { using Et = V; };
+template <class K> struct D : Map<K, int> {};
+template <class K> struct Q { using F = D<K>; };
+using J = Q<int>;
+template <class C> int f() {
+  const J::F::Et& r = 1;
+  int s = 2;
+  const Q<int>::F::Et* p = &s;
+  return r + *p;
+}
+int main() { return f<int>() - 3; }

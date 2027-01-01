@@ -1006,6 +1006,26 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         crate::compat::cpp_try!(self.place(ready));
         Ok(())
     }
+    /// An initialization that an exception leaves releases its guard.
+    fn push_guard_abort(&self, guard: u32) -> Result<usize, EmissionFailure> {
+        let at = self.cleanups_.len();
+        let ty = self
+            .lowering_
+            .unit_graph()
+            .types
+            .fundamental_ref(FundamentalType::Void);
+        let mut cleanup: Cleanup<'u> = crate::compat::zeroed::zeroed();
+        cleanup.storage = Value::symbol(guard);
+        cleanup.r#type = ty;
+        cleanup.unwind = kNoId;
+        cleanup.shared_return = kNoId;
+        cleanup.conditional = kNoId;
+        cleanup.aborts_guard = true;
+        crate::compat::cpp_try!(self.cleanups_.push(cleanup));
+        crate::compat::cpp_try!(self.split_region());
+        Ok(at)
+    }
+
     #[inline(never)]
     pub fn complete_static_initialization(
         &self,

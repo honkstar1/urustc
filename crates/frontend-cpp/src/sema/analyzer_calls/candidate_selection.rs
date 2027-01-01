@@ -83,6 +83,30 @@ impl<'a> Analyzer<'a> {
         }
         Ok(0)
     }
+    /// Whether each template is at least as specialized as the other where a
+    /// declaration or a target type selects a specialization (13.7.7.3): an
+    /// unused trailing pack breaks a tie.
+    pub(in super::super) fn declared_specialization_order(
+        &self,
+        first: &'a FunctionEntity,
+        second: &'a FunctionEntity,
+        arguments: u32,
+        form: Ordering,
+    ) -> Result<(bool, bool), AnalyzerFailure> {
+        let forward =
+            crate::compat::cpp_try!(self.at_least_as_specialized(first, second, arguments, form));
+        let backward =
+            crate::compat::cpp_try!(self.at_least_as_specialized(second, first, arguments, form));
+        if forward && backward {
+            if Self::trailing_pack_unused(second, first, arguments) {
+                return Ok((true, false));
+            }
+            if Self::trailing_pack_unused(first, second, arguments) {
+                return Ok((false, true));
+            }
+        }
+        Ok((forward, backward))
+    }
     pub(in super::super) fn elided_direct_sequence(
         &self,
         candidate: &Candidate<'a>,
@@ -114,6 +138,21 @@ impl<'a> Analyzer<'a> {
         } else {
             None
         }
+    }
+    // One comparison function in written and in reversed order. Each can be
+    // better for one argument, which [over.match.best] makes ambiguous; clang,
+    // GCC and MSVC take the written order, and so does the tie-break on
+    // `comparison`.
+    fn is_own_reversal(&self, left: &Candidate<'a>, right: &Candidate<'a>) -> bool {
+        if (left.comparison ^ right.comparison) & 2 == 0 {
+            return false;
+        }
+        let (Some(left), Some(right)) = (left.function, right.function) else {
+            return false;
+        };
+        let primary = |f: &FunctionEntity| f.primary.get().map(ptr::from_ref);
+        ptr::eq(left.as_ref(), right.as_ref())
+            || primary(left.as_ref()).is_some_and(|p| primary(right.as_ref()) == Some(p))
     }
     #[inline(never)]
     pub(in super::super) fn compare_candidates(
@@ -179,6 +218,9 @@ impl<'a> Analyzer<'a> {
             let order = crate::compat::cpp_try!(self.conversions().compare(&l, &r));
             better = better || order > 0;
             worse = worse || order < 0;
+        }
+        if better && worse && self.is_own_reversal(left, right) {
+            (better, worse) = (false, false);
         }
         if better && !worse {
             return Ok(1);
@@ -617,6 +659,11 @@ impl<'a> Analyzer<'a> {
                 let ty_params = ty.param_list();
                 parameters = ty_params.len() as u32;
                 if arguments > parameters && !ty.variadic {
+                    continue;
+                }
+                // Explicit template arguments can give a trailing pack more
+                // parameters than the call has arguments ([temp.arg.explicit]).
+                if pack && arguments < parameters && parameters as usize > declared_fixed.len() {
                     continue;
                 }
                 if viable && inner_pack && arguments < parameters {

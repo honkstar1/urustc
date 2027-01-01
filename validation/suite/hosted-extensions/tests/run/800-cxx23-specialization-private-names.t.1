@@ -1,0 +1,24 @@
+// The names in an explicit specialization's declaration are not
+// access-checked (C++ [temp.spec.general]p6).
+class Outer {
+  struct P { static constexpr int v = 7; };
+};
+struct Board {
+  template <class T> int name() { return 0; }
+  template <class T> static int var;
+};
+template <class T> int Board::var = 0;
+template <class T> struct X { int f() { return 0; } };
+template <class T> int fn() { return 0; }
+template <class T> T *make() { return nullptr; }
+template <class T> int vt = 0;
+template <> inline int Board::name<Outer::P>() { return 1; }
+template <> int X<Outer::P>::f() { return 2; }
+template <> int fn<Outer::P>() { return 3; }
+template <> int vt<Outer::P> = 4;
+template <> int Board::var<Outer::P> = 5;
+template <> Outer::P *make<Outer::P>();
+int main() {
+  Board b;
+  return 0;
+}

@@ -1292,20 +1292,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             crate::compat::cpp_try!(self.virtual_facts(entity, s_ref.location));
-            if entity_ref.key.get() == TokenKind::KW_UNION {
-                let mut initialized = 0u32;
-                let mut member = entity_ref.members.get();
-                while let Some(m) = member {
-                    initialized = initialized.wrapping_add(u32::from(MemberInitialized(m)));
-                    member = m.next.get();
-                }
-                if initialized > 1 {
-                    return Err(self.error(
-                        s_ref.location,
-                        Message::new(c"a union has several default member initializers"),
-                    ));
-                }
-            }
+            crate::compat::cpp_try!(self.check_union_initializers(entity_ref, s_ref.location));
         } else {
             entity_ref.copy_members.set(FactState::Done);
         }
@@ -1322,6 +1309,30 @@ impl<'a> Analyzer<'a> {
         if self.class_depth_.get() == 0 {
             crate::compat::cpp_try!(self.finish_class_exceptions(first_throw, first_override));
             crate::compat::cpp_try!(self.finish_class_nesting(first_deferred));
+        }
+        Ok(())
+    }
+
+    /// At most one member of a union has a default initializer.
+    fn check_union_initializers(
+        &self,
+        entity: &ClassEntity,
+        location: u32,
+    ) -> Result<(), AnalyzerFailure> {
+        if entity.key.get() != TokenKind::KW_UNION {
+            return Ok(());
+        }
+        let mut initialized = 0u32;
+        let mut member = entity.members.get();
+        while let Some(m) = member {
+            initialized = initialized.wrapping_add(u32::from(MemberInitialized(m)));
+            member = m.next.get();
+        }
+        if initialized > 1 {
+            return Err(self.error(
+                location,
+                Message::new(c"a union has several default member initializers"),
+            ));
         }
         Ok(())
     }
@@ -2347,8 +2358,18 @@ impl<'a> Analyzer<'a> {
                 i += 1;
                 continue;
             }
-            let pattern =
-                self.template_depth_.get() == 0 && Self::templated_class(member.base.owner.get());
+            // An unnamed class keeps no template facts: its member's
+            // initializer is as templated as the enclosing class.
+            let mut holder = member.base.owner.get();
+            while let Some(scope) = holder
+                && scope.kind == ScopeKind::Class
+                && let Some(class) = scope.entity.get_as::<ClassEntity>()
+                && class.templ.get().is_none()
+                && class.base.name.borrow().is_none()
+            {
+                holder = scope.parent.get();
+            }
+            let pattern = self.template_depth_.get() == 0 && Self::templated_class(holder);
             self.template_depth_
                 .set(self.template_depth_.get() + u32::from(pattern));
             crate::compat::cpp_try!(

@@ -1,0 +1,44 @@
+// An init-capture pack declares one closure member per element of the expansion, by value and by reference.
+struct M {
+    int v;
+    constexpr M(int x) : v(x) {}
+};
+template <class... A>
+constexpr int by_value(A... a) {
+    auto l = [... m = M(a)] { return (0 + ... + m.v); };
+    return l() + static_cast<int>(sizeof(l) >= sizeof...(A));
+}
+template <class... A>
+constexpr int by_reference(A... a) {
+    auto l = [&... m = a] { ((m += 10), ...); };
+    l();
+    return (0 + ... + a);
+}
+template <class... A>
+constexpr int braced(A... a) {
+    int base = 100;
+    auto l = [base, ... m{a}, n = base] {
+        int weight = 1, sum = base - n;
+        ((sum += m * weight, weight *= 10), ...);
+        return sum * 10 + static_cast<int>(sizeof...(m));
+    };
+    return l();
+}
+template <class... A>
+constexpr int nested(A... a) {
+    return [... m = a * 2](int k) {
+        return [&] { return (k + ... + m); }();
+    }(1);
+}
+static_assert(by_value(1, 2, 3) == 7 && by_value() == 1);
+static_assert(by_reference(1, 2) == 23);
+static_assert(braced(1, 2, 3) == 3213);
+static_assert(nested(1, 2) == 7);
+int main() {
+    if (by_value(1, 2, 3) != 7) return 1;
+    if (by_value() != 1) return 2;
+    if (by_reference(1, 2) != 23) return 3;
+    if (braced(1, 2, 3) != 3213) return 4;
+    if (nested(1, 2) != 7) return 5;
+    return 0;
+}

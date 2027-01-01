@@ -581,6 +581,16 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
             else {
                 return Ok(None);
             };
+            // `T(*f()->g())` is an expression: only `auto` takes a
+            // trailing-return-type (8.3.5p2).
+            if trailing_return(declarator)
+                && !specifiers.as_slice().iter().any(|s| {
+                    s.head.kind == DeclSpecKind::Keyword && s.head.keyword == TokenKind::KW_AUTO
+                })
+            {
+                this.st().fail()?;
+                return Ok(None);
+            }
             if declarator.pack.get() != PackPosition::None {
                 let mentions = this.st().parameter_mentions_.get();
                 this.st().pack_mentions_.set(mentions);
@@ -759,7 +769,9 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
             }
         }
         let kind = pointer.kind;
-        if kind == TokenKind::OP_STAR || kind == TokenKind::OP_COLON2 || kind == TokenKind::OP_XOR {
+        // A reference takes `__restrict` and no other qualifier.
+        let reference = kind == TokenKind::OP_AMP || kind == TokenKind::OP_LAND;
+        if !reference || this.st().at(TokenKind::KW_RESTRICT, 0)? {
             let cvs = this.cells().cvs_.with_records(
                 |cv| -> Result<Option<ArenaSlice<'s, TokenKind>>, ParserFailure<E>> {
                     let mut legacy_cv = 0u8;
@@ -800,6 +812,7 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                                     | TokenKind::KW_VOLATILE
                                     | TokenKind::KW_RESTRICT
                             )
+                            || reference && token.simple != TokenKind::KW_RESTRICT
                         {
                             break;
                         }
@@ -1073,6 +1086,12 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                     return Ok(false);
                 }
                 nested.set_ref_cell(|d| &d.attributes, nested_attributes.head());
+                // `(&...names)[N]`: the whole declarator declares the pack.
+                let pack = nested.pack.get();
+                if pack != PackPosition::None {
+                    declarator.pack.set(pack);
+                    nested.pack.set(PackPosition::None);
+                }
                 let c_prototype_star = nested.c_prototype_star;
                 let c_nested_type_attributes = has_type_prefix || nested.c_nested_type_attributes;
                 declarator.set_ref(|d| &d.nested, Some(nested.publish_ref()));
@@ -1171,6 +1190,28 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
         )
     }
 
+    /// Whether the qualified `name` of a declarator is one that `member_of`
+    /// declares, and not as a function. Parentheses after it then hold an
+    /// initializer, whose names are no types (13.8.1p5).
+    fn names_variable(
+        this: &mut Ps<'_, '_, 'a, E>,
+        name: &Name,
+        member_of: Option<ScopeRef<'a>>,
+    ) -> bool {
+        let last = name.last_component();
+        let (Some(scope), NameComponentKind::Identifier) = (member_of, last.kind) else {
+            return false;
+        };
+        let found = this
+            .st()
+            .scopes()
+            .own_ident(scope, last.identifier().must());
+        matches!(
+            found.category,
+            NameCategory::Value | NameCategory::FunctionTemplate
+        ) && found.flags & NameBinding::kFunction == 0
+    }
+
     /// [`Staged::parse_declarator_suffixes`], which also gives each kept C
     /// identifier-list clause with its parameters' tokens to `lists` when the
     /// caller collects them.
@@ -1206,6 +1247,8 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                         if this.st().c_source_ && mode == DeclaratorMode::Parameter && suffixes.size() == 0 {
                             Self::array_parameter_modifiers(&mut this, &mut suffix)?;
                         }
+                        // In C++ a GNU extension that names nothing.
+                        while !this.st().c_source_ && this.st().accept(TokenKind::KW_RESTRICT)? {}
                         if suffix.array_static && this.st().at(TokenKind::OP_RSQUARE, 0)? {
                             this.st().fail()?;
                             return Ok(None);
@@ -1301,7 +1344,10 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                                 .is_some_and(|name| name.last_component().kind != NameComponentKind::Identifier);
                         let parameter_type_only = type_only
                             || class_member
-                            || declarator.name.get().is_some_and(|name| name.qualified());
+                            || declarator
+                                .name
+                                .get()
+                                .is_some_and(|name| name.qualified() && !Self::names_variable(&mut this, &name, member_of));
                         let clause_member_of = if suffixes.size() == 0 { member_of } else { None };
                         // The prefix enters the region as its scalars and its
                         // attributes (carried), and is rebuilt at the region's
@@ -1503,7 +1549,10 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
             let mut qualifier = DraftVal::<FunctionQualifier>::zeroed();
             let location = this.st().location()?;
             qualifier.set(|q| &q.location, location);
-            if this.st().at(TokenKind::KW_CONST, 0)? || this.st().at(TokenKind::KW_VOLATILE, 0)? {
+            if this.st().at(TokenKind::KW_CONST, 0)?
+                || this.st().at(TokenKind::KW_VOLATILE, 0)?
+                || this.st().at(TokenKind::KW_RESTRICT, 0)?
+            {
                 qualifier.set(|q| &q.kind, FunctionQualifierKind::Cv);
                 let token = this.st().tok(0)?.simple;
                 qualifier.set(|q| &q.token, token);
@@ -2111,4 +2160,28 @@ impl<'a, E: ParserThrown> Parser<'a, E> {
         }
         self.member_pointer_ahead(ahead)
     }
+}
+
+/// Whether the function a declarator declares has a trailing-return-type.
+fn trailing_return(declarator: RefNode<'_, Declarator>) -> bool {
+    let mut current = Some(declarator);
+    while let Some(declarator) = current {
+        let declarator = declarator.get();
+        if declarator
+            .suffixes
+            .as_slice()
+            .first()
+            .is_some_and(|suffix| {
+                suffix
+                    .qualifiers
+                    .as_slice()
+                    .iter()
+                    .any(|q| q.kind == FunctionQualifierKind::TrailingReturn)
+            })
+        {
+            return true;
+        }
+        current = declarator.nested.get();
+    }
+    false
 }

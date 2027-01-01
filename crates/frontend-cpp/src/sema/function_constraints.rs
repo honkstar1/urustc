@@ -183,11 +183,10 @@ impl<'a> Analyzer<'a> {
                 self.body_this_type()
             } else {
                 let owner_type = owner.entity.get().must().r#type.get().must();
-                let qualified = cpp_try!(
+                Some(cpp_try!(
                     self.types_
-                        .qualified(owner_type, function.base.r#type.get().must().function_cv,)
-                );
-                Some(cpp_try!(self.types_.pointer(qualified)))
+                        .this_pointer(owner_type, function.base.r#type.get().must())
+                ))
             };
             predicate.set_link_ref(|p| &p.this_type, this_type);
         }

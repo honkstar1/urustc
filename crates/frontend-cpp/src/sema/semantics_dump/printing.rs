@@ -1380,8 +1380,14 @@ impl<'a, 'out, 'g, O: OutputStream> Printer<'a, 'out, 'g, O> {
             ),
             StmtKind::If => {
                 let s = stmt.cast::<IfStmt>();
-                crate::compat::cpp_try!(self.simple_line(depth, b"if-statement"));
-                crate::compat::cpp_try!(self.condition(&s.get().condition, depth.wrapping_add(1)));
+                if s.get().is_consteval {
+                    crate::compat::cpp_try!(self.simple_line(depth, b"if-consteval-statement"));
+                } else {
+                    crate::compat::cpp_try!(self.simple_line(depth, b"if-statement"));
+                    crate::compat::cpp_try!(
+                        self.condition(&s.get().condition, depth.wrapping_add(1))
+                    );
+                }
                 crate::compat::cpp_try!(self.simple_line(depth.wrapping_add(1), b"then"));
                 crate::compat::cpp_try!(
                     self.statement(s.get().then_branch.get().must(), depth.wrapping_add(2),)

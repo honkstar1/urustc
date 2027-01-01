@@ -334,7 +334,7 @@ impl ProgramLowering<'_> {
             && (pointer || base.fundamental != FundamentalType::Void)
     }
 
-    fn declare_runtime_rtti(&self, symbol: SymbolId) -> Result<(), BadAlloc> {
+    pub(super) fn declare_runtime_rtti(&self, symbol: SymbolId) -> Result<(), BadAlloc> {
         if self.program_.symbol(symbol as usize).kind != SymbolKind::Unresolved {
             return Ok(());
         }

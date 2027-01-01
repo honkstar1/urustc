@@ -3,7 +3,7 @@ use super::c_float_pragmas_h::{CFloatPragma, CPragmaSetting};
 use super::controlling_expression_h::{ControllingExpressionEvaluator, MacroDefinitionQueryBase};
 use super::feature_probes_h::FeatureModes;
 use super::flat_map_h::{FlatMap, FlatMapHash};
-use super::identifier_table_h::{Identifier, IdentifierTable};
+use super::identifier_table_h::IdentifierTable;
 use super::macro_definition_h::{
     DefinitionFailure, DefinitionTokens, DefinitionTokensBase, MacroDefinition,
     MacroDefinitionParser,
@@ -391,6 +391,7 @@ pub(super) struct PreprocessorShared<'env, 'tu> {
     pub(super) free_saved_macros_: Cell<Option<ArenaNode<'tu, SavedMacro<'tu>>>>,
     pub(super) saved_macros_: RefCell<FlatMap<u32, SavedMacroLink<'tu>, SavedMacroHash>>,
     pub(super) pack_stack_: RefCell<Vec<u32>>,
+    pub(super) vtordisp_stack_: RefCell<Vec<u32>>,
     pub(super) pack_: Cell<u32>,
     pub(super) finished_: Cell<bool>,
     pub(super) guarded_skips_: Cell<Counter>,
@@ -602,7 +603,6 @@ pub struct PreprocessorCursor<'env, 'tu> {
     pub(super) expander_: MacroExpander<'env, 'tu>,
     pub(super) source_: SourceStack<'env, 'tu>,
     pub(super) core_: &'env PreprocessorCore<'env, 'tu>,
-    pub(super) pragma_operator_: &'tu Identifier,
     pub(super) base_: PPTokenCursorBase,
 }
 

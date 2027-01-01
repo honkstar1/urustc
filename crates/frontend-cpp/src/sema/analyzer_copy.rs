@@ -318,7 +318,8 @@ impl<'a> Analyzer<'a> {
             && !copy_assignment
             && !move_assignment
             && !destructor;
-        let none = undeclared && !closure;
+        let deleting = closure && !self.defaultable_closure(entity_ref);
+        let none = undeclared && !deleting;
         if !copy_constructor {
             let member = crate::compat::cpp_try!(self.implicit_copy_member(
                 entity,
@@ -339,7 +340,7 @@ impl<'a> Analyzer<'a> {
             let member = crate::compat::cpp_try!(self.implicit_copy_member(
                 entity,
                 CopyKind::CopyAssignment,
-                moves || closure
+                moves || deleting
             ));
             entity.set_same_link(|e| &e.copy_assignment, member);
         }
@@ -834,6 +835,10 @@ impl<'a> Analyzer<'a> {
         }
         let object = assignment.then(|| object_draft.as_view());
         let mut chosen = Candidate::zeroed();
+        // The argument is of the subobject's class, so a candidate is not reached by
+        // converting it with a user-defined conversion (and none is looked for).
+        let saved_standard = self.standard_only_.get();
+        self.standard_only_.set(true);
         let resolved = !set.vec.is_empty()
             && crate::compat::cpp_try!(self.resolve_synthetic(
                 source_ty,
@@ -843,6 +848,7 @@ impl<'a> Analyzer<'a> {
                 &mut chosen,
                 if assignment { None } else { Some(cls_ref) },
             )) == Resolution::Selected;
+        self.standard_only_.set(saved_standard);
         drop(set);
         let Some(selected) = chosen.function.filter(|f| resolved && !f.deleted.get()) else {
             if let Some(d) = deleted.as_deref_mut() {

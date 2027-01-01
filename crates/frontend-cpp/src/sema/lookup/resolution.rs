@@ -312,6 +312,7 @@ impl<'g> NameLookup<'g> {
             dependent_uses_: Cell::new(0),
             value_parameter_uses_: Cell::new(0),
             limit_: Cell::new(Self::kNoLimit),
+            member_limit_: Cell::new(Self::kNoLimit),
             c_source_: Cell::new(false),
             checkpoints_: MemberSlotCell::new(FlatMap::new()),
             newer_: MemberSlotCell::new(Vec::new()),
@@ -1148,6 +1149,28 @@ impl<'g> NameLookup<'g> {
         Ok(Self::select_entry_pair_unlimited(entry, filter))
     }
 
+    /// A class's own members declared by the member limit.
+    #[cold]
+    #[inline(never)]
+    fn earlier_members(
+        &self,
+        scope: &Scope,
+        name_id: u32,
+        filter: LookupFilter,
+    ) -> Result<LookupCandidates<'g>, BadAlloc> {
+        let Some((entry_index, entry)) = self
+            .table_
+            .find_entry::<MixKey64>(Self::key_of_id(scope, name_id))
+        else {
+            return Ok((None, None));
+        };
+        // The function checkpoints read the namespace limit.
+        let outer = self.limit_.replace(self.member_limit_.get());
+        let found = self.limited(entry_index, entry, self.limit_.get(), filter);
+        self.limit_.set(outer);
+        found
+    }
+
     #[inline(always)]
     fn own_declarations_with(
         &self,
@@ -1725,7 +1748,7 @@ impl<'g> NameLookup<'g> {
                 frame_complete = base_complete;
             }
             if frame_complete
-                && (self.member_count_.get() as usize) < self.member_limit()
+                && (self.member_count_.get() as usize) < self.member_slots()
                 && let Some(slot_idx) =
                     crate::compat::cpp_try!(self.member_slot(frame.scope, name_id, filter, true))
             {
@@ -1801,7 +1824,7 @@ impl<'g> NameLookup<'g> {
         if insert
             && self.member_count_.get().wrapping_add(1).wrapping_mul(2) as usize
                 > self.members_.len()
-            && (self.member_count_.get() as usize) < self.member_limit()
+            && (self.member_count_.get() as usize) < self.member_slots()
         {
             let new_len = self.members_.len() * 2;
             let count = crate::compat::cpp_try!(self.members_.grow_rehash(new_len, |slot| {
@@ -1831,7 +1854,7 @@ impl<'g> NameLookup<'g> {
             }
             index = index.wrapping_add(1) & mask;
         }
-        if !insert || self.member_count_.get() as usize >= self.member_limit() {
+        if !insert || self.member_count_.get() as usize >= self.member_slots() {
             return Ok(None);
         }
         self.member_count_
@@ -1849,7 +1872,7 @@ impl<'g> NameLookup<'g> {
     }
 
     #[inline(always)]
-    fn member_limit(&self) -> usize {
+    fn member_slots(&self) -> usize {
         (1usize << 16).max(self.count_.get() as usize * 4)
     }
 
@@ -2136,7 +2159,14 @@ impl<'g> NameLookup<'g> {
         let name_bit = NameBit(name);
         let name_id = name.id();
         let limit = self.limit_.get();
-        let c_source = self.c_source_.get();
+        // Class scopes declare nothing here, but the using-directives of inner
+        // scopes still take effect.
+        let skip_classes = self.c_source_.get() || filter == LookupFilter::NonMember;
+        let filter = if filter == LookupFilter::NonMember {
+            LookupFilter::Ordinary
+        } else {
+            filter
+        };
         let mut has_pending = false;
         let mut bridged = false;
         let mut outside = false;
@@ -2155,11 +2185,11 @@ impl<'g> NameLookup<'g> {
             } else {
                 outside = bridged;
             }
-            if c_source && current.kind == ScopeKind::Class {
+            if skip_classes && current.kind == ScopeKind::Class {
                 current_opt = current.parent.get();
                 continue;
             }
-            let (binding, functions) =
+            let (mut binding, mut functions) =
                 if current.kind == ScopeKind::Function && current.default_parameters() {
                     let result = self.default_parameter_lookup(current, name, filter);
                     if !result.found() {
@@ -2175,6 +2205,14 @@ impl<'g> NameLookup<'g> {
                         self.own_declarations_pair(current, name_bit, name_id, limit, filter)
                     )
                 };
+            // Only a found name asks for the rare limit.
+            if binding.is_some()
+                && self.member_limit_.get() != Self::kNoLimit
+                && current.kind == ScopeKind::Class
+            {
+                (binding, functions) =
+                    crate::compat::cpp_try!(self.earlier_members(current, name_id, filter));
+            }
             if binding.is_some() {
                 if let Some(d) = self.directives(current, limit) {
                     has_pending = true;

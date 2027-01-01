@@ -1029,12 +1029,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         crate::compat::cpp_try!(
             self.data_item(&ScalarItem(AbiWordType(self.program_.target()).kind(), 0))
         );
-        for (i, target) in targets.iter().take(primary_slots).enumerate() {
-            crate::compat::cpp_try!(self.data_item(&if i == 0 {
-                AddressItem(&self.program_, *target, 0)
-            } else {
-                EntryItem(&self.program_, *target)
-            }));
+        for target in targets.iter().take(primary_slots) {
+            crate::compat::cpp_try!(self.data_item(&EntryItem(&self.program_, *target)));
         }
         if one_object {
             crate::compat::cpp_try!(self.group_items(entity, &targets[primary_slots..]));

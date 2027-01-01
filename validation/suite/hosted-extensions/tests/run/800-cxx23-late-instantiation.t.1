@@ -1,0 +1,41 @@
+// A class is instantiated, and a constraint checked, only where it is needed.
+template <class T> struct Never { static_assert(sizeof(T) == 0, "instantiated"); T* p; };
+struct Info { int a; };
+struct Image : Info { int b; };
+template <class T> int swap(Never<T>&, Never<T>&) { return 1; }
+template <class T> int swap(T& l, T& r) { T t = l; l = r; r = t; return 2; }
+
+struct Plain {};
+struct Traits { template <class H, class K> static constexpr bool transparent = sizeof(K) == 4; };
+template <class Tr> struct Hash {
+  int erase(long) { return 1; }
+  template <class K> requires(Tr::template transparent<Hash, K>) int erase(K&&) { return 2; }
+};
+template <class A> struct Pick {
+  template <class K> requires(A::x > 3) static constexpr int get(K) { return 1; }
+  template <class K> static constexpr int get(K) { return 2; }
+};
+struct Five { static constexpr int x = 5; };
+static_assert(Pick<Five>::get(1) == 1 && Pick<Plain>::get(1) == 2);
+
+// Members of a base that a template class may only have through a dependent one.
+struct Slots { int n = 3; int count() const { return n; } const Slots* own() const { return this; } };
+template <class T> struct Typed : Slots {};
+template <class T> struct Widget : Typed<T> {
+  int total() const { const int c = Slots::own()->count(); return c + Slots::count() + Slots::n; }
+};
+
+template <class T> concept Any = true;
+template <int N = 0> struct Text { static constexpr int size = N; char d[N + 1]{}; constexpr Text() {} };
+template <Any T, Text I> struct Column { static const int v = 1; };
+template <Any T, Text I> requires(decltype(I)::size > 0) struct Column<T, I> { static const int v = 2; };
+static_assert(Column<int, Text<3>{}>::v == 2 && Column<int, Text<0>{}>::v == 1);
+
+int main() {
+  Image a{{1}, 2}, b{{3}, 4};
+  if (swap<Info>(a, b) != 2 || a.a != 3 || b.a != 1 || a.b != 2) return 1;
+  Hash<Plain> h;
+  Hash<Traits> t;
+  if (h.erase(1) != 1 || t.erase(1) != 2 || t.erase('a') != 1) return 2;
+  return Widget<int>().total() == 9 ? 0 : 3;
+}

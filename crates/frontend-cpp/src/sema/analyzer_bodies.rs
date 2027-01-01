@@ -1,5 +1,7 @@
 //! Function/statement bodies and expression-name traversal.
 use super::analyzer_h::{Analyzer, AnalyzerFailure, CFunctionConstraint, Message};
+use super::analyzer_literals_cpp::literal_views::DecodeStringLiteral;
+use super::ast_expressions_h::CoroutineExpr;
 use super::entity_records_h::{
     C_REGISTER_STORAGE, ClassEntity, Entity, EntityKind, VariableEntity,
 };
@@ -14,11 +16,48 @@ use super::semantic_types_h::kConst;
 use crate::ast_expressions_h::WithoutParentheses;
 use crate::ast_names_h::ListLink;
 use crate::compat::arena_h::ArenaNode;
-use crate::compat::byte_string::ByteString;
+use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
 use crate::compat::node::{DraftVal, DraftView, Node, RefNode};
 use std::ffi::CStr;
+
+/// The text of a predefined name, between the literals its spelling holds
+/// (`\x01 <length of the first> : <first><second>`, both as spelled).
+fn concatenated_name(
+    spelling: &[u8],
+    name: ByteString,
+    cxx20: bool,
+) -> Result<ByteString, StringError> {
+    let Some(rest) = spelling.strip_prefix(b"\x01") else {
+        return Ok(name);
+    };
+    let colon = rest.iter().position(|&b| b == b':').unwrap_or(0);
+    let (length, literals) = rest.split_at(colon);
+    let literals = &literals[1..];
+    let first = length
+        .iter()
+        .fold(0, |n, &d| n * 10 + usize::from(d - b'0'));
+    let mut text = ByteString::new();
+    let (before, after) = literals.split_at(first);
+    for (i, literal) in [before, after].into_iter().enumerate() {
+        if i == 1 {
+            text.append(name.as_bytes())?;
+        }
+        if literal.is_empty() {
+            continue;
+        }
+        let mut units = Vec::new();
+        DecodeStringLiteral(literal, Some(&mut units), cxx20)?;
+        if units.last() == Some(&0) {
+            units.pop();
+        }
+        for unit in units {
+            text.push_back(unit as u8)?;
+        }
+    }
+    Ok(text)
+}
 
 const kConstexprTryExtension: &CStr = c"a try-block in a constexpr function requires C++20";
 
@@ -60,9 +99,7 @@ impl<'a> Analyzer<'a> {
             && self.template_depth_.get() != 0
             && self.semantic()
             && Scope::has_parameter_packs(scope_ref)
-            && self
-                .expression_packs(Some(expr), scope_ref, None, None)?
-                .is_some()
+            && self.names_unexpanded_pack(expr, scope_ref)?
         {
             return Err(Self::error(
                 self,
@@ -73,6 +110,35 @@ impl<'a> Analyzer<'a> {
         self.expression_walk(Some(expr), scope, false)
     }
 
+    /// A name in the declarator of a friend that is a member of another
+    /// class is a member of that class, else what it is where the friend is
+    /// declared (3.4.1p10).
+    #[cold]
+    fn befriended_member_lookup(
+        &self,
+        (member_scope, home): (ArenaNode<'a, Scope>, ArenaNode<'a, Scope>),
+        mut scope: &'a Scope,
+        name: &'a Identifier,
+        filter: LookupFilter,
+        found: LookupResult<'a>,
+    ) -> Result<LookupResult<'a>, AnalyzerFailure> {
+        while scope.kind == ScopeKind::Function
+            && let Some(parent) = scope.parent.get()
+        {
+            scope = parent;
+        }
+        let member = found.binding.is_some_and(|binding| {
+            binding
+                .entity
+                .get()
+                .is_some_and(|e| e.owner.get().is_some_and(|o| o.kind == ScopeKind::Class))
+        });
+        if member || !ptr::eq(scope, member_scope.as_ref()) {
+            return Ok(found);
+        }
+        let outer = crate::compat::cpp_try!(self.names_.unqualified(home.as_ref(), name, filter));
+        Ok(if outer.found() { outer } else { found })
+    }
     #[inline(never)]
     pub(super) fn unqualified(
         &self,
@@ -97,9 +163,10 @@ impl<'a> Analyzer<'a> {
         if !self.deduction_default_context_.is_empty() {
             result = self.deduction_default_lookup(scope_ref, name, filter, result)?;
         }
-        let predefined = self.func_.get().map(ptr::NonNull::from) == name_nn
-            || self.function_name_.get().map(ptr::NonNull::from) == name_nn
-            || self.pretty_function_.get().map(ptr::NonNull::from) == name_nn;
+        if let Some(friend) = self.befriended_member_.get() {
+            result = self.befriended_member_lookup(friend, scope_ref, name, filter, result)?;
+        }
+        let predefined = name.names_function();
         if !result.found() && filter == LookupFilter::Ordinary && !predefined {
             return self.builtin_lookup(name, result);
         }
@@ -286,7 +353,7 @@ fn PlainLiteral(literal: Node<'_, LiteralExpr>) -> Result<bool, AnalyzerFailure>
     let kind = crate::compat::cpp_try!(super::number_literal_cpp::ClassifyNumber(
         bytes,
         spelling.length(),
-        super::number_literal_h::NumberDialect::Gnu,
+        super::number_literal_h::NumberDialect::Spelled,
     ))
     .kind;
     Ok(kind == super::number_literal_h::NumberLiteralKind::Integer
@@ -762,7 +829,13 @@ impl<'a> Analyzer<'a> {
         let call_ref = call.get();
         let count = call_ref.arguments.len();
         let name_ref = name.get();
-        let identifier = name_ref.last_component().identifier().must();
+        let last = name_ref.last_component();
+        // Dependent template arguments make the call dependent, so that
+        // argument-dependent lookup is done at instantiation.
+        if last.has_arguments && !self.fixed_template_arguments(last, scope)? {
+            return Ok(());
+        }
+        let identifier = last.identifier().must();
         let spelling = identifier.spelling_bytes();
         if spelling.first() == Some(&b'_')
             && spelling
@@ -1214,12 +1287,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             ExprKind::Coroutine => {
-                if let Some(operand) = expr
-                    .cast::<super::ast_expressions_h::CoroutineExpr>()
-                    .get()
-                    .operand
-                    .get()
-                {
+                if let Some(operand) = expr.cast::<CoroutineExpr>().get().operand.get() {
                     crate::compat::cpp_try!(self.expression_work_.push(PendingExpr {
                         expr: operand,
                         unevaluated,
@@ -1292,7 +1360,9 @@ impl<'a> Analyzer<'a> {
                 skip_outer_array = true;
             }
         }
-        let ty = if Self::TypeIdHoldsAuto(orig_type) {
+        let ty = if Self::TypeIdHoldsAuto(orig_type)
+            || crate::compat::cpp_try!(self.new_deduction(orig_type, scope)).is_some()
+        {
             None
         } else if skip_outer_array {
             crate::compat::cpp_try!(self.type_id_without_outer_array(orig_type, scope))
@@ -1958,8 +2028,8 @@ pub(super) mod handler_queries {
             )?;
             Ok(())
         }
-        pub(in super::super) fn exceptions_disabled_in_body(&self) -> bool {
-            !self.analyzer.exceptions_.get()
+        pub(in super::super) fn exceptions_disabled_in_body(&self, location: u32) -> bool {
+            self.analyzer.exceptions_disabled_at(location)
                 && self.analyzer.body_field(|body| &body.pattern) == Some(false)
         }
         pub(in super::super) fn throw_argument(

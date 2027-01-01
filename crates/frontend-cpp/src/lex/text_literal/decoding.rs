@@ -68,6 +68,32 @@ fn DecodeHexEscape(text: &[u8], end: u32, pos: &mut u32, value: &mut u64) -> boo
     *pos != first
 }
 
+/// The digits of a C++23 delimited escape sequence, at its `{` (5.13.3).
+fn DecodeDelimitedEscape(
+    text: &[u8],
+    end: u32,
+    pos: &mut u32,
+    digit_bits: u32,
+    value: &mut u64,
+) -> bool {
+    *pos += 1;
+    let first = *pos;
+    *value = 0;
+    while *pos < end && IsHexDigit(text[*pos as usize] as i8 as i32) {
+        let digit = HexDigitValue(text[*pos as usize] as i8 as i32) as u32 as u64;
+        if digit >> digit_bits != 0 {
+            return false;
+        }
+        *value = (*value << digit_bits | digit).min(kNumericEscapeTooLarge);
+        *pos += 1;
+    }
+    if *pos == first || *pos >= end || text[*pos as usize] != b'}' {
+        return false;
+    }
+    *pos += 1;
+    true
+}
+
 fn SimpleEscapeValue(c: i8) -> i32 {
     match c as u8 {
         b'\'' | b'"' | b'?' | b'\\' => c as i32,
@@ -100,6 +126,17 @@ fn DecodeEscapeSequence(
     if simple >= 0 {
         c.value = simple as u64;
         return true;
+    }
+    let delimited = *pos < end && text[*pos as usize] == b'{';
+    if delimited && introducer == b'u' as i8 {
+        return DecodeDelimitedEscape(text, end, pos, 4, &mut c.value)
+            && c.value <= u64::from(u32::MAX)
+            && IsUniversalCharacterValue(c.value as u32);
+    }
+    if delimited && (introducer == b'x' as i8 || introducer == b'o' as i8) {
+        c.numeric = true;
+        let digit_bits = if introducer == b'x' as i8 { 4 } else { 3 };
+        return DecodeDelimitedEscape(text, end, pos, digit_bits, &mut c.value);
     }
     if introducer == b'u' as i8 || introducer == b'U' as i8 {
         return DecodeHexQuads(

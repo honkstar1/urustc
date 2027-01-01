@@ -1,0 +1,18 @@
+// Members that designators skip, in lists that make temporaries.
+struct I { int a; int b; int c; };
+struct S { S(int v = 7) : v(v) {} ~S() {} int v; };
+struct M { int a; S s; int c; };
+struct N { int q; I i; int r; };
+struct B { int a : 4; int b : 4; int c : 8; };
+volatile int one = 1;
+int id(int x) { return x * one; }
+bool is(const I& i, int a, int b, int c) { return i.a == a && i.b == b && i.c == c; }
+bool is(const M& m, int a, int s, int c) { return m.a == a && m.s.v == s && m.c == c; }
+bool is(const B& b, int a, int x, int c) { return b.a == a && b.b == x && b.c == c; }
+int main() {
+  if (!is(I{.a = id(1), .c = id(3)}, 1, 0, 3) || !is(I{.b = id(2)}, 0, 2, 0) || !is(I{.c = id(3)}, 0, 0, 3)) return 1;
+  if (!is(M{.a = id(1), .c = id(3)}, 1, 7, 3) || !is(M{.c = id(3)}, 0, 7, 3) || !is(M{.s = id(4)}, 0, 4, 0)) return 2;
+  const N& n = N{.i = {.b = id(5)}, .r = id(6)};
+  if (n.q != 0 || !is(n.i, 0, 5, 0) || n.r != 6) return 3;
+  return is(B{.a = id(1), .c = id(3)}, 1, 0, 3) ? 0 : 4;
+}

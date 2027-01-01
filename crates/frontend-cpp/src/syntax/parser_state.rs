@@ -840,7 +840,7 @@ impl<E: ParserThrown> ParserState<'_, E> {
             return Ok(false);
         }
         let name = self.gnu_names_.kind(identifier);
-        if self.c_source_ && name == GnuTrait::AddAtomic.0.wrapping_add(1) {
+        if name == GnuTrait::AddAtomic.0.wrapping_add(1) {
             return Ok(false);
         }
         Ok(name == 0
@@ -886,6 +886,10 @@ impl<'a> ParserScopes<'a> {
         Self(std::cell::RefCell::new(scopes))
     }
 
+    /// See NameScopes::release.
+    pub fn release(&self) {
+        self.0.borrow_mut().release();
+    }
     #[inline(always)]
     pub fn push_enum(
         &self,
@@ -969,6 +973,10 @@ impl<'a> ParserScopes<'a> {
     #[inline(always)]
     pub fn ever_template(&self, name: &Identifier) -> bool {
         self.0.borrow().ever_template(name)
+    }
+    #[inline(always)]
+    pub fn ever_function_template(&self, name: &Identifier) -> bool {
+        self.0.borrow().ever_function_template(name)
     }
     #[inline(always)]
     pub fn note_late_primary(&self, name: Option<&Identifier>) -> Result<(), BadAlloc> {

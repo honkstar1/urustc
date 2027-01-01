@@ -225,7 +225,27 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             self.lowering_
                 .storage_type(second.variable.get().must().r#type.get().must())
         );
-        values[1] = crate::compat::cpp_try!(self.integer(size, array.bound));
+        // The second member is the count, or the end of the array.
+        let second_type = second.variable.get().must().r#type.get().must();
+        values[1] =
+            if second_type.unqualified_type().kind != super::semantic_types_h::TypeKind::Pointer {
+                crate::compat::cpp_try!(self.integer(size, array.bound))
+            } else if empty {
+                values[0]
+            } else {
+                let element = array.element_type().must();
+                let width = crate::compat::cpp_try!(self.lowering_.size_of(element, location));
+                RValue {
+                    value: crate::compat::cpp_try!(self.backing_element_address(
+                        elements,
+                        array.bound as u32,
+                        width,
+                        i8,
+                        i64
+                    )),
+                    r#type: pointer,
+                }
+            };
         for i in 0..2 {
             let mut member: Place = zeroed();
             member.storage = if offsets[i] == 0 {

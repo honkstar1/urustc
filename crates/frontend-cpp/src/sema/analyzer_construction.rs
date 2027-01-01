@@ -34,8 +34,8 @@ use super::instantiation_context_h::{InstantiationContext, SoftSubstitution};
 use super::integral_arithmetic_h::{IntegralKind, IntegralKindOf};
 use super::lookup_h::{LookupFilter, LookupResult, NameLookup};
 use super::pointer_map_h::PointerMap;
-use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
-use super::semantic_types_h::{Constant, RefQualifier, Type, TypeKind, kConst};
+use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
+use super::semantic_types_h::{Access, Constant, RefQualifier, Type, TypeKind, kConst};
 use super::small_list_h::SmallList;
 use super::target_model_h::default_new_alignment;
 use super::token_kind_h::TokenKind;
@@ -107,7 +107,7 @@ fn object_class_handle(mut r#type: &Type) -> Option<GraphRef<'_, ClassEntity>> {
 
 fn array_copy_source_node<'a>(init: &DraftView<'a, Initializer>) -> Option<Node<'a, Expr>> {
     if init.kind == InitializerKind::Parenthesized {
-        return init.opt_child_nodes(|i| &i.arguments)[0];
+        return init.opt_child_cell_nodes(|i| &i.arguments)[0];
     }
     let source = req(init.opt_child(|i| &i.expression));
     if let Some(braced) = source.downcast::<BracedInitList>() {
@@ -128,7 +128,10 @@ fn mem_initializer_view<'a>(written: &'a MemInitializer) -> DraftVal<'a, Initial
         },
     );
     view.set_opt_child(|v| &v.expression, written.list.get().map(Node::upcast));
-    view.set_opt_child_nodes(|v| &v.arguments, written.arguments.as_nodes());
+    view.set_opt_child_list_cell(
+        |v| &v.arguments,
+        ArenaSlice::from_opt_nodes(written.arguments.as_nodes()),
+    );
     view.set(|v| &v.location, written.location);
     view
 }
@@ -974,7 +977,7 @@ impl<'a> Analyzer<'a> {
             ty,
             init.kind,
             init.opt_child(|i| &i.expression),
-            init.opt_child_nodes(|i| &i.arguments),
+            init.opt_child_cell_nodes(|i| &i.arguments),
             scope,
             location,
         )
@@ -1361,19 +1364,31 @@ impl<'a> Analyzer<'a> {
         } else {
             None
         };
-        let mut inherited: Vec<ArenaNode<'a, Binding>> = Vec::new();
+        let mut inherited: Vec<(ArenaNode<'a, FunctionEntity>, Access)> = Vec::new();
         let mut node = entry.and_then(|entry| entry.functions);
         while let Some(current) = node {
+            let binding = req(current.get_same_link(|n| &n.binding));
             crate::compat::cpp_try!(vector::push(
                 &mut inherited,
-                req(current.get_same_link(|n| &n.binding)),
+                (
+                    req(binding.get_same_link(|b| &b.entity)).cast::<FunctionEntity>(),
+                    binding.access.get(),
+                ),
             ));
             node = current.get_same_link(|n| &n.next);
         }
         let entity_ref = entity.as_ref();
+        if entity_ref.user_declared_constructor.get()
+            && !base_ref.user_declared_constructor.get()
+            && self.semantic()
+            && let Some(implicit) = crate::compat::cpp_try!(self.implicit_constructor(base_ref))
+            && implicit.implicit.get()
+            && implicit.inherited.is_null()
+        {
+            crate::compat::cpp_try!(vector::push(&mut inherited, (implicit, Access::Public),));
+        }
         let entity_scope = req(entity.get_same_link(|c| &c.scope));
-        for binding in inherited {
-            let ctor_node = req(binding.get_same_link(|b| &b.entity)).cast::<FunctionEntity>();
+        for (ctor_node, access) in inherited {
             let constructor = ctor_node.as_ref();
             let ty = req(constructor.base.r#type.get()).canonical_type();
             if constructor.templated.get() {
@@ -1381,10 +1396,10 @@ impl<'a> Analyzer<'a> {
                     BindingKind::Function,
                     self.constructor_key_.get(),
                     Some(ctor_node.upcast()),
-                    binding.as_ref().r#type.get(),
+                    constructor.base.r#type.get(),
                 ));
                 crate::compat::cpp_try!(Self::declare_in(self, entity_scope, declared));
-                declared.access.set(binding.access.get());
+                declared.access.set(access);
                 continue;
             }
             let mut first = ty.param_count();
@@ -1490,7 +1505,7 @@ impl<'a> Analyzer<'a> {
                     Some(signature),
                 ));
                 crate::compat::cpp_try!(Self::declare_in(self, entity_scope, declared));
-                declared.access.set(binding.access.get());
+                declared.access.set(access);
                 if !inheriting.deleted.get() {
                     crate::compat::cpp_try!(
                         self.planned_inheriting_constructor(inheriting, entity_ref, 0,)

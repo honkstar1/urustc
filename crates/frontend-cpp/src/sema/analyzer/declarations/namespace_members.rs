@@ -355,7 +355,10 @@ impl<'a> Analyzer<'a> {
                 .must()
                 .cast::<ClassEntity>();
             let base = base_ref.get();
+            // A local class of a template is no template itself, but its bases
+            // may be dependent; the instantiation has them.
             if !Self::templated_class(Some(where_))
+                && !derived.dependent_bases.get()
                 && crate::compat::cpp_try!(self.base_specifier(derived.as_ref(), base)).is_none()
             {
                 return Err(Self::error(
@@ -423,6 +426,21 @@ impl<'a> Analyzer<'a> {
         }
         if !result.found() && decl.if_exists {
             return Ok(());
+        }
+        // A member class of the current instantiation may inherit the name
+        // from a base that only the instantiation has (14.6.2.1).
+        if !result.found()
+            && last.kind == NameComponentKind::Identifier
+            && self.template_depth_.get() != 0
+            && let Some(entity) = prefix.entity
+            && let Some(class) = entity.downcast::<ClassEntity>()
+            && class.dependent_bases.get()
+        {
+            let ident = last.identifier().must();
+            let where_ = self.declaration_scope_node(scope);
+            let owner = class.get().base.r#type.get().must();
+            let binding = crate::compat::cpp_try!(self.dependent_member_binding(owner, ident));
+            return Self::declare_in(self, where_, binding);
         }
         if !result.found() {
             return Err(Self::error(
@@ -697,11 +715,15 @@ impl<'a> Analyzer<'a> {
                 if let Some(set) = self.member_templates_.find(&key) {
                     let mut own = set.own;
                     while let Some(node) = own
-                        && !crate::compat::cpp_try!(self.same_ordering_type(
+                        && !(crate::compat::cpp_try!(self.same_ordering_type(
                             node.as_ref().signature,
                             signature,
                             true,
-                        ))
+                        )) && (!self.cxx20_.get()
+                            || crate::compat::cpp_try!(self.head_constraints_equivalent(
+                                head_ref(node.as_ref().function.get()),
+                                Some(head),
+                            ))))
                     {
                         own = node.as_ref().next.get();
                     }
@@ -863,7 +885,14 @@ impl<'a> Analyzer<'a> {
                 signature,
                 candidate.as_ref().signature,
                 true,
-            )) {
+            )) && (!self.cxx20_.get()
+                || crate::compat::cpp_try!(self.template_constraints_equivalent(
+                    head_ref(candidate.as_ref().function.get()),
+                    self.current_template_constraint(),
+                    self.template_list_.get().map(RefNode::get),
+                    self.template_scope_.get(),
+                )))
+            {
                 crate::compat::cpp_try!(self.names_.remove_function(
                     scope,
                     name,
@@ -962,7 +991,7 @@ impl<'a> Analyzer<'a> {
                     )
                 };
                 if let Some(same) = same {
-                    let binding = same.binding.get().must();
+                    let binding = same.as_ref().binding.get().must();
                     if binding.entity.ptr() != target.entity.ptr()
                         && binding
                             .entity
@@ -972,16 +1001,24 @@ impl<'a> Analyzer<'a> {
                             .get()
                             .is_some_and(|owner| ptr::eq(owner, where_ref))
                     {
-                        if where_ref.kind == ScopeKind::Class {
+                        if where_ref.kind != ScopeKind::Class {
+                            return Err(Self::error(
+                                self,
+                                location,
+                                Message::new(
+                                    c"using-declaration conflicts with a function of the same signature",
+                                ),
+                            ));
+                        }
+                        if !self.cxx20_.get()
+                            || !introduced.templated.get()
+                            || crate::compat::cpp_try!(self.head_constraints_equivalent(
+                                binding.entity.get_as::<FunctionEntity>().and_then(head_ref),
+                                head_ref(introduced),
+                            ))
+                        {
                             return Ok(());
                         }
-                        return Err(Self::error(
-                            self,
-                            location,
-                            Message::new(
-                                c"using-declaration conflicts with a function of the same signature",
-                            ),
-                        ));
                     }
                 }
             } else if type_target {

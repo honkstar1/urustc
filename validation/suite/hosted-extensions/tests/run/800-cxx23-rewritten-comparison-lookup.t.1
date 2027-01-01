@@ -1,0 +1,36 @@
+// A rewritten comparison in a template finds operators declared after it.
+template <class T, class U> constexpr bool less(const T& l, const U& r) { return l < r; }
+template <class T, class U> constexpr auto order(const T& l, const U& r) { return l <=> r; }
+template <class T, class U> constexpr bool unequal(const T& l, const U& r) { return l != r; }
+
+namespace std {
+struct strong_ordering {
+    int value;
+    friend constexpr bool operator<(strong_ordering o, decltype(nullptr)) { return o.value < 0; }
+    friend constexpr bool operator<(decltype(nullptr), strong_ordering o) { return 0 < o.value; }
+    friend constexpr strong_ordering operator<=>(decltype(nullptr), strong_ordering o) {
+        return {-o.value};
+    }
+};
+}
+
+namespace text {
+template <class E> struct Str { const E* data; };
+template <class E> constexpr std::strong_ordering operator<=>(const Str<E>& l, const E* const r) {
+    return {l.data[0] - r[0]};
+}
+template <class E> constexpr bool operator==(const Str<E>& l, const E* const r) {
+    return l.data[0] == r[0];
+}
+}
+
+static_assert(less("abc", text::Str<char>{"b"}));
+static_assert(!less("c", text::Str<char>{"b"}));
+static_assert(less(text::Str<char>{"a"}, "bcd"));
+static_assert(order("abc", text::Str<char>{"b"}).value < 0);
+static_assert(unequal("abc", text::Str<char>{"b"}));
+
+int main() {
+    text::Str<char> b{"b"};
+    return less("a", b) && !less(b, "a") && order("c", b).value > 0 ? 0 : 1;
+}

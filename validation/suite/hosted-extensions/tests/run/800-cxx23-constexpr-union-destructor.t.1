@@ -1,0 +1,47 @@
+// A constexpr destructor leaves the variant members of its class alone, so
+// they may have destructors of their own.
+struct Counted {
+    int* count;
+    constexpr Counted(int* where) : count(where) {}
+    constexpr Counted(const Counted&) = default;
+    constexpr ~Counted() { ++*count; }
+};
+
+struct Slot {
+    union { char empty; Counted value; };
+    bool set;
+    constexpr Slot() : empty(0), set(false) {}
+    constexpr Slot(int* where) : value(where), set(true) {}
+    constexpr ~Slot() { if (set) value.~Counted(); }
+};
+
+template <class T> struct Optional {
+    union { char empty; T value; };
+    bool set = false;
+    constexpr Optional() : empty(0) {}
+    constexpr Optional(T from) : value(from), set(true) {}
+    constexpr ~Optional() { if (set) value.~T(); }
+};
+
+union Named {
+    char empty;
+    Counted value;
+    constexpr Named() : empty(0) {}
+    constexpr ~Named() {}
+};
+
+constexpr int slots() {
+    int count = 0;
+    { Slot full(&count); Slot none; }
+    return count;
+}
+constexpr int optionals() {
+    int count = 0;
+    { Optional<Counted> full{Counted(&count)}; Optional<Counted> none; Named named; }
+    return count;
+}
+static_assert(slots() == 1);
+// The constructor's parameter and the stored value.
+static_assert(optionals() == 2);
+
+int main() { return slots() == 1 && optionals() == 2 ? 0 : 1; }

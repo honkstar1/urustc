@@ -1,0 +1,13 @@
+// A partial specialization that writes `void` is more specialized than one
+// whose alias names `void` for every argument.
+template<class...> using Void = void; template<class T> T declval();
+template<class T> struct Known { template<class U> void destroy(U*); }; template<class T> struct Other { template<class U> void destroy(U*); };
+template<class A, class P, class = void> struct Has { static constexpr int value = 0; };
+template<class A, class P> struct Has<A, P, Void<decltype(declval<A&>().destroy(declval<P>()))>> { static constexpr int value = 1; };
+template<class T, class P> struct Has<Known<T>, P, void> { static constexpr int value = 2; };
+static_assert(Has<int, int*>::value == 0 && Has<Other<int>, int*>::value == 1 && Has<Known<int>, int*>::value == 2 && Has<Known<int>, int>::value == 2);
+template<class A, class = void> struct Typed { static constexpr int value = 0; };
+template<class A> struct Typed<A, Void<typename A::type>> { static constexpr int value = 1; };
+template<class T> struct Typed<Known<T>, void> { static constexpr int value = 2; };
+struct Has_type { using type = int; };
+int main() { return Typed<int>::value + Typed<Has_type>::value + Typed<Known<int>>::value - 3; }

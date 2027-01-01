@@ -1,0 +1,29 @@
+// static_cast and C casts initialize an aggregate from one value, as `T x(e)`
+// does (C++20 [expr.static.cast]p4).
+struct Id { unsigned i; };
+struct StructId : Id {};
+struct A { int a, b; };
+struct Handle { StructId id; int n; };
+constexpr int sum(Handle h) { return h.id.i + h.n; }
+constexpr int constant() {
+  A x = static_cast<A>(3);
+  A y = (A)4;
+  StructId id = static_cast<StructId>(Id{5});
+  return x.a + x.b + y.a + id.i + sum({static_cast<StructId>(Id{1}), 2});
+}
+template <class T> int first(int v) { return static_cast<T>(v).a; }
+struct B { long a; };
+int main() {
+  static_assert(constant() == 15);
+  Id i{9};
+  StructId id = static_cast<StructId>(i);
+  Handle h{id, 1};
+  if (sum(h) != 10) return 1;
+  if (static_cast<A>(3).a != 3) return 2;
+  if (first<A>(6) != 6 || first<B>(7) != 7) return 3;
+  if (constant() != 15) return 4;
+  int v = 8;
+  A &&r = static_cast<A>(v++);
+  if (r.a != 8 || v != 9) return 5;
+  return 0;
+}

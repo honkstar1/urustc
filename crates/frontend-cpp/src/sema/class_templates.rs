@@ -637,6 +637,15 @@ impl<'a> super::analyzer_h::Analyzer<'a> {
                 self.arena_
                     .own_ref(head)
                     .replace_parallel_primary(|h| &h.parameters, copied);
+                // A friend in a template declared it first: its constraints name those
+                // parameters, later declarations are compared with these.
+                if self.cxx20_.get() && self.template_constraint(Some(head)).is_some() {
+                    crate::compat::cpp_try!(self.attach_template_constraint(
+                        facts.get_same_link(|f| &f.head).must(),
+                        template_scope,
+                        template_list,
+                    ));
+                }
             }
             head
         } else {
@@ -1008,7 +1017,10 @@ impl<'a> Analyzer<'a> {
                     r#type: element,
                 },
             );
-            if super::template_addresses_cpp::AddressArgument(argument) {
+            // A use of either is built from the argument itself.
+            if super::template_addresses_cpp::AddressArgument(argument)
+                || element.is_some_and(super::conversions_h::IsFloating)
+            {
                 constant.set_link_ref(|c| &c.argument, Some(argument));
             }
             let binding = crate::compat::cpp_try!(self.new_binding_node(
@@ -1105,6 +1117,7 @@ impl<'s, 'a> InstantiationContext<'s, 'a> {
         let context = Self {
             a_: analyzer,
             limit_: analyzer.names_.limit(),
+            member_limit_: analyzer.names_.member_limit(),
             dependent_uses_: analyzer.names_.dependent_uses(),
             value_parameter_uses_: analyzer.names_.value_parameter_uses(),
             instantiation_depth_: analyzer.instantiation_depth_.get(),
@@ -1184,6 +1197,7 @@ impl<'s, 'a> InstantiationContext<'s, 'a> {
         analyzer.standard_only_.set(false);
         analyzer.explicit_specialization_.set(false);
         analyzer.lexical_limit_.set(false);
+        analyzer.names_.set_member_limit(NameLookup::kNoLimit);
         analyzer.names_.set_limit(if limit != 0 {
             limit
         } else {
@@ -1304,6 +1318,7 @@ impl Drop for InstantiationContext<'_, '_> {
             .set(self.explicit_specialization_);
         self.a_.lexical_limit_.set(self.lexical_limit_);
         self.a_.names_.set_limit(self.limit_);
+        self.a_.names_.set_member_limit(self.member_limit_);
         self.a_.names_.set_dependent_uses(self.dependent_uses_);
         self.a_
             .names_
@@ -1754,9 +1769,8 @@ pub(super) mod parameter_object_queries {
             location: u32,
         ) -> Result<Option<Ty<'s>>, AnalyzerFailure> {
             assert!(DeducedClassParameter(target.record()));
-            let templ = target.0.entity.get_as::<ClassEntity>().must();
             Ok(cpp_try!(self.analyzer.deduce_class_type(
-                templ,
+                target.0,
                 &[Some(expression.0)],
                 scope.0,
                 location,

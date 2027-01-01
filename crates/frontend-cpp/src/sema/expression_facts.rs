@@ -1,7 +1,7 @@
 //! Facts and shared conversions belong to the semantic arena. Typed arena links
 //! and tagged cells preserve graph identities and strict pointer provenance
 //! without borrowing records across analysis demands.
-use super::ast_expressions_h::Expr;
+use super::ast_expressions_h::{Expr, ExprKind};
 use super::coroutine_records_h::CoroutineAwait;
 use super::entity_records_h::Entity;
 use super::function_records_h::FunctionEntity;
@@ -741,6 +741,17 @@ impl ExprFacts {
     #[inline(always)]
     pub fn set_value(&self, bits: u64) {
         self.data.set_word(bits);
+    }
+
+    /// Whether an expression of `kind` means its [`Self::replacement`]: a
+    /// rewritten comparison or subscript.
+    #[inline(always)]
+    pub fn rewrites(&self, kind: ExprKind) -> bool {
+        let marks = self.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue);
+        match kind {
+            ExprKind::Binary | ExprKind::Subscript => marks == kRewrittenComparison,
+            _ => false,
+        }
     }
 
     #[inline(always)]

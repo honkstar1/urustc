@@ -122,7 +122,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                     KindOf(right_ty),
                     right.bits(),
                     &mut r,
-                    self.analyzer_.c_before_c99_.get(),
+                    self.analyzer_.left_shift_wraps(),
                 )
             } else {
                 WideOperation(
@@ -158,7 +158,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                 KindOf(right_ty),
                 right.bits(),
                 &mut bits,
-                self.analyzer_.c_before_c99_.get(),
+                self.analyzer_.left_shift_wraps(),
             );
             *out = IntegerValue(Some(ty), bits);
             if !ok {
@@ -738,7 +738,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                         KindOf(right_ty),
                         right.bits(),
                         &mut wide,
-                        self.analyzer_.c_before_c99_.get(),
+                        self.analyzer_.left_shift_wraps(),
                     ) && !(IsWideIntegral(right_ty) && right.high_bits() != 0)
                 } else {
                     WideOperation(op, kind, WideInteger(&old), WideInteger(&right), &mut wide)
@@ -754,7 +754,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                     KindOf(right.r#type().must()),
                     right.bits(),
                     &mut bits,
-                    self.analyzer_.c_before_c99_.get(),
+                    self.analyzer_.left_shift_wraps(),
                 );
                 result = IntegerValue(Some(operation), bits);
                 d

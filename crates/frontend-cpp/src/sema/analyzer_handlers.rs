@@ -108,7 +108,7 @@ pub(super) fn throw_expression<'a, 'id>(
     query: Query<'a, '_, 'id>,
     expr: Syntax<'a, 'id, ThrowExpr>,
 ) -> Result<Option<&'id ExprFacts>, AnalyzerFailure> {
-    if query.exceptions_disabled_in_body() {
+    if query.exceptions_disabled_in_body(expr.node().base_.location) {
         return Err(query.error(
             expr.node().base_.location,
             c"throw is disabled by -fno-exceptions",
@@ -129,7 +129,7 @@ pub(super) fn try_statement<'a, 'id>(
     query: Query<'a, '_, 'id>,
     stmt: Syntax<'a, 'id, TryStmt>,
 ) -> Result<(), AnalyzerFailure> {
-    if query.exceptions_disabled_in_body() {
+    if query.exceptions_disabled_in_body(stmt.node().base_.location) {
         return Err(query.error(
             stmt.node().base_.location,
             c"try is disabled by -fno-exceptions",

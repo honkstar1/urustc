@@ -105,6 +105,9 @@ impl<'g, 'id> ComparisonGraph<'g, '_, 'id> {
         self.record_overload_candidates();
         let first_candidate = self.overload_count();
         let same_enum = cpp_try!(self.function_overloads(token, arguments, class_operand, kind));
+        if kind == 3 && token == TokenKind::OP_EQ {
+            cpp_try!(self.drop_paired_equalities(first_candidate));
+        }
         if class_operand {
             cpp_try!(self.class_overloads(token, arguments));
         } else if let Some(parameters) = cpp_try!(self.builtin_pair(token, arguments, same_enum)) {
@@ -163,7 +166,7 @@ impl<'g, 'id> ComparisonGraph<'g, '_, 'id> {
             } else if cpp_try!(self.compare_three_way(call.builtin_operands(), scope)).is_none() {
                 return Ok(None);
             }
-            call_syntax.flag(kImplicit);
+            call_syntax.flag(kImplicit | arguments.dependent_use());
             if (op == TokenKind::OP_EQ || op == TokenKind::OP_NE) && !self.returns_bool(call_syntax)
             {
                 cpp_try!(Analyzer::substitution_error(

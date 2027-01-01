@@ -1,0 +1,33 @@
+// A subobject for a reference or pointer parameter in an explicit instantiation,
+// specialization and extern template declaration.
+// main returns 0.
+
+struct S { int member; int arr[3]; };
+extern S s;
+extern int ga[4];
+
+template<int& V> int r() { return V; }
+template<int* P> int p() { return *P; }
+
+template int r<ga[2]>();
+template<> int r<ga[3]>() { return 9; }
+extern template int r<s.member>();
+template int p<&s.member>();
+template int p<&ga[1]>();
+template int p<s.arr>();
+template int p<&s.arr[2]>();
+
+int ga[4] = {1, 2, 3, 4};
+S s{5, {6, 7, 8}};
+template int r<s.member>();
+
+int main() {
+    if (r<ga[2]>() != 3) return 1;
+    if (r<ga[3]>() != 9) return 2;
+    if (r<s.member>() != 5) return 3;
+    if (p<&s.member>() != 5) return 4;
+    if (p<&ga[1]>() != 2) return 5;
+    if (p<s.arr>() != 6) return 6;
+    if (p<&s.arr[2]>() != 8) return 7;
+    return 0;
+}

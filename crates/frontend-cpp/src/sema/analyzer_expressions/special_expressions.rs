@@ -11,6 +11,39 @@ impl<'a> Analyzer<'a> {
         let last = member.get().last_component();
         let qualified = member.qualified();
         if last.destructor_decltype {
+            // `x.~decltype(e)()`: the specifier names the object's type.
+            if !qualified {
+                let Some(named) = crate::compat::cpp_try!(
+                    self.decltype_type(last.decltype_operand(), Some(scope))
+                ) else {
+                    return Ok(None);
+                };
+                if !self.dependent_type(named)
+                    && !ptr::eq(named.unqualified_type(), object.unqualified_type())
+                {
+                    crate::compat::cpp_try!(Self::substitution_error(
+                        self,
+                        expr_ref.base_.location,
+                        Message::new(c"the destructor name does not name the object's type"),
+                        false,
+                    ));
+                    return Ok(None);
+                }
+                let cls = ClassOfRef(object);
+                if cls.is_some()
+                    && (!crate::compat::cpp_try!(self.require_complete(cls))
+                        || cls.is_some_and(|c| c.scope.is_null()))
+                {
+                    crate::compat::cpp_try!(Self::substitution_error(
+                        self,
+                        expr_ref.base_.location,
+                        Message::new(c"member access on an incomplete class"),
+                        true,
+                    ));
+                    return Ok(None);
+                }
+                return self.destructor_facts(expr, object, cls, scope);
+            }
             return Err(Self::error(
                 self,
                 expr_ref.base_.location,
@@ -124,6 +157,19 @@ impl<'a> Analyzer<'a> {
             ));
             return Ok(None);
         }
+        self.destructor_facts(expr, object, cls, scope)
+    }
+
+    /// The destructor of `cls`, or the pseudo-destructor of a scalar, as the
+    /// callee of `expr`.
+    fn destructor_facts(
+        &self,
+        expr: Node<'a, MemberExpr>,
+        object: &'a Type,
+        cls: Option<&'a ClassEntity>,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
+        let expr_ref = expr.get();
         let Some(cls) = cls else {
             let void = self.types_.fundamental_ref(FundamentalType::Void).must();
             let ty = crate::compat::cpp_try!(self.types_.function(

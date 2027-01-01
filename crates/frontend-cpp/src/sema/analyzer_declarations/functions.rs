@@ -21,6 +21,10 @@ impl<'a> Analyzer<'a> {
                 .fundamental_ref(super::super::fundamental_type_h::FundamentalType::Void)
                 .unwrap()
         };
+        // Every candidate below is an earlier function of this name in the class.
+        if self.names_.find(scope, key).is_none() {
+            return Ok(());
+        }
         let plain = !is_static && canonical.r#ref == RefQualifier::None;
         let params = canonical.param_list();
         for cv in 0..=(kConst | kVolatile) {
@@ -29,13 +33,12 @@ impl<'a> Analyzer<'a> {
                 RefQualifier::LValue,
                 RefQualifier::RValue,
             ] {
-                if plain
-                    && if ref_ == RefQualifier::None {
-                        cv != 0 || canonical.function_cv == 0
-                    } else {
-                        self.ref_qualified_members_.get() == 0
-                    }
-                {
+                let absent = if ref_ == RefQualifier::None {
+                    plain && (cv != 0 || canonical.function_cv == 0)
+                } else {
+                    self.ref_qualified_members_.get() == 0
+                };
+                if absent {
                     continue;
                 }
                 let Some(signature) =
@@ -817,13 +820,13 @@ impl<'a> Analyzer<'a> {
         if self.c_source_.get() {
             self.c_declaration_specifiers(decl, scope, &mut specifiers)?;
         } else {
-            crate::compat::cpp_try!(self.specifiers(
+            crate::compat::cpp_try!(self.specialization_names(|| self.specifiers(
                 decl_ref.specifiers.view(),
                 scope,
                 &mut specifiers,
                 lone,
                 self.cxx17_.get() && !lone,
-            ));
+            )));
         }
         self.lone_class_attributes_.set(saved_lone);
         self.owner_specifiers_.set(saved_owner_specifiers);
@@ -1448,11 +1451,9 @@ impl<'a> Analyzer<'a> {
         let decl_declarator = decl_ref.declarator.get();
         if scope_ref.kind == ScopeKind::Namespace {
             self.declaration_class_
-                .set(crate::compat::cpp_try!(Self::member_declaration_class(
-                    self,
-                    decl_declarator.map(RefNode::get),
-                    scope,
-                )));
+                .set(crate::compat::cpp_try!(self.specialization_names(|| {
+                    Self::member_declaration_class(self, decl_declarator.map(RefNode::get), scope)
+                })));
         }
         let pending = Self::begin_declaration_access(self, scope_ref);
         let saved_owner_specifiers = self.owner_specifiers_.get();
@@ -1471,21 +1472,21 @@ impl<'a> Analyzer<'a> {
             .is_some_and(|ts| ptr::eq(ts.as_ref(), scope_ref))
         {
             let mut home: Option<ArenaNode<'a, Scope>> = None;
-            crate::compat::cpp_try!(self.qualifying_template(
+            crate::compat::cpp_try!(self.specialization_names(|| self.qualifying_template(
                 decl.upcast(),
                 scope,
                 Some(&mut home),
-            ));
+            )));
             self.placeholder_home_.set(home);
         }
         let mut specifiers = Specifiers::zeroed();
-        crate::compat::cpp_try!(self.specifiers(
+        crate::compat::cpp_try!(self.specialization_names(|| self.specifiers(
             decl_ref.specifiers.view(),
             scope,
             &mut specifiers,
             false,
             false,
-        ));
+        )));
         self.owner_specifiers_.set(saved_owner_specifiers);
         self.placeholder_home_.set(saved_home);
         self.declaration_class_.set(saved_class);
@@ -1527,14 +1528,14 @@ impl<'a> Analyzer<'a> {
             self.c_definition_suffix_
                 .set(self.placeholder_suffix_.get());
         }
-        let mut info = crate::compat::cpp_try!(self.declarator(
+        let mut info = crate::compat::cpp_try!(self.specialization_names(|| self.declarator(
             decl_declarator.map(RefNode::get),
             declared,
             scope,
             decl_ref.base_.location,
             Some(&specifiers),
             super::super::analyzer_h::DeclaratorUse::Declaration,
-        ));
+        )));
         self.c_definition_suffix_.set(saved_c_definition);
         self.auto_declarator_.set(saved_auto);
         self.placeholder_suffix_.set(saved_suffix);

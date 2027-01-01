@@ -1207,9 +1207,13 @@ impl<'out, 'ast> SyntaxRenderer<'out, 'ast> {
                 }
                 StmtKind::If => {
                     let branch = stmt.cast::<IfStmt>().get();
-                    crate::compat::cpp_try!(self.text(b"if("));
-                    crate::compat::cpp_try!(self.condition(&branch.condition));
-                    crate::compat::cpp_try!(self.text(b")"));
+                    if branch.is_consteval {
+                        crate::compat::cpp_try!(self.text(b"if consteval"));
+                    } else {
+                        crate::compat::cpp_try!(self.text(b"if("));
+                        crate::compat::cpp_try!(self.condition(&branch.condition));
+                        crate::compat::cpp_try!(self.text(b")"));
+                    }
                     crate::compat::cpp_try!(
                         self.statement(branch.then_branch.get().expect("then_branch"))
                     );

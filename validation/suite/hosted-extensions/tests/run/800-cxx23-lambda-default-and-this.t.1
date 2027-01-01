@@ -1,0 +1,25 @@
+// Lambda capture lists that name this after a capture default: [=, this], [&, this] and [=, *this].
+template <class F> int run(F f) { return f(); }
+struct S {
+  int n;
+  int bump() { return ++n; }
+  int all() {
+    bool b = true;
+    int sum = 0;
+    if (run([=, this]() { return b ? --n : bump(); }) != 9 || n != 9) return 1;
+    run([&, this] { sum += n; return 0; });
+    if (sum != 9) return 2;
+    auto copy = [=, *this]() mutable { return b ? ++n : 0; };
+    return copy() == 10 && n == 9 ? 0 : 3;
+  }
+};
+template <class T> struct V {
+  T n;
+  T drop() { bool b = true; return run([=, this]() { if (b) --n; return n; }); }
+};
+int main() {
+  S s{10};
+  V<int> v{5};
+  if (int r = s.all()) return r;
+  return v.drop() == 4 && v.n == 4 ? 0 : 4;
+}

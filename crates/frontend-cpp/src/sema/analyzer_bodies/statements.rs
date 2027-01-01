@@ -85,6 +85,9 @@ impl<'a> Analyzer<'a> {
         let maybe_context = if self.semantic() {
             if !is_pattern {
                 crate::compat::cpp_try!(self.require_definition_types(ty, body_location));
+                if Self::WithinInstance(function.base.owner.get()) {
+                    crate::compat::cpp_try!(self.check_abstract_signature(ty, body_location));
+                }
             }
             let mut context = BodyContext::zeroed();
             context.function = Some(function);
@@ -105,17 +108,22 @@ impl<'a> Analyzer<'a> {
         };
         let run_body = |has_context: bool| -> Result<bool, AnalyzerFailure> {
             let declared_constexpr = function.is_constexpr.get();
-            if function.defaulted.get()
-                && function.is_operator.get()
-                && super::super::token_kind_h::IsComparisonOperatorToken(
-                    function.operator_token.get(),
-                )
+            if super::super::function_records_h::IsDefaultedComparison(function)
                 && let Some(stmt) = body_stmt
                 && stmt.get().items.is_empty()
                 && self.template_depth_.get() == 0
                 && self.semantic()
             {
                 crate::compat::cpp_try!(self.comparison_body(function_node, stmt, scope));
+                if function.deleted.get() && !function.defaulted.get() {
+                    return Err(Self::error(
+                        self,
+                        body_location,
+                        super::super::analyzer_h::Message::new(
+                            c"an explicitly defaulted function is defined as deleted",
+                        ),
+                    ));
+                }
                 ty = function.base.r#type.get().must();
             }
             let coroutine = body_stmt.is_some_and(|b| {
@@ -166,7 +174,14 @@ impl<'a> Analyzer<'a> {
             {
                 function.base.owner.get()
             } else {
-                print.map(ArenaNode::as_ref)
+                // A friend template's class is outside its template head.
+                let mut home = print.map(ArenaNode::as_ref);
+                while let Some(scope) = home
+                    && scope.kind == ScopeKind::TemplateParameters
+                {
+                    home = scope.parent.get();
+                }
+                home
             };
             let shared = self.template_depth_.get() != 0
                 && (function.templated.get() || Self::templated_class(home))
@@ -388,12 +403,7 @@ impl<'a> Analyzer<'a> {
                 if !body_ref.try_block.is_null() && has_context {
                     self.set_body_field(|b| &mut b.try_parent, Some(scope));
                 }
-                if function.defaulted.get()
-                    && function.is_operator.get()
-                    && super::super::token_kind_h::IsComparisonOperatorToken(
-                        function.operator_token.get(),
-                    )
-                {
+                if super::super::function_records_h::IsDefaultedComparison(function) {
                     crate::compat::cpp_try!(self.analyze_comparison_body(
                         function_node,
                         stmt,
@@ -497,7 +507,7 @@ impl<'a> Analyzer<'a> {
                         context.this_type = Some(if this_copied {
                             let qualified = self
                                 .types_
-                                .qualified(captured, captured.cv | ty.function_cv)?;
+                                .qualified(captured, captured.cv | ty.object_cv())?;
                             self.types_.pointer(qualified)?
                         } else {
                             captured
@@ -559,11 +569,10 @@ impl<'a> Analyzer<'a> {
                 .closure_call(ptr::from_ref(owner_cls))
                 .is_none_or(|call| !ptr::eq(call, function))
         {
-            let qualified = crate::compat::cpp_try!(
+            context.this_type = Some(crate::compat::cpp_try!(
                 self.types_
-                    .qualified(owner_entity.r#type.get().must(), ty.function_cv)
-            );
-            context.this_type = Some(crate::compat::cpp_try!(self.types_.pointer(qualified)));
+                    .this_pointer(owner_entity.r#type.get().must(), ty)
+            ));
         }
         if !is_pattern {
             if function.inline_member.get() {
@@ -887,15 +896,24 @@ impl<'a> Analyzer<'a> {
             .set_ast_ref_link_graph(d, |decl| &decl.declared, init.get().declared.handle());
         Ok(!self.deferred_reserved_call())
     }
+    /// Whether `-fno-exceptions` rejects a `throw` or `try` at `location`. A
+    /// system header may still have one, as in GNU and Clang.
+    pub(in super::super) fn exceptions_disabled_at(&self, location: u32) -> bool {
+        !self.exceptions_.get()
+            && !self
+                .positions_
+                .get()
+                .is_some_and(|p| p.in_system_header(location))
+    }
     #[inline(never)]
     pub(in super::super) fn handlers(
         &self,
         list: &'a [Handler],
         scope: ArenaNode<'a, Scope>,
     ) -> Result<(), AnalyzerFailure> {
-        if !self.exceptions_.get()
+        if let Some(first) = list.first()
             && self.body_field(|b| &b.pattern) == Some(false)
-            && !list.is_empty()
+            && self.exceptions_disabled_at(first.body.get().must().get().base_.location)
         {
             return Err(Self::error(
                 self,
@@ -1277,7 +1295,7 @@ impl<'a> Analyzer<'a> {
             }
             StmtKind::Throw => {
                 let is_pattern = !has_body || self.body_field(|b| &b.pattern).unwrap_or(true);
-                if !self.exceptions_.get() && !is_pattern {
+                if !is_pattern && self.exceptions_disabled_at(stmt.location) {
                     return Err(Self::error(
                         self,
                         stmt.location,
@@ -1565,31 +1583,41 @@ impl<'a> Analyzer<'a> {
     ) -> Result<(), AnalyzerFailure> {
         let s = stmt.cast::<IfStmt>();
         let s_ref = s.get();
-        let block = if !self.c_before_c99_.get() {
-            let b = self.new_scope_node(ScopeKind::Block, Some(scope), Some(scope), None, None)?;
-            let guarded = Scope::selection_init(scope_ref);
-            Scope::set_guarded(b.as_ref(), guarded);
-            b
-        } else {
-            scope
-        };
+        let block = self.selection_scope(scope, scope_ref)?;
+        if s_ref.is_consteval {
+            let outer = self.body_field(|b| &b.consteval_branch).unwrap_or(false);
+            self.set_body_field(|b| &mut b.consteval_branch, true);
+            let then_branch = self.substatement(s_ref.then_branch.get(), block);
+            self.set_body_field(|b| &mut b.consteval_branch, outer);
+            crate::compat::cpp_try!(then_branch);
+            if let Some(branch) = s_ref.else_branch.get() {
+                crate::compat::cpp_try!(self.substatement(Some(branch), block));
+            }
+            return Ok(());
+        }
         let typed = crate::compat::cpp_try!(self.condition(&s_ref.condition, block));
         if has_body && !self.body_field(|b| &b.pattern).unwrap_or(true) && typed {
             crate::compat::cpp_try!(self.condition_to_bool(&s_ref.condition));
             if s_ref.is_constexpr {
-                if !s_ref.condition.declaration.is_null() {
-                    return Err(Self::error(
-                        self,
-                        stmt.location,
-                        Message::new(c"`if constexpr` with a condition declaration"),
-                    ));
-                }
+                let condition = if let Some(declaration) = s_ref.condition.declaration.get() {
+                    // The value of a condition declaration is the declared
+                    // variable's (8.1p5), read as its name would be.
+                    let declared = declaration.get();
+                    let named = crate::compat::cpp_try!(self.implicit_id_expr(
+                        declared.declared.get().must().name.borrow(),
+                        declared.declarator.get().must().get().location,
+                    ))
+                    .upcast();
+                    if crate::compat::cpp_try!(self.typed_value(Some(named), block)).is_none() {
+                        return Ok(());
+                    }
+                    crate::compat::cpp_try!(self.convert_to_bool(named));
+                    Some(named)
+                } else {
+                    s_ref.condition.expression.get()
+                };
                 let mut value = Constant::zero();
-                crate::compat::cpp_try!(self.converted_constant(
-                    s_ref.condition.expression.get(),
-                    &mut value,
-                    true,
-                ));
+                crate::compat::cpp_try!(self.converted_constant(condition, &mut value, true));
                 s_ref
                     .constexpr_value
                     .set(if value.bits != 0 { 2 } else { 1 });
@@ -1607,6 +1635,20 @@ impl<'a> Analyzer<'a> {
         }
         Ok(())
     }
+    /// The block of a selection statement, which its conditions declare into.
+    fn selection_scope(
+        &self,
+        scope: ArenaNode<'a, Scope>,
+        scope_ref: &'a Scope,
+    ) -> Result<ArenaNode<'a, Scope>, AnalyzerFailure> {
+        if self.c_before_c99_.get() {
+            return Ok(scope);
+        }
+        let b = self.new_scope_node(ScopeKind::Block, Some(scope), Some(scope), None, None)?;
+        Scope::set_guarded(b.as_ref(), Scope::selection_init(scope_ref));
+        Ok(b)
+    }
+
     pub(in super::super) fn ambiguous_reading(
         &self,
         stmt: Node<'a, AmbiguousStmt>,
@@ -2111,6 +2153,7 @@ impl<'a> Analyzer<'a> {
             }
             if !self.c_source_.get()
                 && value.r#type.must().kind != TypeKind::Enum
+                && !self.ignore_narrowing_.get()
                 && !Representable(&value, kind)
             {
                 return Err(Self::error(

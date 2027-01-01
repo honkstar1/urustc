@@ -1,0 +1,10 @@
+// A local class of a template inherits the constructors of a dependent base.
+template<class T> struct Common {
+  struct Proxy { T kept; constexpr Proxy(T v) : kept(v) {} };
+  constexpr auto arrow(T v) const {
+    class Arrow : private Proxy { public: using Proxy::Proxy; constexpr T get() const { return this->kept; } };
+    return Arrow(v);
+  }
+};
+static_assert(Common<int>().arrow(3).get() == 3);
+int main() { return Common<long>().arrow(5).get() - 5; }

@@ -1,0 +1,15 @@
+// -Wno-c++11-narrowing admits a case value narrowed to the condition's type, as clang does.
+struct Base { static constexpr int invalid = -1; static constexpr int current = -2; };
+int pick(decltype(sizeof 0) index) {
+    switch (index) {
+    case Base::invalid: return 1;
+    case Base::current: return 2;
+    default: return 0;
+    }
+}
+int main() {
+    if (pick((decltype(sizeof 0))-1) != 1) return 1;
+    if (pick((decltype(sizeof 0))-2) != 2) return 2;
+    if (pick(0) != 0) return 3;
+    return 0;
+}

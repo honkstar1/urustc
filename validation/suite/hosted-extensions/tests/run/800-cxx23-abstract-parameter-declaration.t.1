@@ -1,0 +1,31 @@
+// A declaration that is no definition may have abstract parameter and result types (P0929), also in a class template specialization.
+struct A {
+    virtual void f() = 0;
+};
+void decl(A);
+A result();
+struct S {
+    void m(A);
+    A r();
+    void gone(A) = delete;
+    virtual bool v(A) const = 0;
+};
+template <class T>
+struct F {
+    virtual ~F() = default;
+    void m(T);
+    T r();
+    virtual bool pass(T item) const = 0;
+    virtual bool all(T) const { return true; }
+    bool none(T) { return false; }
+};
+template <class T>
+struct Bodies {
+    int unused(T) { return 1; }
+    T neither() { throw 1; }
+    int used() { return 0; }
+};
+int use(F<A>* p) { return p ? 1 : 0; }
+// A specialization's member is defined only where it is used.
+static_assert(sizeof(F<A>) == sizeof(void*));
+int main() { return use(nullptr) + Bodies<A>().used(); }

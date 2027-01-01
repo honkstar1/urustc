@@ -1,0 +1,45 @@
+// A generic lambda in the initializer of a variable template names the
+// template's parameters.
+template <unsigned short... I> struct Sequence {};
+template <unsigned short I> struct Member { static constexpr int metadata = I + 1; };
+struct Serializer {
+    static constexpr int count = 3;
+    template <unsigned short I> using At = Member<I>;
+};
+struct Other {
+    static constexpr int count = 5;
+    template <unsigned short I> using At = Member<I * 10>;
+};
+
+template <class S> inline constexpr int total = []<unsigned short... Is>(Sequence<Is...>) {
+    return (S::template At<Is>::metadata + ... + S::count);
+}(Sequence<0, 1, 2>{});
+static_assert(total<Serializer> == 9 && total<Other> == 38);
+
+template <class S> inline constexpr auto offset = [](auto value) { return value + S().count; };
+template <int N> inline constexpr auto scaled = [](auto value) {
+    return [](auto inner) { return inner * N; }(value);
+};
+template <class S> inline constexpr auto selected = [](auto value) { return value; };
+template <class S> inline constexpr auto selected<S*> = [](auto value) {
+    typename S::template At<4> at;
+    return value + at.metadata;
+};
+static_assert(offset<Serializer>(1) == 4 && scaled<3>(4) == 12 && selected<Other*>(1) == 42);
+
+struct Holder {
+    template <class S> static constexpr auto member = [](auto value) { return value - S::count; };
+};
+template <class T> struct Outer {
+    template <class S> static constexpr auto both = [](auto value) {
+        return value + S::count * T::count;
+    };
+};
+
+int main() {
+    int value = 10;
+    if (offset<Other>(value) != 15 || scaled<7>(value) != 70) return 1;
+    if (Holder::member<Serializer>(value) != 7) return 2;
+    if (Outer<Other>::both<Serializer>(value) != 25) return 3;
+    return 0;
+}

@@ -40,7 +40,7 @@ impl Drop for SwapOverloadSet<'_, '_> {
 }
 
 impl<'a> Analyzer<'a> {
-    pub(super) fn in_std(&self, entity: &Entity) -> bool {
+    pub(crate) fn in_std(&self, entity: &Entity) -> bool {
         let std_key = self.std_key_.get().map_or(ptr::null(), ptr::from_ref);
         let mut scope = entity.owner.get();
         while let Some(owner) = scope {
@@ -166,6 +166,7 @@ impl<'a> Analyzer<'a> {
                 crate::compat::cpp_try!(self.deduce_overloaded(
                     element,
                     facts.functions(),
+                    facts.category(),
                     depth,
                     arguments,
                 ));

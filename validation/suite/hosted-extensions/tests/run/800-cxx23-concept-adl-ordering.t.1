@@ -1,0 +1,10 @@
+// Ordering two constrained templates compares their atomic constraints, and a
+// call in one may name a function that only its arguments find, later.
+template <class T> concept En = __is_enum(T);
+template <class T> struct Tag {};
+enum class ER { X }; enum class EQ { X };
+template <class E> concept Tagged = requires { name_enum(Tag<E>{}); };
+template <En E> int f() { return 0; }
+template <En E> int f() requires (Tagged<E>) { return name_enum(Tag<E>{}); }
+int name_enum(Tag<ER>) { return 3; }
+int main() { return f<ER>() == 3 && f<EQ>() == 0 ? 0 : 1; }

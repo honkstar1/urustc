@@ -166,6 +166,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 }
 
+// The class of the member pointer that `expr` is.
+fn member_owner<'a>(expr: Node<'a, Expr>) -> Option<&'a super::entity_records_h::ClassEntity> {
+    let ty = expr.get().facts.get().must().r#type.get().must();
+    ty.unqualified_type()
+        .owner_type()
+        .and_then(|owner| owner.unqualified_type().class_entity())
+}
+
 fn MemberAddress<'a>(expr: Node<'a, Expr>) -> Option<Node<'a, UnaryExpr>> {
     let e = WithoutParentheses(expr);
     let unary = e.downcast::<UnaryExpr>()?;

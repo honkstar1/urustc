@@ -62,6 +62,8 @@ pub const kConst: u8 = 1;
 pub const kVolatile: u8 = 2;
 pub const kAtomic: u8 = 4;
 pub const kRestrict: u8 = 8;
+/// What `bound` states of a function type.
+pub(super) const kUnprototyped: u64 = 1;
 
 // Source bit-fields share one byte.
 #[repr(transparent)]
@@ -238,7 +240,20 @@ impl Type {
 
     #[inline]
     pub fn c_unprototyped(&self) -> bool {
-        self.kind == TypeKind::Function && self.bound != 0
+        self.kind == TypeKind::Function && self.bound == kUnprototyped
+    }
+
+    /// The cv-qualifiers of a member function type's implicit object.
+    /// `__restrict` qualifies `this` itself instead.
+    #[inline]
+    pub fn object_cv(&self) -> u8 {
+        self.function_cv & (kConst | kVolatile)
+    }
+
+    /// A function type's cv-qualifiers, for a type that is made from this one.
+    #[inline]
+    pub fn function_form(&self) -> u8 {
+        self.function_cv
     }
 
     #[inline]

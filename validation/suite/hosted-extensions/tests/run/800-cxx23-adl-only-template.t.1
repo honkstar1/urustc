@@ -1,0 +1,19 @@
+// get<long>(x) finds a function template by ADL when unqualified lookup sees only a function (P0846).
+namespace n {
+struct X { int v; };
+template <class T> T get(const X& x) { return static_cast<T>(x.v); }
+template <int N> int at(const X& x) { return x.v + N; }
+}
+namespace t { template <class T> int count(T) { return 0; } }
+int get(int);
+int at(int);
+int f(bool a, bool b) { return !a * 10 + b; }
+int hidden() { int count = 1, total = 7; return f(count < 5, total > (3)); }
+int pointer(int (*count)(int), int total) { return f(count == nullptr, total > (3)); }
+int main() {
+  n::X x{3};
+  if (get<long>(x) != 3) return 1;
+  if (at<1>(x) != 4) return 2;
+  if (hidden() != 1) return 3;
+  return 0;
+}

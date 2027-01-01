@@ -1,0 +1,22 @@
+// An aggregate's base takes the first element of a braced mem-initializer; a temporary argument of the base's constructor does not bind a reference member.
+struct Ids { int v; };
+Ids make() { return {3}; }
+struct Bind {
+    int seen;
+    Bind(const Ids& i) : seen(i.v) {}
+};
+struct Save : Bind {
+    int& scratch;
+    int* def;
+};
+struct Saver {
+    int scratch;
+    Save ctx;
+    Saver() : scratch(5), ctx{Bind{make()}, scratch, &scratch} {}
+};
+int main() {
+    Saver s;
+    if (s.ctx.seen != 3) return 1;
+    if (&s.ctx.scratch != &s.scratch) return 2;
+    return s.ctx.def == &s.scratch ? 0 : 3;
+}

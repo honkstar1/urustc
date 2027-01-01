@@ -43,6 +43,13 @@ global @dynamic : obj<8x4> [binding=strong] = {
   zero 8
 }
 global @late_dynamic : i32 [binding=strong] = zero
+global @__constexpr_template__1 [storage=readonly, binding=internal] = {
+  i32 8
+  i32 10
+  i32 18
+  i32 7
+  i32 4
+}
 
 function @counted() -> i32 [binding=strong, object=_Z7countedv] {
   block ^entry:
@@ -180,7 +187,7 @@ function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
 
   block ^if_end_19:
     %t41 = addr $local
-    call void @Chained__Chained(%t41, 8)
+    copyobj 20x4 @__constexpr_template__1, %t41
     %t42 = addr $runtime
     call void @Counted__Counted(%t42, 9)
     %t43 = addr $runtime

@@ -129,8 +129,13 @@ impl<'a> Analyzer<'a> {
             if let Some(base) = plan.base.get()
                 && let Some(written) = plan.mem_initializer.get()
             {
-                let mut view = mem_initializer_view(written);
                 let base_class = base.class();
+                crate::compat::cpp_try!(self.gather_mem_initializer(
+                    written,
+                    req(base_class.base.r#type.get()),
+                    scope,
+                ));
+                let mut view = mem_initializer_view(written);
                 let ctor = crate::compat::cpp_try!(self.initialize_class_view(
                     Some(base_class),
                     base_class.base.r#type.get(),
@@ -155,11 +160,26 @@ impl<'a> Analyzer<'a> {
                     ));
                 }
             } else if let Some(inherited) = inherited {
+                if inherited.defaulted.get()
+                    && inherited.inits.is_null()
+                    && inherited.copy_kind.get() == CopyKind::None
+                    && self.semantic()
+                {
+                    // Nothing else may ask for the plan of a default constructor that only derived classes reach.
+                    crate::compat::cpp_try!(
+                        self.implicit_default_facts_ref(req(plan.base.get()).class(), inherited)
+                    );
+                    self.plan_deleted_
+                        .set(self.plan_deleted_.get() || inherited.deleted.get());
+                }
                 plan_node.set_link_ref(|p| &p.constructor, Some(inherited));
                 plan.set_forwards(true);
             } else if let Some(base) = plan.base.get() {
-                let ctor =
-                    crate::compat::cpp_try!(self.default_constructor(base.class(), location));
+                let ctor = crate::compat::cpp_try!(self.subobject_default_constructor(
+                    base.class(),
+                    !definition,
+                    location,
+                ));
                 plan_node.set_link(|p| &p.constructor, ctor);
                 if user && let Some(ctor) = ctor {
                     crate::compat::cpp_try!(self.odr_use_node(ctor, true, None));
@@ -170,8 +190,8 @@ impl<'a> Analyzer<'a> {
                     is_union,
                     variant_designated,
                     user,
-                    scope,
-                    location,
+                    !definition,
+                    (scope, location),
                 ));
             }
             if self.cxx20_.get()
@@ -217,7 +237,7 @@ impl<'a> Analyzer<'a> {
             return Ok(false);
         }
         if initializer.kind == InitializerKind::Parenthesized {
-            let arguments = initializer.opt_child_nodes(|i| &i.arguments);
+            let arguments = initializer.opt_child_cell_nodes(|i| &i.arguments);
             if !ty.is_reference() && IsSubaggregate(ty) {
                 if arguments.len() == 1
                     && let Some(first) = arguments[0]
@@ -339,6 +359,22 @@ impl<'a> Analyzer<'a> {
                 None => false,
             });
         }
+        // The direct bases are an aggregate's first elements.
+        let mut base = cls.bases.get();
+        while let Some(current) = base
+            && (*next as usize) < elements.len()
+        {
+            if crate::compat::cpp_try!(self.reference_temporary_element(
+                req(current.class().base.r#type.get()),
+                list,
+                elements,
+                location,
+                next,
+            )) {
+                return Ok(true);
+            }
+            base = current.next.get();
+        }
         let mut member = cls.members.get();
         while let Some(current) = member
             && (*next as usize) < elements.len()
@@ -377,14 +413,37 @@ impl<'a> Analyzer<'a> {
         *next += 1;
         self.reference_temporary_expression(ty, e)
     }
+    fn gather_mem_initializer(
+        &self,
+        written: &'a MemInitializer,
+        ty: &'a Type,
+        scope: Option<ArenaNode<'a, Scope>>,
+    ) -> Result<(), AnalyzerFailure> {
+        if !written.braced
+            && let Some(scope) = scope
+            && let Some(whole) = crate::compat::cpp_try!(self.aggregate_from_arguments(
+                ty,
+                written.arguments.as_nodes(),
+                scope,
+                written.location,
+            ))
+        {
+            self.arena_.set_ast_ref_opt_child_list_cell(
+                RefNode::from_ref(written),
+                |w| &w.arguments,
+                whole,
+            );
+        }
+        Ok(())
+    }
     pub(in super::super) fn member_plan(
         &self,
         init_node: ArenaNode<'a, SubobjectInit>,
         variant: bool,
         designated: bool,
         user: bool,
-        scope: Option<ArenaNode<'a, Scope>>,
-        location: u32,
+        deletable: bool,
+        (scope, location): (Option<ArenaNode<'a, Scope>>, u32),
     ) -> Result<(), AnalyzerFailure> {
         let init = init_node.as_ref();
         let member = req(init.member.get());
@@ -398,6 +457,7 @@ impl<'a> Analyzer<'a> {
         let variable = var_handle.get();
         let var_ty = req(variable.base.r#type.get());
         if let Some(written) = init.mem_initializer.get() {
+            crate::compat::cpp_try!(self.gather_mem_initializer(written, var_ty, scope));
             let mut view = mem_initializer_view(written);
             let ctor = crate::compat::cpp_try!(self.initialize_object_view(
                 var_ty,
@@ -444,8 +504,8 @@ impl<'a> Analyzer<'a> {
                         is_union,
                         designations != 0,
                         user,
-                        scope,
-                        location,
+                        deletable,
+                        (scope, location),
                     ));
                 }
             }
@@ -461,6 +521,9 @@ impl<'a> Analyzer<'a> {
         }
         if let Some(default_init) = variable.member_initializer.get() {
             variable.initializer_used().set(true);
+            if let Some(expr) = default_init.expression.get() {
+                crate::compat::cpp_try!(self.use_default_argument(expr));
+            }
             init_node.set_link_ref(|i| &i.default_initializer, Some(default_init));
             init_node.set_link_ref(|i| &i.constructor, variable.constructor.get());
             return Ok(());
@@ -482,7 +545,9 @@ impl<'a> Analyzer<'a> {
         }
         if let Some(cls_handle) = object_class_handle(var_ty) {
             let cls = cls_handle.get();
-            let ctor = crate::compat::cpp_try!(self.default_constructor(cls, location));
+            let ctor = crate::compat::cpp_try!(
+                self.subobject_default_constructor(cls, deletable, location)
+            );
             init_node.set_link(|i| &i.constructor, ctor);
             if user
                 && var_ty.kind != TypeKind::Array
@@ -519,6 +584,26 @@ impl<'a> Analyzer<'a> {
         }
         Ok(())
     }
+    /// The default constructor of a base or member that has no initializer. For a
+    /// constructor that is only declared here, one that cannot be used deletes it.
+    fn subobject_default_constructor(
+        &self,
+        cls: &'a ClassEntity,
+        deletable: bool,
+        location: u32,
+    ) -> Result<Option<ArenaNode<'a, FunctionEntity>>, AnalyzerFailure> {
+        // Inside a substitution the failure is the enclosing query's.
+        if !deletable || self.soft_substitution_.get() != 0 {
+            return self.default_constructor(cls, location);
+        }
+        let soft = SoftSubstitution::new(self);
+        let found = crate::compat::cpp_try!(self.default_constructor(cls, location));
+        if soft.failed() {
+            self.plan_deleted_.set(true);
+        }
+        Ok(found)
+    }
+
     pub(in super::super) fn mem_initializer_target(
         &self,
         inits: ArenaCellSlice<'a, SubobjectInit>,
@@ -850,12 +935,19 @@ impl<'a> Analyzer<'a> {
             let init_ref = req(member_ref.member_initializer.get());
             let init_view = DraftView::from_ref(init_ref);
             let var_ty = req(member_ref.base.r#type.get());
-            let ctor = crate::compat::cpp_try!(self.initialize_object_view(
-                var_ty,
-                init_view,
-                scope,
-                init_ref.location,
-            ));
+            let type_initializer =
+                || self.initialize_object_view(var_ty, init_view, scope, init_ref.location);
+            // Unused so far: what it instantiates waits for a use.
+            let ctor = match init_ref.expression.get() {
+                Some(expr) if !member_ref.initializer_used().get() => {
+                    crate::compat::cpp_try!(self.with_initializer_demand(
+                        expr,
+                        Some(&member_ref.base),
+                        type_initializer
+                    ))
+                }
+                _ => crate::compat::cpp_try!(type_initializer()),
+            };
             member.set_link(|m| &m.constructor, ctor);
             if !self.failed() {
                 member_ref
@@ -1133,7 +1225,7 @@ impl<'a> Analyzer<'a> {
             ty,
             init.kind,
             init.opt_child(|i| &i.expression),
-            init.opt_child_nodes(|i| &i.arguments),
+            init.opt_child_cell_nodes(|i| &i.arguments),
             scope,
             location,
             complete_object,
@@ -1329,6 +1421,9 @@ impl<'a> Analyzer<'a> {
             ));
             if let Some(constructor) = constructor {
                 facts.set_link(|f| &f.entity, Some(constructor.upcast()));
+                crate::compat::cpp_try!(
+                    self.check_immediate_list(list.upcast(), constructor.as_ref())
+                );
                 return Ok(Some(constructor));
             }
             if self.failed() {
@@ -1337,13 +1432,11 @@ impl<'a> Analyzer<'a> {
             if crate::compat::cpp_try!(initializes_result()) {
                 return Ok(None);
             }
-            let Some(constructor) = crate::compat::cpp_try!(self.select_constructor(
-                Some(class),
-                elements,
+            let Some(constructor) = crate::compat::cpp_try!(self.list_constructor_selection(
+                (class, list),
                 kind,
                 location,
-                None,
-                None,
+                complete_object,
             )) else {
                 return Ok(None);
             };
@@ -1366,6 +1459,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             facts.set_link(|f| &f.entity, Some(constructor.upcast()));
+            crate::compat::cpp_try!(self.check_immediate_list(list.upcast(), constructor.as_ref()));
             return Ok(Some(constructor));
         }
         self.initialize_class_without_list(
@@ -1376,6 +1470,33 @@ impl<'a> Analyzer<'a> {
             location,
             complete_object,
         )
+    }
+
+    // The constructor a list's elements select. CWG 2327: a conversion function
+    // that returns the class can initialize it in place of the copy or move
+    // constructor; the list then has its element as the result source.
+    fn list_constructor_selection(
+        &self,
+        (class, list): (&'a ClassEntity, Node<'a, BracedInitList>),
+        kind: ConstructionKind,
+        location: u32,
+        complete_object: bool,
+    ) -> Result<Option<ArenaNode<'a, FunctionEntity>>, AnalyzerFailure> {
+        let elements = list.get().elements.as_nodes();
+        let eliding = self.eliding_direct_.replace(
+            self.cxx17_.get()
+                && complete_object
+                && kind == ConstructionKind::DirectList
+                && matches!(elements, [Some(e)] if e.downcast::<BracedInitList>().is_none()),
+        );
+        let selected = self.select_constructor(Some(class), elements, kind, location, None, None);
+        let elided = self.eliding_direct_.replace(eliding);
+        let constructor = crate::compat::cpp_try!(selected);
+        if constructor.is_none() && elided && !self.failed() {
+            self.arena_
+                .set_ast_link_node(list, |l| &l.result_source, elements[0]);
+        }
+        Ok(constructor)
     }
 
     fn initialize_class_without_list(

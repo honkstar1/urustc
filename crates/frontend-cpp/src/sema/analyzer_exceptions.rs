@@ -888,7 +888,7 @@ impl<'a> Analyzer<'a> {
             ty.element_type().must(),
             ty.param_list(),
             ty.variadic,
-            ty.function_cv,
+            ty.function_form(),
             ty.r#ref,
             exception,
         ));
@@ -1089,6 +1089,9 @@ impl<'a> Analyzer<'a> {
             NameLookup::kNoLimit
         });
         self.lexical_limit_.set(pending.unit);
+        // The specification sees its whole class (11.4.1p6).
+        let members = self.names_.member_limit();
+        self.names_.set_member_limit(NameLookup::kNoLimit);
         function
             .nothrow
             .set(crate::compat::cpp_try!(self.noexcept_value(
@@ -1097,6 +1100,7 @@ impl<'a> Analyzer<'a> {
                 scope
             )));
         self.names_.set_limit(limit);
+        self.names_.set_member_limit(members);
         self.lexical_limit_.set(lexical);
         Ok(crate::compat::cpp_try!(
             self.record_function_exception_type_ref(function)
@@ -1133,11 +1137,10 @@ impl<'a> Analyzer<'a> {
                 && let Some(owner) = function.base.owner.get()
                 && owner.kind == ScopeKind::Class
             {
-                let qualified = crate::compat::cpp_try!(self.types_.qualified(
+                context.this_type = Some(crate::compat::cpp_try!(self.types_.this_pointer(
                     owner.entity.get().must().r#type.get().must(),
-                    function.base.r#type.get().must().function_cv,
-                ));
-                context.this_type = Some(crate::compat::cpp_try!(self.types_.pointer(qualified)));
+                    function.base.r#type.get().must(),
+                )));
             } else if function.constructor.get()
                 && let Some(owner) = function.base.owner.get()
                 && owner.kind == ScopeKind::Class
@@ -1328,10 +1331,7 @@ impl<'a> Analyzer<'a> {
         let Some(facts) = e.get().facts.get() else {
             return Ok(false);
         };
-        if e.kind == ExprKind::Binary
-            && (facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue))
-                == kRewrittenComparison
-        {
+        if facts.rewrites(e.kind) {
             return self.may_throw(facts.replacement().must(), depth.wrapping_add(1));
         }
         if depth > 256 {

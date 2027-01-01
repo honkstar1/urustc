@@ -1,0 +1,12 @@
+// A constexpr explicit specialization of a static data member is an inline
+// variable, so each unit that sees it may define it.
+template <class T> struct Limits { static const int depth; };
+template <> constexpr int Limits<int>::depth = 7;
+struct Plain { static const int width; };
+constexpr int Plain::width = 9;
+const int* other();
+const int* plain();
+int main() {
+  if (other() != &Limits<int>::depth || *other() != 7) return 1;
+  return plain() == &Plain::width && *plain() == 9 ? 0 : 2;
+}

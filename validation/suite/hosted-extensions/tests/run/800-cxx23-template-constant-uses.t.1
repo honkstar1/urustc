@@ -1,0 +1,50 @@
+// The initializer of a constant in a template definition instantiates only
+// what its value needs. Instantiating the template defines the rest.
+struct Incomplete;
+template <class T> struct Key {
+    template <class U> Key(U) { static_assert(sizeof(T) > 0); }
+    operator int() const { static_assert(sizeof(T) > 0); return 1; }
+};
+template <class T> int size_of(T*) { static_assert(sizeof(T) > 0); return sizeof(T); }
+struct Map {
+    int find(Key<Incomplete>);
+    template <class Unused> int lookup(Incomplete* key) {
+        const int index = find(key);
+        return index;
+    }
+};
+template <class Unused> int unused(Incomplete* object, const Key<Incomplete>& key) {
+    const int size = size_of(object);
+    const bool converted = key;
+    return size + converted;
+}
+
+// A value is still computed where it can be.
+template <class T> constexpr int doubled(T value) { return value * 2; }
+template <class Unused> int length() {
+    const int count = doubled(4);
+    char storage[count] = {};
+    return sizeof(storage);
+}
+
+// These are defined only for the uses in `used` and in what it instantiates.
+template <class T> int inner(T value) { return value + 1; }
+template <class T> int outer(T value) { return inner(value) * 2; }
+template <class T> int initial() { return inner(T(20)); }
+template <class T> int variable = initial<T>();
+template <class T> constexpr int choose(T value) { return value > 0 ? 3 : inner(value); }
+template <class T> auto deduced(T value) { return inner(value) + outer(value); }
+template <class Unused> int used(short start, long next) {
+    const int first = outer(start);
+    const int second = variable<int>;
+    const int third = choose(5);
+    const int fourth = deduced(next);
+    return first + second + third + fourth;
+}
+
+int main() {
+    if (length<int>() != 8) return 1;
+    // 4 + 21 + 3 + (4 + 8)
+    if (used<int>(1, 3) != 40) return 2;
+    return choose(-4) == -3 ? 0 : 3;
+}

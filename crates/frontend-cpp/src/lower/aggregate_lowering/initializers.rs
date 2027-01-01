@@ -373,7 +373,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             && let Some(result_source) = list_node.get().result_source.node()
         {
             let address = crate::compat::cpp_try!(self.path_address(path));
-            crate::compat::cpp_try!(self.materialize(result_source, address, location));
+            crate::compat::cpp_try!(self.materialize_result(result_source, address, location));
             *next = list_node.get().elements.len();
             return Ok(());
         }
@@ -785,6 +785,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         if let Some(source) = list_view.result_source.node() {
             return self.materialize(source, object, location);
+        }
+        if let Some(value) = self.immediate_list(list, constructor) {
+            return self.immediate_object(value, ty, object, location);
         }
         if constructor.is_none()
             && list_view
@@ -1621,6 +1624,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 next_member = member.next.get();
                 continue;
             }
+            // A member that designators skip takes no element of the list.
+            let list = if list_node.is_some_and(|l| !l.includes_member(*next, member)) {
+                InitListSource::None
+            } else {
+                list
+            };
             if member.bit_field.get() {
                 let element = if *next < list.len() {
                     let element = list.get(*next);

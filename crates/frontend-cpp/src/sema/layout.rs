@@ -726,7 +726,7 @@ impl<'a> Analyzer<'a> {
     ) -> Result<bool, AnalyzerFailure> {
         let is_union = entity.key.get() == TokenKind::KW_UNION;
         let aarch64_linux = self.types_.target() == Target::AArch64Linux;
-        let pack = u64::from(entity.pack.get());
+        let pack = u64::from(entity.pack.get() & super::entity_records_h::kPackMask);
         let packed = entity.packed.get();
         let mut packs_all = true;
         let mut pod = !entity.non_pod.get() && entity.bases.is_null() && !entity.polymorphic.get();
@@ -1515,12 +1515,7 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
-    fn start_layout(
-        &self,
-        entity: &'a ClassEntity,
-        empty_base_limit: u64,
-        location: u32,
-    ) -> Result<(), AnalyzerFailure> {
+    fn reset_empty_subobjects(&self, record_limit: u64) -> Result<(), AnalyzerFailure> {
         if self.empty_count_.get() != 0 {
             crate::compat::cpp_try!(
                 self.empty_subobjects_
@@ -1529,9 +1524,19 @@ impl<'a> Analyzer<'a> {
         }
         self.empty_count_.set(0);
         self.max_empty_offset_.set(0);
-        self.empty_record_limit_.set(empty_base_limit);
+        self.empty_record_limit_.set(record_limit);
         self.layout_budget_.set(kLayoutWork);
         self.conflict_root_.set(None);
+        Ok(())
+    }
+
+    fn start_layout(
+        &self,
+        entity: &'a ClassEntity,
+        empty_base_limit: u64,
+        location: u32,
+    ) -> Result<(), AnalyzerFailure> {
+        crate::compat::cpp_try!(self.reset_empty_subobjects(empty_base_limit));
         self.layout_claims_.set(
             entity.dynamic.get()
                 && VirtualBaseCount(entity) != 0

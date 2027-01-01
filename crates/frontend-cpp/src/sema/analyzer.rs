@@ -163,6 +163,9 @@ impl FlatMapHash<FunctionOrderKey> for FunctionOrderHash {
 }
 #[derive(Clone, Copy)]
 pub(super) struct DefaultArgumentDemand<'a> {
+    /// Set for a default member initializer: only the instantiations it names
+    /// wait for its use.
+    pub(super) member: Option<&'a Entity>,
     pub(super) expression: Node<'a, Expr>,
     pub(super) head: Option<ArenaNode<'a, DemandList>>,
     pub(super) tail: Option<ArenaNode<'a, DemandList>>,
@@ -871,6 +874,8 @@ pub struct Analyzer<'a> {
     pub(super) root_epoch_: Slot<u32>,
     pub(super) demand_epoch_: Slot<u32>,
     pub(super) demanding_: Slot<Option<ArenaNode<'a, FunctionEntity>>>,
+    /// The scope around the nested lambda whose body is being scanned.
+    pub(super) scanned_lambda_outer_: Slot<Option<&'a Scope>>,
     pub(super) switch_statement_: ScopedStackSlot<SwitchContext<'a>>,
     pub(super) body_: ScopedMutChain<BodyContext<'a>>,
     pub(super) conversions_: super::conversions_h::ConversionRules<'a, AnalyzerFailure>,
@@ -900,6 +905,9 @@ pub struct Analyzer<'a> {
     pub(super) complex_keys_: Slot<[Option<&'a Identifier>; 3]>,
     pub(super) pretty_function_: Slot<Option<&'a Identifier>>,
     pub(super) function_name_: Slot<Option<&'a Identifier>>,
+    // The instantiation depth whose names are not access-checked: the
+    // declaration of an explicit specialization (17.8p6).
+    pub(super) access_unchecked_: Slot<Option<u32>>,
     pub(super) func_: Slot<Option<&'a Identifier>>,
     pub(super) nullptr_t_: Slot<Option<&'a Identifier>>,
     pub(super) conversion_key_: Slot<Option<&'a Identifier>>,
@@ -1013,6 +1021,9 @@ pub struct Analyzer<'a> {
     pub(super) access_point_: Slot<Option<AccessPoint<'a>>>,
     pub(super) namespace_friend_class_: Slot<Option<&'a Scope>>,
     pub(super) placeholder_home_: Slot<Option<ArenaNode<'a, Scope>>>,
+    /// The class whose member a friend declaration names, and the scope of
+    /// that declaration.
+    pub(super) befriended_member_: Slot<Option<(ArenaNode<'a, Scope>, ArenaNode<'a, Scope>)>>,
     pub(super) owner_specifiers_: Slot<bool>,
     pub(super) template_owner_: Slot<Option<ArenaNode<'a, ClassEntity>>>,
     pub(super) template_scope_: Slot<Option<ArenaNode<'a, Scope>>>,
@@ -1372,7 +1383,17 @@ impl<'a> Analyzer<'a> {
         expression: Node<'a, Expr>,
         body: impl FnOnce() -> R,
     ) -> R {
+        self.with_initializer_demand(expression, None, body)
+    }
+
+    pub(super) fn with_initializer_demand<R>(
+        &self,
+        expression: Node<'a, Expr>,
+        member: Option<&'a Entity>,
+        body: impl FnOnce() -> R,
+    ) -> R {
         let initial = DefaultArgumentDemand {
+            member,
             expression,
             head: None,
             tail: None,

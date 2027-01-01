@@ -40,11 +40,13 @@ impl InitializedCapture<'_, '_> {
                 Message::new(c"initialized lambda captures require C++14"),
             ));
         }
-        if capture.pack {
+        // Instantiation expands a pack, so one left outside a template has
+        // nothing to expand.
+        if capture.pack && analyzer.template_depth_.get() == 0 {
             return Err(Analyzer::error(
                 analyzer,
                 location,
-                Message::new(c"an initialized capture pack requires a later language dialect"),
+                Message::new(c"an initialized capture pack that expands no parameter pack"),
             ));
         }
         let deduction = self.begin_deduction()?;

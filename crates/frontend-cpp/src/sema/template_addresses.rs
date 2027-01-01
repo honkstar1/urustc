@@ -1,24 +1,28 @@
 //! Safe borrowed graph identities retain source lifetimes and demand order.
 use super::analyzer_h::{Analyzer, AnalyzerFailure, Message};
 use super::ast_expressions_h::{Expr, ExprKind, UnaryExpr};
+use super::constant_values_h::FloatingValue;
 use super::constant_values_h::{
     ConstEntityRef, ConstValue, ConstValueDraft, ErasedReferent, NullMemberPointer, RootKind,
     SetErasedReferent, ValueKind, kInvalidView, kPastEnd,
 };
-use super::conversions_h::IsVoid;
+use super::conversions_h::{IsFloating, IsVoid};
 use super::entity_records_h::{Entity, EntityKind, EnumeratorEntity, VariableEntity};
 use super::expression_facts_h::ExprFacts;
 use super::function_records_h::FunctionEntity;
 use super::fundamental_type_h::FundamentalType;
+use super::instantiation_context_h::SoftSubstitution;
 use super::semantic_types_h::{Type, TypeKind};
 use super::small_list_h::SmallList;
 use super::subobject_address_h::{
     SubobjectAddress, SubobjectAddressKey, SubobjectNameStepDraft, SubobjectOf, UnionSelection,
 };
+use super::template_parameter_objects_cpp::FloatingBits;
 use super::token_kind_h::TokenKind;
 use crate::ast_expressions_h::WithoutParentheses;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::derived::GraphRef;
+use crate::compat::long_double::LongDouble;
 use crate::compat::node::Must as _;
 use crate::compat::node::Node;
 use std::ptr;
@@ -943,6 +947,86 @@ impl<'a> Analyzer<'a> {
         Ok(None)
     }
 
+    /// A floating value as a template argument (C++20): its type and bits.
+    #[inline(never)]
+    pub(super) fn floating_argument(
+        &self,
+        expr: Node<'a, Expr>,
+        converted: bool,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        use super::constant_interpreter_h::ConstantInterpreter;
+        let mut interpreter = crate::compat::cpp_try!(ConstantInterpreter::new(self));
+        let mut value = ConstValueDraft::zero();
+        let constant =
+            interpreter.evaluate(expr, converted, &mut value)? && value.kind == ValueKind::Floating;
+        let mut failure = Message::new(c"a template argument that is not a constant expression");
+        if constant {
+            let ty: &'a Type = value.r#type().must().unqualified_type();
+            if matches!(
+                ty.fundamental,
+                FundamentalType::Float | FundamentalType::Double
+            ) {
+                let bits = FloatingBits(value.floating().value, ty.fundamental);
+                return Ok(Some(self.types_.value(ty, bits)?));
+            }
+            failure = Message::new(c"a template argument of this floating type is not supported");
+        } else if let Some(reason) = interpreter.failure() {
+            failure = reason;
+        }
+        crate::compat::cpp_try!(Self::substitution_error(
+            self,
+            expr.location,
+            failure,
+            false,
+        ));
+        Ok(None)
+    }
+
+    /// A converted constant expression allows no conversion to, from or
+    /// between floating types (7.7p10).
+    #[inline(never)]
+    pub(super) fn converted_floating(
+        &self,
+        target: &'a Type,
+        argument: &'a Type,
+        fatal: bool,
+        location: u32,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        let source: &'a Type = argument.element_type().must();
+        // A variable named where the parameter's type was not yet known.
+        if source.is_reference()
+            && !target.is_reference()
+            && let Some(variable) = argument.entity.get_as::<VariableEntity>()
+            && IsFloating(source.element_type().must())
+        {
+            let converted = {
+                let soft = SoftSubstitution::new(self);
+                let named = self.template_argument_object_use(argument, location)?;
+                let owner = self.arena_.own_graph(variable.base.owner.handle().must());
+                let converted = self.template_value(named, owner, Some(target), false)?;
+                if soft.failed() { None } else { converted }
+            };
+            if converted.is_some() {
+                return Ok(converted);
+            }
+        } else if ptr::eq(source.unqualified_type(), target.unqualified_type()) {
+            let value = self
+                .types_
+                .value(target.unqualified_type(), argument.bound)?;
+            return Ok(Some(value));
+        }
+        if fatal {
+            return Err(Self::error(
+                self,
+                location,
+                Message::new(
+                    c"a floating conversion is not allowed in a converted constant expression",
+                ),
+            ));
+        }
+        Ok(None)
+    }
+
     fn enumerator_entity_handle(&self, constant: &'a EnumeratorEntity) -> GraphRef<'a, Entity> {
         let scope = constant.base.owner.get().must();
         if let Some(last) = scope.last_binding.get()
@@ -980,6 +1064,21 @@ impl<'a> Analyzer<'a> {
         use super::expression_facts_h::{ValueCategory, kFolded, kImmediateValue};
         let argument = constant.argument.get().must();
         let ty = argument.element_type().must();
+        if IsFloating(ty) {
+            let facts = self.new_facts_node(expr, Some(ty), ValueCategory::PRValue)?;
+            let bits = argument.bound;
+            let number = if ty.fundamental == FundamentalType::Float {
+                LongDouble::from_float(f32::from_bits(bits as u32))
+            } else {
+                LongDouble::from_double(f64::from_bits(bits))
+            };
+            let value = self.arena_.alloc_erased(FloatingValue(ty, number)?)?;
+            let constant_handle = self.enumerator_entity_handle(constant);
+            facts.set_link_graph(|f| &f.entity, Some(constant_handle));
+            facts.as_ref().or_flags(kImmediateValue);
+            facts.set_tagged_p7(|f| &f.data, Some(value.as_ref()));
+            return Ok(facts);
+        }
         if !ty.is_reference() {
             let facts = crate::compat::cpp_try!(self.new_facts_node(
                 expr,

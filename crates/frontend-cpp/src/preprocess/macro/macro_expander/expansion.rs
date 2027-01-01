@@ -217,6 +217,7 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
             binary_exponents_: false,
             digit_separators_: false,
             hosted_recursion_: false,
+            comma_elision_: false,
             conditional_escapes_: false,
             assembler_: false,
             unicode_literal_prefixes_: true,
@@ -704,6 +705,7 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
             outer: 0,
             disabled_top: 0,
             disabled_root: 0,
+            elided: false,
         };
         let nesting = self.nesting_of(head, from_argument, true);
         arguments.disabled = crate::compat::cpp_try!(
@@ -985,6 +987,7 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                 vector::push(&mut self.argument_bounds_, end).map_err(ExpansionFailure::Allocation)
             );
             arguments.count = parameters;
+            arguments.elided = self.comma_elision_;
         } else if arguments.count != parameters {
             return Err(error!(
                 head.begin(),
@@ -1378,6 +1381,17 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                         break;
                     };
                     let flags = macro_body_token(slot).flags();
+                    if args.elided
+                        && tail.parameter + 1 == u32::from(definition.param_len())
+                        && self.context_tokens_.get(begin..).is_some_and(|list| {
+                            list.last().is_some_and(|token| {
+                                token.kind() == PPTokenKind::PreprocessingOpOrPunc
+                                    && token.spelling() == b","
+                            })
+                        })
+                    {
+                        self.context_tokens_.pop();
+                    }
                     if OPTIONAL && argument_begin == argument_end {
                         *has_placemarkers = true;
                         self.emit(&Placemark(&head, flags), &mut paste)?;
@@ -2156,12 +2170,9 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                 self.current_.set_hide_set(0);
                 return Ok(());
             }
-            BuiltinMacro::HasCppAttribute => {
-                if self.controlling_expression_ {
-                    self.replace_has_attribute(input, builtin)?;
-                }
+            BuiltinMacro::HasCppAttribute | BuiltinMacro::HasAttribute => {
+                self.replace_has_attribute(input, builtin)?;
             }
-            BuiltinMacro::HasAttribute => self.replace_has_attribute(input, builtin)?,
             BuiltinMacro::HasCAttribute => {
                 if !self.controlling_expression_ {
                     return Err(error!(
@@ -2187,25 +2198,15 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                 }
                 self.replace_has_embed(input)?;
             }
-            BuiltinMacro::HasBuiltin => {
-                if self.controlling_expression_ {
-                    crate::compat::cpp_try!(self.replace_has_builtin(input));
-                }
-            }
+            BuiltinMacro::HasBuiltin => self.replace_has_builtin(input)?,
             BuiltinMacro::HasFeature
             | BuiltinMacro::HasExtension
             | BuiltinMacro::HasDeclspecAttribute
             | BuiltinMacro::HasConstexprBuiltin
             | BuiltinMacro::HasRmwBuiltin
             | BuiltinMacro::BuildingModule
-            | BuiltinMacro::IsIdentifier => {
-                if self.controlling_expression_ {
-                    crate::compat::cpp_try!(self.replace_identifier_probe(input, builtin));
-                }
-            }
-            BuiltinMacro::HasWarning if self.controlling_expression_ => {
-                crate::compat::cpp_try!(self.replace_has_warning(input));
-            }
+            | BuiltinMacro::IsIdentifier => self.replace_identifier_probe(input, builtin)?,
+            BuiltinMacro::HasWarning => self.replace_has_warning(input)?,
             _ => {}
         }
         Ok(())
@@ -2614,8 +2615,23 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         input: &mut dyn ExpansionInput<'a>,
     ) -> Result<(), ExpansionFailure> {
         let operator_token = self.current_;
-        let operand = crate::compat::cpp_try!(self.read_probe_operand(input, &operator_token));
-        if operand.kind() != PPTokenKind::StringLiteral {
+        let mut token = EndToken();
+        self.read::<false, false>(input, Some(&mut token))?;
+        if !IsPunctuatorToken(&token, TokenKind::OP_LPAREN) {
+            return Err(error!(
+                operator_token.begin(),
+                c"expected `(` after the probe"
+            ));
+        }
+        let mut literals = 0u32;
+        loop {
+            self.read::<false, false>(input, Some(&mut token))?;
+            if token.kind() != PPTokenKind::StringLiteral {
+                break;
+            }
+            literals += 1;
+        }
+        if literals == 0 || !IsPunctuatorToken(&token, TokenKind::OP_RPAREN) {
             return Err(error!(
                 operator_token.begin(),
                 c"expected a string literal after __has_warning"

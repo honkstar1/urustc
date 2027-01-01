@@ -1,0 +1,26 @@
+// `&name<args>` naming a template with a trailing pack is a prvalue pointer when a forwarding reference deduces it.
+template <class T, class... A>
+T* make(A&&...) {
+    static T object{};
+    return &object;
+}
+template <class F>
+int forwarded(F&& f) {
+    F copy = f;
+    return *copy() == 0 ? 1 : 0;
+}
+template <class F>
+int by_value(F f) {
+    return *f() == 0 ? 1 : 0;
+}
+struct D {
+    template <class F, class... V>
+    static int create(F&& f, V... v) {
+        return *f(v...) == 0 ? 1 : 0;
+    }
+};
+int main() {
+    if (forwarded(&make<int>) != 1) return 1;
+    if (by_value(&make<int>) != 1) return 2;
+    return D::create(&make<int>) == 1 ? 0 : 3;
+}

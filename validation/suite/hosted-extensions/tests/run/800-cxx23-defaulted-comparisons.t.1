@@ -1,0 +1,39 @@
+// Defaulted comparisons of class template members, and a matching != that stops reversal.
+template <class T> struct A { T* p; bool operator==(const A& o) const { return p == o.p; } constexpr A(T* q) : p(q) {} };
+template <class T> struct S { A<T> e; bool operator==(const S&) const = default; };
+struct R { S<int> a; A<long> b; bool operator==(const R&) const = default; };
+struct Q { S<char> a; friend bool operator==(const Q&, const Q&) = default; };
+struct V { A<short> a; V(short* p) : a(p) {} virtual bool operator==(const V&) const = default; };
+struct O { A<float> a; bool operator==(const O&) const = default; };
+template struct S<double>;
+bool same(R& x, R& y) { return x == y; }
+bool differ(Q& x, Q& y) { return x != y; }
+struct N { R r; bool operator==(const N&) const = default; };
+bool (N::*pm)(const N&) const = &N::operator==;
+
+// The comparison of an unused defaulted operator is never instantiated.
+template <class T> struct Lazy { bool operator==(const Lazy&) const { static_assert(sizeof(T) == 0, "used"); return true; } };
+struct Holder { Lazy<int> l; bool operator==(const Holder&) const = default; };
+Holder holder;
+
+// A matching operator!= keeps == from being reversed.
+struct U {};
+template <class T> struct Ptr {
+  T* p;
+  bool operator==(T* const o) const { return p == o; }
+  bool operator!=(T* const o) const { return p != o; }
+  operator T*() const { return p; }
+};
+int main() {
+  int a = 0, b = 1; long l = 0; char c = 0, d = 1;
+  R r{{A<int>{&a}}, A<long>{&l}}, r2{{A<int>{&b}}, A<long>{&l}};
+  Q q{{&c}}, q2{{&d}};
+  N n{r}, n2{r2};
+  O o{A<float>{nullptr}}, o2{A<float>{nullptr}};
+  V v{nullptr}, v2{nullptr};
+  if (!same(r, r) || same(r, r2) || !differ(q, q2) || differ(q, q)) return 1;
+  if ((n.*pm)(n2) || !(n.*pm)(n) || !(o == o2) || !(v == v2)) return 2;
+  U u, w;
+  Ptr<U> x{&u}, y{&w}, z{&u};
+  return x != y && x == z && !(x == y) && !(x != z) ? 0 : 3;
+}

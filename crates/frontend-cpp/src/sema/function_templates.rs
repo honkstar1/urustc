@@ -538,7 +538,7 @@ impl<'a> Analyzer<'a> {
             .get()
             .must();
         let qualified =
-            crate::compat::cpp_try!(self.types_.qualified(owner_type, r#type.function_cv));
+            crate::compat::cpp_try!(self.types_.qualified(owner_type, r#type.object_cv()));
         Ok(Some(crate::compat::cpp_try!(self.types_.reference(
             qualified,
             r#type.r#ref == RefQualifier::RValue
@@ -1147,7 +1147,7 @@ impl<'a> Analyzer<'a> {
                     }
                     TypeKind::Function => {
                         if p.variadic != a.variadic
-                            || p.function_cv != a.function_cv
+                            || p.function_form() != a.function_form()
                             || p.r#ref != a.r#ref
                         {
                             return Ok(false);
@@ -1256,6 +1256,9 @@ impl<'a> Analyzer<'a> {
                     } else {
                         selected
                     };
+                }
+                if self.restrict_substitution_fails(argument, r#type.cv) {
+                    return Ok(None);
                 }
                 Ok(Some(crate::compat::cpp_try!(
                     self.types_.qualified(argument, r#type.cv)
@@ -1681,19 +1684,32 @@ impl<'a> Analyzer<'a> {
             .definition_type
             .get()
             .unwrap_or_else(|| primary_ref.base.r#type.get().must());
+        let guided = self.guided_class(primary_ref);
         let ty = crate::compat::cpp_try!(self.specializing_.with_frame(
             active_probe,
             arguments.as_slice(),
             (),
             || {
-                if pattern.kind == TypeKind::Function {
-                    self.substitute_function(
-                        pattern,
-                        &substitution,
-                        !primary_templ.trailing_result.get(),
-                    )
-                } else {
-                    self.substitute(Some(pattern), &substitution)
+                let signature = || {
+                    if pattern.kind == TypeKind::Function {
+                        self.substitute_function(
+                            pattern,
+                            &substitution,
+                            !primary_templ.trailing_result.get(),
+                        )
+                    } else {
+                        self.substitute(Some(pattern), &substitution)
+                    }
+                };
+                // In a constructor's guide a member's name is the deduced specialization's.
+                match guided.and_then(|class| Some((class, class.scope.get()?))) {
+                    Some((class, scope)) => self.with_deduction_default_context(
+                        class,
+                        arguments.as_slice(),
+                        scope,
+                        signature,
+                    ),
+                    None => signature(),
                 }
             },
         ));
@@ -2189,6 +2205,7 @@ impl<'a> Analyzer<'a> {
                         crate::compat::cpp_try!(self.deduce_overloaded(
                             p,
                             facts.functions(),
+                            facts.category(),
                             depth,
                             arguments,
                         ));

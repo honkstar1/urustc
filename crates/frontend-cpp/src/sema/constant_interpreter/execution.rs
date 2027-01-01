@@ -462,6 +462,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             base_misses_,
             zero_array_classes_,
             storage_,
+            result_generation_: 0,
             mutable_owner_,
             mutable_generation_,
             mark_,
@@ -820,6 +821,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         if let Some(cls) = cls
             && let Some(destructor) = cls.destructor.get()
             && !destructor.trivial.get()
+            && form != ObjectStorage::Result
             && (!self.analyzer_.cxx20_.get()
                 || (form != ObjectStorage::Tracked && form != ObjectStorage::Temporary)
                 || !cpp_try!(self.analyzer_.constexpr_destructor(Some(cls), 0)))
@@ -864,6 +866,9 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             temporary: 0,
         };
         cpp_try!(self.objects_.push(object));
+        if form == ObjectStorage::Result {
+            self.result_generation_ = object.generation;
+        }
         *place = ConstPlace::zero();
         place.root = RootKind::Object;
         place.object = self.objects_.len().wrapping_sub(1) as u32;
@@ -1219,7 +1224,18 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             }
             RootKind::CompoundLiteral => {
                 let literal = place.entity().as_expr().must().cast::<FunctionalCastExpr>();
-                if write || !literal.compound_has(FunctionalCastExpr::Constexpr) {
+                // As GNU C, a static initializer can read what another
+                // initializes in the same expression.
+                let folded = self.c_static_initializer_
+                    && literal.compound_static.get()
+                    && match self.analyzer_.source_positions() {
+                        Some(positions) => positions.allow_gnu_c_extension(
+                            location,
+                            c"reading a compound literal in a static initializer is a GNU C extension",
+                        )?,
+                        None => true,
+                    };
+                if write || !(folded || literal.compound_has(FunctionalCastExpr::Constexpr)) {
                     self.fail(
                         location,
                         Message::new(

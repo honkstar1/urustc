@@ -1,0 +1,31 @@
+// A string literal for a deduced class parameter in an explicit instantiation,
+// specialization, extern template and friend declaration.
+// main returns 0.
+
+template<unsigned long long N> struct Lit {
+    char d[N]{};
+    constexpr Lit(const char (&s)[N]) { for (unsigned long long i = 0; i < N; ++i) d[i] = s[i]; }
+};
+
+template<Lit V> int text() { return V.d[0]; }
+
+template int text<"hello">();
+template<> int text<"x">() { return 7; }
+extern template int text<"yz">();
+template int text<"yz">();
+
+template<Lit V> int hidden();
+struct Safe {
+    friend int hidden<"k">();
+private:
+    int secret = 5;
+};
+template<> int hidden<"k">() { return Safe().secret; }
+
+int main() {
+    if (text<"hello">() != 'h') return 1;
+    if (text<"x">() != 7) return 2;
+    if (text<"yz">() != 'y') return 3;
+    if (hidden<"k">() != 5) return 4;
+    return 0;
+}

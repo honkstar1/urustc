@@ -57,6 +57,13 @@ pub struct BodyContext<'a> {
     pub default_argument_parent: Option<ArenaNode<'a, Scope>>,
     pub constructor_handlers: bool,
     pub constexpr_lambda_ineligible: bool,
+    // Inside the constant-evaluation branch of an `if consteval`, whose
+    // expressions are in an immediate function context (7.7p16).
+    pub consteval_branch: bool,
+    // The instantiation depth at which a template definition evaluates the
+    // initializer of a constant. Its uses define nothing: evaluation
+    // instantiates what it calls.
+    pub pattern_constant: Option<u32>,
     pub closure_context: Option<GraphRef<'a, Entity>>,
     pub default_argument: u32,
 }
@@ -83,6 +90,8 @@ impl BodyContext<'_> {
             default_argument_parent: None,
             constructor_handlers: false,
             constexpr_lambda_ineligible: false,
+            consteval_branch: false,
+            pattern_constant: None,
             closure_context: None,
             default_argument: 0,
         }

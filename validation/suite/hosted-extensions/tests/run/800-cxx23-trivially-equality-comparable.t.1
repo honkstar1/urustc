@@ -1,0 +1,18 @@
+// __is_trivially_equality_comparable holds when == compares the object representation.
+#define T(...) static_assert(__is_trivially_equality_comparable(__VA_ARGS__))
+#define F(...) static_assert(!__is_trivially_equality_comparable(__VA_ARGS__))
+T(int); T(int*); T(const char); T(bool); F(float); F(int&);
+enum class E { a }; T(E);
+struct N { int a; }; F(N);
+struct D { int a; bool operator==(const D&) const = default; }; T(D); T(const D);
+struct P { char c; int a; bool operator==(const P&) const = default; }; F(P);
+struct Fr { int a, b; friend bool operator==(const Fr&, const Fr&) = default; }; T(Fr);
+struct H { D d; int b; bool operator==(const H&) const = default; }; T(H);
+struct U { int a; bool operator==(const U& o) const { return a == o.a; } }; F(U);
+struct HU { U u; bool operator==(const HU&) const = default; }; F(HU);
+struct R { double a; bool operator==(const R&) const = default; }; F(R);
+struct X : D { bool operator==(const X&) const = default; }; T(X);
+union Un { int a; }; F(Un);
+struct Del { N n; bool operator==(const Del&) const = default; }; F(Del);
+template <class A> struct Te { A a; bool operator==(const Te&) const = default; }; T(Te<int>); F(Te<float>);
+int main() { return 0; }

@@ -19,7 +19,7 @@ use super::fundamental_type_h::FundamentalType;
 use super::identifier_table_h::Identifier;
 use super::integral_arithmetic_h::IsIntegralType;
 use super::lookup_h::{LookupFilter, LookupResult};
-use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
+use super::semantic_graph_h::{BindingKind, Scope};
 use super::semantic_types_h::{Type, TypeKind, kConst};
 use super::token_kind_cpp::TokenKindSpelling;
 use super::token_kind_h::TokenKind;
@@ -301,45 +301,16 @@ impl<'a> Analyzer<'a> {
         if members_only {
             return Ok(());
         }
-        let mut from: Option<&'a Scope> = Some(scope.as_ref());
-        while let Some(cur_scope) = from {
-            let found = crate::compat::cpp_try!(self.names_.unqualified(
-                cur_scope,
-                key,
-                LookupFilter::Ordinary,
-            ));
-            let Some(binding) = found
-                .binding
-                .filter(|binding| binding.kind == BindingKind::Function)
-            else {
-                break;
-            };
-            let first = binding.as_ref().entity.get().must();
-            if let Some(owner) = first.owner.get()
-                && owner.kind == ScopeKind::Class
-            {
-                let home = owner.entity.get_as::<ClassEntity>();
-                while let Some(s) = from {
-                    let matches_home = s.kind == ScopeKind::Class
-                        && match (home, s.entity.get_as::<ClassEntity>()) {
-                            (Some(h), Some(sc)) => {
-                                ptr::eq(sc, h)
-                                    || crate::compat::cpp_try!(
-                                        self.conversions().is_base_of(Some(h), Some(sc))
-                                    )
-                            }
-                            _ => false,
-                        };
-                    if matches_home {
-                        break;
-                    }
-                    from = s.parent.get();
-                }
-                if let Some(s) = from {
-                    from = s.parent.get();
-                }
-                continue;
-            }
+        // [over.match.oper]p3: the lookup ignores all member functions.
+        let found = crate::compat::cpp_try!(self.names_.unqualified(
+            scope.as_ref(),
+            key,
+            LookupFilter::NonMember,
+        ));
+        if found
+            .binding
+            .is_some_and(|binding| binding.kind == BindingKind::Function)
+        {
             let mut node = found.functions;
             while let Some(current) = node {
                 let b = current.get_same_link(|n| &n.binding).must();
@@ -354,7 +325,6 @@ impl<'a> Analyzer<'a> {
                 }
                 node = current.get_same_link(|n| &n.next);
             }
-            break;
         }
         let mut bound = true;
         for &operand in operands {
@@ -1136,9 +1106,11 @@ impl<'a> Analyzer<'a> {
                 if let Some(function) = converters[i]
                     && !function.constructor.get()
                 {
+                    let operand = operands[i].must();
                     crate::compat::cpp_try!(
-                        self.convert_class_operand(operands[i].must(), function)
+                        self.check_not_deleted(function.as_ref(), operand.get().location)
                     );
+                    crate::compat::cpp_try!(self.convert_class_operand(operand, function));
                 }
             }
             return Ok(None);
@@ -1269,6 +1241,9 @@ impl<'a> Analyzer<'a> {
         } else {
             None
         };
+        // [over.match.funcs]p4: a function that a using-declaration brings into
+        // the operand's class takes that class as its object parameter.
+        let introduced = !members_only && self.using_introduced_members(left);
         let mut same_enumeration_list = false;
         let end = self.operator_set_.len();
         for n in 0..end {
@@ -1279,7 +1254,7 @@ impl<'a> Analyzer<'a> {
                     .body_field(|body| &body.function)
                     .flatten()
                     .is_some_and(|f| ptr::eq(cand_ref, f))
-                && cand_ref.defaulted.get()
+                && cand_ref.synthesized.get()
                 && cand_ref.operator_token.get() != TokenKind::OP_EQ
                 && cand_ref.operator_token.get() != TokenKind::OP_SPACESHIP
             {
@@ -1348,7 +1323,7 @@ impl<'a> Analyzer<'a> {
                     viable = crate::compat::cpp_try!(self.object_sequence(
                         DraftView::from_ref(operands[0].must().get().facts.get().must(),),
                         func_ref,
-                        members_only,
+                        members_only || introduced,
                         &mut draft,
                     ));
                 } else {
@@ -1376,6 +1351,28 @@ impl<'a> Analyzer<'a> {
             }));
         }
         Ok(same_enumeration_list)
+    }
+
+    // Member operators from several classes show a using-declaration: a
+    // class's own members would otherwise hide the base's.
+    fn using_introduced_members(&self, left: Option<&'a Type>) -> bool {
+        let Some(class) = left.and_then(ClassOfRef) else {
+            return false;
+        };
+        let own = class.scope.get().map(ptr::from_ref);
+        let (mut inside, mut outside) = (false, false);
+        for n in 0..self.operator_set_.len() {
+            let candidate = self.operator_set_.at(n);
+            if !candidate.member.get() {
+                continue;
+            }
+            if candidate.base.owner.get().map(ptr::from_ref) == own {
+                inside = true;
+            } else {
+                outside = true;
+            }
+        }
+        inside && outside
     }
 
     pub(super) fn operator_conversions(
@@ -1534,7 +1531,7 @@ pub(super) mod comparison_boundary {
     use crate::entity_records_h::{ClassEntity, NamespaceEntity};
     use crate::expression_facts_h::{
         ConversionDraft, ConversionRank, ExprFacts, ThreeWayComparison, ValueCategory,
-        kNullLiteral, kRewrittenComparison,
+        kDependentUse, kNullLiteral, kRewrittenComparison,
     };
     use crate::function_records_h::FunctionEntity;
     use crate::fundamental_type_h::FundamentalType;
@@ -1692,6 +1689,17 @@ pub(super) mod comparison_boundary {
                 [self.0[usize::from(reverse)], self.0[usize::from(!reverse)]],
                 self.1,
             )
+        }
+
+        /// The mark an operand from a template instance leaves on an
+        /// expression made from it, so its lookups see what the instance sees.
+        pub(crate) fn dependent_use(self) -> u32 {
+            let used = self
+                .0
+                .iter()
+                .flatten()
+                .filter_map(|node| node.get().facts.get());
+            used.fold(0, |flags, facts| flags | facts.flags()) & kDependentUse
         }
     }
 
@@ -2016,6 +2024,62 @@ pub(super) mod comparison_boundary {
                 class_operand,
                 kind,
             )
+        }
+
+        /// Drop the candidates from `first` that a matching `operator!=` keeps
+        /// from being used with reversed operands (12.2.2.3, P2468R2).
+        pub(crate) fn drop_paired_equalities(&self, first: usize) -> Result<(), AnalyzerFailure> {
+            // Whether both would be the same function under one name.
+            fn same_parameters(first: &FunctionEntity, second: &FunctionEntity) -> bool {
+                let count = |function: &FunctionEntity| {
+                    let head = function.templ.get().and_then(|templ| templ.head.get());
+                    head.map(|head| head.parameter_count())
+                };
+                let a = first.base.r#type.get().must().canonical_type();
+                let b = second.base.r#type.get().must().canonical_type();
+                count(first) == count(second)
+                    && a.object_cv() == b.object_cv()
+                    && a.param_list().len() == b.param_list().len()
+                    && a.param_list()
+                        .iter()
+                        .zip(b.param_list())
+                        .all(|(a, b)| ptr::eq(a.canonical_type(), b.canonical_type()))
+            }
+            let analyzer = self.analyzer;
+            let unequal = cpp_try!(analyzer.operator_key(TokenKind::OP_NE)).must();
+            let mut kept = first;
+            for i in first..analyzer.candidates_.len() {
+                let candidate = analyzer.candidates_.at(i);
+                let paired = candidate.function.is_some_and(|function| {
+                    let function = function.as_ref();
+                    let declared = function.primary.get().unwrap_or(function);
+                    let entry = declared
+                        .base
+                        .owner
+                        .get()
+                        .and_then(|scope| analyzer.names_.find(scope, unequal));
+                    let mut node = entry
+                        .and_then(|entry| entry.functions)
+                        .map(ArenaNode::as_ref);
+                    while let Some(current) = node {
+                        let other = current
+                            .binding
+                            .get()
+                            .and_then(|binding| binding.entity.get_as::<FunctionEntity>());
+                        if other.is_some_and(|other| same_parameters(declared, other)) {
+                            return true;
+                        }
+                        node = current.next.get();
+                    }
+                    false
+                });
+                if !paired {
+                    analyzer.candidates_.set_at(kept, candidate);
+                    kept += 1;
+                }
+            }
+            analyzer.candidates_.truncate(kept);
+            Ok(())
         }
 
         pub(crate) fn class_overloads(

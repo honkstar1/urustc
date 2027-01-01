@@ -1,0 +1,28 @@
+// A two-pointer std::initializer_list built at run time holds the end of its array, not the count.
+namespace std {
+template <class E> class initializer_list {
+  const E* first; const E* last;
+ public:
+  constexpr initializer_list() : first(nullptr), last(nullptr) {}
+  constexpr const E* begin() const { return first; }
+  constexpr const E* end() const { return last; }
+};
+}
+struct Wide { long long a, b, c; };
+struct S { int n; std::initializer_list<int> l; };
+int sum(std::initializer_list<int> l) { int s = 0; for (int v : l) s = s * 10 + v; return s; }
+long long wide(std::initializer_list<Wide> l) { long long s = 0; for (const Wide& v : l) s = s * 10 + v.c; return s; }
+int chars(std::initializer_list<char> l) { return int(l.end() - l.begin()); }
+int nested(std::initializer_list<std::initializer_list<int>> l) { int s = 0; for (auto& v : l) s = s * 100 + sum(v); return s; }
+int main() {
+  volatile int one = 1;
+  int a = one;
+  if (sum({a, 2, 3}) != 123) return 1;
+  if (sum({}) != 0) return 2;
+  if (wide({{0, 0, a}, {0, 0, 2}}) != 12) return 3;
+  if (chars({'a', 'b', char(a)}) != 3) return 4;
+  if (nested({{a, 2}, {}, {3}}) != 120003) return 5;
+  auto local = {a, 4};
+  if (sum(local) != 14 || local.end() - local.begin() != 2) return 6;
+  return 0;
+}

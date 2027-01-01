@@ -617,6 +617,7 @@ enum PatternWalk<'src> {
     Name(Option<RefNode<'src, Name>>),
     MemInit(&'src MemInitializer),
     Attribute(&'src Attribute),
+    Initializer(RefNode<'src, Initializer>),
 }
 
 impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E> {
@@ -1297,6 +1298,9 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 PatternWalk::Name(name) => {
                     crate::compat::cpp_try!(sub.name(name, true));
                 }
+                PatternWalk::Initializer(initializer) => {
+                    crate::compat::cpp_try!(sub.opt_initializer(Some(initializer)));
+                }
                 PatternWalk::MemInit(initializer) => {
                     crate::compat::cpp_try!(sub.name(initializer.name.get(), true));
                     crate::compat::cpp_try!(sub.opt_exprs(initializer.arguments.as_slice()));
@@ -1955,7 +1959,15 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         for capture in list.iter() {
             changes = changes || !capture.initializer.is_null();
             if self.state.collecting_.is_some() && !capture.initializer.is_null() {
-                crate::compat::cpp_try!(self.opt_initializer(capture.initializer.get()));
+                if capture.pack {
+                    // Its own ellipsis expands what the initializer names.
+                    crate::compat::cpp_try!(self.nested_expansion(|walk| {
+                        walk.opt_initializer(capture.initializer.get())?;
+                        Ok(())
+                    }));
+                } else {
+                    crate::compat::cpp_try!(self.opt_initializer(capture.initializer.get()));
+                }
                 continue;
             }
             if capture.kind == TokenKind::KW_THIS || capture.name.is_null() {
@@ -1986,14 +1998,34 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
             } else {
                 None
             };
+            if capture.pack
+                && self.state.expander_.is_some()
+                && self.state.collecting_.is_none()
+                && let Some(name) = cap_name
+                && let Some(initializer) = capture.initializer.get()
+                && crate::compat::cpp_try!(self.expanded_init_capture(
+                    capture,
+                    name,
+                    initializer,
+                    &mut out,
+                ))
+            {
+                continue;
+            }
             let count = if let Some(name) = cap_name
                 && capture.pack
+                && capture.initializer.is_null()
                 && self.state.expander_.is_some()
             {
                 crate::compat::cpp_try!(self.length(name))
             } else {
                 -1
             };
+            // The collecting walk above has visited a pack's initializer.
+            if self.state.collecting_.is_some() && capture.pack && !capture.initializer.is_null() {
+                crate::compat::cpp_try!(vector::push(&mut out, DraftVal::copy_of(capture)));
+                continue;
+            }
             let init = crate::compat::cpp_try!(self.opt_initializer(capture.initializer.get()));
             if count >= 0 {
                 let name = cap_name.must();
@@ -2031,6 +2063,76 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         Ok(crate::compat::cpp_try!(self.arena.copy_drafts(&mut out)))
     }
 
+    /// One init-capture per element of `...name = initializer`, false while
+    /// the initializer's packs have no length yet.
+    fn expanded_init_capture<'src: 'ident>(
+        &mut self,
+        capture: &'src LambdaCapture,
+        name: &'ident Identifier,
+        initializer: RefNode<'src, Initializer>,
+        out: &mut Vec<DraftVal<'out, LambdaCapture>>,
+    ) -> Result<bool, CloneFailure<E>> {
+        let mut packs = Vec::new();
+        let count = crate::compat::cpp_try!(self.pattern_packs(
+            PatternWalk::Initializer(initializer),
+            &mut packs,
+            initializer.location,
+        ));
+        if count < 0 {
+            return Ok(false);
+        }
+        let mut saved = Vec::new();
+        std::mem::swap(&mut saved, &mut self.state.renames_);
+        for i in 0..count {
+            crate::compat::cpp_try!(self.rename_to(&packs, i as u32));
+            let init = crate::compat::cpp_try!(self.opt_initializer(Some(initializer)));
+            let element = crate::compat::cpp_try!(
+                self.state
+                    .expander_
+                    .as_deref_mut()
+                    .must()
+                    .element_name(name, i as u32)
+                    .map_err(CloneFailure::Expansion)
+            );
+            let mut item = DraftVal::copy_of(capture);
+            item.set_ref(|c| &c.initializer, init);
+            item.set(|c| &c.pack, false);
+            item.set_ident(|c| &c.name, Some(element));
+            crate::compat::cpp_try!(vector::push(out, item));
+        }
+        std::mem::swap(&mut self.state.renames_, &mut saved);
+        // `...` alone names the pack itself after its elements.
+        let mut item = DraftVal::copy_of(capture);
+        item.set(|c| &c.kind, TokenKind::OP_DOTS);
+        item.set_ref(|c| &c.initializer, None);
+        crate::compat::cpp_try!(vector::push(out, item));
+        Ok(true)
+    }
+
+    /// The shadow of an init-capture pack's name in its lambda's body: the
+    /// expanded length, or -1 while collecting an enclosing pattern's packs.
+    pub(super) fn init_capture_pack<'src: 'ident>(
+        &mut self,
+        capture: &'src LambdaCapture,
+    ) -> Result<Option<i32>, CloneFailure<E>> {
+        let Some(initializer) = capture.initializer.get() else {
+            return Ok(None);
+        };
+        if !capture.pack || self.state.expander_.is_none() {
+            return Ok(None);
+        }
+        if self.state.collecting_.is_some() {
+            return Ok(Some(-1));
+        }
+        let mut packs = Vec::new();
+        let count = crate::compat::cpp_try!(self.pattern_packs(
+            PatternWalk::Initializer(initializer),
+            &mut packs,
+            initializer.location,
+        ));
+        Ok((count >= 0).then_some(count))
+    }
+
     #[inline(never)]
     fn mem_initializers<'src: 'ident>(
         &mut self,
@@ -2064,7 +2166,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 item.set_ref(|m| &m.name, name);
                 let arguments =
                     crate::compat::cpp_try!(self.exprs(initializer.arguments.as_slice()));
-                item.set_opt_child_list(|m| &m.arguments, arguments);
+                item.set_opt_child_list_cell(|m| &m.arguments, arguments);
                 let braced =
                     crate::compat::cpp_try!(self.expr(initializer.list.get().map(Node::upcast)))
                         .map(Node::cast::<BracedInitList>);

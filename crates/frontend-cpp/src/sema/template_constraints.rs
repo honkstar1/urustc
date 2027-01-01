@@ -196,7 +196,11 @@ impl<'a> Analyzer<'a> {
             item.as_ref().index.set(draft.index);
         }
         predicate.set_packed_cell_slice(|p| &p.type_constraints, slice);
-        if let Some(definition) = predicate_ref.definition.node() {
+        // Instantiating a class leaves the constraints of its member templates
+        // unsubstituted (13.9.2p3), so only the written template is checked.
+        if let Some(definition) = predicate_ref.definition.node()
+            && self.class_instantiations_.is_empty()
+        {
             cpp_try!(self.check_constraint_definition(definition, parameters));
         }
         cpp_try!(self.template_constraint_index_.set(
@@ -348,6 +352,60 @@ impl<'a> Analyzer<'a> {
             }
         }
         Ok(index == earlier_list.len())
+    }
+
+    /// Whether two declared template heads carry the same constraints. A
+    /// member template hides an imported one only when they do.
+    pub(super) fn head_constraints_equivalent(
+        &self,
+        left: Option<&'a TemplateHead>,
+        right: Option<&'a TemplateHead>,
+    ) -> Result<bool, AnalyzerFailure> {
+        let left = self.template_constraint(left).map(ArenaNode::as_ref);
+        let right = self.template_constraint(right).map(ArenaNode::as_ref);
+        let scope_of = |predicate: Option<&'a ConstraintPredicate>| {
+            predicate
+                .and_then(|p| p.parameters.handle())
+                .map(|h| self.arena_.own_graph(h))
+        };
+        let (left_scope, right_scope) = (scope_of(left), scope_of(right));
+        if !cpp_try!(self.constraints_equivalent(
+            left.and_then(|p| p.definition.node()),
+            left_scope,
+            right.and_then(|p| p.definition.node()),
+            right_scope,
+        )) {
+            return Ok(false);
+        }
+        let left_list = left.map_or(&[][..], |p| p.type_constraint_list());
+        let right_list = right.map_or(&[][..], |p| p.type_constraint_list());
+        if left_list.len() != right_list.len() {
+            return Ok(false);
+        }
+        let words = |constraint: &'a TypeConstraint, scope: Option<ArenaNode<'a, Scope>>| {
+            let scope = scope.must();
+            self.names_.with_parameter_prefix(
+                scope.as_ref(),
+                scope.as_ref(),
+                constraint.index.get(),
+                || self.constraint_name_words(constraint.name.get().must(), scope),
+            )
+        };
+        for (one, other) in left_list.iter().zip(right_list) {
+            if one.index.get() != other.index.get() {
+                return Ok(false);
+            }
+            let base = self.decltype_words_.len();
+            let known = cpp_try!(words(one, left_scope));
+            let middle = self.decltype_words_.len();
+            let known = known && cpp_try!(words(other, right_scope));
+            let equal = known && self.decltype_words_.halves_equal(base, middle);
+            self.decltype_words_.truncate(base);
+            if !equal {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     #[inline(never)]

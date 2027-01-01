@@ -1,0 +1,26 @@
+// A member operator brought in by a using-declaration has the derived class as its object parameter.
+struct Vec;
+template<class D> struct Base {};
+struct Vec : Base<Vec> {
+    int v;
+    Vec(int x) : v(x) {}
+    template<class E> Vec(const Base<E>&) : v(5) {}
+};
+struct Expr : Base<Expr> {};
+
+struct RotBase {
+    template<class E> int operator*(const Base<E>&) const { return 1; }
+};
+struct Rot : RotBase {
+    using RotBase::operator*;
+    int operator*(const Vec&) const { return 2; }
+};
+
+int main() {
+    Rot r;
+    Expr e;
+    Vec v(0);
+    if (r * e != 1) return 1;
+    if (r * v != 2) return 2;
+    return 0;
+}

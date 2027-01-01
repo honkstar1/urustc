@@ -1,0 +1,23 @@
+// The heap is filled first, so a member left alone does not read as zero.
+inline void* operator new(decltype(sizeof 0), void* p) noexcept { return p; }
+template<int N> struct Bits { int words[N]; int* heap; int count; int max; constexpr Bits() : heap(nullptr), count(0), max(N * 32) {} };
+struct Plain { Bits<2> bits; Plain() = default; explicit Plain(int n) { bits.count = n; } };
+struct Using : Plain { using Plain::Plain; };
+template<class T> struct Set { Bits<4> bits; T extra; Set() = default; Set(T a, T b) : extra(a + b) {} };
+template<class T> struct Derived : Set<T> { using Super = Set<T>; using Super::Super; };
+struct Implicit { Bits<1> bits; int n = 5; };
+struct Other : Implicit { using Implicit::Implicit; Other(const char*) { n = 9; } };
+alignas(16) unsigned char raw[256];
+template<class T, class... A> T* make(A... a) { for (auto& c : raw) c = 0xcd; return new (raw) T(a...); }
+int main() {
+  auto* u = make<Using>();
+  if (u->bits.heap || u->bits.count || u->bits.max != 64) return 1;
+  if (make<Using>(3)->bits.count != 3) return 2;
+  auto* d = make<Derived<int>>();
+  if (d->bits.heap || d->bits.count || d->bits.max != 128) return 3;
+  if (make<Derived<int>>(3, 4)->extra != 7) return 4;
+  auto* o = make<Other>();
+  if (o->bits.heap || o->bits.max != 32 || o->n != 5) return 5;
+  if (make<Other>("x")->n != 9) return 6;
+  return 0;
+}

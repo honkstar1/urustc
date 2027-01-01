@@ -1,0 +1,22 @@
+// A designated initializer list converts only to an aggregate with those members ([over.ics.list]p2).
+struct Params { int channels = 0; int device = 0; };
+struct Other { int width = 0; };
+struct Analyzer {
+    int value;
+    Analyzer(const Params& p) : value(p.channels * 10 + p.device) {}
+    Analyzer(int c, int d) : Analyzer({.channels = c, .device = d}) {}
+};
+struct Closed {
+    Closed() = default;
+    Closed(int c) : channels(c) {}
+    int channels = 0;
+};
+int pick(const Params& p) { return p.channels; }
+int pick(const Other& o) { return 100 + o.width; }
+int pick(Closed c) { return 200 + c.channels; }
+int main() {
+    if (Analyzer(2, 3).value != 23) return 1;
+    if (pick({.channels = 4}) != 4) return 2;
+    if (pick({.width = 5}) != 105) return 3;
+    return 0;
+}

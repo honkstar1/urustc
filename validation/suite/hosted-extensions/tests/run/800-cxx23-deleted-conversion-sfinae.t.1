@@ -1,0 +1,11 @@
+// The use of a deleted conversion function is a substitution failure.
+template<class T> T&& declval(); struct No { operator bool() const = delete; };
+template<class F> auto plus(F&&, int) -> decltype(+declval<F>()); template<class F> auto plus(F&&, ...) -> F&&;
+template<class F> auto test(F&&, int) -> decltype(!declval<F>()); template<class F> void test(F&&, ...);
+template<class F> auto pick(F&&, int) -> decltype(declval<F>() ? 1 : 2); template<class F> void pick(F&&, ...);
+template<class F> auto sum(F&&, int) -> decltype(declval<F>() + 1); template<class F> void sum(F&&, ...);
+static_assert(__is_same(decltype(plus(declval<No>(), 0)), No&&) && __is_same(decltype(test(declval<No>(), 0)), void));
+static_assert(__is_same(decltype(pick(declval<No>(), 0)), void) && __is_same(decltype(sum(declval<No>(), 0)), void));
+template<class F> concept Plus = requires(F f) { +f; }; template<class F> concept Cast = requires(F f) { static_cast<bool>(f); };
+static_assert(!Plus<No> && !Cast<No> && Plus<int> && Cast<int>);
+int main() { return sizeof(plus(5, 0)) == sizeof(int) ? 0 : 1; }

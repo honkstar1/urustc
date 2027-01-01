@@ -1,0 +1,149 @@
+// __restrict is a qualifier of pointer, reference and member pointer types in C++.
+template<class A, class B> constexpr bool same = false;
+template<class A> constexpr bool same<A, A> = true;
+
+typedef int* IP;
+typedef int& IR;
+int* __restrict r;
+int* p;
+int* __restrict* pr;
+int** pp;
+int* __restrict const* prc;
+const int* __restrict cr;
+int* __restrict&& xv();
+int gi;
+int& __restrict rr = gi;
+
+static_assert(!same<int* __restrict, int*>);
+static_assert(!same<int* __restrict__*, int**>);
+static_assert(!same<int& __restrict, int&>);
+static_assert(same<const IP __restrict, int* const __restrict>);
+static_assert(same<__restrict IP, int* __restrict>);
+static_assert(sizeof(int* __restrict) == sizeof(int*));
+static_assert(same<void(int* __restrict), void(int*)>);
+static_assert(same<void (*)(int* __restrict const), void (*)(int*)>);
+static_assert(!same<void (*)(int* __restrict*), void (*)(int**)>);
+static_assert(same<decltype(r), int* __restrict>);
+static_assert(same<decltype((r)), int* __restrict&>);
+static_assert(same<decltype(r + 0), int*>);
+static_assert(same<decltype(rr), int& __restrict>);
+static_assert(same<decltype(true ? pr : pp), int* __restrict*>);
+static_assert(same<decltype(true ? pp : prc), int* __restrict const*>);
+static_assert(same<decltype(true ? r : p), int* __restrict&>);
+static_assert(same<decltype(true ? r + 0 : p), int*>);
+static_assert(same<decltype((int* __restrict)p), int*>);
+static_assert(same<decltype(static_cast<int* __restrict>(p)), int*>);
+
+static_assert(same<__remove_cv(int* __restrict), int* __restrict>);
+static_assert(same<__remove_cv(int* __restrict const), int* __restrict>);
+static_assert(same<__remove_cvref(int* __restrict const&), int* __restrict>);
+static_assert(same<__remove_const(int* __restrict const), int* __restrict>);
+static_assert(same<__decay(int* __restrict const&), int*>);
+static_assert(same<__add_pointer(int* __restrict), int* __restrict*>);
+static_assert(__is_pointer(int* __restrict));
+static_assert(!__is_const(int* __restrict));
+static_assert(same<__remove_pointer(int* __restrict), int>);
+static_assert(__is_trivially_copyable(int* __restrict));
+static_assert(!__is_constructible(int*&, int* __restrict&));
+static_assert(!__is_constructible(int* const&, int* __restrict&));
+static_assert(__is_constructible(int* __restrict&, int*&) == __is_constructible(int* const&, int*&));
+static_assert(__is_convertible(int**, int* __restrict*));
+static_assert(!__is_convertible(int* __restrict*, int**));
+static_assert(!__is_convertible(int***, int* __restrict**));
+static_assert(__is_convertible(int***, int* __restrict* const*));
+
+template<class T> struct box { using type = T; };
+template<class T> box<T> byval(T);
+template<class T> box<T> byref(T&);
+template<class T> box<T> bycref(const T&);
+template<class T> box<T> byfwd(T&&);
+template<class T> box<T> byptr(T*);
+static_assert(same<decltype(byval(r)), box<int*>>);
+static_assert(same<decltype(byval(pr)), box<int* __restrict*>>);
+static_assert(same<decltype(byref(r)), box<int* __restrict>>);
+static_assert(same<decltype(bycref(r)), box<int* __restrict>>);
+static_assert(same<decltype(byfwd(r)), box<int* __restrict&>>);
+static_assert(same<decltype(byfwd(xv())), box<int* __restrict>>);
+static_assert(same<decltype(byptr(pr)), box<int* __restrict>>);
+static_assert(same<decltype(byval<int* __restrict>(p)), box<int* __restrict>>);
+
+template<class T> struct K { static const int v = 0; };
+template<class T> struct K<T*> { static const int v = 1; };
+template<class T> struct K<const T> { static const int v = 2; };
+static_assert(K<int* __restrict>::v == 0);
+static_assert(K<int* __restrict*>::v == 1);
+static_assert(K<int* const __restrict>::v == 2);
+template<class T> struct L { static const int v = 0; };
+template<class T> struct L<T* __restrict> { static const int v = 1; };
+static_assert(L<int*>::v == 0);
+static_assert(L<int* __restrict>::v == 1);
+template<class T> using R = T __restrict;
+static_assert(same<R<int*>, int* __restrict>);
+
+template<class T> constexpr int sub(R<T>*) { return 1; }
+template<class T> constexpr int sub(...) { return 2; }
+static_assert(sub<int*>(nullptr) == 1);
+static_assert(sub<int>(nullptr) == 2);
+
+struct S {
+    int x;
+    int* __restrict m;
+    int q() __restrict { return x; }
+    int cq() const __restrict;
+    int late() __restrict;
+    void self() __restrict { static_assert(same<decltype(this), S* __restrict>); }
+};
+int S::cq() const __restrict { return x + 1; }
+int S::late() __restrict__ { return x + 2; }
+static_assert(same<decltype(&S::q), int (S::*)() __restrict>);
+static_assert(!same<decltype(&S::q), int (S::*)()>);
+int S::* __restrict mp;
+static_assert(same<decltype(mp), int S::* __restrict>);
+static_assert(same<__remove_cv(int S::* __restrict), int S::* __restrict>);
+
+void body(int* __restrict a) { static_assert(same<decltype(a), int* __restrict>); }
+void one(int*);
+void one(int* __restrict) {}
+static_assert(same<decltype(one), void(int*)>);
+
+int which(int**) { return 1; }
+int which(int* __restrict*) { return 2; }
+int ref(int*&) { return 1; }
+int ref(int* __restrict&) { return 2; }
+template<class T> int deduced(T* __restrict* a) { return sizeof(T); }
+template<class T> void need(T __restrict x) { static_assert(same<decltype(x), T __restrict>); }
+
+int main() {
+    int v = 7;
+    int* __restrict a = &v;
+    auto b = a;
+    auto& c = a;
+    const auto d = a;
+    auto* e = a;
+    auto&& f = a;
+    decltype(auto) g = (a);
+    static_assert(same<decltype(b), int*>);
+    static_assert(same<decltype(c), int* __restrict&>);
+    static_assert(same<decltype(d), int* const>);
+    static_assert(same<decltype(e), int*>);
+    static_assert(same<decltype(f), int* __restrict&>);
+    static_assert(same<decltype(g), int* __restrict&>);
+    int* q = a;
+    int* __restrict* ap = &q == nullptr ? nullptr : &a;
+    if (*ap != &v || *q != 7 || b != &v || *d != 7 || e != c || f != g) return 1;
+    if (which(&q) != 1 || which(&a) != 2) return 2;
+    if (ref(q) != 1 || ref(a) != 2) return 3;
+    if (deduced(&a) != sizeof(int) || deduced(&q) != sizeof(int)) return 4;
+    need(a);
+    auto lam = [](int* __restrict x) { return *x; };
+    static_assert(same<decltype(lam(p)), int>);
+    if (lam(a) != 7) return 5;
+    S s{3, &v};
+    if (s.q() + s.cq() + s.late() != 12 || *s.m != 7) return 6;
+    try { throw a; } catch (int* __restrict x) { if (x != &v) return 7; }
+    const int* __restrict k = a;
+    int* w = const_cast<int*>(k);
+    void* __restrict vp = w;
+    if (static_cast<int* __restrict>(vp) != &v) return 8;
+    return 0;
+}

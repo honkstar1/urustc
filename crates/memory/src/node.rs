@@ -5888,6 +5888,15 @@ impl<'out, T> FamilyDraft<'out, T> {
     }
 
     #[inline(always)]
+    pub fn set_child_cell<'t: 'out, C>(
+        &mut self,
+        field: impl for<'h> FnOnce(&'h T) -> &'h OptChildCell<C>,
+        target: Option<Node<'t, C>>,
+    ) {
+        self.draft_val_mut().set_child_cell(field, target);
+    }
+
+    #[inline(always)]
     pub fn set_child_req<'t: 'out, C>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h Child<C>,

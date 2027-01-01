@@ -1,0 +1,14 @@
+#include "100-defaulted-constructor-after-zeroing-cross-tu.shared.h"
+
+void* operator new(decltype(sizeof 0), void* place) noexcept { return place; }
+
+void use(void*) {}
+
+int main()
+{
+  own();
+  alignas(8) unsigned char place[sizeof(Data<int>)];
+  for (unsigned char& byte : place) byte = 0xAA;
+  Data<int>* data = new (place) Data<int>;
+  return data->pair.value == nullptr ? 0 : 1;
+}

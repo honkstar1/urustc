@@ -272,10 +272,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             *out = PlaceOf(&value.to_draft(), Some(f_type));
             return Ok(true);
         }
-        if e.kind == ExprKind::Binary
-            && f.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
-        {
+        if f.rewrites(e.kind) {
             return self.glvalue(f.replacement().must(), out);
         }
         if f.flags() & kUserConverted != 0 {

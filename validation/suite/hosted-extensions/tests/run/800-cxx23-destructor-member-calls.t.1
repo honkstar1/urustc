@@ -1,0 +1,37 @@
+// A qualified destructor name called in a member function names its object's.
+int ended;
+struct Base { int size = 3; ~Base() { ended += size; } };
+template<class T> struct Holder { ~Holder() { ended += sizeof(T); } };
+
+struct Derived : Base {
+  void clear() { Base::~Base(); size = 0; }
+  void clear_in_lambda() { [this] { Base::~Base(); }(); size = 0; }
+};
+struct Letter : Holder<char> {
+  void clear() { Holder<char>::~Holder(); Holder::~Holder(); }
+};
+template<class T> struct Generic : T {
+  void clear() const { T::~T(); }
+};
+struct Self {
+  ~Self() { ended += 100; }
+  void end() { Self::~Self(); }
+};
+
+int main() {
+  Derived d;
+  d.clear();
+  if (ended != 3) return 1;
+  d.size = 4;
+  d.clear_in_lambda();
+  if (ended != 7) return 2;
+  Letter l;
+  l.clear();
+  if (ended != 9) return 3;
+  Generic<Base> g;
+  g.clear();
+  if (ended != 12) return 4;
+  Self s;
+  s.end();
+  return ended == 112 ? 0 : 5;
+}

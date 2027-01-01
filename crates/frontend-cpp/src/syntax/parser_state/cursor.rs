@@ -196,7 +196,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             );
             if state.c_source_ && gnu.dropped && gnu.kind == TokenKind::KW_INLINE {
                 state.c_extension_ = identifier;
-            } else if gnu.dropped && !(state.c_source_ && gnu.kind == TokenKind::KW_RESTRICT) {
+            } else if gnu.dropped {
                 state.tokens_.ignore(identifier);
             } else {
                 identifier.set_keyword(gnu.kind.0.wrapping_add(1));

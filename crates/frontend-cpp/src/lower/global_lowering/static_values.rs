@@ -927,6 +927,40 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 });
             }
         }
+        self.data_image(&data, None)
+    }
+
+    /// Read-only data with the value `value` of an object of type `ty`, for
+    /// copying it to an automatic object.
+    pub fn value_image(
+        &self,
+        ty: &'u SemanticType,
+        value: &'u ConstValue,
+        location: u32,
+    ) -> Result<ConstantImage, SymbolFailure> {
+        let mut data = StaticData::default();
+        if !crate::compat::cpp_try!(self.constant_data(ty, value, &mut data, location)) {
+            return Ok(ConstantImage {
+                symbol: kNoId,
+                zero: false,
+            });
+        }
+        crate::compat::cpp_try!(PreserveStaticOffsets(
+            &mut data,
+            self.program_.pointer_type().pointer_bytes() as u8
+        ));
+        let size = crate::compat::cpp_try!(self.size_of(ty, location));
+        let alignment = crate::compat::cpp_try!(self.alignment_of(ty, location));
+        self.data_image(&data, Some((size, alignment)))
+    }
+
+    /// The image of `data`, shared by all uses of the same. `object` is the
+    /// size and alignment of a class object, which its items need not show.
+    fn data_image(
+        &self,
+        data: &StaticData,
+        object: Option<(u64, u64)>,
+    ) -> Result<ConstantImage, SymbolFailure> {
         let mut zero = true;
         for item in &data.items {
             zero = zero
@@ -942,6 +976,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             });
         }
         let mut key = ByteString::new();
+        if let Some((_, alignment)) = object {
+            crate::compat::cpp_try!(key.append(&alignment.to_ne_bytes()));
+        }
         for item in &data.items {
             let words = [
                 item.kind.0 as u64,
@@ -986,6 +1023,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         storage.first_item = self.program_.data_items_len() as u32;
         storage.item_count = data.items.len() as u32;
         crate::compat::cpp_try!(self.program_.insert_data_items(&data.items,));
+        if let Some((size, alignment)) = object {
+            crate::compat::cpp_try!(self.state_storage_type(&mut storage, size, alignment));
+        }
         crate::compat::cpp_try!(self.program_.declare_global(
             image,
             SymbolKind::GlobalDefinition,
@@ -1043,22 +1083,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             && WithoutParentheses(expr).kind == ExprKind::Lambda
             && IsPointerLike(target.unqualified_type())
         {
-            let owner_cls = ClassOfRef(
-                converting
-                    .base
-                    .owner
-                    .get()
-                    .must()
-                    .entity
-                    .get()
-                    .must()
-                    .r#type
-                    .get()
-                    .must(),
-            );
-            let closure =
-                owner_cls.and_then(|cls| self.unit_graph().closure_facts_ref(ptr::from_ref(cls)));
-            let Some(closure) = closure else {
+            let Some(closure) = self.unit_graph().closure_facts_of(converting) else {
                 return Ok(false);
             };
             let Some(invoker) = closure.invoker.get() else {

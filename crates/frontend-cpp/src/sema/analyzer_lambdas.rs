@@ -14,7 +14,7 @@ use super::ast_expressions_h::{
 use super::ast_names_h::{ListLink, Name, NameComponent, NameComponentKind};
 use super::ast_types_h::{
     AttributeKind, DeclSpecKind, DeclSpecifier, Declarator, DeclaratorSuffix, DeclaratorSuffixKind,
-    FunctionQualifier, FunctionQualifierKind, Initializer, ParameterClause,
+    FunctionQualifier, FunctionQualifierKind, Initializer, PackPosition, ParameterClause,
 };
 use super::constant_values_h::{HeldAsConstant, ValueKind};
 use super::conversions_h::{ClassOfRef, IsIntegralOrUnscopedEnum, IsScalar, IsVoid};
@@ -50,6 +50,17 @@ use std::mem::MaybeUninit;
 use std::num::NonZeroU32;
 use std::ops::ControlFlow;
 use std::ptr;
+
+/// Whether a parameter's declarator has an ellipsis before its name.
+fn declares_pack(mut declarator: Option<RefNode<'_, Declarator>>) -> bool {
+    while let Some(current) = declarator {
+        if current.pack.get() != PackPosition::None {
+            return true;
+        }
+        declarator = current.get().nested.get();
+    }
+    false
+}
 
 #[repr(transparent)]
 #[derive(Clone, Copy)]
@@ -379,7 +390,16 @@ impl<'a> Analyzer<'a> {
         let discard = discarded && ty.cv & kVolatile == 0;
         let read = !discarded
             && binding.is_some_and(|b| {
-                b.constructor.is_none() && b.first == LvalueTransform::LvalueToRvalue
+                // A converting constructor reads what its parameter's
+                // conversion reads.
+                let first = match b.constructor {
+                    None => Some(b.first),
+                    Some(_) => b
+                        .argument
+                        .filter(|a| a.constructor.is_null())
+                        .map(|a| a.first),
+                };
+                first == Some(LvalueTransform::LvalueToRvalue)
             })
             && ty.cv & kVolatile == 0
             && ty.unqualified_type().kind != TypeKind::Class;
@@ -712,6 +732,113 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(());
         }
+        self.closure_conversion_functions(facts_node, conversion_function)?;
+        if let Some(conversion) = facts.conversion.handle() {
+            let conversion = self.arena_.own_graph(conversion);
+            let closure_scope = conversion.get_same_link(|f| &f.base.owner).must();
+            let binding = self.new_binding_node(
+                BindingKind::Function,
+                self.conversion_key_.get(),
+                Some(conversion.upcast()),
+                conversion.as_ref().base.r#type.get(),
+            )?;
+            binding.set_same_link(|b| &b.declared_in, Some(closure_scope));
+            binding.as_ref().access.set(Access::Public);
+            self.names_.declare(closure_scope.as_ref(), binding)?;
+        }
+        Ok(())
+    }
+
+    /// The conversion of a generic lambda without captures to the function
+    /// pointer `required`: the specialization whose call operator it matches.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn generic_closure_conversion(
+        &self,
+        entity: &'a ClassEntity,
+        required: &'a Type,
+    ) -> Result<Option<ArenaNode<'a, FunctionEntity>>, AnalyzerFailure> {
+        let Some(generic) = self.graph_.closure_facts_node(ptr::from_ref(entity)) else {
+            return Ok(None);
+        };
+        let required = required.referee().unwrap_or(required).unqualified_type();
+        let Some(lambda) = generic.as_ref().lambda.node() else {
+            return Ok(None);
+        };
+        if lambda.get().has_default()
+            || !lambda.get().captures.is_empty()
+            || required.kind != TypeKind::Pointer
+            || required.element_type().must().kind != TypeKind::Function
+        {
+            return Ok(None);
+        }
+        let primary = generic.get_same_link(|f| &f.call).must();
+        let Some(head) = head_ref(primary.as_ref()) else {
+            return Ok(None);
+        };
+        if primary.as_ref().explicit_object().get() {
+            return Ok(None);
+        }
+        let plain = |result, ty: &'a Type| {
+            self.types_
+                .function(result, ty.param_list(), ty.variadic, 0, RefQualifier::None)
+        };
+        let wanted = required.element_type().must().canonical_type();
+        let wanted = plain(wanted.element_type().must(), wanted)?;
+        let declared = primary.as_ref().base.r#type.get().must().canonical_type();
+        let result = if self.holds_auto(declared.element_type()) {
+            wanted.element_type()
+        } else {
+            declared.element_type()
+        };
+        let pattern = plain(result.must(), declared)?;
+        let mut arguments = TypeList::try_with_len(head.parameter_count() as usize, None)?;
+        let depth = head
+            .parameter_list()
+            .first()
+            .map_or(0, |parameter| u32::from(parameter.depth.get()));
+        if !self.deduce_type(pattern, wanted, depth, &mut arguments, false)? {
+            return Ok(None);
+        }
+        let Some(call) = self.deduced_specialization(primary, &mut arguments, None)? else {
+            return Ok(None);
+        };
+        self.instantiate_definition_ref(call.as_ref())?;
+        let made = call.as_ref().base.r#type.get().must().canonical_type();
+        if !ptr::eq(plain(made.element_type().must(), made)?, wanted) {
+            return Ok(None);
+        }
+        let key = call.as_ptr().cast();
+        let facts = match self.graph_.closure_facts_node(key) {
+            Some(facts) => facts,
+            None => {
+                let facts = self.arena_.alloc_zeroed_node::<ClosureFacts>()?;
+                facts.set_same_link(|f| &f.call, Some(call));
+                self.closure_conversion_functions(facts, true)?;
+                let index = self.graph_.closures.len() as u32;
+                self.graph_.closures.push(facts)?;
+                for function in [
+                    Some(call.as_ref()),
+                    facts.as_ref().invoker.get(),
+                    facts.as_ref().conversion.get(),
+                ] {
+                    self.graph_
+                        .closure_index
+                        .set(ptr::from_ref(function.must()).cast(), index)?;
+                }
+                facts
+            }
+        };
+        let conversion = facts.as_ref().conversion.handle().must();
+        Ok(Some(self.arena_.own_graph(conversion)))
+    }
+
+    fn closure_conversion_functions(
+        &self,
+        facts_node: ArenaNode<'a, ClosureFacts>,
+        conversion_function: bool,
+    ) -> Result<(), AnalyzerFailure> {
+        let facts = facts_node.as_ref();
         let call = facts.call.get().must();
         // Resolve the C++17 exception type before reading the canonical signature.
         if self.cxx17_.get() {
@@ -731,7 +858,6 @@ impl<'a> Analyzer<'a> {
             .must()
             .get_same_link(|f| &f.base.owner)
             .must();
-        let closure_scope = closure_scope_node.as_ref();
         if facts.invoker.is_null() {
             let invoker_key = match self.invoker_key_.get() {
                 Some(key) => key,
@@ -799,15 +925,6 @@ impl<'a> Analyzer<'a> {
         conversion_ref.is_consteval().set(call.is_consteval().get());
         conversion_ref.inline_member.set(true);
         conversion_ref.nothrow.set(true);
-        let binding = self.new_binding_node(
-            BindingKind::Function,
-            self.conversion_key_.get(),
-            Some(conversion.upcast()),
-            Some(conversion_type),
-        )?;
-        binding.set_same_link(|b| &b.declared_in, Some(closure_scope_node));
-        binding.as_ref().access.set(Access::Public);
-        self.names_.declare(closure_scope, binding)?;
         facts_node.set_link(|f| &f.conversion, Some(conversion));
         Ok(())
     }
@@ -1037,7 +1154,12 @@ impl<'a> Analyzer<'a> {
             return Ok(result);
         }
         let function = body_function.must();
-        if function
+        // `-> auto&` keeps its declarator operators, so only an omitted result
+        // or a plain `auto` decays here.
+        if placeholder.is_none_or(|declared| {
+            self.auto_placeholder_ref()
+                .is_some_and(|auto| ptr::eq(declared, auto))
+        }) && function
             .base
             .owner
             .get()
@@ -1177,7 +1299,7 @@ impl<'a> Analyzer<'a> {
             result,
             old.param_list(),
             old.variadic,
-            old.function_cv,
+            old.function_form(),
             old.r#ref,
             old.owner_type(),
         )?;
@@ -1213,6 +1335,18 @@ impl<'a> Analyzer<'a> {
         }
 
         let location = expr_ref.base_.location;
+        if expr_ref.is_static()
+            && (expr_ref.has_default()
+                || !expr_ref.captures.is_empty()
+                || expr_ref.parameters.get().is_some_and(|p| p.explicit_object))
+        {
+            return Err(self.error(
+                location,
+                Message::new(
+                    c"a static lambda has a capture or an explicit object parameter (7.5.5.1p4)",
+                ),
+            ));
+        }
         if expr_ref.is_constexpr() && !self.cxx17_.get() {
             return Err(self.error(location, Message::new(c"a constexpr lambda requires C++17")));
         }
@@ -1263,9 +1397,16 @@ impl<'a> Analyzer<'a> {
         let label = self.copy_label_bytes(&buffer[..length])?;
         closure.set_cstr_link(|c| &c.label, Some(label));
         closure.set_cstr_link(|c| &c.local_label, Some(label));
+        // A variable template's arguments are bound around its initializer, and
+        // the closure's members name them.
+        let parent = if scope.kind == ScopeKind::TemplateParameters {
+            scope
+        } else {
+            where_
+        };
         let closure_scope = self.new_scope_node(
             ScopeKind::Class,
-            Some(where_),
+            Some(parent),
             Some(where_),
             Some(closure.upcast()),
             Some(label),
@@ -1279,6 +1420,9 @@ impl<'a> Analyzer<'a> {
         );
         facts_node.as_ref().clause_token.set(expr_ref.clause_token);
         facts_node.as_ref().body_token.set(expr_ref.body_token);
+        facts_node
+            .as_ref()
+            .set_stateless(!expr_ref.has_default() && expr_ref.captures.is_empty());
         if !expr_ref.template_parameters.is_null() {
             return self.templated_lambda(closure, facts_node, expr, scope);
         }
@@ -1392,6 +1536,11 @@ impl<'a> Analyzer<'a> {
         if self.lambda_bodies_.get() == 0 {
             self.captured_.clear()?;
         }
+        if self.semantic() {
+            facts_node
+                .as_ref()
+                .set_deduces_result(expr_ref.trailing.is_null());
+        }
         if !expr_ref.has_default() && expr_ref.captures.is_empty() && self.semantic() {
             facts_node.as_ref().set_convertible(true);
             closure_ref.has_conversion_functions.set(true);
@@ -1488,6 +1637,9 @@ impl<'a> Analyzer<'a> {
             self.declare_destructor(closure, expr_ref.base_.location)?;
             self.classify_copy_members(closure)?;
             self.virtual_facts(closure, expr_ref.base_.location)?;
+            if !expr_ref.has_default() && expr_ref.captures.is_empty() {
+                closure_ref.has_conversion_functions.set(true);
+            }
         }
         if self.lambda_bodies_.get() == 0 {
             self.captured_.clear()?;
@@ -1531,7 +1683,7 @@ impl<'a> Analyzer<'a> {
 
         let constraints = expr_ref.constraints.get();
         let mut q_count = 0usize;
-        if !expr_ref.is_mutable() && !expr_ref.parameters.get().is_some_and(|p| p.explicit_object) {
+        if expr_ref.has_const_call() {
             q_count += 1;
         }
         if expr_ref.has_noexcept() {
@@ -1552,9 +1704,7 @@ impl<'a> Analyzer<'a> {
                 .alloc_zeroed_draft_slice::<FunctionQualifier>(q_count)?;
             let mut idx = 0usize;
             let buf = slice.as_mut_slice();
-            if !expr_ref.is_mutable()
-                && !expr_ref.parameters.get().is_some_and(|p| p.explicit_object)
-            {
+            if expr_ref.has_const_call() {
                 buf[idx].set(|q| &q.kind, FunctionQualifierKind::Cv);
                 buf[idx].set(|q| &q.token, TokenKind::KW_CONST);
                 idx += 1;
@@ -1613,7 +1763,8 @@ impl<'a> Analyzer<'a> {
         declarator.set_list(|d| &d.suffixes, suffixes);
         let declarator = declarator.publish_ref();
 
-        let spec_count = if self.cxx17_.get() { 2 } else { 1 };
+        let is_constexpr = self.cxx17_.get();
+        let spec_count = 1 + usize::from(is_constexpr) + usize::from(expr_ref.is_static());
         let mut specifiers = self
             .arena_
             .alloc_zeroed_draft_slice::<DeclSpecifier>(spec_count)?;
@@ -1625,15 +1776,21 @@ impl<'a> Analyzer<'a> {
                 h.location = location;
             },
         );
-        if spec_count == 2 {
-            specifiers.as_mut_slice()[1].update_tagged_head(
+        let mut keyword_at = |index: usize, keyword| {
+            specifiers.as_mut_slice()[index].update_tagged_head(
                 |s| &s.head,
                 |h| {
                     h.kind = DeclSpecKind::Keyword;
-                    h.keyword = TokenKind::KW_CONSTEXPR;
+                    h.keyword = keyword;
                     h.location = location;
                 },
             );
+        };
+        if is_constexpr {
+            keyword_at(1, TokenKind::KW_CONSTEXPR);
+        }
+        if expr_ref.is_static() {
+            keyword_at(spec_count - 1, TokenKind::KW_STATIC);
         }
         let specifiers = specifiers.publish();
 
@@ -1724,6 +1881,7 @@ impl<'a> Analyzer<'a> {
         lambda: Node<'a, LambdaExpr>,
         mut scope: ArenaNode<'a, Scope>,
     ) -> Result<(), AnalyzerFailure> {
+        let outer = scope;
         let lambda_ref = lambda.get();
         for capture in lambda_ref.captures.iter() {
             if let Some(initializer) = capture.initializer.get() {
@@ -1778,6 +1936,18 @@ impl<'a> Analyzer<'a> {
             .types_
             .named(TypeKind::TemplateParameter, unknown.upcast())?;
         unknown.set_link_ref(|u| &u.base.r#type, Some(placeholder));
+        let pack = self.new_entity_node::<TemplateParameterEntity>(
+            EntityKind::TemplateParameter,
+            None,
+            Some(inner),
+            None,
+        )?;
+        pack.as_ref().pack.set(true);
+        let element = self
+            .types_
+            .named(TypeKind::TemplateParameter, pack.upcast())?;
+        pack.set_link_ref(|u| &u.base.r#type, Some(element));
+        let expansion = self.types_.expansion(element)?;
         for capture in lambda_ref.captures.iter() {
             if !capture.initializer.is_null() {
                 let variable = self.new_entity_node::<VariableEntity>(
@@ -1799,11 +1969,17 @@ impl<'a> Analyzer<'a> {
         }
         if let Some(parameters) = lambda_ref.parameters.get() {
             for parameter in parameters.get().parameters.iter() {
-                let id = DeclaratorId(parameter.get().must().get().declarator.get());
+                let declarator = parameter.get().must().get().declarator.get();
+                let id = DeclaratorId(declarator);
                 if let Some(id) = id {
                     let last = id.get().last_component();
                     if last.kind == NameComponentKind::Identifier {
                         let name = last.identifier();
+                        let placeholder = if declares_pack(declarator) {
+                            expansion
+                        } else {
+                            placeholder
+                        };
                         let parameter = self.new_entity_node::<Entity>(
                             EntityKind::Parameter,
                             name,
@@ -1823,8 +1999,11 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
-        self.statement(body.upcast(), inner)?;
-        Ok(())
+        let enclosing = self.scanned_lambda_outer_.get();
+        self.scanned_lambda_outer_.set(Some(outer.as_ref()));
+        let scanned = self.statement(body.upcast(), inner);
+        self.scanned_lambda_outer_.set(enclosing);
+        scanned
     }
 
     #[cold]
@@ -1841,7 +2020,9 @@ impl<'a> Analyzer<'a> {
         let location = expr_ref.base_.location;
         let mut inner = scope;
         for capture in expr_ref.captures.iter() {
-            if !capture.initializer.is_null() && ptr::eq(inner.as_ref(), scope.as_ref()) {
+            if (!capture.initializer.is_null() || capture.kind == TokenKind::OP_DOTS)
+                && ptr::eq(inner.as_ref(), scope.as_ref())
+            {
                 inner = self.new_scope_node(ScopeKind::Block, Some(scope), None, None, None)?;
                 Scope::set_dumped(inner.as_ref(), false);
                 let closure_scope = closure.get_same_link(|c| &c.scope).must();
@@ -1854,6 +2035,10 @@ impl<'a> Analyzer<'a> {
             }
         }
         for capture in expr_ref.captures.iter() {
+            if capture.kind == TokenKind::OP_DOTS {
+                self.declare_capture_pack(inner, capture.name.get().must())?;
+                continue;
+            }
             if !ptr::eq(inner.as_ref(), scope.as_ref())
                 && let Some(capture_name) = capture.name.get()
             {
@@ -1910,6 +2095,7 @@ impl<'a> Analyzer<'a> {
                     .must();
                 if this_captured
                     || (!copy
+                        && !self.cxx20_.get()
                         && expr_ref.has_default()
                         && expr_ref.capture_default == TokenKind::OP_ASS)
                 {
@@ -2197,7 +2383,7 @@ impl<'a> Analyzer<'a> {
         let scope = scope.must();
         let mut arena = self.arena_.as_discard_arena();
         let mut q_count = 0usize;
-        if !expr_ref.is_mutable() && !expr_ref.parameters.get().is_some_and(|p| p.explicit_object) {
+        if expr_ref.has_const_call() {
             q_count += 1;
         }
         if expr_ref.has_throw() {
@@ -2212,9 +2398,7 @@ impl<'a> Analyzer<'a> {
                 .alloc_zeroed_draft_slice::<FunctionQualifier>(q_count)?;
             let mut idx = 0usize;
             let buf = slice.as_mut_slice();
-            if !expr_ref.is_mutable()
-                && !expr_ref.parameters.get().is_some_and(|p| p.explicit_object)
-            {
+            if expr_ref.has_const_call() {
                 buf[idx].set(|q| &q.kind, FunctionQualifierKind::Cv);
                 buf[idx].set(|q| &q.token, TokenKind::KW_CONST);
                 idx += 1;
@@ -2303,6 +2487,7 @@ impl<'a> Analyzer<'a> {
             )?;
         }
         call_ref.member.set(true);
+        call_ref.is_static.set(expr_ref.is_static());
         call_ref.is_operator.set(true);
         call_ref.operator_token.set(TokenKind::OP_LPAREN);
         call_ref.is_inline.set(true);

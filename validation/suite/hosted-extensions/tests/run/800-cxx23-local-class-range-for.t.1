@@ -1,0 +1,27 @@
+// A range-for variable whose type names a local class of a template is dependent in the pattern.
+template <class T> struct vec {
+    T items[2];
+    unsigned long long count = 2;
+    T *begin() { return items; }
+    T *end() { return items + count; }
+    unsigned long long size() const { return count; }
+};
+
+template <class T> long long total() {
+    struct Chunk { vec<int> rows; vec<T> values; };
+    vec<Chunk> chunks{};
+    Chunk array[2]{};
+    long long sum = 0;
+    for (Chunk &chunk : chunks) {
+        for (const int row : chunk.rows) sum += row;
+        const long long n = (long long)chunk.values.size();
+        sum += n;
+    }
+    for (auto &chunk : array) {
+        const long long n = (long long)chunk.values.size();
+        sum += n;
+    }
+    return sum;
+}
+
+int main() { return total<float>() == 8 ? 0 : 1; }

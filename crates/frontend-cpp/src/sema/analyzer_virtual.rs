@@ -10,9 +10,10 @@ use super::conversions_h::ClassOfRef;
 use super::declaration_records_h::{DeclaratorInfo, Specifiers};
 use super::entity_records_h::{BaseClass, ClassEntity};
 use super::function_records_h::FunctionEntity;
+use super::identifier_table_h::Identifier;
 use super::lookup_h::LookupFilter;
 use super::pointer_map_h::PointerMap;
-use super::semantic_graph_h::{BindingKind, ScopeKind};
+use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{Type, TypeKind};
 use super::token_kind_h::TokenKind;
 use super::vtable_records_h::{
@@ -269,7 +270,31 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn declared_overrider(
+    /// The place in declaration order of the first function template `name`
+    /// that the class scope `scope` declares.
+    pub(crate) fn first_member_template(
+        &self,
+        scope: &'a Scope,
+        name: &'a Identifier,
+    ) -> Option<u32> {
+        let mut next = self.names_.find(scope, name)?.functions;
+        let mut first = None;
+        while let Some(node) = next {
+            next = node.get_same_link(|n| &n.next);
+            let binding = node.as_ref().binding.get().must();
+            if binding
+                .entity
+                .get_as::<FunctionEntity>()
+                .is_some_and(|function| function.templated.get())
+            {
+                let ordinal = binding.ordinal.get();
+                first = Some(first.map_or(ordinal, |first: u32| first.min(ordinal)));
+            }
+        }
+        first
+    }
+
+    pub(crate) fn declared_overrider(
         &self,
         cls: &'a ClassEntity,
         function: &FunctionEntity,

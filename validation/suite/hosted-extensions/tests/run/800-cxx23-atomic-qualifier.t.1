@@ -1,0 +1,19 @@
+// _Atomic and _Atomic(T) name the atomic type in C++.
+typedef unsigned char u8;
+_Atomic(int) a;
+_Atomic int b;
+const _Atomic unsigned d = 1;
+struct S { _Atomic long m; int _Atomic n; };
+static_assert(__is_same(_Atomic(int), _Atomic int) && !__is_same(_Atomic int, int));
+template <class T> struct V { _Atomic T t; };
+V<int> v;
+alignas(4) u8 bytes[4] = {7};
+int main() {
+  _Atomic u8* c = (_Atomic u8*)bytes;
+  S s{2, 3};
+  a = 4;
+  ++a;
+  b += a;
+  v.t = *c;
+  return a == 5 && b == 5 && d == 1 && s.m + s.n == 5 && v.t == 7 ? 0 : 1;
+}

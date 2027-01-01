@@ -885,6 +885,11 @@ impl<'a> Analyzer<'a> {
                 location,
                 element_type,
             )
+        } else if argument.kind == TypeKind::TemplateParameter
+            && let Some(set) = argument.entity.get_as::<TemplateParameterEntity>()
+            && set.overloaded.get()
+        {
+            self.selected_overload(parameter, argument, earlier, element_type)
         } else {
             Ok(Some(argument))
         }
@@ -1083,6 +1088,14 @@ impl<'a> Analyzer<'a> {
                 ));
             }
             return Ok(None);
+        }
+        if self.cxx20_.get()
+            && (super::super::conversions_h::IsFloating(target)
+                || argument
+                    .element_type()
+                    .is_some_and(super::super::conversions_h::IsFloating))
+        {
+            return self.converted_floating(target, argument, fatal, location);
         }
         if AddressArgument(argument)
             && argument.element_type().is_some_and(Type::is_reference)
@@ -1304,6 +1317,11 @@ impl<'a> Analyzer<'a> {
                 if self.failed() {
                     return Ok(false);
                 }
+            } else if unknown
+                && let Some(set) =
+                    crate::compat::cpp_try!(self.overloaded_argument(argument, scope))
+            {
+                crate::compat::cpp_try!(out.push(Some(set)));
             } else {
                 let Some(ty) = crate::compat::cpp_try!(self.template_argument(
                     argument,

@@ -1,0 +1,46 @@
+// A condition declaration whose class converts through a function returning a reference reads the referred value.
+struct Ref { int v; constexpr operator const int&() const { return v; } };
+struct Mutable { int v; operator int&() { return v; } };
+struct Flag { bool v; operator const bool&() const { return v; } };
+struct Pointer { int* v; operator int* const&() const { return v; } };
+struct Moved { int v; operator int&&() { return static_cast<int&&>(v); } };
+struct Wide { long long v; operator const long long&() const { return v; } };
+enum Kind { none, one, two };
+struct Enum { Kind v; operator const Kind&() const { return v; } };
+struct Real { double v; operator const double&() const { return v; } };
+struct Base { virtual operator const int&() const = 0; };
+struct Derived : Base { int v; Derived(int n) : v(n) {} operator const int&() const override { return v; } };
+int read(int n) { switch (Ref k{n}) { case 1: return 10; case 2: return k.v * 20; default: return 0; } }
+int after_init(int n) { switch (int m = n; Ref k{m}) { case 2: return 1; default: return 0; } }
+int mutated(int n) { switch (Mutable k{n}) { case 3: k.v = 4; return k; default: return 0; } }
+int wide(long long n) { switch (Wide k{n}) { case 5000000000LL: return 1; default: return 0; } }
+int kind(Kind n) { switch (Enum k{n}) { case two: return 2; case one: return 1; default: return 0; } }
+int moved(int n) { switch (Moved k{n}) { case 6: return 1; default: return 0; } }
+int virtually(int n) { switch (Derived d{n}; const Base& b = d) { case 7: return 1; default: return 0; } }
+int virtual_declared(int n) { switch (Derived d{n}) { case 7: return 1; default: return 0; } }
+bool flag(bool b) { if (Flag f{b}) return true; return false; }
+bool number(int n) { if (Ref k{n}) return true; return false; }
+bool pointer(int* p) { if (Pointer k{p}) return true; return false; }
+bool real(double d) { if (Real r{d}) return true; return false; }
+int loop(int n) { int c = 0; while (Flag f{n > 0}) { --n; ++c; } return c; }
+int loop_for(int n) { int c = 0; for (; Ref k{n}; --n) ++c; return c; }
+int expression(int n) { Ref k{n}; switch (k) { case 8: return 1; default: return 0; } }
+int main() {
+  volatile int z = 0;
+  if (read(z + 2) != 40 || read(z + 1) != 10 || read(z + 5) != 0) return 1;
+  if (after_init(z + 2) != 1) return 2;
+  if (mutated(z + 3) != 4) return 3;
+  if (wide(z + 5000000000LL) != 1 || wide(z + 1) != 0) return 4;
+  if (kind(Kind(z + 2)) != 2 || kind(Kind(z + 1)) != 1) return 5;
+  if (moved(z + 6) != 1) return 6;
+  if (virtual_declared(z + 7) != 1 || virtual_declared(z + 1) != 0) return 7;
+  if (!flag(z + 1) || flag(z)) return 8;
+  if (!number(z + 1) || number(z)) return 9;
+  int x = 0;
+  if (!pointer(&x) || pointer(nullptr)) return 10;
+  if (!real(z + 0.5) || real(z)) return 11;
+  if (loop(z + 3) != 3) return 12;
+  if (loop_for(z + 4) != 4) return 13;
+  if (expression(z + 8) != 1) return 14;
+  return 0;
+}

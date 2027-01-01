@@ -1,0 +1,42 @@
+// Member templates of a typedef whose class the parser does not know, named in
+// templates without the template keyword: no template parameter reaches it.
+template<bool B, class T, class U> struct Conditional { using type = T; };
+template<class T, class U> struct Conditional<false, T, U> { using type = U; };
+
+struct Small {
+    template<class Meta, class T> struct Field { static int set(T value) { return Meta::weight * int(value); } };
+};
+struct Large {
+    template<class Meta, class T> struct Field { static int set(T value) { return 100 + Meta::weight * int(value); } };
+};
+struct Weight { static constexpr int weight = 3; };
+
+template<int Bits> struct Event {
+    using Log = typename Conditional<(Bits > 8), Large, Small>::type;
+    template<class T> int field(T value) const { return Log::template Field<Weight, T>::set(value); }
+};
+
+struct Fixed {
+    enum { important = 1 };
+    typedef Conditional<important != 0, Small, Large>::type Log;
+    template<class... Ts> int all(Ts... values) const { return (0 + ... + Log::Field<Weight, Ts>::set(values)); }
+    template<class T> int one(T value) const {
+        typedef Log::Field<Weight, T> Set;
+        return Set::set(value);
+    }
+};
+
+struct Count { static constexpr int limit = 4; };
+template<class T> struct Compare {
+    typedef typename Conditional<true, T, int>::type Kept;
+    static bool between(int low, int high) { return (Kept::limit < low) > (high); }
+};
+
+int main() {
+    if (Event<4>().field(2) != 6 || Event<9>().field(2) != 106) return 1;
+    Fixed fixed;
+    if (fixed.all(1, 2.0, 'c' - 'a') != 15) return 2;
+    if (fixed.one(5) != 15) return 3;
+    if (!Compare<Count>::between(5, 0) || Compare<Count>::between(3, 0)) return 4;
+    return 0;
+}

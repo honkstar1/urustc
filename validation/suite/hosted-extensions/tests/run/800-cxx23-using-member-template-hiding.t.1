@@ -1,0 +1,30 @@
+// A member template hides a using-declared one only if their constraints agree.
+template <class T> concept Small = sizeof(T) == 1;
+struct Name {};
+struct Base {
+  template <Small T> int add(int, const Name&) { return 1; }
+  template <class T> requires Small<T> int clause(int) { return 2; }
+  template <class T> int plain(int) { return 3; }
+  template <Small T> int same(int) { return 4; }
+};
+struct Before : Base {
+  using Base::add; using Base::clause; using Base::plain; using Base::same;
+  template <class T> int add(int, const Name&) = delete;
+  template <class T> int clause(int) = delete;
+  template <class T> int plain(int) { return 5; }
+  template <Small T> int same(int) { return 6; }
+};
+struct After : Base {
+  template <class T> int add(int, const Name&) = delete;
+  template <class T> int clause(int) = delete;
+  template <class T> int plain(int) { return 7; }
+  template <Small T> int same(int) { return 8; }
+  using Base::add; using Base::clause; using Base::plain; using Base::same;
+};
+int main() {
+  Before b;
+  After a;
+  if (b.add<char>(0, Name()) != 1 || b.clause<char>(0) != 2 || b.plain<char>(0) != 5 || b.same<char>(0) != 6) return 1;
+  if (a.add<char>(0, Name()) != 1 || a.clause<char>(0) != 2 || a.plain<char>(0) != 7 || a.same<char>(0) != 8) return 2;
+  return 0;
+}

@@ -36,6 +36,8 @@ impl<E: ParserThrown> std::ops::DerefMut for ParserOwner<'_, E> {
 // so local label storage and failed_selection_inits_ are destroyed before ParserState.
 pub struct Parser<'a, E = SourceFailure> {
     pub(super) declarations_: Option<std::sync::Arc<crate::declaration_sequences::Cache>>,
+    /// The tree of the unit's prefix, whose declarations begin the next list.
+    pub(super) prefix_: Option<RefNode<'a, super::ast_h::TranslationUnit>>,
     pub(super) local_label_count_: Cell<u32>,
     pub(super) local_label_bindings_: Slot<Vec<LocalLabelBinding<'a>>>,
     pub(super) local_label_indices_: Slot<PointerMap>,
@@ -251,6 +253,8 @@ pub(super) struct NameInfo<'a> {
     pub(super) approximate: bool,
     pub(super) dependent: bool,
     pub(super) specialization: bool,
+    // The qualifier starts with decltype: the parser has not typed its operand.
+    pub(super) prefix_decltype: bool,
     // Keep the C++ layout. The actual prefix arguments are borrowed in
     // PrefixArguments next to this record during name resolution.
     prefix_argument_count: u32,
@@ -368,6 +372,7 @@ impl crate::compat::zeroed::Zeroed for NameInfo<'_> {
         approximate: crate::compat::zeroed::Zeroed::ZEROED,
         dependent: crate::compat::zeroed::Zeroed::ZEROED,
         specialization: crate::compat::zeroed::Zeroed::ZEROED,
+        prefix_decltype: crate::compat::zeroed::Zeroed::ZEROED,
         prefix_argument_count: crate::compat::zeroed::Zeroed::ZEROED,
         scope: crate::compat::zeroed::Zeroed::ZEROED,
         prefix_scope: crate::compat::zeroed::Zeroed::ZEROED,

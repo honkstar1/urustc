@@ -182,7 +182,13 @@ impl<'a> ProgramLowering<'a> {
         }
         crate::compat::cpp_try!(lowering.emit_demanded());
         let mut i = 0;
-        while i < analyzer.demanded_variables_len() {
+        while i < analyzer.demanded_variables_len() || !lowering.demanded_c_constants_.is_empty() {
+            // A constant can name functions and other variables.
+            if i == analyzer.demanded_variables_len() {
+                lowering.emit_demanded_c_constants()?;
+                crate::compat::cpp_try!(lowering.emit_demanded());
+                continue;
+            }
             let variable = analyzer.demanded_variable_at(i);
             if lowering.host_objects_.get()
                 && !variable.templ.get().must().explicit_definition.get()
@@ -195,9 +201,6 @@ impl<'a> ProgramLowering<'a> {
             crate::compat::cpp_try!(lowering.variable_symbol(variable));
             crate::compat::cpp_try!(lowering.emit_demanded());
             i += 1;
-        }
-        if !lowering.demanded_c_constants_.is_empty() {
-            lowering.emit_demanded_c_constants()?;
         }
         for i in 0..lowering.held_definitions_.len() {
             crate::compat::cpp_try!(lowering.release_definition(lowering.held_definitions_.at(i)));
@@ -806,7 +809,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             )
             .map(RefNode::from_ref);
             if !self.defer_c_constants_.get()
-                || !variable.is_constexpr.get()
+                || (self.analyzer().c_source() && !variable.is_constexpr.get())
                 || !self.defer_c_constant(variable_handle, initializer, location)?
             {
                 self.define_variable(variable, initializer, location)?;
@@ -824,7 +827,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let var_ref = variable.get();
         let var_entity = ptr::from_ref(&var_ref.base);
         let var_key = var_entity.cast();
-        if !var_ref.internal_linkage.get()
+        let cxx = !self.analyzer().c_source();
+        if !(var_ref.internal_linkage.get() || (cxx && var_ref.is_inline().get()))
             || var_ref.base.owner.get().must().kind != ScopeKind::Namespace
             || var_ref.is_thread_local().get()
             || initializer.is_none()
@@ -843,7 +847,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if !matches!(
             state,
             ConstantState::Value | ConstantState::Floating | ConstantState::Object
-        ) {
+        ) || (cxx
+            && crate::function_lowering_h::FunctionLowering::needs_destruction(
+                var_ref.base.r#type.get().must(),
+            ))
+        {
             return Ok(false);
         }
         self.c_constant_index_
@@ -880,6 +888,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             }
             i += 1;
         }
+        self.demanded_c_constants_.clear();
         Ok(())
     }
     pub fn define_variable(

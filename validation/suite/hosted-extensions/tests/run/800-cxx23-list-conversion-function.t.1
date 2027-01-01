@@ -1,0 +1,75 @@
+// Direct-list-initialization from a class whose conversion function returns the class (CWG 2327).
+struct R {
+    int v;
+    R() : v(0) {}
+    explicit R(int x) : v(x) {}
+    R(R&& q) : v(100 + q.v) {}
+    R(const R& q) : v(200 + q.v) {}
+};
+
+// A wrapper with reference conversions to its own pointer type and a copying one.
+struct W {
+    R r{1};
+    operator R&() { return r; }
+    operator const R&() const { return r; }
+    operator R() const { return R(3); }
+};
+
+static int get(const R& x) { return x.v; }
+
+int main() {
+    const W cw;
+    W w;
+    R a{cw};
+    if (a.v != 3) return 1;
+    R b{w};
+    if (b.v != 3) return 2;
+    if (get(R{cw}) != 3) return 3;
+    if (get(R{w}) != 3) return 4;
+    if (get(R(cw)) != 3) return 5;
+    R c(w);
+    if (c.v != 3) return 6;
+    R* p = new R{cw};
+    if (p->v != 3) return 7;
+    delete p;
+    struct H {
+        R m;
+        H(const W& s) : m{s} {}
+    } h(cw);
+    if (h.m.v != 3) return 8;
+    return 0;
+}
+
+// The same in a constant expression.
+struct C {
+    int v;
+    constexpr C(int x) : v(x) {}
+    constexpr C(const C& q) : v(200 + q.v) {}
+    constexpr C(C&& q) : v(100 + q.v) {}
+};
+struct V {
+    constexpr operator C() const { return C(3); }
+};
+constexpr int folded() {
+    V v;
+    C a{v};
+    return a.v;
+}
+static_assert(folded() == 3);
+
+// A list of several elements never has a result source, also when the class has a
+// conversion function (the shape of <chrono>'s year_month / day).
+struct Days { int n; };
+struct Part {
+    int v;
+    constexpr int get() const { return v; }
+};
+struct Date {
+    int y, m, d;
+    constexpr Date(const int& y, const int& m, const Part& d) : y(y), m(m), d(d.v) {}
+    constexpr operator Days() const { return Days{y}; }
+};
+constexpr Date date(const Part& y, const Part& m, const Part& d) {
+    return {y.get(), m.get(), d};
+}
+static_assert(date(Part{1}, Part{2}, Part{3}).m == 2);

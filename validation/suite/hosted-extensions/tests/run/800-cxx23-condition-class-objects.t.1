@@ -1,0 +1,40 @@
+// Condition declarations of class type in if, while, for and switch.
+struct Flag { int v; constexpr explicit operator bool() const { return v > 1; } };
+struct Derived : Flag {};
+struct Kind { int v; constexpr operator int() const { return v; } };
+struct Ref { int v; constexpr operator const int&() const { return v; } };
+struct Pointer { const int* p; constexpr explicit operator const int*() const { return p; } constexpr operator bool() const { return p; } };
+struct Choice { int v; constexpr virtual operator bool() const { return false; } };
+struct Taken : Choice { constexpr operator bool() const override { return v == 4; } };
+
+constexpr int in_if(int n) { if (Flag f{n}) return f.v; else return -f.v; }
+constexpr int in_static() { if constexpr (constexpr Flag f{3}) return f.v; else return 0; }
+constexpr int in_derived(int n) { if (Derived d{n}) return d.v; return 0; }
+constexpr int in_while(int n) { int sum = 0; while (Flag f{n--}) sum += f.v; return sum; }
+constexpr int in_for() { int sum = 0; for (int i = 4; Flag f{i}; --i) sum += f.v; return sum; }
+constexpr int in_switch(int n) { switch (Kind k{n}) { case 1: return 10; case 2: return k.v * 20; default: return 0; } }
+constexpr int in_switch_ref(int n) { switch (Ref k{n}) { case 1: return 10; case 2: return k.v * 20; default: return 0; } }
+constexpr int in_virtual(int n) { Taken t; t.v = n; if (Choice& c = t) return c.v; return 0; }
+constexpr int in_pointer(const int* q) { if (const int* p = q) return *p; return -1; }
+constexpr int in_wrapper(const int* q) { if (Pointer p{q}) return *p.p; return -1; }
+constexpr int in_float(double d) { if (double x = d) return x > 0 ? 1 : 2; return 0; }
+
+inline constexpr int seven = 7;
+static_assert(in_if(3) == 3 && in_if(1) == -1);
+static_assert(in_static() == 3);
+static_assert(in_derived(5) == 5 && in_derived(0) == 0);
+static_assert(in_while(4) == 9);
+static_assert(in_for() == 9);
+static_assert(in_switch(1) == 10 && in_switch(2) == 40 && in_switch(3) == 0);
+static_assert(in_switch_ref(1) == 10 && in_switch_ref(2) == 40 && in_switch_ref(3) == 0);
+static_assert(in_virtual(4) == 4 && in_virtual(3) == 0);
+static_assert(in_pointer(&seven) == 7 && in_pointer(nullptr) == -1);
+static_assert(in_wrapper(&seven) == 7 && in_wrapper(nullptr) == -1);
+static_assert(in_float(0.5) == 1 && in_float(-1) == 2 && in_float(0) == 0);
+
+int main() {
+  volatile int n = 4;
+  if (in_if(n) != 4 || in_while(n) != 9 || in_derived(n) != 4 || in_switch(n - 2) != 40) return 1;
+  if (in_virtual(n) != 4 || in_wrapper(&seven) != 7 || in_for() != 9) return 2;
+  return 0;
+}

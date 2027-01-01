@@ -4,7 +4,9 @@ use super::ast_expressions_h::Expr;
 use super::entity_records_h::{ClassEntity, DataMember, Entity, TemplateParameterEntity};
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::fundamental_type_h::{FundamentalType, kFundamentalTypeCount};
-use super::semantic_types_h::{RefQualifier, Type, TypeKind, TypeLayoutFlags, kAtomic};
+use super::semantic_types_h::{
+    RefQualifier, Type, TypeKind, TypeLayoutFlags, kAtomic, kRestrict, kUnprototyped,
+};
 use super::subobject_address_h::{
     SubobjectAddress, SubobjectAddressKey, UnionSelection, UnionSelectionKey,
 };
@@ -270,7 +272,7 @@ impl<'g> CImplicitResult<'_, 'g> {
         key.element = Some(self.ty);
         let function = crate::compat::cpp_try!(self.table.intern(&key, &[], ptr::null()));
         let mut unprototyped = TypeKey::of_plain(function);
-        unprototyped.bound = 1;
+        unprototyped.bound = kUnprototyped;
         Ok(crate::compat::cpp_try!(self.table.intern(
             &unprototyped,
             &[],
@@ -370,6 +372,13 @@ impl<'g> TypeTable<'g> {
         } else {
             self.qualified_anew(r#type, cv)
         }
+    }
+
+    /// The type of `this` in a member function of type `function`.
+    pub fn this_pointer(&self, class: &'g Type, function: &Type) -> Result<&'g Type, BadAlloc> {
+        let object = self.qualified(class, function.object_cv())?;
+        let pointer = self.pointer(object)?;
+        self.qualified(pointer, function.function_cv & kRestrict)
     }
 
     #[inline]
@@ -867,12 +876,18 @@ impl<'g> TypeTable<'g> {
                     r#type.zero_length_array(),
                 );
             }
-            TypeKind::LValueReference
-            | TypeKind::RValueReference
-            | TypeKind::Function
-            | TypeKind::Value
-            | TypeKind::Pack
-            | TypeKind::Expansion => return Ok(r#type),
+            // A reference takes `__restrict` and ignores cv-qualifiers.
+            TypeKind::LValueReference | TypeKind::RValueReference => {
+                if cv & kRestrict == 0 {
+                    return Ok(r#type);
+                }
+                let mut key = TypeKey::of(r#type);
+                key.cv = kRestrict;
+                return self.intern(&key, &[], ptr::null());
+            }
+            TypeKind::Function | TypeKind::Value | TypeKind::Pack | TypeKind::Expansion => {
+                return Ok(r#type);
+            }
             _ => {}
         }
         let mut key = TypeKey::of(r#type);

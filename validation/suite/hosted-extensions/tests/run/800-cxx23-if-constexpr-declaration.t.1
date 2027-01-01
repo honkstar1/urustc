@@ -1,0 +1,8 @@
+// if constexpr with a declaration as its condition.
+template<int N> struct S { static constexpr int Size = N; };
+template<class T> constexpr int f(T t) { if constexpr (const int Len = T::Size) { return Len * 2; } else { static_assert(sizeof(T) == 1); return Len - 1; } }
+static_assert(f(S<4>()) == 8 && f(S<0>()) == -1);
+struct B { int v; constexpr explicit operator bool() const { return v > 1; } };
+constexpr int g() { if constexpr (constexpr B b{3}) return b.v; else return 0; }
+static_assert(g() == 3);
+int main() { int r = 0; if constexpr (const int k = 7; const int j = k + 1) { const int& q = j; r = q; } return f(S<2>()) - 4 + (r - 8) + g() - 3; }

@@ -838,6 +838,12 @@ impl<'a> Analyzer<'a> {
     }
 }
 
+fn is_defaulted_comparison(function: &FunctionEntity) -> bool {
+    function.defaulted.get()
+        && function.is_operator.get()
+        && super::token_kind_h::IsComparisonOperatorToken(function.operator_token.get())
+}
+
 impl<'a> Analyzer<'a> {
     pub(super) fn require_function_definition(
         &self,
@@ -866,6 +872,48 @@ impl<'a> Analyzer<'a> {
         }
         function.definition_demanded.set(true);
         crate::compat::cpp_try!(self.demanded_definitions_.push(function_node));
+        Ok(())
+    }
+
+    /// Whether the current uses belong to a defaulted comparison nothing has
+    /// used yet. Its body is checked with its class, but only a use defines it
+    /// (11.10.1), so the definitions it needs wait in its demand list.
+    fn in_unused_comparison(&self) -> bool {
+        self.demanding_.get().is_some_and(|node| {
+            let function = node.as_ref();
+            is_defaulted_comparison(function)
+                && !function.is_virtual.get()
+                && !function.definition_demanded.get()
+        })
+    }
+
+    /// Whether the current uses belong to a constant's initializer in a
+    /// template definition, and not to something instantiated from it.
+    fn in_pattern_constant(&self) -> bool {
+        self.body_field(|body| &body.pattern_constant).flatten()
+            == Some(self.instantiation_depth_.get())
+    }
+
+    /// Define what the defaulted comparisons reached from `function` need.
+    fn demand_comparison(&self, function: &'a FunctionEntity) -> Result<(), AnalyzerFailure> {
+        let mut pending = Vec::new();
+        crate::compat::vector::push(&mut pending, function)?;
+        while let Some(comparison) = pending.pop() {
+            comparison.definition_demanded.set(true);
+            let mut demand = comparison.demands.get();
+            while let Some(current) = demand {
+                let used = current.function.get().must();
+                if !used.definition_demanded.get() {
+                    if is_defaulted_comparison(used) {
+                        crate::compat::vector::push(&mut pending, used)?;
+                    }
+                    if used.instantiated.get() {
+                        self.require_function_definition(used)?;
+                    }
+                }
+                demand = current.next.get();
+            }
+        }
         Ok(())
     }
 
@@ -963,11 +1011,21 @@ impl<'a> Analyzer<'a> {
         if function.noexcept_pending.get() {
             crate::compat::cpp_try!(self.function_nothrow(function));
         }
-        if function.instantiated.get() && !function.definition_demanded.get() && self.semantic() {
-            if let Some(node) = function_node {
-                crate::compat::cpp_try!(self.require_function_definition_node(node));
-            } else {
-                crate::compat::cpp_try!(self.require_function_definition(function));
+        if !function.definition_demanded.get()
+            && self.semantic()
+            && (function.instantiated.get() || function.defaulted.get())
+            && !self.in_unused_comparison()
+            && !self.in_pattern_constant()
+        {
+            let comparison = is_defaulted_comparison(function);
+            if function.instantiated.get() && !self.defer_member_instantiation(function, call)? {
+                match function_node {
+                    Some(node) => self.require_function_definition_node(node)?,
+                    None => self.require_function_definition(function)?,
+                }
+            }
+            if comparison {
+                self.demand_comparison(function)?;
             }
         }
         if let Some(initializing) = self.initializing_.get()
@@ -1022,6 +1080,14 @@ impl<'a> Analyzer<'a> {
             self.graph_.append_root_demand(node);
         }
         Ok(())
+    }
+
+    /// Whether the address of a function of type `ty` has the target's type,
+    /// possibly once it forgets its `noexcept` ([over.over]p1).
+    fn function_matches(&self, ty: &'a Type, wanted: &'a Type) -> Result<bool, AnalyzerFailure> {
+        let (ty, wanted) = (ty.canonical_type(), wanted.canonical_type());
+        Ok(ptr::eq(ty, wanted)
+            || crate::compat::cpp_try!(self.conversions().function_conversion(ty, wanted)))
     }
 
     #[inline(never)]
@@ -1103,12 +1169,7 @@ impl<'a> Analyzer<'a> {
                 continue;
             }
             let ty = func_ref.base.r#type.get().must();
-            if !ptr::eq(ty.canonical_type(), wanted.canonical_type())
-                && !(self.c_source_.get()
-                    && crate::compat::cpp_try!(
-                        self.conversions().c_function_compatible(ty, wanted)
-                    ))
-            {
+            if !crate::compat::cpp_try!(self.function_matches(ty, wanted)) {
                 node = candidate.next.get();
                 continue;
             }
@@ -1151,9 +1212,8 @@ impl<'a> Analyzer<'a> {
                 node = candidate.next.get();
                 continue;
             };
-            if !ptr::eq(
-                function.base.r#type.get().must().canonical_type(),
-                wanted.canonical_type(),
+            if !crate::compat::cpp_try!(
+                self.function_matches(function.as_ref().base.r#type.get().must(), wanted)
             ) {
                 node = candidate.next.get();
                 continue;
@@ -1182,17 +1242,12 @@ impl<'a> Analyzer<'a> {
                 Some(prev) => {
                     let func_primary = function.as_ref().primary.get().must();
                     let prev_primary = prev.get().primary.get().must();
-                    crate::compat::cpp_try!(self.at_least_as_specialized(
+                    crate::compat::cpp_try!(self.declared_specialization_order(
                         func_primary,
                         prev_primary,
                         count,
                         form,
-                    )) && !crate::compat::cpp_try!(self.at_least_as_specialized(
-                        prev_primary,
-                        func_primary,
-                        count,
-                        form,
-                    ))
+                    )) == (true, false)
                 }
             };
             if better {
@@ -1208,17 +1263,13 @@ impl<'a> Analyzer<'a> {
             if !ptr::eq(other.as_ref(), chosen.get()) {
                 let chosen_primary = chosen.get().primary.get().must();
                 let other_primary = other.as_ref().primary.get().must();
-                if !crate::compat::cpp_try!(self.at_least_as_specialized(
+                if crate::compat::cpp_try!(self.declared_specialization_order(
                     chosen_primary,
                     other_primary,
                     count,
                     form,
-                )) || crate::compat::cpp_try!(self.at_least_as_specialized(
-                    other_primary,
-                    chosen_primary,
-                    count,
-                    form,
-                )) {
+                )) != (true, false)
+                {
                     found = None;
                 }
             }

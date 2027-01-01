@@ -474,6 +474,7 @@ impl<'a> Analyzer<'a> {
                 crate::compat::cpp_try!(self.deduce_overloaded(
                     p,
                     facts.functions(),
+                    facts.category(),
                     0,
                     &mut deduced,
                 ));
@@ -580,7 +581,7 @@ impl<'a> Analyzer<'a> {
                     element,
                     declared.param_list(),
                     declared.variadic,
-                    declared.function_cv,
+                    declared.function_form(),
                     declared.r#ref,
                     declared.owner_type(),
                 )
@@ -1110,11 +1111,9 @@ impl<'a> Analyzer<'a> {
             && definition
             && self.template_depth_.get() == 0
         {
-            crate::compat::cpp_try!(self.constexpr_lambda_local(
-                variable_ref,
-                initializer.map(RefNode::get),
-                location,
-            ));
+            crate::compat::cpp_try!(
+                self.constexpr_lambda_local(variable_ref, initializer.map(RefNode::get))
+            );
         }
         if counted
             && initializer.is_none()
@@ -1301,7 +1300,7 @@ impl<'a> Analyzer<'a> {
                 if operand.is_some() {
                     let cppgm_binding_flag_value = crate::compat::cpp_try!(
                         self.instantiation_dependent(operand, lookup.as_ref(), false)
-                    );
+                    ) || self.uses_unseen_base(operand, lookup)?;
                     crate::semantic_graph_h::Binding::set_value_dependent(
                         binding_ref,
                         cppgm_binding_flag_value,
@@ -1312,6 +1311,8 @@ impl<'a> Analyzer<'a> {
                 {
                     let depth = self.template_depth_.get();
                     self.template_depth_.set(0);
+                    let instantiation = self.instantiation_depth_.get();
+                    self.update_body(|body| body.pattern_constant = Some(instantiation));
                     crate::compat::cpp_try!(
                         self.initialize_variable(variable, ty, init_ref, lookup, location,)
                     );
@@ -1320,6 +1321,7 @@ impl<'a> Analyzer<'a> {
                         Some(init_ref),
                         Some(lookup),
                     ));
+                    self.update_body(|body| body.pattern_constant = None);
                     self.template_depth_.set(depth);
                 }
             }
@@ -1512,9 +1514,14 @@ impl<'a> Analyzer<'a> {
         variable_ref
             .inline_member_definition()
             .set(variable_ref.inline_member_definition().get() || inline_member);
-        variable_ref
-            .is_inline()
-            .set(variable_ref.is_inline().get() || (self.hosted_.get() && s.is_inline));
+        // `constexpr` makes a static data member inline (7.1.5p1), also where
+        // it is defined or specialized outside its class.
+        let constexpr_member =
+            s.is_constexpr && self.cxx17_.get() && where_ref.kind == ScopeKind::Class;
+        variable_ref.is_inline().set(
+            variable_ref.is_inline().get()
+                || (self.hosted_.get() && (s.is_inline || constexpr_member)),
+        );
         variable_ref
             .is_constinit()
             .set(variable_ref.is_constinit().get() || s.is_constinit);
@@ -1629,7 +1636,10 @@ impl<'a> Analyzer<'a> {
             && self.template_depth_.get() == 0
             && (where_ref.kind != ScopeKind::Class
                 || qualified
-                || (s.is_static && (initializer.is_some() || (self.hosted_.get() && s.is_inline))));
+                || (s.is_static
+                    && (initializer.is_some()
+                        || s.is_constexpr
+                        || (self.hosted_.get() && s.is_inline))));
         let mut name =
             crate::compat::cpp_try!(self.declared_name(info.name.must().get(), where_ref));
         if name.label.is_some()
@@ -1741,6 +1751,10 @@ impl<'a> Analyzer<'a> {
         } else {
             None
         };
+        // An explicit specialization replaces the member its class declares.
+        let specializes = qualified
+            && self.explicit_specialization_.get()
+            && Self::instance_class(Some(where_ref));
         let variable = crate::compat::cpp_try!(self.earlier_variable(
             s,
             &name,
@@ -1773,6 +1787,7 @@ impl<'a> Analyzer<'a> {
         ));
 
         let initialized_in_class = qualified
+            && !specializes
             && where_ref.kind == ScopeKind::Class
             && variable.is_some_and(|v| {
                 let v = v.as_ref();

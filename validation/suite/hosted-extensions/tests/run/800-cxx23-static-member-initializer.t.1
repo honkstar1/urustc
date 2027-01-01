@@ -1,0 +1,25 @@
+// Initialize a static member of a class template from a dependent value in parentheses.
+struct Record { int value; constexpr Record(int v) : value(v) {} };
+struct Source { using type = int; static constexpr int value = 3; };
+
+template <class S> struct Holder {
+  constinit static Record first;
+  static Record second;
+  template <class U> static Record both;
+  int method(typename S::type);
+  template <class U> static int function(typename S::type, U);
+};
+template <class S> constinit Record Holder<S>::first(S::value);
+template <class S> Record Holder<S>::second(S::value + 1);
+template <class S> template <class U> Record Holder<S>::both(S::value);
+// The same spelling declares parameters where the name is a function.
+template <class S> int Holder<S>::method(S::type x) { return x; }
+template <class S> template <class U> int Holder<S>::function(S::type x, U) { return x + 1; }
+
+int main() {
+  if (Holder<Source>::first.value != 3) return 1;
+  if (Holder<Source>::second.value != 4) return 2;
+  if (Holder<Source>::both<int>.value != 3) return 3;
+  if (Holder<Source>().method(5) != 5) return 4;
+  return Holder<Source>::function(6, 0) == 7 ? 0 : 5;
+}

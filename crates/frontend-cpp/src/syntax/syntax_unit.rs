@@ -56,6 +56,10 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
     pub fn positions(&self) -> &'env dyn SourcePositions {
         self.preprocessor_.positions()
     }
+    /// Free what only parsing needs, once the whole unit is parsed.
+    pub fn release_scopes(&self) {
+        self.parser_.state.scopes().release();
+    }
     pub fn counters(&self) -> ParserCounters {
         self.parser_.counters()
     }

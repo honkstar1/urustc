@@ -1,0 +1,17 @@
+// static lambdas
+template <class F> int call(F f) { return f(20); }
+int main() {
+  auto twice = [](int v) static { return v * 2; };
+  auto plain = [](int v) static constexpr noexcept -> int { return v + 1; };
+  auto generic = [](auto v) static { return v + v; };
+  static_assert(plain(1) == 2);
+  static_assert(noexcept(plain(1)));
+  int (*pointer)(int) = twice;
+  if (twice(4) != 8 || call(twice) != 40 || pointer(3) != 6) return 1;
+  if (generic(5) != 10 || generic(1.5) != 3.0) return 2;
+  using Twice = decltype(twice);
+  if (Twice::operator()(6) != 12) return 3;
+  int (*address)(int) = &Twice::operator();
+  if (address(7) != 14) return 4;
+  return 0;
+}

@@ -410,10 +410,14 @@ pub fn diagnostic_option(
     } else if let Some(ignore_narrowing) = ignore_narrowing
         && matches!(
             arg,
-            b"-Wno-narrowing" | b"-Wnarrowing" | b"-Werror=narrowing"
+            b"-Wno-narrowing"
+                | b"-Wnarrowing"
+                | b"-Werror=narrowing"
+                | b"-Wno-c++11-narrowing"
+                | b"-Wc++11-narrowing"
         )
     {
-        *ignore_narrowing = arg == b"-Wno-narrowing";
+        *ignore_narrowing = matches!(arg, b"-Wno-narrowing" | b"-Wno-c++11-narrowing");
     } else {
         return false;
     }
@@ -626,6 +630,9 @@ fn hosted_number_dialect(options: &PreprocessorOptions) -> NumberDialect {
     }
     if options.cxx_edition == 14 && pedantic {
         return NumberDialect::StrictHostedCxx14;
+    }
+    if options.cxx_edition >= 23 {
+        return NumberDialect(NumberDialect::Gnu.0 | number_syntax::SizeSuffix);
     }
     NumberDialect::Gnu
 }

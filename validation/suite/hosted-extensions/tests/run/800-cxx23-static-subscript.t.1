@@ -1,0 +1,26 @@
+// subscript operators with any number of arguments
+struct Grid {
+  int cells[12] = {};
+  int& operator[](int x, int y) { return cells[y * 4 + x]; }
+  int operator[](int x, int y) const { return cells[y * 4 + x] + 100; }
+  int operator[]() const { return 42; }
+  int& operator[](int i) { return cells[i]; }
+};
+struct Pack { template <class... T> constexpr int operator[](T... v) const { return (0 + ... + v); } };
+struct Static { static constexpr int operator[](int a, int b = 5) { return a * b; } };
+struct Defaults { int operator[](int a = 3) const { return a; } };
+template <class T, class... I> auto at(T& t, I... i) { return t[i...]; }
+int main() {
+  Grid g;
+  g[1, 2] = 7;
+  if (g.cells[9] != 7 || g[9] != 7 || g[] != 42) return 1;
+  const Grid& c = g;
+  if (c[1, 2] != 107) return 2;
+  if (Pack{}[] != 0 || Pack{}[1, 2, 3] != 6) return 3;
+  if (Static{}[3, 4] != 12) return 4;
+  if (Defaults{}[] != 3) return 5;
+  if (at(g, 1, 2) != 7) return 6;
+  int a[3] = {1, 2, 3};
+  if (a[(0, 2)] != 3) return 7;
+  return 0;
+}

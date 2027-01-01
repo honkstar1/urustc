@@ -1,0 +1,23 @@
+// Pack expansions of an enclosing generic lambda's parameters in nested lambdas.
+template <class... T> struct List { static constexpr int size = sizeof...(T); };
+template <class T> struct Field { using Desc = T; static long forward(T v) { return v; } };
+int sum() { return 0; }
+template <class T, class... R> int sum(T v, R... r) { return int(v) + sum(r...); }
+template <class T> int member(T outer) {
+  return [&](auto x) {
+    return [&](auto&&... v) {
+      List<typename Field<decltype(v)>::Desc...> list;
+      return list.size * 100 + sum(Field<decltype(v)>::forward(static_cast<decltype(v)>(v))..., outer);
+    }(x, outer, 4L);
+  }(2);
+}
+int main() {
+  int o = 5;
+  int a = [&](auto x) {
+    return [&](auto... v) { return List<Field<decltype(v)>...>::size * 10 + sum(v..., o); }(o, x);
+  }(1);
+  if (a != 31) return 1;
+  int none = [&](auto) { return [&](auto... v) { return List<decltype(v)...>::size + sum(v...); }(); }(1);
+  if (none != 0) return 2;
+  return member(3) == 312 ? 0 : 3;
+}

@@ -78,6 +78,11 @@ impl<'a> ConstraintDeps<'a, ExpansionFailure> for Integrated {
     ) -> Result<Option<RefNode<'s, ParameterClause>>, Failure> {
         Staged::parse_parameter_clause(this, declarator_scope, requires_parameters)
     }
+    fn parse_requires_parameters<'s>(
+        this: P<'_, 's, 'a>,
+    ) -> Result<Option<RefNode<'s, ParameterClause>>, Failure> {
+        Staged::parse_parameter_clause_with(this, None, true, true, None)
+    }
 }
 
 impl<'a> NameDeps<'a, ExpansionFailure> for Integrated {

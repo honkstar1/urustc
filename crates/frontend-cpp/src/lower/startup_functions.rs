@@ -7,7 +7,8 @@ use super::lowir_types_h::{GlobalInit, Type, TypeKind, ValueKind};
 use super::program_lowering_cpp::ProgramFailure;
 use super::program_lowering_h::UnitLowering;
 use super::symbol_lowering_cpp::SymbolFailure;
-use crate::compat::{BadAlloc, byte_string::ByteString, decimal};
+use crate::compat::byte_string::ByteString;
+use crate::compat::{BadAlloc, decimal};
 
 impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     #[inline(never)]

@@ -549,24 +549,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             ))
             .into());
         }
-        let owner_class = function
-            .base
-            .owner
-            .get()
-            .must()
-            .entity
-            .get()
-            .must()
-            .r#type
-            .get()
-            .must()
-            .unqualified_type()
-            .class_entity();
-        let closure = owner_class.and_then(|cls| {
-            self.lowering_
-                .unit_graph()
-                .closure_facts_ref(ptr::from_ref(cls))
-        });
+        let closure = self.lowering_.unit_graph().closure_facts_of(function);
         if let Some(closure) = closure
             && closure
                 .conversion

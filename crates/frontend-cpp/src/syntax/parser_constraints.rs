@@ -35,6 +35,11 @@ pub(super) trait ConstraintDeps<'a, E: ParserThrown>: NameDeps<'a, E> {
         declarator_scope: Option<ScopeRef<'a>>,
         requires_parameters: bool,
     ) -> Result<Option<RefNode<'s, ParameterClause>>, ParserFailure<E>>;
+    /// Parser::parse_parameter_clause for a requires-expression, whose
+    /// parameters need no `typename` (13.8.1p5).
+    fn parse_requires_parameters<'s>(
+        this: Ps<'_, 's, 'a, E>,
+    ) -> Result<Option<RefNode<'s, ParameterClause>>, ParserFailure<E>>;
 }
 
 impl<'a, E: ParserThrown, G: ConstraintDeps<'a, E>> Staged<'a, E, G> {
@@ -168,7 +173,7 @@ impl<'a, E: ParserThrown, G: ConstraintDeps<'a, E>> Staged<'a, E, G> {
         this.st().angle_.set(false);
         let result = 'body: {
             if this.st().at(TokenKind::OP_LPAREN, 0)? {
-                let Some(parameters) = G::parse_parameter_clause(this.rb(), None, true)? else {
+                let Some(parameters) = G::parse_requires_parameters(this.rb())? else {
                     break 'body None;
                 };
                 expr.set_ref(|e| &e.parameters, Some(parameters));

@@ -35,7 +35,7 @@ use super::program_lowering_h::{
 use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{
     ClassTemplateValue, DeducedClassParameter, RefQualifier, Type as SemanticType,
-    TypeKind as SemanticTypeKind, kAtomic, kConst, kVolatile,
+    TypeKind as SemanticTypeKind, kAtomic, kConst, kRestrict, kVolatile,
 };
 use super::subobject_address_h::SubobjectOf;
 use super::target_model_h::{
@@ -283,7 +283,7 @@ fn NamespaceSpelling(scope: &Scope) -> &[u8] {
     }
 }
 
-fn LinkageScope(mut scope: Option<&Scope>) -> Option<&Scope> {
+pub fn LinkageScope(mut scope: Option<&Scope>) -> Option<&Scope> {
     if scope.is_some_and(|current| current.kind == ScopeKind::Class) {
         return scope;
     }

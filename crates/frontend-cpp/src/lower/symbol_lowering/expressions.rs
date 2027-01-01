@@ -1463,9 +1463,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let closure = if let Some(owner) = function.base.owner.get()
             && owner.kind == ScopeKind::Class
         {
-            let r#type = owner.entity.get().must().r#type.get().must();
-            ClassOfRef(r#type)
-                .and_then(|cls| self.unit_graph().closure_facts_ref(ptr::from_ref(cls)))
+            self.unit_graph().closure_facts_of(function)
         } else {
             None
         };

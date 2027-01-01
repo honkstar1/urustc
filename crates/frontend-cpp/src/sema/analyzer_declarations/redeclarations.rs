@@ -209,9 +209,12 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let entity = owner.entity.get_as::<ClassEntity>().must();
+        // Since C++20 (P1008) any declared constructor counts, before it only
+        // an explicit or a user-provided one.
         entity.not_aggregate.set(
             entity.not_aggregate.get()
-                || (function.constructor.get() && function.is_explicit.get()),
+                || (function.constructor.get()
+                    && (function.is_explicit.get() || self.cxx_edition_.get() >= 20)),
         );
         if let Some(init) = initializer
             && (init.kind == InitializerKind::Default || init.kind == InitializerKind::Delete)
@@ -490,7 +493,7 @@ impl<'a> Analyzer<'a> {
                     ty.element_type().must(),
                     ty.param_list(),
                     ty.variadic,
-                    ty.function_cv | kConst,
+                    ty.function_form() | kConst,
                     ty.r#ref,
                 )));
                 let declared = if let Some(qualifier) = info.qualifier {
@@ -542,14 +545,16 @@ impl<'a> Analyzer<'a> {
             && !self.template_entities_.is_empty()
         {
             return Ok(self.binding_with_function(crate::compat::cpp_try!(
-                self.member_template_specialization(info, scope, definition, location)
+                self.specialization_names(
+                    || self.member_template_specialization(info, scope, definition, location)
+                )
             )));
         }
         if self.explicit_specialization_.get() && !s.is_friend {
             return Ok(self.binding_with_function(crate::compat::cpp_try!(
-                self.explicit_function_specialization(
+                self.specialization_names(|| self.explicit_function_specialization(
                     s, info, scope, definition, location, deleted
-                )
+                ))
             )));
         }
         crate::compat::cpp_try!(
@@ -648,6 +653,19 @@ impl<'a> Analyzer<'a> {
         )
     }
 
+    pub(in super::super) fn check_abstract_signature(
+        &self,
+        ty: &'a Type,
+        location: u32,
+    ) -> Result<(), AnalyzerFailure> {
+        let canonical = ty.canonical_type();
+        crate::compat::cpp_try!(self.check_abstract_object(canonical.element_type(), location));
+        for &param in canonical.param_list() {
+            crate::compat::cpp_try!(self.check_abstract_object(Some(param), location));
+        }
+        Ok(())
+    }
+
     fn bind_declared_function(
         &self,
         lookup: &FunctionLookup<'a>,
@@ -688,6 +706,9 @@ impl<'a> Analyzer<'a> {
         function_ref
             .is_inline
             .set(function_ref.is_inline.get() || s.is_inline || s.is_constexpr);
+        if s.force_inline {
+            function_ref.always_inline().set(true);
+        }
         function_ref
             .defined
             .set(function_ref.defined.get() || definition || deleted);
@@ -708,10 +729,12 @@ impl<'a> Analyzer<'a> {
                     ),
                 ));
             }
-            let canonical = info_type.canonical_type();
-            crate::compat::cpp_try!(self.check_abstract_object(canonical.element_type(), location));
-            for &param in canonical.param_list() {
-                crate::compat::cpp_try!(self.check_abstract_object(Some(param), location));
+            // [class.abstract]: only a definition needs the parameter and
+            // result objects (P0929), and a call checks its own. A class
+            // template specialization declares its members and defines them
+            // with their bodies.
+            if definition && !deleted && !Self::WithinInstance(Some(where_.as_ref())) {
+                crate::compat::cpp_try!(self.check_abstract_signature(info_type, location));
             }
         }
         if let Some(befriending) = befriending {
@@ -1102,7 +1125,8 @@ impl<'a> Analyzer<'a> {
             ));
         }
         let signature = if templated || name.kind == NameComponentKind::Conversion {
-            crate::compat::cpp_try!(self.declared_type(info_type))
+            let declared = crate::compat::cpp_try!(self.declared_type(info_type));
+            crate::compat::cpp_try!(self.without_restrict_this(declared))
         } else {
             crate::compat::cpp_try!(self.signature_of(info_type))
         };
@@ -2044,8 +2068,11 @@ impl<'a> Analyzer<'a> {
                 f_ref.is_static.set(true);
             } else if f_ref.is_static.get()
                 && !(self.hosted_.get()
-                    && f_ref.operator_token.get()
-                        == super::super::token_kind_h::TokenKind::OP_LPAREN)
+                    && matches!(
+                        f_ref.operator_token.get(),
+                        super::super::token_kind_h::TokenKind::OP_LPAREN
+                            | super::super::token_kind_h::TokenKind::OP_LSQUARE
+                    ))
             {
                 return Err(Self::error(
                     self,

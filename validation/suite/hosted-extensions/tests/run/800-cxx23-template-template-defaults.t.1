@@ -1,0 +1,16 @@
+// The template whose template parameter names every argument is more specialized than one that leaves some to defaults (CWG2398).
+template<class T> struct A {};
+template<class T, class U = A<T>> struct V {};
+template<class T> struct S { static constexpr int n = 0; };
+template<template<class> class B, class O> struct S<B<O>> { static constexpr int n = 1; };
+template<template<class, class> class B, class O, class L> struct S<B<O, L>> { static constexpr int n = 2; };
+static_assert(S<int>::n == 0 && S<A<int>>::n == 1 && S<V<int>>::n == 2 && S<V<int, int>>::n == 2);
+
+template<class N, template<class> class B, class O> int rebind(B<O> const&) { return 1; }
+template<class N, template<class, class> class B, class O, class L, class M = B<N, L>> int rebind(B<O, L> const&) { return 2; }
+template<class T> int from(T const& t) { return rebind<char>(t); }
+
+int main() {
+    if (rebind<char>(V<int>{}) != 2 || rebind<char>(V<int, int>{}) != 2 || rebind<char>(A<int>{}) != 1) return 1;
+    return from(V<int>{}) == 2 && from(A<int>{}) == 1 ? 0 : 2;
+}

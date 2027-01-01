@@ -200,18 +200,22 @@ pub(super) fn is_type(lexical_hints: bool, name: &Name, info: &NameInfo<'_>) -> 
 }
 
 impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
-    /// ParserState::uncertain_base_class.
-    pub(super) fn uncertain_base_class<'s>(
+    /// The member `identifier` names in a base the scope tree does not link,
+    /// of the enclosing classes from the innermost on. None: ordinary lookup
+    /// stands. A binding without a category: a base may declare it.
+    pub(super) fn uncertain_base_member<'s>(
         mut this: Ps<'_, 's, 'a, E>,
         identifier: &Identifier,
-    ) -> Result<Option<ScopeRef<'a>>, ParserFailure<E>> {
+        prefix_only: bool,
+    ) -> Result<Option<NameBinding<'a>>, ParserFailure<E>> {
         let mut scope = Some(this.st().scopes().current());
+        let mut uncertain = None;
         while let Some(current) = scope {
             if current.kind() == ScopeKind::Namespace {
                 break;
             }
             if this.st().scopes().own_ident(current, identifier).category != NameCategory::None {
-                return Ok(None);
+                break;
             }
             let cls = if current.kind() == ScopeKind::Class {
                 Some(current)
@@ -226,15 +230,22 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
                     .category
                     != NameCategory::None
                 {
-                    return Ok(None);
+                    break;
                 }
                 if cls.uncertain_bases.get() {
-                    return Ok(Some(cls));
+                    // A nested class carries the mark of its enclosing class,
+                    // whose bases are then the ones to search.
+                    let member =
+                        Self::fixed_base_lookup_ident(&this, cls, identifier, prefix_only)?;
+                    if member.category != NameCategory::None {
+                        return Ok(Some(member));
+                    }
+                    uncertain = Some(NameBinding::new());
                 }
             }
             scope = current.parent.get();
         }
-        Ok(None)
+        Ok(uncertain)
     }
 
     pub(super) fn resolve_component<'s>(
@@ -256,10 +267,10 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
                 {
                     return Ok(binding);
                 }
-                let Some(cls) = Self::uncertain_base_class(this.rb(), identifier)? else {
+                let Some(member) = Self::uncertain_base_member(this.rb(), identifier, prefix_only)?
+                else {
                     return Ok(binding);
                 };
-                let member = Self::fixed_base_lookup_ident(&this, cls, identifier, prefix_only)?;
                 if member.category != NameCategory::None {
                     return Ok(member);
                 }
@@ -430,7 +441,12 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             let mentions = this.st().pack_mentions_.get().wrapping_add(1);
             this.st().pack_mentions_.set(mentions);
         }
-        if binding.parameter || binding.dependent() {
+        // A typedef of a specialization depends on the parameters of its
+        // class, which the arguments have replaced.
+        let replaced = info.prefix == PrefixState::Known
+            && info.prefix_specialization
+            && !info.prefix_dependent;
+        if binding.parameter || (binding.dependent() && !replaced) {
             let mentions = this.st().template_parameter_mentions_.get().wrapping_add(1);
             this.st().template_parameter_mentions_.set(mentions);
         }
@@ -445,9 +461,17 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             guesses = Self::prefix_guesses(&mut this, identifier, info, &binding, declared);
         }
         let dependent = guesses & NameBinding::kDependent != 0;
+        // A type-name that no template parameter reaches, such as a typedef
+        // of `conditional<true, A, B>::type`: its class is only not known yet.
+        let fixed_type = binding.category == NameCategory::Type
+            && binding.scope.is_none()
+            && !component.has_arguments
+            && !binding.parameter
+            && !binding.dependent();
         let was_dependent = info.prefix == PrefixState::Dependent;
         let dependent_prefix = info.prefix_dependent;
         let specialized_prefix = info.prefix_specialization;
+        let outer_scope = info.prefix_scope;
         info.prefix_specialization = false;
         info.prefix_dependent = false;
         info.prefix_approximate = false;
@@ -466,7 +490,11 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             info.prefix_specialization = if component.has_arguments {
                 !dependent_arguments && binding.category == NameCategory::TypeTemplate
             } else {
+                // The arguments of a specialization reach its nested classes.
                 binding.specialization()
+                    || (specialized_prefix
+                        && binding_scope.kind() == ScopeKind::Class
+                        && binding_scope.parent.get() == outer_scope)
             };
             info.prefix_dependent = component.has_arguments
                 && dependent_arguments
@@ -489,6 +517,7 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
         {
             if !was_dependent {
                 info.prefix_uncertain = !this.st().in_template_definition()
+                    || (fixed_type && !dependent_prefix)
                     || (!dependent_arguments
                         && !dependent_prefix
                         && (specialized_prefix
@@ -526,6 +555,9 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
         let approximate = binding.approximate()
             || (known
                 && (info.prefix_approximate
+                    // A typedef that the specialization's own arguments
+                    // reach names a class known only by its template.
+                    || (info.prefix_specialization && binding.dependent())
                     || (info.prefix_specialization
                         && this.st().scopes().has_category_conflicts()
                         && this
@@ -575,11 +607,35 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
         {
             return Ok(TemplateIdChoice::Yes);
         }
+        // Functions that are no templates hide a template that the arguments
+        // find (P0846). Where the name may be no function, a type after the
+        // `<` tells it from a comparison.
+        if binding.category == NameCategory::Value
+            && info.prefix == PrefixState::Unqualified
+            && this.st().cxx20_
+            && this.st().scopes().ever_function_template(identifier)
+        {
+            if binding.flags & NameBinding::kFunction != 0 {
+                return Ok(TemplateIdChoice::MaybeCall);
+            }
+            if let Some(argument) = this.st().identifier_at(1)?
+                && matches!(
+                    this.st()
+                        .scopes()
+                        .lookup_ident(argument, false, false)?
+                        .category,
+                    NameCategory::Type | NameCategory::TypeTemplate
+                )
+            {
+                return Ok(TemplateIdChoice::MaybeCall);
+            }
+        }
         if binding.category != NameCategory::None {
             return Ok(TemplateIdChoice::No);
         }
         if info.prefix == PrefixState::Dependent
-            && (!info.prefix_uncertain || !this.st().scopes().ever_template(identifier))
+            && (!(info.prefix_uncertain || info.prefix_decltype)
+                || !this.st().scopes().ever_template(identifier))
         {
             return Ok(TemplateIdChoice::No);
         }
@@ -1024,6 +1080,7 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             {
                 this.st().next();
                 info.prefix = PrefixState::Dependent;
+                info.prefix_decltype = true;
                 *more = true;
                 return Ok(true);
             }

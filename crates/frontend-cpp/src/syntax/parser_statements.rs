@@ -4,7 +4,7 @@ use super::gnu_builtins_h::GnuTrait;
 use super::gnu_names_h::GnuNames;
 use super::identifier_table_h::Identifier;
 use super::name_conflicts_h::ReadingOf;
-use super::name_scopes_h::{CategoryBit, NameCategory, ScopeKind};
+use super::name_scopes_h::{CategoryBit, NameCategory, ScopeKind, ScopeRef};
 use super::parse_token_stream_h::{
     ParseError, ParseToken, ParseTokenFailure, ParseTokenKind, kStringLiteral,
 };
@@ -15,7 +15,7 @@ use super::parser_h::{
 };
 use super::parser_names::is_type;
 use super::parser_regions_h::NestingGuard;
-use super::parser_stage::{AttributeChain, Ps, Staged, StagedParser};
+use super::parser_stage::{AttributeChain, Kinded, Ps, Staged, StagedParser};
 use super::parser_state_h::{ParserFailure, ParserThrown};
 use super::pointer_map_h::PointerMap;
 use super::scratch_list_h::RecordFrame;
@@ -636,6 +636,11 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         let start = this.st().location()?;
         let mut stmt = Self::node::<IfStmt>(&this, StmtKind::If, start)?;
         this.st().next();
+        if this.st().at(TokenKind::KW_CONSTEVAL, 0)?
+            || (this.st().at(TokenKind::OP_LNOT, 0)? && this.st().at(TokenKind::KW_CONSTEVAL, 1)?)
+        {
+            return Self::parse_consteval_if(this, stmt, start);
+        }
         let is_constexpr = !this.st().c_source_ && this.st().at(TokenKind::KW_CONSTEXPR, 0)?;
         stmt.set(|s| &s.is_constexpr, is_constexpr);
         if is_constexpr {
@@ -674,6 +679,69 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         } else {
             Ok(None)
         }
+    }
+
+    /// The rest of a C++23 `if consteval` or `if !consteval` (8.5.2p4), at
+    /// the `!` or `consteval`. The statement keeps the branch a constant
+    /// evaluation takes as its then branch.
+    fn parse_consteval_if<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        mut stmt: Kinded<'s, IfStmt>,
+        start: u32,
+    ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
+        if !this.st().cxx23_ {
+            this.require_cxx_extension(start, 23, c"if consteval is a C++23 extension", true)?;
+        }
+        let negated = this.st().accept(TokenKind::OP_LNOT)?;
+        this.st().next();
+        stmt.set(|s| &s.is_consteval, true);
+
+        let mut runtime = Self::node::<KeywordLiteralExpr>(&this, ExprKind::KeywordLiteral, start)?;
+        runtime.set(|l| &l.keyword, TokenKind::KW_FALSE);
+        stmt.sub_mut(|s| &s.condition)
+            .set_child(|c| &c.expression, Some(runtime.publish().upcast()));
+        let mut selected = Self::parse_consteval_branch(this.rb())?;
+        if selected.is_none() {
+            return Ok(None);
+        }
+        let mut other = None;
+        if this.st().accept(TokenKind::KW_ELSE)? {
+            other = if negated {
+                Self::parse_consteval_branch(this.rb())?
+            } else {
+                Self::parse_control_body(this.rb())?
+            };
+            if other.is_none() {
+                return Ok(None);
+            }
+        } else if negated {
+            let mut empty = Self::node::<CompoundStmt>(&this, StmtKind::Compound, start)?;
+            let items = this
+                .cells()
+                .stmts_
+                .with_children(|items| items.take_children(&mut this.arena()))?;
+            empty.set_located_child_list(|b| &b.items, items);
+            other = Some(empty.publish().upcast());
+        }
+        if negated {
+            std::mem::swap(&mut selected, &mut other);
+        }
+        stmt.set_child(|s| &s.then_branch, selected);
+        stmt.set_child(|s| &s.else_branch, other);
+        let stmt = stmt.publish();
+        stmt.constexpr_value.set(1);
+        Ok(Some(stmt.upcast()))
+    }
+
+    /// A branch of an `if consteval` that must be a compound statement.
+    fn parse_consteval_branch<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+    ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
+        if !this.st().at(TokenKind::OP_LBRACE, 0)? {
+            this.st().fail()?;
+            return Ok(None);
+        }
+        Self::parse_control_body(this)
     }
 
     /// Parser::parse_loop_or_switch (`kind` is Switch or While).
@@ -1701,6 +1769,160 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         }
     }
 
+    /// [`Self::parse_range_for`] after the init-statement of a C++20
+    /// range-based for statement.
+    fn parse_initialized_range_for<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        start: u32,
+        saved: ScopeRef<'a>,
+    ) -> Result<Option<Option<Node<'s, Stmt>>>, ParserFailure<E>> {
+        if this.st().at(TokenKind::OP_SEMICOLON, 0)? {
+            return Ok(None);
+        }
+        let ranged = Self::parse_range_for(this.rb(), start, saved)?;
+        if ranged.is_some() && !this.st().cxx20_ {
+            this.require_cxx_extension(
+                start,
+                20,
+                c"a range-based for initializer is a C++20 extension",
+                true,
+            )?;
+        }
+        Ok(ranged)
+    }
+
+    /// The rest of a range-based for statement at its for-range-declaration,
+    /// or None (nothing read) when no such declaration follows. The loop's
+    /// scope is current and is left for `saved`.
+    #[allow(clippy::type_complexity)]
+    fn parse_range_for<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        start: u32,
+        saved: ScopeRef<'a>,
+    ) -> Result<Option<Option<Node<'s, Stmt>>>, ParserFailure<E>> {
+        let mut tentative = false;
+        if this.st().c_source_ || !Self::statement_starts_declaration(this.rb(), &mut tentative)? {
+            return Ok(None);
+        }
+        // The region's SpecifierInfo is kept as S-10's workaround (a
+        // marker holding 'a does not lift): its unbranded members are
+        // written to `info` right before Kept, its one link (type_name)
+        // is lifted and stored after.
+        let mut info = SpecifierInfo::<'a, Linked<'s>>::ZEROED;
+        this.cells().specs_.with_records(|specifiers| {
+            // The hidden identifier belongs to the translation unit.
+            // Only the declarators need the committed region's lifetime.
+            let mut hidden = None;
+            let attempt = Self::tentative_with_frame::<
+                DeclSpecifier,
+                (),
+                (
+                    Option<LiftRefNode<Name>>,
+                    Option<LiftRefNode<Declarator>>,
+                    (LiftVal<TokenKind>, LiftVec<LiftRefNode<Declarator>>),
+                ),
+                (),
+            >(this.rb(), specifiers, (), |mut q, specifiers, (), _| {
+                let mut local = SpecifierInfo::<'a, Linked<'_>>::ZEROED;
+                let specified = G::parse_decl_specifier_seq(
+                    q.rb(),
+                    specifiers,
+                    &mut local,
+                    true,
+                    false,
+                    CAlignment::Declaration,
+                )? && local.has_type;
+                if specified && q.at_structured_binding()? {
+                    let mut rf = TokenKind::OP_COMMA;
+                    let mut names = Vec::new();
+                    if G::parse_binding_names(q.rb(), &mut rf, &mut hidden, &mut names)?
+                        && q.st().accept(TokenKind::OP_COLON)?
+                    {
+                        info = Self::info_without_link(&local);
+                        let kept = (local.type_name, None, (rf, names));
+                        return Ok(Speculated::Kept(kept));
+                    }
+                } else if specified {
+                    let declarator = G::parse_declarator(q.rb(), DeclaratorMode::Named)?;
+                    if let Some(declarator) = declarator
+                        && !q.st().c_source_
+                        && q.st().accept(TokenKind::OP_COLON)?
+                    {
+                        info = Self::info_without_link(&local);
+                        let binding = (TokenKind::OP_COMMA, Vec::new());
+                        return Ok(Speculated::Kept((
+                            local.type_name,
+                            Some(declarator),
+                            binding,
+                        )));
+                    }
+                }
+                Ok(Speculated::Rewound(()))
+            })?;
+            let Speculated::Kept((type_name, declarator, (rf, names))) = attempt else {
+                return Ok::<_, ParserFailure<E>>(None);
+            };
+            info.type_name = type_name;
+            let mut result = None;
+            let mut stmt = Self::node::<RangeForStmt>(&this, StmtKind::RangeFor, start)?;
+            let taken = specifiers.take(&mut this.arena())?;
+            stmt.set_list(|s| &s.specifiers, taken);
+            if let Some(declarator) = declarator {
+                stmt.set_opt_ref(|s| &s.declarator, Some(declarator));
+                G::declare_declarator(this.rb(), declarator, &info)?;
+                let range = Self::parse_range(this.rb())?;
+                stmt.set_child(|s| &s.range, range);
+                if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
+                    let body = Self::parse_statement(this.rb(), None)?;
+                    stmt.set_child(|s| &s.body, body);
+                    if body.is_some() {
+                        result = Some(stmt.publish().upcast());
+                    }
+                }
+            } else {
+                let hidden = hidden.expect("successful binding parse produced its hidden name");
+                let declarator = G::binding_declarator(this.rb(), hidden, rf, start)?;
+                stmt.set_opt_ref(|s| &s.declarator, declarator);
+                stmt.set(
+                    |s| &s.array_decomposition_by_value,
+                    rf == TokenKind::OP_COMMA,
+                );
+                let mut object = DraftVal::<InitDeclarator>::zeroed();
+                let declarator = G::binding_declarator(this.rb(), hidden, rf, start)?;
+                object.set_opt_ref(|o| &o.declarator, declarator);
+                let mut bindings = Self::node::<SimpleDecl>(&this, DeclKind::Simple, start)?;
+                bindings.set_list(|b| &b.specifiers, taken);
+                let declarators = G::binding_declarators(this.rb(), &names, &info, object)?;
+                bindings.set_list(|b| &b.declarators, declarators);
+                bindings.set(|b| &b.decomposition, true);
+                let range = Self::parse_range(this.rb())?;
+                stmt.set_child(|s| &s.range, range);
+                let body = if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
+                    Self::parse_statement(this.rb(), None)?
+                } else {
+                    None
+                };
+                if let Some(body) = body {
+                    let mut declaration =
+                        Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
+                    declaration.set_child(|d| &d.declaration, Some(bindings.publish().upcast()));
+                    let declaration = declaration.publish().upcast();
+                    let mut block = Self::node::<CompoundStmt>(&this, StmtKind::Compound, start)?;
+                    let items = this.cells().stmts_.with_children(|items| {
+                        items.push(declaration)?;
+                        items.push(body)?;
+                        items.take_children(&mut this.arena())
+                    })?;
+                    block.set_located_child_list(|b| &b.items, items);
+                    stmt.set_child(|s| &s.body, Some(block.publish().upcast()));
+                    result = Some(stmt.publish().upcast());
+                }
+            }
+            this.st().scopes().set_current(saved);
+            Ok(Some(result))
+        })
+    }
+
     /// Parser::parse_for. The range-for attempt is one region with the
     /// specifiers' frame left to the caller (`tentative_with_frame`): what
     /// the C++ does after `commit()` (the RangeForStmt, the frame's take,
@@ -1726,135 +1948,8 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             return Ok(None);
         }
         let attributes = attributes.head();
-        let mut tentative = false;
-        if !this.st().c_source_ && Self::statement_starts_declaration(this.rb(), &mut tentative)? {
-            // The region's SpecifierInfo is kept as S-10's workaround (a
-            // marker holding 'a does not lift): its unbranded members are
-            // written to `info` right before Kept, its one link (type_name)
-            // is lifted and stored after.
-            let mut info = SpecifierInfo::<'a, Linked<'s>>::ZEROED;
-            let ranged = this.cells().specs_.with_records(|specifiers| {
-                // The hidden identifier belongs to the translation unit.
-                // Only the declarators need the committed region's lifetime.
-                let mut hidden = None;
-                let attempt = Self::tentative_with_frame::<
-                    DeclSpecifier,
-                    (),
-                    (
-                        Option<LiftRefNode<Name>>,
-                        Option<LiftRefNode<Declarator>>,
-                        (LiftVal<TokenKind>, LiftVec<LiftRefNode<Declarator>>),
-                    ),
-                    (),
-                >(
-                    this.rb(),
-                    specifiers,
-                    (),
-                    |mut q, specifiers, (), _| {
-                        let mut local = SpecifierInfo::<'a, Linked<'_>>::ZEROED;
-                        let specified = G::parse_decl_specifier_seq(
-                            q.rb(),
-                            specifiers,
-                            &mut local,
-                            true,
-                            false,
-                            CAlignment::Declaration,
-                        )? && local.has_type;
-                        if specified && q.at_structured_binding()? {
-                            let mut rf = TokenKind::OP_COMMA;
-                            let mut names = Vec::new();
-                            if G::parse_binding_names(q.rb(), &mut rf, &mut hidden, &mut names)?
-                                && q.st().accept(TokenKind::OP_COLON)?
-                            {
-                                info = Self::info_without_link(&local);
-                                let kept = (local.type_name, None, (rf, names));
-                                return Ok(Speculated::Kept(kept));
-                            }
-                        } else if specified {
-                            let declarator = G::parse_declarator(q.rb(), DeclaratorMode::Named)?;
-                            if let Some(declarator) = declarator
-                                && !q.st().c_source_
-                                && q.st().accept(TokenKind::OP_COLON)?
-                            {
-                                info = Self::info_without_link(&local);
-                                let binding = (TokenKind::OP_COMMA, Vec::new());
-                                return Ok(Speculated::Kept((
-                                    local.type_name,
-                                    Some(declarator),
-                                    binding,
-                                )));
-                            }
-                        }
-                        Ok(Speculated::Rewound(()))
-                    },
-                )?;
-                let Speculated::Kept((type_name, declarator, (rf, names))) = attempt else {
-                    return Ok::<_, ParserFailure<E>>(None);
-                };
-                info.type_name = type_name;
-                let mut result = None;
-                let mut stmt = Self::node::<RangeForStmt>(&this, StmtKind::RangeFor, start)?;
-                let taken = specifiers.take(&mut this.arena())?;
-                stmt.set_list(|s| &s.specifiers, taken);
-                if let Some(declarator) = declarator {
-                    stmt.set_opt_ref(|s| &s.declarator, Some(declarator));
-                    G::declare_declarator(this.rb(), declarator, &info)?;
-                    let range = Self::parse_range(this.rb())?;
-                    stmt.set_child(|s| &s.range, range);
-                    if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
-                        let body = Self::parse_statement(this.rb(), None)?;
-                        stmt.set_child(|s| &s.body, body);
-                        if body.is_some() {
-                            result = Some(stmt.publish().upcast());
-                        }
-                    }
-                } else {
-                    let hidden = hidden.expect("successful binding parse produced its hidden name");
-                    let declarator = G::binding_declarator(this.rb(), hidden, rf, start)?;
-                    stmt.set_opt_ref(|s| &s.declarator, declarator);
-                    stmt.set(
-                        |s| &s.array_decomposition_by_value,
-                        rf == TokenKind::OP_COMMA,
-                    );
-                    let mut object = DraftVal::<InitDeclarator>::zeroed();
-                    let declarator = G::binding_declarator(this.rb(), hidden, rf, start)?;
-                    object.set_opt_ref(|o| &o.declarator, declarator);
-                    let mut bindings = Self::node::<SimpleDecl>(&this, DeclKind::Simple, start)?;
-                    bindings.set_list(|b| &b.specifiers, taken);
-                    let declarators = G::binding_declarators(this.rb(), &names, &info, object)?;
-                    bindings.set_list(|b| &b.declarators, declarators);
-                    bindings.set(|b| &b.decomposition, true);
-                    let range = Self::parse_range(this.rb())?;
-                    stmt.set_child(|s| &s.range, range);
-                    let body = if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
-                        Self::parse_statement(this.rb(), None)?
-                    } else {
-                        None
-                    };
-                    if let Some(body) = body {
-                        let mut declaration =
-                            Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
-                        declaration
-                            .set_child(|d| &d.declaration, Some(bindings.publish().upcast()));
-                        let declaration = declaration.publish().upcast();
-                        let mut block =
-                            Self::node::<CompoundStmt>(&this, StmtKind::Compound, start)?;
-                        let items = this.cells().stmts_.with_children(|items| {
-                            items.push(declaration)?;
-                            items.push(body)?;
-                            items.take_children(&mut this.arena())
-                        })?;
-                        block.set_located_child_list(|b| &b.items, items);
-                        stmt.set_child(|s| &s.body, Some(block.publish().upcast()));
-                        result = Some(stmt.publish().upcast());
-                    }
-                }
-                this.st().scopes().set_current(saved);
-                Ok(Some(result))
-            })?;
-            if let Some(result) = ranged {
-                return Ok(result);
-            }
+        if let Some(result) = Self::parse_range_for(this.rb(), start, saved)? {
+            return Ok(result);
         }
         let mut stmt = Self::node::<ForStmt>(&this, StmtKind::For, start)?;
         let mut parsed = true;
@@ -1865,6 +1960,11 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             } else {
                 Self::parse_declaration_or_expression_statement(this.rb(), attributes)?
             };
+            if let Some(init) = init
+                && let Some(ranged) = Self::parse_initialized_range_for(this.rb(), start, saved)?
+            {
+                return Self::with_selection_init(this, Some(init), ranged, start);
+            }
             if let Some(init) = init {
                 match init.kind {
                     StmtKind::Declaration => {
@@ -1900,6 +2000,8 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             } else {
                 parsed = false;
             }
+        } else if let Some(ranged) = Self::parse_initialized_range_for(this.rb(), start, saved)? {
+            return Ok(ranged);
         }
         if parsed && !this.st().at(TokenKind::OP_SEMICOLON, 0)? {
             let mut condition = Self::draft::<Condition>(&this)?;

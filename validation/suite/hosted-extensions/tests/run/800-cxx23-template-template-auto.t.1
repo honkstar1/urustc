@@ -1,0 +1,30 @@
+// A template template parameter with auto or a pack is deduced from a specialization with a typed parameter.
+template <class T> concept Any = sizeof(T) > 0;
+enum class E { Invalid, One };
+template <E I, Any A, Any C> struct Entry {};
+template <class A, class B> constexpr bool same = false;
+template <class A> constexpr bool same<A, A> = true;
+template <class, template <auto, class...> class = Entry> struct Is { static constexpr bool value = false; };
+template <template <auto, class...> class TT, auto I, class... P> struct Is<TT<I, P...>, TT> {
+  static constexpr bool value = same<TT<I, P...>, Entry<I, P...>>;
+};
+static_assert(Is<Entry<E::One, char, long>>::value && !Is<int>::value);
+template <template <auto, class...> class TT> struct Make { using type = TT<E::One, char, long>; };
+static_assert(same<Make<Entry>::type, Entry<E::One, char, long>>);
+template <int I> struct Number {};
+template <template <auto> class TT, int I> constexpr int get(TT<I>) { return I; }
+template <template <auto> class TT, auto I> constexpr int any(TT<I>) { return I + 1; }
+template <template <auto> class TT> constexpr int three(TT<3>) { return 30; }
+template <template <auto> class TT, class T> struct Split;
+template <template <auto> class TT, int I> struct Split<TT, TT<I>> { static constexpr int value = I; };
+static_assert(Split<Number, Number<8>>::value == 8);
+template <template <auto, class...> class> struct Mixed {};
+template <template <auto> class> struct Value {};
+template <E, class> struct Two {};
+template <E> struct One {};
+Mixed<Two> mixed;
+Mixed<Entry> constrained;
+Value<One> value;
+int main() {
+  return get(Number<3>{}) == 3 && any(Number<4>{}) == 5 && three(Number<3>{}) == 30 ? 0 : 1;
+}

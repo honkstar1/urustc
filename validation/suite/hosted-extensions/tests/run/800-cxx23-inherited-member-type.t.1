@@ -1,0 +1,25 @@
+// A member type inherited from a base is named through a member alias of a class template.
+template <class K, class V> struct Pair { K key; V value; };
+template <class K, class V> struct Map {
+  using Element = Pair<K, V>;
+  Element e[2] = {};
+  Element* begin() { return e; }
+  Element* end() { return e + 2; }
+};
+template <class K, class... V> struct Named : Map<K, int> {};
+template <class K, class... V> struct Holder { using M = Named<K, V...>; };
+using Js = Holder<int, bool, int, double>;
+template <class C> int in_template() {
+  Js::M m{};
+  int n = 0;
+  for (const Js::M::Element& entry : m) n += 1 + entry.value;
+  for (const typename Js::M::Element& entry : m) n += 1 + entry.key;
+  return n;
+}
+int main() {
+  Js::M m{};
+  const Js::M::Element& first = m.e[0];
+  int n = first.value;
+  for (const Js::M::Element& entry : m) n += 1 + entry.value;
+  return n == 2 && in_template<int>() == 4 ? 0 : 1;
+}

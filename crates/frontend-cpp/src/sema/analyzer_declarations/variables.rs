@@ -445,6 +445,14 @@ impl<'a> Analyzer<'a> {
         }
         Ok(false)
     }
+    /// Whether default-initialization can give a constexpr object its value.
+    fn default_initialized_constant(&self, mut ty: &'a Type) -> bool {
+        while let Some(element) = ty.array_element() {
+            ty = element;
+        }
+        ty.unqualified_type().class_entity().is_some()
+            || (self.template_depth_.get() != 0 && self.dependent_type(ty))
+    }
     pub(in super::super) fn check_variable_specifiers(
         &self,
         s: &Specifiers<'a>,
@@ -539,7 +547,10 @@ impl<'a> Analyzer<'a> {
                     location,
                     super::super::analyzer_h::Message::new(c"a constexpr non-static data member"),
                 ));
-            } else if in_class && !initialized {
+            } else if in_class
+                && !initialized
+                && !(self.cxx17_.get() && self.default_initialized_constant(ty))
+            {
                 return Err(Self::error(
                     self,
                     location,
@@ -1162,6 +1173,19 @@ impl<'a> Analyzer<'a> {
         c_alignment: Option<&AlignmentRequest<'a>>,
         leading: Option<RefNode<'a, Attribute>>,
     ) -> Result<(), AnalyzerFailure> {
+        // A friend that is a member of a dependent class is known when the
+        // class granting friendship is instantiated (14.5.3).
+        if s.is_friend
+            && self.template_depth_.get() != 0
+            && let Some(name) = crate::analyzer_types_cpp::DeclaratorId(init.get().declarator.get())
+            && name.qualified()
+            && self
+                .name_prefix_of(name.get(), scope, true)?
+                .dependent
+                .is_some()
+        {
+            return Ok(());
+        }
         let base_type = if s.deduction.is_some() {
             self.deduce_class_declaration(s, init, scope, location)?
         } else {
@@ -1184,14 +1208,14 @@ impl<'a> Analyzer<'a> {
         } else {
             None
         });
-        let mut info = crate::compat::cpp_try!(self.declarator(
+        let mut info = crate::compat::cpp_try!(self.specialization_names(|| self.declarator(
             init_decl.map(RefNode::get),
             Some(base_type),
             scope,
             location,
             Some(s),
             super::super::analyzer_h::DeclaratorUse::Declaration,
-        ));
+        )));
         self.auto_declarator_.set(saved_auto);
         self.placeholder_suffix_.set(saved_suffix);
         if self.deferred_reserved_call() {

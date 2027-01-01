@@ -139,7 +139,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 let ty = crate::compat::cpp_try!(self.opt_type_id(src.get().r#type.get()));
                 result.set_ref(|e| &e.r#type, ty);
                 let operand = crate::compat::cpp_try!(self.opt_expr(src.get().operand.get()));
-                result.set_child(|e| &e.operand, operand);
+                result.set_child_cell(|e| &e.operand, operand);
                 result.publish_derived().upcast()
             }
             ExprKind::Sizeof => {
@@ -223,6 +223,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 let src = expr.cast::<BracedInitList>();
                 let src_rec = src.get();
                 let mut result = crate::compat::cpp_try!(self.arena.copy_node(src));
+                result.direct.set(src_rec.direct.get());
                 let elems =
                     crate::compat::cpp_try!(self.opt_exprs(src_rec.items.elements.as_slice()));
                 result.set_paired_keep_designators(|b| &b.items, elems, &src_rec.items);

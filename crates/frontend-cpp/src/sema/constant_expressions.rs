@@ -483,7 +483,13 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             )))]
             _ => FloatingStep::<LongDouble>(op, left, right, out),
         };
+        // An infinite operand makes an infinite result a defined one.
+        let infinite = out.is_infinite()
+            && (left.is_infinite() || right.is_infinite())
+            && (op != TokenKind::OP_DIV
+                || right.compare(LongDouble::ZERO) != Some(Ordering::Equal));
         Ok(defined
+            || infinite
             || self.fail(
                 location,
                 Message::new(c"a floating operation with an undefined result"),
@@ -833,10 +839,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             cpp_try!(self.immediate_value(value, out));
             return Ok(true);
         }
-        if e.kind == ExprKind::Binary
-            && f.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
-        {
+        if f.rewrites(e.kind) {
             return self.rvalue(f.replacement().must(), out);
         }
         if f.flags() & kUserConverted != 0 {

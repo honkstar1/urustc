@@ -1697,6 +1697,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let _lexical = crate::compat::cpp_try!(LexicalScope::new(self, true));
         if stmt.constexpr_value.get() != 0 {
             let depth = self.cleanups_.len();
+            if let Some(declaration) = stmt.get().condition.declaration.get() {
+                let mut region = false;
+                crate::compat::cpp_try!(self.condition_variable(
+                    declaration.get(),
+                    true,
+                    &mut region,
+                ));
+                crate::compat::cpp_try!(self.end_full_expression(region));
+            }
             let selected = if stmt.constexpr_value.get() == 2 {
                 stmt.get().then_branch.get()
             } else {

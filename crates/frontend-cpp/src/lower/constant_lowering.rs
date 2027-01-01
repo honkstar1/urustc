@@ -1081,7 +1081,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                         offset: offset.wrapping_add(
                             u64::from(cxx_abi(self.program_.target()).word_bytes) * u64::from(i),
                         ),
-                        size: u64::from(cxx_abi(self.program_.target()).word_bytes),
+                        size: DataItemBytes(
+                            &items[i as usize],
+                            &mut 0,
+                            self.program_.pointer_type().pointer_bytes() as u8,
+                        ),
                         item: items[i as usize],
                     },
                 ));

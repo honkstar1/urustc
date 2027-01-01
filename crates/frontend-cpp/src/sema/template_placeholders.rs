@@ -129,7 +129,7 @@ pub(super) fn LiteralValue(
     if text.is_empty() || ((text[0] < b'0' || text[0] > b'9') && text[0] != b'.') {
         return Ok(false);
     }
-    let number = crate::compat::cpp_try!(ClassifyNumber(text, length, NumberDialect::Gnu));
+    let number = crate::compat::cpp_try!(ClassifyNumber(text, length, NumberDialect::Spelled));
     *r#type = number.r#type;
     if number.kind == NumberLiteralKind::Integer {
         *bits = number.integer;
@@ -215,11 +215,17 @@ impl<'a> Analyzer<'a> {
         let arguments = crate::compat::cpp_try!(self.types_.pack(all_some_refs(canonical).must()));
         let mut named = SmallList::<&'a Type, 4>::new();
         for &argument in canonical {
+            // A pack of an instantiated level expands with the others (C++ [temp.variadic]).
             let mut inner = PackList::new();
+            let mut held = TypeList::new();
             crate::compat::cpp_try!(Self::unexpanded_packs(
-                argument, kAnyDepth, &mut inner, None, true,
+                argument,
+                kAnyDepth,
+                &mut inner,
+                Some(&mut held),
+                true,
             ));
-            if !inner.is_empty() {
+            if !inner.is_empty() || !held.is_empty() {
                 let argument_view = argument.must();
                 let mut named_argument = argument_view;
                 if argument_view.kind == TypeKind::Pack
@@ -1064,6 +1070,8 @@ impl<'a> Analyzer<'a> {
         } else {
             limit
         });
+        let member_limit = self.names_.member_limit();
+        self.names_.limit_members_to(placeholder);
         let substitution = Substitution {
             depth,
             arguments: canonical,
@@ -1136,6 +1144,7 @@ impl<'a> Analyzer<'a> {
             });
         let keyed = crate::compat::cpp_try!(keyed_res);
         self.names_.set_limit(limit);
+        self.names_.set_member_limit(member_limit);
         self.soft_substitution_
             .set(self.soft_substitution_.get().wrapping_sub(1));
         self.failure_.set(failure);
@@ -1197,13 +1206,14 @@ impl<'a> Analyzer<'a> {
         keyed: &'a TemplateParameterEntity,
         (placeholder, earlier): (&'a TemplateParameterEntity, Option<&'a PendingSubstitution>),
         depth: u32,
-        canonical: &[Option<&'a Type>],
+        (canonical, bound): (&[Option<&'a Type>], &[(&'a Identifier, &'a Identifier)]),
         mut dependent: bool,
         elements: Option<&[i32]>,
     ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        let probe_args = canonical;
+        let canonical = &canonical[..canonical.len() - bound.len()];
         let count = elements.map_or(canonical.len(), |e| e.len());
         let canonical_args = &canonical[..count];
-        let probe_args = canonical;
         let mut whole = TypeList::new();
         let mut synthetic = false;
         if let Some(elems) = elements {
@@ -1273,6 +1283,8 @@ impl<'a> Analyzer<'a> {
                 synthetic,
                 &mut renames
             ));
+            crate::compat::cpp_try!(vector::reserve_move(&mut renames, bound.len()));
+            renames.extend_from_slice(bound);
             let open = Self::unsubstituted_depth(placeholder, earlier, depth);
             let mut expander =
                 crate::compat::cpp_try!(FrameExpander::new(self, Some(scope.as_ref())));
@@ -1304,6 +1316,7 @@ impl<'a> Analyzer<'a> {
                 true,
                 placeholder.ordinal.get(),
                 || -> Result<Option<(Option<&'a Type>, bool)>, AnalyzerFailure> {
+                    self.names_.limit_members_to(placeholder);
                     self.evaluate_substituted_expression(
                         (placeholder, earlier),
                         &substitution,
@@ -1346,7 +1359,7 @@ impl<'a> Analyzer<'a> {
                     keyed,
                     (placeholder, earlier),
                     depth,
-                    canonical,
+                    (probe_args, bound),
                     false,
                     elements,
                 );

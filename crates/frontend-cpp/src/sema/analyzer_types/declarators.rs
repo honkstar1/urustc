@@ -156,6 +156,14 @@ impl<'a> Analyzer<'a> {
             }
         }
         info.after = Some(after);
+        let outer_friend = if info.qualifier.is_some()
+            && friend_namespace.is_none()
+            && specs.is_some_and(|s| s.is_friend)
+        {
+            Some(self.befriended_member_.replace(Some((after, scope))))
+        } else {
+            None
+        };
         let Some(DeclaratorShape {
             mut ty,
             function,
@@ -172,8 +180,14 @@ impl<'a> Analyzer<'a> {
             friend_namespace
         ))
         else {
+            if let Some(outer) = outer_friend {
+                self.befriended_member_.set(outer);
+            }
             return Ok(info);
         };
+        if let Some(outer) = outer_friend {
+            self.befriended_member_.set(outer);
+        }
         if specs.is_some_and(|s| !s.mode_specifiers.is_empty()) || attributes.is_some() {
             ty = crate::compat::cpp_try!(self.declaration_mode_type(ty, specs, attributes));
             if self.failed() {
@@ -527,13 +541,10 @@ impl<'a> Analyzer<'a> {
         }
         let cv = CvBits(pointer.cv.as_slice()) | if pointer.atomic { kAtomic } else { 0 };
         if cv & kRestrict != 0
-            && (pointer.kind != TokenKind::OP_STAR || ty.kind == TypeKind::Function)
+            && (pointer.kind == TokenKind::OP_XOR || ty.kind == TypeKind::Function)
         {
-            return Err(Self::error(
-                self,
-                location,
-                Message::new(c"restrict requires a pointer to an object type"),
-            ));
+            crate::compat::cpp_try!(self.restrict_error(location));
+            return Ok(ty);
         }
         match pointer.kind {
             TokenKind::OP_STAR => {
@@ -560,7 +571,7 @@ impl<'a> Analyzer<'a> {
                 return Ok(crate::compat::cpp_try!(self.types_.qualified(p, cv)));
             }
             TokenKind::OP_AMP | TokenKind::OP_LAND => {
-                if cv != 0 {
+                if cv & !kRestrict != 0 {
                     return Err(Self::error(
                         self,
                         location,
@@ -576,9 +587,12 @@ impl<'a> Analyzer<'a> {
                     ));
                     return Ok(ty);
                 }
-                return Ok(crate::compat::cpp_try!(
+                let reference = crate::compat::cpp_try!(
                     self.types_
                         .reference(ty, pointer.kind == TokenKind::OP_LAND)
+                );
+                return Ok(crate::compat::cpp_try!(
+                    self.types_.qualified(reference, cv)
                 ));
             }
             _ => {}
@@ -626,13 +640,9 @@ impl<'a> Analyzer<'a> {
         }
         let cv = CvBits(pointer.cv.as_slice()) | if pointer.atomic { kAtomic } else { 0 };
         if cv & kRestrict != 0
-            && (pointer.kind != TokenKind::OP_STAR || ty.must().kind == TypeKind::Function)
+            && (pointer.kind == TokenKind::OP_XOR || ty.must().kind == TypeKind::Function)
         {
-            return Err(Self::error(
-                self,
-                location,
-                Message::new(c"restrict requires a pointer to an object type"),
-            ));
+            return self.restrict_error(location);
         }
         match pointer.kind {
             // `checked_pointer` and the block pointer test read the type.
@@ -640,7 +650,7 @@ impl<'a> Analyzer<'a> {
                 ty.must();
             }
             TokenKind::OP_AMP | TokenKind::OP_LAND => {
-                if cv != 0 {
+                if cv & !kRestrict != 0 {
                     return Err(Self::error(
                         self,
                         location,
@@ -684,6 +694,16 @@ impl<'a> Analyzer<'a> {
         // The reference test of a class's member reads the type.
         ty.must();
         Ok(())
+    }
+    #[cold]
+    #[inline(never)]
+    fn restrict_error(&self, location: u32) -> Result<(), AnalyzerFailure> {
+        let message = if self.c_source_.get() {
+            c"restrict requires a pointer to an object type"
+        } else {
+            c"restrict requires a pointer or reference"
+        };
+        Self::substitution_error(self, location, Message::new(message), false).map(drop)
     }
     #[cold]
     #[inline(never)]
@@ -766,6 +786,9 @@ impl<'a> Analyzer<'a> {
             let param_ty = self.parameter_scratch_.at(base + i as usize);
             crate::compat::cpp_try!(self.declare_parameter(prototype_node, clause, i, param_ty,));
         }
+        // `-> auto&`: the placeholder may carry declarator operators (9.2.9.7.1).
+        let saved_auto = self.auto_declarator_.get();
+        self.auto_declarator_.set(saved_auto || self.cxx14_.get());
         let resolved = if let Some(member) = member
             && self.semantic()
         {
@@ -780,6 +803,7 @@ impl<'a> Analyzer<'a> {
         } else {
             crate::compat::cpp_try!(self.type_id_with_placeholder(trailing, prototype_node, true,))
         };
+        self.auto_declarator_.set(saved_auto);
         let Some(resolved) = resolved else {
             self.parameter_scratch_.truncate(base);
             return Ok(false);
@@ -1408,10 +1432,10 @@ impl<'a> Analyzer<'a> {
         for q in suffix.qualifiers.as_slice() {
             match q.kind {
                 FunctionQualifierKind::Cv => {
-                    cv |= if q.token == TokenKind::KW_CONST {
-                        kConst
-                    } else {
-                        kVolatile
+                    cv |= match q.token {
+                        TokenKind::KW_CONST => kConst,
+                        TokenKind::KW_RESTRICT => kRestrict,
+                        _ => kVolatile,
                     };
                 }
                 FunctionQualifierKind::Ref => {

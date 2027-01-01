@@ -496,7 +496,8 @@ pub struct ClassFields {
     // class), known once complete.
     pub empty: Cell<bool>,
     pub user_declared_constructor: Cell<bool>,
-    // 8.5.1p1 disqualifies it as an aggregate: a user-provided constructor,
+    // 8.5.1p1 disqualifies it as an aggregate: a user-provided constructor
+    // (since C++20 a user-declared one),
     // a private or protected non-static data member or a member's
     // brace-or-equal-initializer (bases and virtual functions apart).
     pub not_aggregate: Cell<bool>,
@@ -576,6 +577,7 @@ pub struct ClassFields {
     // and the maximum alignment #pragma pack gives its members and bases
     // (0 for none).
     pub alignment_request: Cell<u32>,
+    // `#pragma pack`'s limit, with `#pragma vtordisp`'s mode above it.
     pub pack: Cell<u32>,
     // Only GNU aligned attributes request it: one weaker than the class's
     // natural alignment is ignored (GCC) rather than ill-formed (7.6.2p5).
@@ -1336,10 +1338,13 @@ pub struct TemplateParameterFields {
     // fixed: a value placeholder whose operand names nothing dependent and
     // is not type-dependent, whose value (`fixed_value`, once evaluated for
     // the parameter type `fixed_target`) is the same in every
-    // instantiation (see Analyzer::template_value).
+    // instantiation (see Analyzer::template_value); overloaded: an
+    // explicit argument naming an overload set, before the template whose
+    // parameter selects from it is known (see Analyzer::selected_overload).
     pub sizeof_packs: Cell<bool>,
     pub friend_keyed: Cell<bool>,
     pub fixed: Cell<bool>,
+    pub overloaded: Cell<bool>,
     pub fixed_value: Link<Type>,
     pub fixed_target: Link<Type>,
     pub this_type: Link<Type>,
@@ -1349,9 +1354,14 @@ pub struct TemplateParameterFields {
     // template shares the first declaration's scope (14.5.6.1p5), whose
     // other parameters' types its substitution leaves alone.
     pub named_parameters: Cell<u64>,
+    // The bindings made before the placeholder: its expression does not see
+    // a member its class declares later (6.4.7), unlike the complete-class
+    // contexts, which are analyzed after the members. 64 bits keep one
+    // layout on every 32-bit host.
+    pub members: Cell<u64>,
 }
 pub type TemplateParameterEntity = Record<Entity, TemplateParameterFields>;
-const _: () = assert!(size_of::<TemplateParameterEntity>() == urc_memory::host_layout(104, 176));
+const _: () = assert!(size_of::<TemplateParameterEntity>() == urc_memory::host_layout(112, 184));
 #[inline(always)]
 fn zeroed_template_parameter() -> TemplateParameterFields {
     TemplateParameterFields {
@@ -1377,10 +1387,12 @@ fn zeroed_template_parameter() -> TemplateParameterFields {
         sizeof_packs: Cell::new(false),
         friend_keyed: Cell::new(false),
         fixed: Cell::new(false),
+        overloaded: Cell::new(false),
         fixed_value: Link::null(),
         fixed_target: Link::null(),
         this_type: Link::null(),
         named_parameters: Cell::new(0),
+        members: Cell::new(0),
     }
 }
 kind_record!(
@@ -1564,3 +1576,6 @@ impl crate::compat::arena_link::LinkTarget for BaseClass {
 impl crate::compat::arena_link::LinkTarget for NamespaceList {
     type Reach = crate::compat::arena_link::reach::Narrow;
 }
+
+pub const kPackMask: u32 = 0xff;
+pub const kVtordispShift: u32 = 8;

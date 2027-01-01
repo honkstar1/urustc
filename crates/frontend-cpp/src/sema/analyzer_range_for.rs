@@ -197,11 +197,9 @@ impl<'s, 'a> Known<'s, 'a> {
             && !function.is_static.get()
             && let Some(owner) = function.base.owner.get().must().entity.get()
         {
-            let q = analyzer.types_.qualified(
-                owner.r#type.get().must(),
-                function.base.r#type.get().must().function_cv,
-            )?;
-            let pointer = analyzer.types_.pointer(q)?;
+            let pointer = analyzer
+                .types_
+                .this_pointer(owner.r#type.get().must(), function.base.r#type.get().must())?;
             analyzer.set_body_field(|body| &mut body.this_type, Some(pointer));
         }
         let guard = Self {
@@ -322,8 +320,9 @@ impl<'a> Analyzer<'a> {
         let loop_ref = loop_.get();
         self.expression(loop_ref.range.get(), block, false)?;
         let names_dependent = self.names_.dependent_uses() != uses;
+        let declared_uses = self.names_.dependent_uses();
         let mut s = Specifiers::zeroed();
-        self.specifiers(loop_ref.specifiers.view(), block, &mut s, false, false)?;
+        self.specifiers(loop_ref.specifiers.view(), block, &mut s, false, true)?;
         let loc = loop_ref.base_.location;
         if s.r#type.is_none() {
             return Err(self.error(
@@ -332,9 +331,11 @@ impl<'a> Analyzer<'a> {
             ));
         }
         let mut ty = s.r#type;
+        let mut deduced_from_range = false;
         if let Some(auto) = self.auto_placeholder_ref()
             && ty.is_some_and(|t| ptr::eq(t, auto))
         {
+            deduced_from_range = true;
             let mut element: Option<&'a Type> = None;
             let mut dependent: Option<&'a Type> = None;
             let mut category = ValueCategory::LValue;
@@ -480,6 +481,10 @@ impl<'a> Analyzer<'a> {
                 }
             }
         } else {
+            // A pattern cannot deduce the class yet.
+            if s.deduction.is_some() && self.template_depth_.get() != 0 {
+                ty = self.dependent_decltype(loop_ref.range.get().must(), block)?;
+            }
             ty = self
                 .declarator(
                     loop_ref.declarator.get().map(RefNode::get),
@@ -504,7 +509,12 @@ impl<'a> Analyzer<'a> {
             self.new_binding_node(BindingKind::Variable, name, Some(variable.upcast()), ty)?;
         Self::print_in_node(block, binding);
         self.declare_in(block, binding)?;
-        let dependent = ty.is_some_and(|t| self.dependent_type(t));
+        // As of a block's declaration: naming a local class of a template, or
+        // deducing from a dependent range, makes the variable dependent.
+        let dependent = ty.is_some_and(|t| self.dependent_type(t))
+            || self.template_depth_.get() != 0
+                && (self.names_.dependent_uses() != declared_uses
+                    || deduced_from_range && names_dependent);
         binding.as_ref().set_dependent(dependent);
         Ok(())
     }
@@ -632,7 +642,7 @@ impl<'a> Analyzer<'a> {
         let typed_range = if let Some(member_handle) = member {
             let variable = member_handle.get();
             let cv = if variable.member.get() && !variable.is_mutable.get() {
-                function.must().base.r#type.get().must().function_cv
+                function.must().base.r#type.get().must().object_cv()
             } else {
                 0
             };
@@ -1055,7 +1065,8 @@ impl<'a> Analyzer<'a> {
         };
         typed_element.or_flags(kImplicit);
         let mut s = Specifiers::zeroed();
-        self.specifiers(loop_ref.specifiers.view(), block, &mut s, false, false)?;
+        // A class template name alone deduces from `*__begin` (C++17).
+        self.specifiers(loop_ref.specifiers.view(), block, &mut s, false, true)?;
         if s.r#type.is_none() {
             return Err(self.error(
                 location,

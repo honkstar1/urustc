@@ -120,6 +120,12 @@ pub struct IfStmt {
     // `if constexpr` (C++17 6.4.1p2, a GNU extension in C++11 that hosted
     // headers use).
     pub is_constexpr: bool,
+    // `if consteval` (C++23 8.5.2p4). The then branch is the one a
+    // manifestly constant evaluation takes, so the parser exchanges the
+    // branches of `if !consteval`. Its condition is a `false` literal and
+    // its constexpr_value 1: code generation keeps the else branch alone.
+    // Semantic analysis visits both.
+    pub is_consteval: bool,
     // Set by semantic analysis of an `if constexpr` outside a template
     // definition: its condition's value (1 false, 2 true). The branch it
     // does not select is discarded: neither analyzed (instantiated) nor
@@ -459,6 +465,7 @@ impl CppDefault for IfStmt {
             constexpr_value,
             MaybeUninit::new(Cell::new(0))
         );
+        write_uninit_field!(Self, &mut storage, is_consteval, MaybeUninit::new(false));
         storage
     }
 }
@@ -729,6 +736,7 @@ impl crate::compat::zeroed::Zeroed for IfStmt {
         then_branch: crate::compat::zeroed::Zeroed::ZEROED,
         else_branch: crate::compat::zeroed::Zeroed::ZEROED,
         is_constexpr: crate::compat::zeroed::Zeroed::ZEROED,
+        is_consteval: crate::compat::zeroed::Zeroed::ZEROED,
         constexpr_value: crate::compat::zeroed::Zeroed::ZEROED,
     };
 }
@@ -1070,6 +1078,7 @@ impl crate::compat::node::DraftCopy for IfStmt {
             then_branch: crate::compat::node::OptChild::null(),
             else_branch: crate::compat::node::OptChild::null(),
             is_constexpr: src.is_constexpr,
+            is_consteval: src.is_consteval,
             constexpr_value: std::cell::Cell::new(src.constexpr_value.get()),
         }
     }

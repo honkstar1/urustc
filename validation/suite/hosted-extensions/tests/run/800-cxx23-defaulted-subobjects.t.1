@@ -1,0 +1,103 @@
+// Implicit and defaulted members: an unusable subobject constructor deletes an inherited-from
+// class's default constructor without an error, and the constructor chosen for a subobject of a
+// defaulted move never converts its argument, so no converting template is deduced for it.
+
+struct NoDefault {
+    NoDefault(int) {}
+};
+struct Deleted {
+    Deleted() = delete;
+};
+class Private {
+    Private() {}
+};
+
+struct Member {
+    NoDefault member;
+};
+struct Arrayed {
+    NoDefault member[2];
+};
+struct Based : NoDefault {};
+struct DeletedMember {
+    Deleted member;
+};
+struct DeletedBase : Deleted {};
+struct PrivateMember {
+    Private member;
+};
+struct PrivateBase : Private {};
+
+// Inheriting constructors asks for the base's default constructor.
+template <class B> struct Inherits : B {
+    using B::B;
+    Inherits(int, int);
+};
+template struct Inherits<Member>;
+template struct Inherits<Arrayed>;
+template struct Inherits<Based>;
+template struct Inherits<DeletedMember>;
+template struct Inherits<DeletedBase>;
+template struct Inherits<PrivateMember>;
+template struct Inherits<PrivateBase>;
+
+static_assert(!__is_constructible(Inherits<Member>));
+static_assert(!__is_constructible(Inherits<Based>));
+
+struct Incomplete;
+
+template <class T> struct View {
+    // Deducing this for a Set asks for gd(Set<E*> &), which completes E.
+    template <class R>
+        requires requires(R &r) { gd(r); }
+    View(R &&) {}
+};
+
+template <class E> struct Set {
+    int size = 0;
+    Set() = default;
+    explicit Set(View<E>) {}
+    Set(const Set &other) : size(other.size) {}
+    Set(Set &&other) : size(other.size) { other.size = 0; }
+    Set &operator=(Set &&other) {
+        size = other.size;
+        other.size = 0;
+        return *this;
+    }
+};
+
+template <class V> struct Cache {
+    struct Entry {
+        V value;
+    };
+    Set<Entry *> set;
+    Cache() = default;
+    Cache(Cache &&) = default;
+    Cache &operator=(Cache &&) = default;
+};
+
+// Nothing moves a Holder: only whether it could be moved is asked.
+struct Holder {
+    Cache<Incomplete> *cache;
+    Cache<Incomplete> held();
+};
+struct Wrapper {
+    Cache<Incomplete> cache;
+};
+
+struct Complete {
+    int value;
+};
+struct Moved {
+    Cache<Complete> cache;
+};
+
+int main() {
+    Moved from;
+    from.cache.set.size = 3;
+    Moved to = static_cast<Moved &&>(from);
+    if (to.cache.set.size != 3 || from.cache.set.size != 0)
+        return 1;
+    from = static_cast<Moved &&>(to);
+    return from.cache.set.size == 3 ? 0 : 2;
+}

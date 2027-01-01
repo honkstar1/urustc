@@ -129,7 +129,100 @@ pub(super) fn ExactProduct(a: &ExactInteger, b: &ExactInteger) -> ExactInteger {
         high: (u128::from(limbs[3]) << 64) | u128::from(limbs[2]),
     }
 }
+/// The type of the objects a pointer argument designates, before its
+/// conversion to `void const*`.
+fn PointedElement<'a>(argument: &Argument<'a>) -> Option<&'a Type> {
+    let ty = argument.expr?.get().facts.get()?.r#type.get()?;
+    let element = if ty.is_reference() {
+        ty.element_type()?.element_type()?
+    } else {
+        ty.element_type()?
+    };
+    (crate::integral_arithmetic_h::IsIntegralType(element) || element.kind == TypeKind::Enum)
+        .then_some(element)
+}
 impl<'e, 'a> ConstantInterpreter<'e, 'a> {
+    /// `memcmp` over arrays of integers, in the order of their bytes.
+    #[inline(never)]
+    pub(in super::super) fn library_memcmp(
+        &mut self,
+        result_type: &'a Type,
+        arguments: &[Argument<'a>],
+        result: &mut ConstEvalResult<'a>,
+        location: u32,
+    ) -> Result<bool, AnalyzerFailure> {
+        let mut operands = [ConstValueDraft::zero(), ConstValueDraft::zero()];
+        let mut size = ConstValueDraft::zero();
+        if arguments.len() != 3 {
+            return Ok(false);
+        }
+        for (operand, argument) in operands.iter_mut().zip(arguments) {
+            if !cpp_try!(self.eval_converted_arg(argument, operand)) {
+                return Ok(false);
+            }
+        }
+        if !cpp_try!(self.eval_converted_arg(&arguments[2], &mut size)) {
+            return Ok(false);
+        }
+        let size = size.bits();
+        let mut width = [0u64; 2];
+        if size != 0 {
+            for i in 0..2 {
+                let element = PointedElement(&arguments[i]);
+                let (Some(element), ValueKind::Pointer) = (element, operands[i].kind) else {
+                    return Ok(self.fail(
+                        location,
+                        Message::new(c"a memory comparison of no constant integers"),
+                    ));
+                };
+                width[i] = u64::from(KindOf(element.unqualified_type()).bits.div_ceil(8));
+                if width[i] == 0 || width[i] > 8 {
+                    return Ok(self.fail(
+                        location,
+                        Message::new(c"a memory comparison of no constant integers"),
+                    ));
+                }
+                let pointer = cpp_try!(self.analyzer_.types_.pointer(element));
+                operands[i].set_type(Some(pointer));
+            }
+        }
+        let mut units = [0u64; 2];
+        let mut answer = 0i64;
+        for offset in 0..size {
+            for i in 0..2 {
+                let byte = offset % width[i];
+                if byte != 0 {
+                    units[i] >>= 8;
+                    continue;
+                }
+                let mut unit = ConstValueDraft::zero();
+                if !cpp_try!(self.step(location))
+                    || (offset != 0 && !cpp_try!(self.advance(&mut operands[i], 1, location)))
+                    || !cpp_try!(self.read(
+                        &PlaceOf(
+                            &operands[i],
+                            operands[i].r#type().and_then(Type::element_type)
+                        ),
+                        &mut unit,
+                        location,
+                    ))
+                {
+                    return Ok(false);
+                }
+                units[i] = unit.bits();
+            }
+            let (x, y) = (units[0] & 0xff, units[1] & 0xff);
+            if x != y {
+                answer = if x < y { -1 } else { 1 };
+                break;
+            }
+        }
+        result.value = IntegerValue(
+            Some(result_type),
+            ConvertIntegral(answer as u64, KindOf(result_type)),
+        );
+        Ok(true)
+    }
     #[inline(never)]
     pub(in super::super) fn elementwise_minmax(
         &mut self,

@@ -703,6 +703,43 @@ impl<'a> Analyzer<'a> {
         }
         false
     }
+    /// The class template a new-type-id names without arguments, which the
+    /// new-initializer deduces (9.2.9.8, C++17).
+    pub(in super::super) fn new_deduction(
+        &self,
+        ty: &'a TypeId,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        if !self.cxx17_.get() || ty.declarator.get().is_some() {
+            return Ok(None);
+        }
+        self.deduction_template(ty.specifiers.as_slice(), scope)
+    }
+    fn new_deduced_type(
+        &self,
+        expr: Node<'a, NewExpr>,
+        templ: &'a Type,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<Option<&'a Type>, AnalyzerFailure> {
+        let expr_ref = expr.get();
+        let initializer = expr_ref.initializer.get();
+        let list = initializer
+            .and_then(|init| init.get().expression.get())
+            .and_then(|e| e.downcast::<BracedInitList>());
+        let arguments = match (list, initializer) {
+            (Some(list), _) => list.get().elements.as_nodes(),
+            (None, Some(init)) => init.get().arguments.as_nodes(),
+            (None, None) => &[],
+        };
+        self.deduce_class_type(
+            templ,
+            arguments,
+            scope,
+            expr_ref.base_.location,
+            false,
+            list,
+        )
+    }
     pub(in super::super) fn new_auto_type(
         &self,
         expr: Node<'a, NewExpr>,
@@ -852,6 +889,61 @@ impl<'a> Analyzer<'a> {
         self.standard_only_.set(saved_standard);
         Ok(resolution == Resolution::NoViable)
     }
+    /// Parenthesized arguments that initialize the elements of an aggregate
+    /// (C++20 9.4.1p16), as the one prvalue `T(arguments)` that has them; the
+    /// caller puts it in their place.
+    #[inline(never)]
+    pub(in super::super) fn aggregate_from_arguments(
+        &self,
+        ty: &'a Type,
+        arguments: &'a [Option<Node<'a, Expr>>],
+        scope: ArenaNode<'a, Scope>,
+        location: u32,
+    ) -> Result<Option<ArenaSlice<'a, crate::compat::node::OptChild<Expr>>>, AnalyzerFailure> {
+        if !self.cxx20_.get() || arguments.is_empty() || ty.is_reference() {
+            return Ok(None);
+        }
+        let Some(class) = ty.unqualified_type().entity.get_as::<ClassEntity>() else {
+            return Ok(None);
+        };
+        if ty.kind == TypeKind::Array
+            || !crate::compat::cpp_try!(self.require_complete(Some(class)))
+            || !IsAggregateClass(class)
+            || !crate::compat::cpp_try!(self.parenthesized_aggregate(class, arguments, scope))
+            || self.failed()
+        {
+            return Ok(None);
+        }
+        let arguments = ArenaSlice::from_opt_nodes(arguments);
+        let mut cast = crate::compat::cpp_try!(
+            self.arena_
+                .as_discard_arena()
+                .alloc_zeroed::<FunctionalCastExpr>()
+        );
+        cast.sub_mut(|c| &c.base_)
+            .set(|b| &b.kind, ExprKind::FunctionalCast);
+        cast.sub_mut(|c| &c.base_).set(|b| &b.location, location);
+        cast.set_opt_child_list(|c| &c.arguments, arguments);
+        let cast = cast.publish_derived();
+        let mut view = DraftVal::<'a, Initializer>::zeroed();
+        view.set(|v| &v.kind, InitializerKind::Parenthesized);
+        view.set_opt_child_list_cell(|v| &v.arguments, arguments);
+        view.set(|v| &v.location, location);
+        let whole = ty.unqualified_type();
+        if crate::compat::cpp_try!(self.class_prvalue(
+            cast.upcast(),
+            whole,
+            view.as_view(),
+            Some(scope)
+        ))
+        .is_none()
+        {
+            return Ok(None);
+        }
+        Ok(Some(ArenaSlice::from_opt_nodes(crate::compat::cpp_try!(
+            self.arena_.copy_slice(&[Some(cast.upcast())])
+        ))))
+    }
     #[inline(never)]
     pub(in super::super) fn class_prvalue(
         &self,
@@ -865,7 +957,7 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         }
         let constructor;
-        let view_args = view.opt_child_nodes(|v| &v.arguments);
+        let view_args = view.opt_child_cell_nodes(|v| &v.arguments);
         if expr.kind == ExprKind::FunctionalCast
             && view.kind == InitializerKind::Parenthesized
             && !view_args.is_empty()
@@ -914,7 +1006,10 @@ impl<'a> Analyzer<'a> {
                 braced.set(|b| &b.explicit_c_extension, view.explicit_c_extension);
                 braced.set(|b| &b.location, view.location);
                 braced.set_opt_child(|b| &b.expression, Some(list.upcast()));
-                braced.set_opt_child_nodes(|b| &b.arguments, view_args);
+                braced.set_opt_child_list_cell(
+                    |b| &b.arguments,
+                    ArenaSlice::from_opt_nodes(view_args),
+                );
                 braced.set_link_node(|b| &b.array_element, view.link_node(|v| &v.array_element));
                 let saved = self.aggregate_arguments_.get();
                 self.aggregate_arguments_.set(Some(list));
@@ -1090,6 +1185,12 @@ impl<'a> Analyzer<'a> {
                 ));
             }
         } else if let Some(init) = expr_ref.initializer.get() {
+            crate::compat::cpp_try!(
+                self.gather_aggregate_arguments(init, ty, scope_node, location)
+            );
+            if self.failed() {
+                return Ok(None);
+            }
             constructor = crate::compat::cpp_try!(self.initialize_object_view(
                 ty,
                 DraftView::from_ref(init.get()),
@@ -1149,6 +1250,28 @@ impl<'a> Analyzer<'a> {
             facts.or_flags(kSizedArrayDelete);
         }
         Ok(Some(facts.as_ref()))
+    }
+
+    pub(in super::super) fn gather_aggregate_arguments(
+        &self,
+        init: RefNode<'a, Initializer>,
+        ty: &'a Type,
+        scope: ArenaNode<'a, Scope>,
+        location: u32,
+    ) -> Result<(), AnalyzerFailure> {
+        if init.kind == InitializerKind::Parenthesized
+            && !init.array_copy.get()
+            && let Some(whole) = crate::compat::cpp_try!(self.aggregate_from_arguments(
+                ty,
+                init.get().arguments.as_nodes(),
+                scope,
+                location,
+            ))
+        {
+            self.arena_
+                .set_ast_ref_opt_child_list_cell(init, |i| &i.arguments, whole);
+        }
+        Ok(())
     }
 
     fn use_new_constructor(
@@ -1346,6 +1469,14 @@ impl<'a> Analyzer<'a> {
                 count.is_some(),
                 scope_node,
             ))
+        } else if let Some(templ) =
+            crate::compat::cpp_try!(self.new_deduction(orig_type_id.get(), scope_node))
+        {
+            if templ.kind == TypeKind::TemplateTemplateParameter {
+                crate::compat::cpp_try!(self.dependent_decltype(expr.upcast(), scope_node))
+            } else {
+                crate::compat::cpp_try!(self.new_deduced_type(expr, templ, scope_node))
+            }
         } else if has_custom_decl {
             crate::compat::cpp_try!(
                 self.type_id_without_outer_array(orig_type_id.get(), scope_node)

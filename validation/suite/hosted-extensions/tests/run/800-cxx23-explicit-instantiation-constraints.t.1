@@ -1,0 +1,17 @@
+// An explicit instantiation skips members whose constraints are not satisfied ([temp.explicit]).
+template<bool B> struct Head { static constexpr bool alone = B; };
+template<bool B> struct Phase { static int make() requires (!B) { return 1; } static int make(int v) requires (B) { return v; } };
+template<class H> struct Composite {
+    static int create(int v) requires (!H::alone);
+    static int create() requires (H::alone);
+    int name() requires (H::alone) { return Phase<H::alone>::make(5); }
+};
+template<class H> int Composite<H>::create(int v) requires (!H::alone) { return Phase<H::alone>::make() + v; }
+template<class H> int Composite<H>::create() requires (H::alone) { return Phase<H::alone>::make(7); }
+template struct Composite<Head<false>>;
+template struct Composite<Head<true>>;
+int main() {
+    if (Composite<Head<false>>::create(2) != 3) return 1;
+    if (Composite<Head<true>>::create() != 7) return 2;
+    return 0;
+}

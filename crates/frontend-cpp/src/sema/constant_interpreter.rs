@@ -44,6 +44,9 @@ enum ObjectStorage {
     Prefix,
     Tracked,
     Temporary,
+    /// The object an immediate invocation makes, which outlives the
+    /// evaluation: its destructor is no part of the constant expression.
+    Result,
 }
 
 // Physical reverse member order reproduces C++ member destruction order.
@@ -55,6 +58,8 @@ enum ObjectStorage {
 pub struct ConstantInterpreter<'e, 'a> {
     mutable_generation_: u32,
     mutable_owner_: u32,
+    /// Generation of the `ObjectStorage::Result` object, zero without one.
+    result_generation_: u32,
     storage_: NullableOwned<ConstantStorage<'a>>,
     zero_array_classes_: PointerMap,
     base_misses_: PointerMap,

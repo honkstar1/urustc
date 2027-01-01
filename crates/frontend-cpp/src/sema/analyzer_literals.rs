@@ -184,9 +184,14 @@ impl<'a> Analyzer<'a> {
     ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
         if let Some((header, _)) = LiteralExpr::encoded_string(expr) {
             let types = self.types_;
-            let element = types
-                .fundamental_ref(CCharacterType(header.aux_a, types.target()))
-                .must();
+            let element = if self.c_source_.get() {
+                types
+                    .fundamental_ref(CCharacterType(header.aux_a, types.target()))
+                    .must()
+            } else {
+                let element = types.fundamental_ref(header.aux_a).must();
+                crate::compat::cpp_try!(types.qualified(element, kConst))
+            };
             let array =
                 crate::compat::cpp_try!(types.array(element, u64::from(header.count), None));
             let facts = crate::compat::cpp_try!(self.new_facts_node(

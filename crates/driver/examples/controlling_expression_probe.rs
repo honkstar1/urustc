@@ -140,7 +140,7 @@ fn main() -> std::io::Result<()> {
         if reset || evaluator.is_none() {
             evaluator = Some(ControllingExpressionEvaluator::new(
                 &query,
-                NumberDialect(dialect),
+                NumberDialect(u16::from(dialect)),
                 plain_char_unsigned,
             ));
         }

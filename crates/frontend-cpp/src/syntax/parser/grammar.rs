@@ -68,7 +68,13 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
     ) -> Result<Option<RefNode<'s, TranslationUnit>>, ParserFailure<E>> {
         let marker = 0u8;
         this.st().stack_base_.set((&marker as *const u8) as usize);
+        let prefix = this.host().prefix_;
         this.cells().decls_.with_nodes(|list| {
+            if let Some(prefix) = prefix {
+                for &decl in prefix.get().declarations.as_nodes() {
+                    list.push(decl)?;
+                }
+            }
             let parsed = match this.host().declarations_.clone() {
                 Some(cache) if !this.st().c_source_ => {
                     Self::parse_reusable(this.rb(), list, &cache)?
@@ -311,7 +317,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                     let Some(arguments) = arguments else {
                         return Ok(None);
                     };
-                    member.set_opt_child_list(|m| &m.arguments, arguments);
+                    member.set_opt_child_list_cell(|m| &m.arguments, arguments);
                 }
                 let pack = this.st().accept(TokenKind::OP_DOTS)?;
                 member.set(|m| &m.pack, pack);
@@ -620,6 +626,7 @@ impl<'a, E: ParserThrown> ParserOwner<'a, E> {
             Parser {
                 state,
                 declarations_: None,
+                prefix_: None,
                 reserved_call_: Cell::new(None),
                 c_float_pragmas_: Cell::new(Default::default()),
                 c_contract_by_default_: false,

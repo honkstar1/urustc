@@ -1,0 +1,30 @@
+// The variable of a range-based for may name a class template alone (C++17).
+template <class T> struct Ptr {
+  T *p;
+  constexpr Ptr(T *q) : p(q) {}
+};
+constexpr int sum() {
+  int x = 2, y = 3, n = 0;
+  int *all[2] = {&x, &y};
+  for (Ptr v : all) n += *v.p;
+  for (const Ptr w : all) n += *w.p;
+  return n;
+}
+template <class T> int pattern(T a) {
+  int n = 0;
+  for (Ptr v : a) n += *v.p;
+  return n;
+}
+int main() {
+  static_assert(sum() == 10);
+  int x = 4;
+  Ptr<int> a[1] = {&x};
+  int n = 0;
+  for (Ptr v : a) n += *v.p;
+  if (n != 4) return 1;
+  if (sum() != 10) return 2;
+  int *b[2] = {&x, &x};
+  struct R { int **f; int **begin() { return f; } int **end() { return f + 2; } } range{b};
+  if (pattern(range) != 8) return 3;
+  return 0;
+}

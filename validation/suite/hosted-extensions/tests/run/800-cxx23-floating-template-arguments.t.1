@@ -1,0 +1,73 @@
+// Floating non-type template arguments: identity by type and bits, and their values.
+// main returns 0.
+
+template<auto V> int* slot() { static int x; return &x; }
+
+template<double D> struct S {
+    static constexpr double value = D;
+    double get() const { return D; }
+};
+template<> struct S<2.5> {
+    static constexpr double value = -1;
+    double get() const { return -1; }
+};
+
+template<float F> struct Half { static constexpr float value = F / 2; };
+
+template<double D, class T> struct Pick { static constexpr int kind = 0; };
+template<class T> struct Pick<1.0, T> { static constexpr int kind = 1; };
+
+template<double D> constexpr double deduced(S<D>) { return D; }
+
+template<double... D> constexpr double sum() { return (D + ... + 0.0); }
+template<auto... V> constexpr int count() { return sizeof...(V); }
+
+template<double D = 0.5> constexpr double byDefault() { return D; }
+
+template<class T> struct Holder {
+    S<1.5> fixed;
+    S<-0.0> negative;
+    double member() const { return S<4.0>::value + S<1.5 + 1.0>::value; }
+};
+
+template<double D> struct Twice { static constexpr double value = S<D + D>::value; };
+
+template<auto V> struct Kind { static constexpr int size = sizeof(decltype(V)); };
+
+struct Ratio { constexpr operator double() const { return 0.25; } };
+
+constexpr double kNine = 9.0;
+
+template<double D> int chosen(char) { return 1; }
+template<int I> int chosen(long) { return 2; }
+
+static_assert(S<1.5>::value == 1.5);
+static_assert(Half<3.0f>::value == 1.5f);
+static_assert(Pick<1.0, int>::kind == 1 && Pick<2.0, int>::kind == 0);
+static_assert(deduced(S<3.25>{}) == 3.25);
+static_assert(sum<1.5, 2.0, 4.0>() == 7.5);
+static_assert(count<1.5, 2.5f, 3>() == 3);
+static_assert(byDefault<>() == 0.5);
+static_assert(Twice<1.25>::value == -1);
+static_assert(Kind<1.5f>::size == 4 && Kind<1.5>::size == 8);
+static_assert(S<Ratio{}>::value == 0.25);
+static_assert(S<kNine>::value == 9);
+
+int main() {
+    if (slot<1.5>() != slot<1.50>()) return 1;
+    if (slot<1.5>() == slot<1.5f>()) return 2;
+    if (slot<0.0>() == slot<-0.0>()) return 3;
+    if (slot<__builtin_nan("1")>() != slot<__builtin_nan("1")>()) return 4;
+    if (slot<__builtin_nan("1")>() == slot<__builtin_nan("2")>()) return 5;
+    S<1.5> a;
+    if (a.get() != 1.5) return 6;
+    const double& bound = S<6.5>::value;
+    if (bound != 6.5) return 7;
+    Holder<int> h;
+    if (h.fixed.get() != 1.5 || h.member() != 3.0) return 8;
+    if (1 / h.negative.get() > 0) return 9;
+    if (chosen<1.0>('a') != 1 || chosen<1>('a') != 2) return 10;
+    double local = Half<5.0f>::value;
+    if (local != 2.5) return 11;
+    return 0;
+}

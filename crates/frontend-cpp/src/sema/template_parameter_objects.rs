@@ -62,7 +62,7 @@ fn ZeroSubobject(value: &Type) -> bool {
         && value.entity.is_null()
 }
 
-fn FloatingBits(value: LongDouble, kind: FundamentalType) -> u64 {
+pub(super) fn FloatingBits(value: LongDouble, kind: FundamentalType) -> u64 {
     if kind == FundamentalType::Float {
         u64::from(value.to_float().to_bits())
     } else {

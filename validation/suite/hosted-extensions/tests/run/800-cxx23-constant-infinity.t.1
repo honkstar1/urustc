@@ -1,0 +1,25 @@
+// Constant evaluation adds, subtracts, multiplies and divides infinities.
+constexpr double infinity = __builtin_inf();
+constexpr long double wide = __builtin_infl();
+constexpr double add(double value, double step) {
+    value += step;
+    return value;
+}
+struct Span {
+    double time = 0;
+    constexpr Span operator+(Span other) const { return {time + other.time}; }
+    constexpr Span operator-(Span other) const { return {time - other.time}; }
+    constexpr bool operator==(const Span &) const = default;
+};
+static_assert(infinity + 1.0 == infinity);
+static_assert(1.0 - infinity == -infinity);
+static_assert(infinity * -2.0 == -infinity);
+static_assert(infinity / 2.0 == infinity);
+static_assert(1.0f * __builtin_inff() == __builtin_inff());
+static_assert(wide + wide == wide);
+static_assert(add(infinity, 3) == infinity);
+static_assert(Span{infinity} + Span{1} == Span{infinity});
+static_assert(Span{1} - Span{infinity} == Span{-infinity});
+
+double total = infinity + 1.0;
+int main() { return total == __builtin_inf() ? 0 : 1; }

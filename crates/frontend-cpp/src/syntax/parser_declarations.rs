@@ -292,7 +292,12 @@ fn possible_template_qualifier<E: ParserThrown>(
         }
         let next = state.tok(i + 1)?;
         if next.is(TokenKind::OP_GT) {
-            return state.at(TokenKind::OP_COLON2, i + 2);
+            return Ok(state.at(TokenKind::OP_COLON2, i + 2)?
+                || (first == ahead
+                    && state.at(TokenKind::OP_LPAREN, i + 2)?
+                    && state
+                        .class_name_top()
+                        .is_some_and(|class_name| std::ptr::eq(class_name, identifier))));
         }
         if !next.is(TokenKind::OP_COMMA) {
             return Ok(true);
@@ -672,6 +677,19 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
             return Ok(None);
         };
         let components = name.get().components.as_slice();
+        // GCC and Clang accept a constructor declared as a template-id of
+        // its class, `A<T>(int)`, which C++20 withdrew (CWG 2237).
+        if context == DeclContext::Class
+            && !name.qualified()
+            && let [only] = components
+            && only.has_arguments
+            && let Some(class_name) = this.st().class_name_top()
+            && std::ptr::eq(only.identifier_ptr(), class_name)
+            && Self::follows_special_name(this, 0, parenthesized)?
+        {
+            let location = only.location;
+            return Self::make_simple_name(this, Some(class_name), location).map(Some);
+        }
         if !name.qualified()
             || components.len() < 2
             || !Self::follows_special_name(this, 0, parenthesized)?
@@ -997,6 +1015,9 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
                 }))
         {
             binding.category = NameCategory::FunctionTemplate;
+        }
+        if !info.has_typedef && own_function_suffix(Some(declarator)).is_some() {
+            binding.flags |= NameBinding::kFunction;
         }
         let scope = this.st().declaration_scope();
         // An identifier component holds its identifier (the C++ dereferences
@@ -2900,7 +2921,7 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
                         return Ok(false);
                     }
                     let arguments = arguments.take_opt_children(&mut this.arena())?;
-                    initializer.set_opt_child_list(|i| &i.arguments, arguments);
+                    initializer.set_opt_child_list_cell(|i| &i.arguments, arguments);
                     Ok(true)
                 })?
         } else {

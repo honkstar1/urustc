@@ -1,0 +1,19 @@
+// A template-id call whose template arguments are dependent finds, at instantiation, a template declared later by ADL.
+struct A { int v; };
+namespace n { struct B { int v; }; }
+template<class T> struct Box { T t; };
+template<class T> int pick(A a, n::B b, Box<A> c)
+{
+	int r = 0;
+	r += Found<T>(a);
+	r += Inner<T>(b) * 10;
+	r += Boxed<T>(c) * 100;
+	return r;
+}
+template<class T> int Found(A a) { return a.v; }
+namespace n { template<class T> int Inner(B b) { return b.v; } }
+template<class T> int Boxed(Box<A> c) { return c.t.v; }
+int main()
+{
+	return pick<int>(A{3}, n::B{4}, Box<A>{{5}}) == 543 ? 0 : 1;
+}

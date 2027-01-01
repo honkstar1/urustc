@@ -348,6 +348,7 @@ pub mod instantiation_context_h;
 pub mod integral_arithmetic_cpp;
 #[path = "sema/integral_arithmetic.rs"]
 pub mod integral_arithmetic_h;
+
 #[path = "lower/intrinsic_lowering.rs"]
 pub mod intrinsic_lowering_cpp;
 #[path = "lower/itanium_layout.rs"]
@@ -416,6 +417,8 @@ pub mod parser_declarators;
 pub mod parser_expressions;
 #[path = "syntax/parser.rs"]
 pub mod parser_h;
+#[path = "syntax/parser_member_calls.rs"]
+mod parser_member_calls;
 #[path = "syntax/parser_names.rs"]
 pub mod parser_names;
 #[path = "syntax/parser_regions.rs"]

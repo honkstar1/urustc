@@ -1,0 +1,33 @@
+// As in GCC (clang rejects this), a member's declaration and definition may differ in __restrict.
+struct S {
+    int x;
+    int declared() __restrict;
+    int defined();
+    virtual int v() __restrict;
+    static int both(int* p, int* __restrict q);
+    template<class T> int tm(T* __restrict p) const __restrict;
+};
+struct D : S { int v() override; };
+int S::declared() { return x; }
+int S::defined() __restrict { static_assert(sizeof(this) == sizeof(void*)); return x; }
+int S::v() { return 1; }
+int D::v() { return 2; }
+int S::both(int* __restrict p, int* q) { return *p + *q; }
+template<class T> int S::tm(T* p) const { return x + int(*p); }
+void late(int* __restrict p);
+void late(int* p) { ++*p; }
+void early(int* p);
+void early(int* __restrict p) { ++*p; }
+
+int main() {
+    D d;
+    d.x = 3;
+    S* s = &d;
+    int v = 4;
+    if (d.declared() != 3 || s->defined() != 3) return 1;
+    if (s->v() != 2) return 2;
+    if (S::both(&v, &v) != 8 || d.tm(&v) != 7) return 3;
+    late(&v);
+    early(&v);
+    return v == 6 ? 0 : 4;
+}

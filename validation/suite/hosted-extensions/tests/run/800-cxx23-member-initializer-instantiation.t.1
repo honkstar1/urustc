@@ -1,0 +1,29 @@
+// A default member initializer instantiates a constructor only once the initializer is used.
+template<class T> constexpr bool complete() { static_assert(sizeof(T) > 0); return true; }
+template<class T> concept Complete = complete<T>();
+struct Never;
+template<class T> struct Strong {
+    Strong(decltype(nullptr) = nullptr) { static_assert(Complete<T>); }
+    ~Strong() {}
+};
+struct Unused { Strong<Never> a{}; Strong<Never> b = nullptr; Strong<Never> c{nullptr}; Unused(); };
+static int built;
+template<int N> struct Counted {
+    Counted(int v = N) { built += v; }
+};
+struct ByImplicit { Counted<1> c{}; };
+struct ByUser { Counted<2> c = 2; ByUser() {} };
+struct ByAggregate { int x; Counted<4> c{4}; };
+struct Early { struct In { int x; Counted<16> c{}; }; };
+struct Later { Counted<32> c{}; Later(); };
+Later::Later() {}
+int main() {
+    ByImplicit a;
+    ByUser b;
+    ByAggregate g{1};
+    Early::In in{};
+    Later l;
+    ByAggregate *heap = new ByAggregate{2};
+    delete heap;
+    return built == 1 + 2 + 4 + 16 + 32 + 4 ? 0 : 1;
+}

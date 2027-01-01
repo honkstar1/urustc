@@ -15,6 +15,7 @@ use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{Constant, Type, TypeKind, kConst};
 use super::small_list_h::SmallList;
+
 use super::template_packs_h::{FrameExpander, kAnyDepth};
 use super::template_records_h::{PackList, Substitution, TemplateRole, TypeList};
 use crate::compat::arena_h::ArenaNode;
@@ -95,12 +96,15 @@ fn recover_pack_ident<'a>(
 pub(super) struct DefinitionPacks<'a> {
     scope_: &'a Scope,
     names_: &'a NameLookup<'a>,
+    /// Packs visible here are left to an enclosing full-expression.
+    outer_: Option<&'a Scope>,
 }
 impl<'a> DefinitionPacks<'a> {
     pub(super) fn new(names: &'a NameLookup<'a>, scope: &'a Scope) -> Self {
         Self {
             scope_: scope,
             names_: names,
+            outer_: None,
         }
     }
 }
@@ -112,16 +116,26 @@ impl<'ident> PackExpander<'ident> for DefinitionPacks<'_> {
             name,
             LookupFilter::Ordinary,
         ));
-        Ok(
-            if let Some(binding) = found.binding
-                && !found.ambiguous
-                && DefinitionPack(binding.as_ref()).is_some()
+        let Some(binding) = found.binding else {
+            return Ok(-1);
+        };
+        if found.ambiguous || DefinitionPack(binding.as_ref()).is_none() {
+            return Ok(-1);
+        }
+        if let Some(outer) = self.outer_ {
+            let seen = crate::compat::cpp_try!(self.names_.unqualified(
+                outer,
+                name,
+                LookupFilter::Ordinary,
+            ));
+            if seen
+                .binding
+                .is_some_and(|seen| ptr::eq(seen.as_ref(), binding.as_ref()))
             {
-                0
-            } else {
-                -1
-            },
-        )
+                return Ok(-1);
+            }
+        }
+        Ok(0)
     }
     fn element_name(
         &mut self,
@@ -449,7 +463,33 @@ impl<'a> Analyzer<'a> {
         nested: Option<&mut Option<&'a Type>>,
         function_pack: Option<&mut bool>,
     ) -> Result<Option<&'a Type>, BadAlloc> {
+        let finder = DefinitionPacks::new(self.names_, scope);
+        self.found_packs(expr, scope, finder, nested, function_pack)
+    }
+
+    /// Whether a statement's expression leaves a pack unexpanded. In the body
+    /// of a nested lambda the enclosing full-expression, which may expand the
+    /// lambda, answers for the packs from outside (C++ [temp.variadic]).
+    pub(super) fn names_unexpanded_pack(
+        &self,
+        expr: Node<'a, Expr>,
+        scope: &'a Scope,
+    ) -> Result<bool, BadAlloc> {
         let mut finder = DefinitionPacks::new(self.names_, scope);
+        finder.outer_ = self.scanned_lambda_outer_.get();
+        Ok(self
+            .found_packs(Some(expr), scope, finder, None, None)?
+            .is_some())
+    }
+
+    fn found_packs(
+        &self,
+        expr: Option<Node<'a, Expr>>,
+        scope: &'a Scope,
+        mut finder: DefinitionPacks<'a>,
+        nested: Option<&mut Option<&'a Type>>,
+        function_pack: Option<&mut bool>,
+    ) -> Result<Option<&'a Type>, BadAlloc> {
         let mut names = Vec::new();
         let mut inner = Vec::new();
         let mut cloner = SyntaxCloner::new(self.arena_.as_discard_arena(), true, Some(&mut finder));
@@ -691,6 +731,48 @@ impl<'a> Analyzer<'a> {
         r#type: &'a Type,
     ) -> Result<ArenaNode<'a, Scope>, AnalyzerFailure> {
         self.parameter_pack_scope(parent, clause, packs, refs_as_opt_refs(r#type.param_list()))
+    }
+
+    /// Declares an expanded init-capture pack's name for the body's
+    /// `sizeof...`: the pack of its elements' types.
+    pub(super) fn declare_capture_pack(
+        &self,
+        scope: ArenaNode<'a, Scope>,
+        name: &'a Identifier,
+    ) -> Result<(), AnalyzerFailure> {
+        let mut elements: Vec<&'a Type> = Vec::new();
+        for index in 0.. {
+            let element = crate::compat::cpp_try!(self.pack_element_name(name, index));
+            let found = crate::compat::cpp_try!(self.names_.unqualified(
+                scope.as_ref(),
+                element,
+                LookupFilter::Ordinary,
+            ));
+            let Some(r#type) = found
+                .binding
+                .filter(|binding| {
+                    binding
+                        .declared_in
+                        .get()
+                        .is_some_and(|declared| ptr::eq(declared, scope.as_ref()))
+                })
+                .and_then(|binding| binding.as_ref().r#type.get())
+            else {
+                break;
+            };
+            crate::compat::cpp_try!(vector::push(&mut elements, r#type));
+        }
+        let held = crate::compat::cpp_try!(self.types_.pack(&elements));
+        let binding = crate::compat::cpp_try!(self.new_binding_node(
+            BindingKind::TypeAlias,
+            Some(name),
+            None,
+            Some(held),
+        ));
+        Scope::set_has_parameter_packs(scope.as_ref(), true);
+        Binding::set_hidden(binding.as_ref(), true);
+        crate::compat::cpp_try!(self.declare_in(scope, binding));
+        Ok(())
     }
 
     #[inline(never)]
@@ -1523,6 +1605,7 @@ impl<'a> Analyzer<'a> {
                             crate::compat::cpp_try!(self.deduce_overloaded(
                                 parameter,
                                 facts.functions(),
+                                facts.category(),
                                 depth,
                                 trial,
                             ));

@@ -1009,6 +1009,11 @@ impl<'a> Analyzer<'a> {
             GnuTrait::HasUniqueObjectRepresentations => {
                 value = cpp_try!(self.unique_object_representations(ty))
             }
+            GnuTrait::IsTriviallyEqualityComparable => {
+                value = !ty.is_reference()
+                    && cpp_try!(self.equality_compares_members(ty))
+                    && cpp_try!(self.unique_object_representations(ty))
+            }
             GnuTrait::IsStandardLayout => value = cpp_try!(self.standard_layout(ty)),
             GnuTrait::IsPod => {
                 value = cpp_try!(self.trivially_copyable(ty))
@@ -1480,6 +1485,59 @@ impl<'a> Analyzer<'a> {
             && bits == size.wrapping_mul(8))
     }
 
+    /// Whether `==` compares each scalar in an object of the type: all the
+    /// classes in it default a comparison with their own type.
+    fn equality_compares_members(&self, ty: &'a Type) -> Result<bool, AnalyzerFailure> {
+        cpp_try!(Self::check_stack(self, 0));
+        if ty.is_reference() {
+            return Ok(false);
+        }
+        let Some(entity) = ClassType(WithoutArrays(ty)) else {
+            return Ok(true);
+        };
+        if IsUnion(entity) || !cpp_try!(self.defaults_equality(entity)) {
+            return Ok(false);
+        }
+        let mut next_base = entity.bases.get();
+        while let Some(base) = next_base {
+            if !cpp_try!(self.equality_compares_members(base.entity().r#type.get().must())) {
+                return Ok(false);
+            }
+            next_base = base.next.get();
+        }
+        let mut next_member = entity.members.get();
+        while let Some(member) = next_member {
+            let ty = member.variable.get().must().r#type.get().must();
+            if !cpp_try!(self.equality_compares_members(ty)) {
+                return Ok(false);
+            }
+            next_member = member.next.get();
+        }
+        Ok(true)
+    }
+
+    fn defaults_equality(&self, entity: &'a ClassEntity) -> Result<bool, AnalyzerFailure> {
+        let equal = cpp_try!(self.operator_key(TokenKind::OP_EQ)).must();
+        let Some(scope) = entity.scope.get() else {
+            return Ok(false);
+        };
+        let members = self
+            .names_
+            .find(scope, equal)
+            .and_then(|entry| entry.functions);
+        for list in [members, self.names_.friends(scope, equal)] {
+            let mut next = list.map(|f| f.as_ref());
+            while let Some(node) = next {
+                let function = node.binding.get().must().entity.get_as::<FunctionEntity>();
+                if function.is_some_and(|f| f.defaulted.get() && !f.deleted.get()) {
+                    return Ok(true);
+                }
+                next = node.next.get();
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn representation_bits(
         &self,
         ty: &'a Type,
@@ -1588,6 +1646,32 @@ impl<'a> Analyzer<'a> {
         Ok(true)
     }
 
+    /// Whether a trivial copy constructor is there to be used.
+    pub(crate) fn trivial_copy_constructor(
+        &self,
+        entity: &'a ClassEntity,
+    ) -> Result<bool, AnalyzerFailure> {
+        let mut constructors = SmallList::<&'a FunctionEntity, 8>::new();
+        self.copy_members(entity, false, &mut constructors)?;
+        Ok(constructors.as_slice().iter().any(|f| {
+            f.copy_kind.get() == CopyKind::CopyConstructor && !f.deleted.get() && f.trivial.get()
+        }))
+    }
+
+    /// The copy constructor of a thrown object of `entity`.
+    pub(crate) fn thrown_copy_constructor(
+        &self,
+        entity: &'a ClassEntity,
+    ) -> Result<Option<&'a FunctionEntity>, AnalyzerFailure> {
+        let mut constructors = SmallList::<&'a FunctionEntity, 8>::new();
+        self.copy_members(entity, false, &mut constructors)?;
+        Ok(constructors
+            .as_slice()
+            .iter()
+            .find(|f| f.copy_kind.get() == CopyKind::CopyConstructor && !f.deleted.get())
+            .copied())
+    }
+
     // Itanium non-triviality for calls depends only on usable copy/move
     // constructors and destruction. Assignment does not affect the ABI.
     pub(super) fn trivially_passable_constructors(
@@ -1609,7 +1693,7 @@ impl<'a> Analyzer<'a> {
     }
 
     #[inline(never)]
-    fn copy_members(
+    pub(super) fn copy_members(
         &self,
         entity: &'a ClassEntity,
         assignment: bool,
@@ -2655,6 +2739,7 @@ impl<'a> Analyzer<'a> {
             cpp_try!(operand_nodes.push(Some(operand)));
         }
         let mut constructor = None;
+        let mut gathered = None;
         let mut destroyed: Option<&'a Type> = Some(target);
         {
             let soft = SoftSubstitution::new(self);
@@ -2662,14 +2747,22 @@ impl<'a> Analyzer<'a> {
                 .set(self.unevaluated_.get().wrapping_add(1));
             let saved_throwing = self.potentially_throwing_.get();
             self.with_body_context_if_null(BodyContext::zeroed, || {
-                constructor = cpp_try!(self.initialize_object(
-                    target,
-                    InitializerKind::Parenthesized,
-                    None,
-                    operand_nodes.as_slice(),
-                    scope,
-                    location,
-                ));
+                gathered = if entity.is_some_and(IsAggregateClass) && count != 0 {
+                    let arguments = cpp_try!(self.arena_.copy_slice(operand_nodes.as_slice()));
+                    cpp_try!(self.aggregate_from_arguments(target, arguments, scope, location))
+                } else {
+                    None
+                };
+                if gathered.is_none() && !soft.failed() {
+                    constructor = cpp_try!(self.initialize_object(
+                        target,
+                        InitializerKind::Parenthesized,
+                        None,
+                        operand_nodes.as_slice(),
+                        scope,
+                        location,
+                    ));
+                }
                 if ty.is_reference() {
                     let operand = operand_nodes[0].must();
                     let binding = operand
@@ -2696,6 +2789,11 @@ impl<'a> Analyzer<'a> {
             if soft.failed() {
                 return Ok(false);
             }
+        }
+        if let Some(whole) = gathered
+            && let Some(object) = whole.as_slice().first().and_then(|whole| whole.get())
+        {
+            *nothrow = !cpp_try!(self.may_throw(object, 0));
         }
         if let Some(function) = constructor.map(ArenaNode::as_ref) {
             *nothrow = cpp_try!(self.function_nothrow(function));

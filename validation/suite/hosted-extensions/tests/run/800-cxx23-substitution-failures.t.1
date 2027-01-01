@@ -1,0 +1,50 @@
+// Failed substitutions: one met while a constant is still being evaluated is
+// not remembered, and a deleted conversion function of an operand is one.
+template<bool B, class T = void> struct Enable {};
+template<class T> struct Enable<true, T> { using type = T; };
+template<class T> T&& value();
+
+struct Archive { int seen = 0; };
+struct Slot { Archive* archive; };
+
+template<class Destination> struct Inserts {
+    template<class T> auto requirement(Destination d, T& v) -> decltype(d << v);
+};
+template<class C, class... A> struct Models {
+    template<class X> static char (&test(decltype(&X::template requirement<A...>)*))[1];
+    template<class X> static char (&test(...))[2];
+    static constexpr bool holds = sizeof(test<C>(0)) == 1;
+};
+template<class C, class... A> inline constexpr bool models = Models<C, A...>::holds;
+
+struct Direct {
+    friend void operator<<(Slot s, Direct&) { s.archive->seen += 1; }
+};
+
+template<class T, typename Enable<!models<Inserts<Archive&>, T> && models<Inserts<Slot>, T>, int>::type = 0>
+Archive& operator<<(Archive& a, T& v) { Slot{&a} << v; return a; }
+template<class T, typename Enable<models<Inserts<Archive&>, T> && !models<Inserts<Slot>, T>, int>::type = 0>
+void operator<<(Slot s, T& v) { *s.archive << v; }
+
+struct NoBool { operator bool() const = delete; };
+struct Number { operator int() const { return 7; } };
+
+template<class T> auto plus(T&&, int) -> decltype(+value<T>()) { return +value<T>(); }
+template<class T> char plus(T&&, ...) { return 'n'; }
+template<class T> auto sum(T&& v, int) -> decltype(v + 1) { return v + 1; }
+template<class T> char sum(T&&, ...) { return 'n'; }
+
+template<class T, class U> inline constexpr bool same = false;
+template<class T> inline constexpr bool same<T, T> = true;
+static_assert(same<decltype(plus(NoBool(), 0)), char>);
+static_assert(same<decltype(plus(value<Number>(), 0)), int>);
+
+int main() {
+    Archive a;
+    Direct d;
+    a << d;
+    if (a.seen != 1) return 1;
+    if (sum(NoBool(), 0) != 'n') return 2;
+    if (sum(Number(), 0) != 8) return 3;
+    return 0;
+}

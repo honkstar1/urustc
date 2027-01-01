@@ -21,7 +21,7 @@ use crate::lowir_types_h::{Type, VectorOp};
 use crate::optimizer_h::OptimizerStats;
 use crate::source_inlining_cpp::{SourceInliningFailure, copy_proof_body};
 use crate::source_vectors_cpp::{pending_vector_calls, rewrite_proved_vectors};
-use crate::target_model_h::Target;
+use crate::target_model_h::{CxxAbi, Target, cxx_abi};
 use std::cell::RefCell;
 
 /// Safe `RefCell`-backed handle to the LowIR `Program` being constructed.
@@ -49,6 +49,11 @@ impl<'a> ProgramHandle<'a> {
     #[inline]
     pub fn target(&self) -> Target {
         self.with_program(|p| p.target)
+    }
+    /// The target's C++ ABI: what shared lowering asks instead of the target.
+    #[inline]
+    pub fn abi(&self) -> CxxAbi {
+        cxx_abi(self.target())
     }
     #[inline]
     pub fn set_target(&self, target: Target) {
@@ -155,6 +160,10 @@ impl<'a> ProgramHandle<'a> {
         })
     }
 
+    #[inline]
+    pub fn set_symbol_section(&self, index: usize, section: NameId) {
+        self.with_program_mut(|p| p.symbols[index].metadata.section = section)
+    }
     #[inline]
     pub fn set_symbol_object(&self, index: usize, object: NameId) {
         self.with_program_mut(|p| p.symbols[index].metadata.object = object)

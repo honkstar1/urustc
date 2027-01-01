@@ -1,0 +1,23 @@
+// A lambda without a lambda-capture is default constructible and assignable (C++20, 7.5.5.1p13).
+auto twice = [](int x) { return 2 * x; };
+using Twice = decltype(twice);
+static_assert(__is_constructible(Twice), "default constructible");
+static_assert(__is_assignable(Twice&, const Twice&), "copy assignable");
+static_assert(__is_assignable(Twice&, Twice&&), "move assignable");
+template<class L> int run(int x) { L lambda{}; return lambda(x); }
+void captures() {
+    int n = 0;
+    auto some = [n] { return n; };
+    auto none = [=] { return 0; };
+    static_assert(!__is_constructible(decltype(some)), "captures");
+    static_assert(!__is_constructible(decltype(none)), "capture-default");
+    static_assert(!__is_assignable(decltype(none)&, const decltype(none)&), "capture-default");
+}
+int main() {
+    if (run<Twice>(4) != 8) return 1;
+    Twice copy;
+    copy = twice;
+    if (copy(5) != 10) return 2;
+    if (run<decltype([](int x) { return x + 1; })>(1) != 2) return 3;
+    return 0;
+}

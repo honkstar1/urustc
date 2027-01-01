@@ -1,0 +1,14 @@
+// A template-id whose member is no template is a substitution failure in a partial specialization.
+template<class...> using void_t = void;
+template<class T, class P, class = void> struct trait { static constexpr int value = 0; };
+template<class T, class P>
+struct trait<T, P, void_t<decltype(P::template query<T>)>> { static constexpr int value = 1; };
+struct Member { static constexpr int query = 1; };
+struct Typedef { typedef int query; };
+struct Template { template<class T> static constexpr int query = 2; };
+int main() {
+    if (trait<int, Member>::value != 0) return 1;
+    if (trait<int, Typedef>::value != 0) return 2;
+    if (trait<int, Template>::value != 1) return 3;
+    return 0;
+}

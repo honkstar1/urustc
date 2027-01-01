@@ -22,7 +22,9 @@ use crate::constant_interpreter_h::{
 use crate::constant_memo_h::{ConstantCallResult, ConstantMemo};
 use crate::constant_values_h::*;
 use crate::conversions_h::{IsComplex, IsFloating, IsVoid};
-use crate::entity_records_h::{ClassEntity, Entity, NamespaceEntity, VariableEntity};
+use crate::entity_records_h::{
+    ClassEntity, ConstantState, Entity, NamespaceEntity, VariableEntity,
+};
 use crate::expression_facts_h::*;
 use crate::function_records_h::{BuiltinFunction, CopyKind, FunctionEntity};
 use crate::fundamental_type_h::{FloatingRepresentationForTarget, FundamentalType};
@@ -794,46 +796,33 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         if invoked.conversion.get()
             && invoked.is_constexpr.get()
             && invoked.base.owner.get().must().kind == ScopeKind::Class
-        {
-            let owner_class = invoked
-                .base
-                .owner
+            && let Some(closure) = self.analyzer_.graph_.closure_facts_of(invoked)
+            && closure
+                .conversion
                 .get()
-                .must()
-                .entity
-                .get_as::<ClassEntity>()
-                .must();
-            if let Some(closure) = self
-                .analyzer_
-                .graph_
-                .closure_facts_ref(ptr::from_ref(owner_class))
-                && closure
-                    .conversion
-                    .get()
-                    .is_some_and(|conv| ptr::eq(conv, invoked))
-            {
-                let invoker = closure.invoker.handle().must();
-                let mut address = ConstPlace::zero();
-                if !cpp_try!(self.entity_place(
-                    invoker.upcast(),
-                    invoker.get().base.r#type.get().must(),
-                    &mut address,
-                    location,
-                )) {
-                    return Ok(false);
-                }
-                result.value = PointerTo(
-                    &address,
-                    invoked
-                        .base
-                        .r#type
-                        .get()
-                        .must()
-                        .canonical_type()
-                        .element_type(),
-                );
-                return Ok(true);
+                .is_some_and(|conv| ptr::eq(conv, invoked))
+        {
+            let invoker = closure.invoker.handle().must();
+            let mut address = ConstPlace::zero();
+            if !cpp_try!(self.entity_place(
+                invoker.upcast(),
+                invoker.get().base.r#type.get().must(),
+                &mut address,
+                location,
+            )) {
+                return Ok(false);
             }
+            result.value = PointerTo(
+                &address,
+                invoked
+                    .base
+                    .r#type
+                    .get()
+                    .must()
+                    .canonical_type()
+                    .element_type(),
+            );
+            return Ok(true);
         }
         if invoked.constructor.get() {
             let Some(target) = result.target else {
@@ -1072,7 +1061,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
 }
 
 impl<'e, 'a> ConstantInterpreter<'e, 'a> {
-    fn eval_converted_arg(
+    pub(super) fn eval_converted_arg(
         &mut self,
         argument: &Argument<'a>,
         out: &mut ConstValueDraft<'a>,
@@ -1093,6 +1082,17 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         location: u32,
     ) -> Result<bool, AnalyzerFailure> {
         let ty = function.base.r#type.get().must().canonical_type();
+        if matches!(
+            function.label.as_bytes(),
+            Some(b"memcmp" | b"__builtin_memcmp")
+        ) {
+            return self.library_memcmp(
+                ty.element_type().must().unqualified_type(),
+                arguments,
+                result,
+                location,
+            );
+        }
         match function.builtin.get() {
             BuiltinFunction::Expect => {
                 let mut value = ConstValueDraft::zero();
@@ -1963,9 +1963,9 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             ),
             StmtKind::If => {
                 let branch = stmt.cast::<IfStmt>();
-                let mut selected = false;
-                let mut done =
-                    cpp_try!(self.condition(&branch.get().condition, &mut selected, location));
+                let mut selected = branch.get().is_consteval;
+                let mut done = selected
+                    || cpp_try!(self.condition(&branch.get().condition, &mut selected, location));
                 if done && selected {
                     done = cpp_try!(self.execute_substatement(
                         branch.get().then_branch.get().must(),
@@ -2225,29 +2225,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         let written = &stmt.get().condition;
         let location = stmt.base_.location;
         if let Some(decl) = written.declaration.get() {
-            let decl = decl.get();
-            let Some(variable) = decl
-                .declared
-                .get()
-                .and_then(|binding| binding.entity.handle())
-                .map(GraphRef::cast::<VariableEntity>)
-            else {
-                return Ok(false);
-            };
-            let mut place = ConstPlace::zero();
-            if !cpp_try!(self.local_variable(
-                variable,
-                decl.initializer.get().map(RefNode::get),
-                location,
-            )) || !self.local(variable.upcast(), &mut place)
-                || !cpp_try!(self.read(&place, &mut value, location))
-            {
-                return Ok(false);
-            }
-            if let Some(conversion) = decl.conversion.get()
-                && let Some(conv_result) = conversion.result.borrow()
-                && !cpp_try!(self.convert_scalar(&mut value, conv_result, location))
-            {
+            if !cpp_try!(self.declared_condition(decl.get(), &mut value, location)) {
                 return Ok(false);
             }
         } else if !cpp_try!(self.operand(written.expression.get().must(), &mut value,)) {
@@ -2289,7 +2267,21 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         let Some(decl) = written.declaration.get() else {
             return self.test_full_expression(written.expression.get().must(), out);
         };
-        let decl = decl.get();
+        let mut value = ConstValueDraft::zero();
+        Ok(
+            cpp_try!(self.declared_condition(decl.get(), &mut value, location))
+                && cpp_try!(self.truth_of(&value, out, location)),
+        )
+    }
+
+    /// The value a condition's variable contributes: a class object goes
+    /// through the conversion function that analysis selected for it.
+    fn declared_condition(
+        &mut self,
+        decl: &'a ConditionDeclaration,
+        value: &mut ConstValueDraft<'a>,
+        location: u32,
+    ) -> Result<bool, AnalyzerFailure> {
         let Some(variable) = decl
             .declared
             .get()
@@ -2299,17 +2291,75 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             return Ok(false);
         };
         let mut place = ConstPlace::zero();
-        let mut value = ConstValueDraft::zero();
         if !cpp_try!(self.local_variable(
             variable,
             decl.initializer.get().map(RefNode::get),
             location,
         )) || !self.local(variable.upcast(), &mut place)
-            || !cpp_try!(self.read(&place, &mut value, location))
         {
             return Ok(false);
         }
-        self.truth_of(&value, out, location)
+        let Some(conversion) = decl.conversion.get() else {
+            return self.read(&place, value, location);
+        };
+        let Some(function) = conversion
+            .constructor
+            .borrow()
+            .filter(|function| function.conversion.get())
+        else {
+            if !cpp_try!(self.read(&place, value, location)) {
+                return Ok(false);
+            }
+            return match conversion.result.borrow() {
+                Some(target) => self.convert_scalar(value, target, location),
+                None => Ok(true),
+            };
+        };
+        let home = function
+            .base
+            .owner
+            .get()
+            .must()
+            .entity
+            .get_as::<ClassEntity>()
+            .must();
+        if place
+            .r#type()
+            .must()
+            .unqualified_type()
+            .class_entity()
+            .is_none_or(|class| !ptr::eq(class, home))
+            && !cpp_try!(self.adjust_to_base(&mut place, home, location))
+        {
+            return Ok(false);
+        }
+        let function = if function.is_virtual.get() {
+            let Some(target) = self.virtual_target(function, &mut place, location)? else {
+                return Ok(false);
+            };
+            target
+        } else {
+            function
+        };
+        let mut result = ConstEvalResult::zero();
+        if !cpp_try!(self.invoke(function, Some(&place), &[], &mut result, location)) {
+            return Ok(false);
+        }
+        *value = result.value;
+        let returned = function.base.r#type.get().must().canonical_type();
+        if returned.element_type().must().is_reference()
+            && !cpp_try!(self.read(&result.place, value, location))
+        {
+            return Ok(false);
+        }
+        match conversion
+            .after
+            .borrow()
+            .and_then(|after| after.result.borrow())
+        {
+            Some(target) => self.convert_scalar(value, target, location),
+            None => Ok(true),
+        }
     }
 
     #[inline(never)]
@@ -2333,6 +2383,38 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             }
         }
         Ok(true)
+    }
+
+    /// The value that the declaration of a constexpr local evaluated. It
+    /// depends on nothing in the call, so each call starts from a copy. An
+    /// address of a temporary names that evaluation's own object.
+    fn declared_constant(
+        &self,
+        variable: &'a VariableEntity,
+    ) -> Result<Option<ConstValueDraft<'a>>, AnalyzerFailure> {
+        if !variable.is_constexpr.get()
+            || !matches!(
+                variable.constant.get(),
+                ConstantState::Value | ConstantState::Object
+            )
+        {
+            return Ok(None);
+        }
+        let Some(value) = cpp_try!(self.analyzer_.evaluated_value(variable)) else {
+            return Ok(None);
+        };
+        let value = value.to_draft();
+        Ok((!self.names_temporary(&value)).then_some(value))
+    }
+
+    fn names_temporary(&self, value: &ConstValueDraft<'a>) -> bool {
+        match value.kind {
+            ValueKind::Pointer => value.root == RootKind::Temporary,
+            ValueKind::Array | ValueKind::Class if value.flags & kSharedElements == 0 => (0..value
+                .count())
+                .any(|i| self.names_temporary(&self.element_draft(value, i as usize))),
+            _ => false,
+        }
     }
 
     #[inline(never)]
@@ -2412,7 +2494,11 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             return Ok(false);
         }
         cpp_try!(self.locals_.push(local));
-        if !cpp_try!(self.construct(
+        if let Some(value) = cpp_try!(self.declared_constant(var)) {
+            let slot = self.objects_.at(local.place.object as usize).value;
+            let copied = cpp_try!(self.copy_draft_to_pool(&value, false));
+            self.pool_set(slot, copied);
+        } else if !cpp_try!(self.construct(
             ty,
             &local.place,
             initializer.map(InitializerView::Initializer),

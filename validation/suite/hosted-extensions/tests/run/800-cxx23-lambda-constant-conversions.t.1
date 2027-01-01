@@ -1,0 +1,15 @@
+// A constant converted by a constructor that takes it by value is not odr-used, so a lambda need not capture it.
+struct V { float f; V() = default; V(float x) : f(x) {} };
+struct W { V s; W() = default; W(float x) : s(x) {} };
+struct R { W w; };
+static float take(W w) { return w.s.f; }
+int main() {
+    constexpr float E = 2.0f;
+    auto g = [](const float h) {
+        R r;
+        r.w = E;
+        W w = E;
+        return r.w.s.f + w.s.f + take(E) + h;
+    };
+    return g(1) == 7 ? 0 : 1;
+}

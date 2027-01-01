@@ -34,6 +34,7 @@ use crate::compat::byte_string::{BorrowedCStr, ByteString};
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
 use crate::compat::node::{DraftVal, Node, RefNode};
+use crate::semantic_types_h::kRestrict;
 use std::cell::Cell;
 use std::ptr;
 
@@ -217,7 +218,7 @@ impl<'a> Analyzer<'a> {
             pattern.element_type().must(),
             parameters.as_slice(),
             pattern.variadic,
-            pattern.function_cv,
+            pattern.function_form(),
             pattern.r#ref,
             declared.owner.borrow(),
         ))
@@ -920,67 +921,6 @@ impl<'a> Analyzer<'a> {
         Ok(ordered)
     }
 
-    pub(super) fn arguments_at_least_as_specialized(
-        &self,
-        head: &'a TemplateHead,
-        pattern: &[Option<&'a Type>],
-        other: &'a TemplateHead,
-        other_pattern: &[Option<&'a Type>],
-    ) -> Result<bool, AnalyzerFailure> {
-        let mut unique = TypeList::new();
-        for (i, &param) in head.parameter_list().iter().enumerate() {
-            let arg = crate::compat::cpp_try!(self.synthesized_argument(param, i as u32));
-            if param.pack.get() {
-                crate::compat::cpp_try!(unique.push(Some(arg)));
-                let expansion = crate::compat::cpp_try!(self.types_.expansion(arg));
-                let pack = crate::compat::cpp_try!(self.types_.pack(&[expansion]));
-                if let Some(slot) = unique.as_mut_slice().get_mut(i) {
-                    *slot = Some(pack);
-                }
-            } else {
-                crate::compat::cpp_try!(unique.push(Some(arg)));
-            }
-        }
-        let substitution = Self::substitution_of(head, unique.as_slice());
-        if pattern.len() != other_pattern.len() {
-            return Ok(false);
-        }
-        let other_params = other.parameter_list();
-        let mut deduced = crate::compat::cpp_try!(TypeList::try_with_len(other_params.len(), None));
-        let depth = other_params
-            .first()
-            .map_or(0, |param| u32::from(param.depth.get()));
-        for (&pat_opt, &other_pat_opt) in pattern.iter().zip(other_pattern.iter()) {
-            let given = crate::compat::cpp_try!(self.substitute(pat_opt, &substitution)).must();
-            if !crate::compat::cpp_try!(self.deduce_type(
-                other_pat_opt.must(),
-                given.canonical_type(),
-                depth,
-                &mut deduced,
-                false,
-            )) {
-                return Ok(false);
-            }
-        }
-        let check = Self::substitution_of(other, deduced.as_slice());
-        for (&pat_opt, &other_pat_opt) in pattern.iter().zip(other_pattern.iter()) {
-            if !Self::names_placeholder(other_pat_opt, 0) {
-                continue;
-            }
-            let soft = SoftSubstitution::new(self);
-            let checked = crate::compat::cpp_try!(self.substitute(other_pat_opt, &check));
-            let given = crate::compat::cpp_try!(self.substitute(pat_opt, &substitution));
-            if soft.failed()
-                || checked.is_none()
-                || given.is_none()
-                || !crate::compat::cpp_try!(self.same_ordering_type(checked, given, false))
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     #[inline(never)]
     pub(super) fn member_template_type_hash(
         &self,
@@ -1001,7 +941,7 @@ impl<'a> Analyzer<'a> {
             hash = (hash ^ part).wrapping_mul(0x100000001b3);
         };
         mix(u64::from(ty.cv)
-            | (u64::from(ty.function_cv) << 8)
+            | (u64::from(ty.function_cv & !kRestrict) << 8)
             | (u64::from(ty.r#ref.0) << 16)
             | (u64::from(ty.variadic) << 24));
         mix(ty.bound);
@@ -1096,7 +1036,8 @@ impl<'a> Analyzer<'a> {
         }
         if first.kind != second.kind
             || first.cv != second.cv
-            || first.function_cv != second.function_cv
+            // `__restrict` does not tell two member templates apart.
+            || first.function_cv & !kRestrict != second.function_cv & !kRestrict
             || first.r#ref != second.r#ref
             || first.variadic != second.variadic
             || first.bound != second.bound
@@ -2098,6 +2039,9 @@ impl<'a> Analyzer<'a> {
                 || specifiers.is_inline
                 || specifiers.is_constexpr,
         );
+        if specifiers.force_inline {
+            function.always_inline().set(true);
+        }
         function.explicit_specialization.set(true);
         function.instantiated.set(false);
         function.is_constexpr.set(specifiers.is_constexpr);
@@ -2186,6 +2130,19 @@ impl<'a> Analyzer<'a> {
         {
             key = self.constructor_key_.get();
         }
+        let found = if let Some(qualifier) = info.qualifier {
+            crate::compat::cpp_try!(self.names_.qualified(
+                qualifier.as_ref(),
+                key.must(),
+                LookupFilter::Ordinary,
+            ))
+        } else {
+            crate::compat::cpp_try!(self.names_.unqualified(
+                scope_ref,
+                key.must(),
+                LookupFilter::Ordinary,
+            ))
+        };
         let mut explicit_arguments = TypeList::new();
         let saved_class = self.declaration_class_.get();
         if let Some(qualifier) = info.qualifier
@@ -2199,24 +2156,12 @@ impl<'a> Analyzer<'a> {
                 last,
                 scope,
                 &mut explicit_arguments,
-                None,
+                // The parameter's type decides what an argument means.
+                Self::SoleTemplateHead(found.functions.map(ArenaNode::as_ref)),
                 None,
             ));
         }
         self.declaration_class_.set(saved_class);
-        let key = key.must();
-        let found = if let Some(qualifier) = info.qualifier {
-            crate::compat::cpp_try!(self.names_.qualified(
-                qualifier.as_ref(),
-                key,
-                LookupFilter::Ordinary,
-            ))
-        } else {
-            crate::compat::cpp_try!(
-                self.names_
-                    .unqualified(scope_ref, key, LookupFilter::Ordinary,)
-            )
-        };
         let mut function: Option<ArenaNode<'a, FunctionEntity>> = None;
         let mut node = found.functions;
         while let Some(current) = node {
@@ -2250,18 +2195,24 @@ impl<'a> Analyzer<'a> {
             if let Some(prev) = function {
                 let cand_primary = candidate.as_ref().primary.get().must();
                 let prev_primary = prev.as_ref().primary.get().must();
-                let forward = crate::compat::cpp_try!(self.at_least_as_specialized(
-                    cand_primary,
-                    prev_primary,
-                    info_type.param_count(),
-                    super::analysis_records_h::Ordering::Call,
-                ));
-                let backward = crate::compat::cpp_try!(self.at_least_as_specialized(
-                    prev_primary,
-                    cand_primary,
-                    info_type.param_count(),
-                    super::analysis_records_h::Ordering::Call,
-                ));
+                let (mut forward, mut backward) =
+                    crate::compat::cpp_try!(self.declared_specialization_order(
+                        cand_primary,
+                        prev_primary,
+                        info_type.param_count(),
+                        super::analysis_records_h::Ordering::Call,
+                    ));
+                if forward && backward && self.cxx20_.get() {
+                    // The more constrained of the two (13.7.7.3p6).
+                    forward = crate::compat::cpp_try!(self.function_constraints_subsume(
+                        Some(candidate.as_ref()),
+                        Some(prev.as_ref()),
+                    ));
+                    backward = crate::compat::cpp_try!(self.function_constraints_subsume(
+                        Some(prev.as_ref()),
+                        Some(candidate.as_ref()),
+                    ));
+                }
                 if forward == backward {
                     return Err(Self::error(
                         self,
@@ -3026,6 +2977,7 @@ impl<'a> Analyzer<'a> {
             }
             facts.set_same_link(|f| &f.pattern, None);
         }
+        Self::forget_member_initializer(variable);
         Ok(has_initializer)
     }
 }

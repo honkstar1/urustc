@@ -7,13 +7,15 @@ use super::ast_names_h::{Name, NameComponent};
 use super::ast_types_h::{Initializer, InitializerKind};
 use super::declaration_records_h::{DeclaratorInfo, Specifiers};
 use super::entity_records_h::{
-    ClassEntity, Entity, EntityKind, FactState, TemplateParameterEntity, VariableEntity,
+    ClassEntity, ConstantState, Entity, EntityKind, FactState, TemplateParameterEntity,
+    VariableEntity,
 };
 use super::instantiation_context_h::InstantiationContext;
 use super::lookup_h::{LookupFilter, NameLookup};
 use super::semantic_graph_h::{Binding, BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{Type, TypeKind, kConst};
 use super::small_list_h::SmallList;
+use super::template_dependence_cpp::templated_class_scope;
 use super::template_packs_h::FrameExpander;
 use super::template_records_h::TypeList;
 use crate::compat::arena_h::{ArenaNode, KeySlice};
@@ -244,7 +246,7 @@ impl<'a> Analyzer<'a> {
             }
             return Ok(Some(found.cast::<VariableEntity>()));
         }
-        let mut known = !declared;
+        let mut known = !declared && !Self::member_of_pattern(templ);
         for &arg in arguments.as_slice() {
             known = known && !arg.is_some_and(|ty| self.dependent_type(ty));
         }
@@ -611,6 +613,10 @@ impl<'a> Analyzer<'a> {
             .get_same_link(|t| &t.head)
             .must();
         let mut given = TypeList::new();
+        // As specialization_names(), whose flag is cleared above.
+        let saved_unchecked = self.access_unchecked_.get();
+        self.access_unchecked_
+            .set(Some(self.instantiation_depth_.get()));
         crate::compat::cpp_try!(self.template_arguments(
             name.last_component(),
             scope,
@@ -618,6 +624,7 @@ impl<'a> Analyzer<'a> {
             Some(head.as_ref()),
             None,
         ));
+        self.access_unchecked_.set(saved_unchecked);
         self.declaration_class_.set(saved_class);
         crate::compat::cpp_try!(self.default_template_arguments(head, &mut given, location, None));
         let Some(variable) = crate::compat::cpp_try!(
@@ -756,12 +763,24 @@ impl<'a> Analyzer<'a> {
     }
 
     #[inline(always)]
+    /// A member of a template's pattern has an instantiation-dependent value (14.6.2.2).
+    fn member_of_pattern(variable: &VariableEntity) -> bool {
+        variable
+            .base
+            .owner
+            .get()
+            .is_some_and(|owner| templated_class_scope(Some(owner)))
+    }
+
     pub(super) fn instantiate_variable_specialization_ref(
         &self,
         variable: &'a VariableEntity,
     ) -> Result<bool, AnalyzerFailure> {
         let facts = variable.templ.get().must();
         if facts.state.get() != FactState::NotStarted {
+            if facts.state.get() == FactState::InProgress {
+                self.note_unfinished_variable();
+            }
             return Ok(facts.state.get() == FactState::Done && variable.defined.get());
         }
         let stored_args = facts.argument_types().unwrap_or(&[]);
@@ -791,7 +810,13 @@ impl<'a> Analyzer<'a> {
         let variable = variable_node.as_ref();
         let facts = variable_node.get_same_link(|v| &v.templ).must();
         if facts.state.get() != FactState::NotStarted {
+            if facts.state.get() == FactState::InProgress {
+                self.note_unfinished_variable();
+            }
             return Ok(facts.state.get() == FactState::Done && variable.defined.get());
+        }
+        if Self::member_of_pattern(variable) {
+            return Ok(false);
         }
         let stored_args = facts.as_ref().argument_types().unwrap_or(&[]);
         for &arg in stored_args {
@@ -986,5 +1011,21 @@ impl<'a> Analyzer<'a> {
                 .update(|mut counter| *counter.pre_increment());
         }
         Ok(true)
+    }
+
+    /// An explicit specialization of a static data member has its own
+    /// initializer, or none, instead of the one its class template gives.
+    pub(super) fn forget_member_initializer(variable: ArenaNode<'a, VariableEntity>) {
+        let instance = variable.as_ref();
+        if instance.member_initializer.is_null() {
+            return;
+        }
+        variable.set_link_ref_node(|v| &v.member_initializer, None);
+        instance.initializer_pending().set(false);
+        instance.constant.set(ConstantState::None);
+        instance.is_constexpr.set(false);
+        instance.inline_member_definition().set(false);
+        instance.is_inline().set(false);
+        instance.defined.set(false);
     }
 }

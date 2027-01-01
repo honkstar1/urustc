@@ -1,0 +1,23 @@
+// Lambda return types written as placeholders with declarator operators.
+struct C { int m; double d; };
+template <class G> int through(C& c, G get) {
+  auto edit = [get](C& in) { auto& r = get(in); r += 2; return &r == &in.m; };
+  return edit(c) ? get(c) : -1;
+}
+int main() {
+  C c{3, 1.5};
+  auto ref = [](C& c) -> auto& { return c.m; };
+  auto constant = [](C& c) -> const auto& { return c.m; };
+  auto forward = [](C& c) -> auto&& { return c.d; };
+  auto pointer = [](C& c) -> const auto* { return &c.m; };
+  auto value = [](C& c) -> auto { return c.m; };
+  static_assert(__is_same(decltype(ref(c)), int&));
+  static_assert(__is_same(decltype(constant(c)), const int&));
+  static_assert(__is_same(decltype(forward(c)), double&));
+  static_assert(__is_same(decltype(pointer(c)), const int*));
+  static_assert(__is_same(decltype(value(c)), int));
+  ref(c) = 7;
+  forward(c) = 2.5;
+  if (c.m != 7 || &constant(c) != &c.m || pointer(c) != &c.m || c.d != 2.5) return 1;
+  return through(c, ref) == 9 ? 0 : 2;
+}

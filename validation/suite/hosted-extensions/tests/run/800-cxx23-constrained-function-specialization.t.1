@@ -1,0 +1,27 @@
+// An explicit specialization or instantiation picks the more constrained of two templates (13.7.7.3p6).
+template <class T> struct Result {
+    T value;
+    int from;
+};
+template <class T> concept Arithmetic = __is_arithmetic(T);
+template <class T> inline constexpr bool integral = __is_integral(T);
+struct Text {};
+
+template <class T> Result<T> parse(Text) { return {T(), 1}; }
+template <Arithmetic T> Result<T> parse(Text) requires(integral<T>) { return {T(), 2}; }
+template <Arithmetic T> Result<T> parse(Text) requires(!integral<T>) { return {T(), 3}; }
+template <> Result<bool> parse(Text) { return {true, 4}; }
+template <> Result<Text> parse<Text>(Text) { return {{}, 5}; }
+template Result<long> parse<long>(Text);
+
+int main() {
+    if (parse<bool>({}).from != 4)
+        return 1;
+    if (parse<Text>({}).from != 5)
+        return 2;
+    if (parse<long>({}).from != 2)
+        return 3;
+    if (parse<double>({}).from != 3)
+        return 4;
+    return parse<int *>({}).from == 1 ? 0 : 5;
+}

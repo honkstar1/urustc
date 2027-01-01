@@ -481,7 +481,7 @@ impl<'a> Analyzer<'a> {
                 expr_ref.arguments.as_nodes()
             };
             self.deduce_class_type(
-                deduction.entity.get_as::<ClassEntity>().must(),
+                deduction,
                 arguments,
                 scope,
                 expr_ref.base_.location,
@@ -508,6 +508,13 @@ impl<'a> Analyzer<'a> {
         let Some(target) =
             target.filter(|&t| self.auto_placeholder_.get().is_none_or(|p| !ptr::eq(t, p)))
         else {
+            // `aggregate_from_arguments` makes a cast that no type was written
+            // for; it has been typed already.
+            if expr_ref.r#type.as_slice().is_empty()
+                && let Some(facts) = expr_ref.base_.facts.get()
+            {
+                return Ok(Some(facts));
+            }
             return Err(Self::error(
                 self,
                 expr_ref.base_.location,
@@ -553,7 +560,7 @@ impl<'a> Analyzer<'a> {
                 },
             );
             view.set_child(|i| &i.expression, expr_ref.braced.get().map(Node::upcast));
-            view.set_opt_child_list(
+            view.set_opt_child_list_cell(
                 |i| &i.arguments,
                 ArenaSlice::from_slice(expr_ref.arguments.as_slice()),
             );

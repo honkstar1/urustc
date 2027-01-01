@@ -14,6 +14,7 @@ use super::semantic_unit_h::{
 };
 use super::stack_budget_h::stack_bytes_used;
 use super::telemetry_h::{Counter, SmallCounter};
+use super::template_packs_h::FrameExpander;
 use super::type_table_h::TypeTable;
 use crate::compat::arena_h::{ArenaNode, MonotonicArena, MonotonicArenaStorage};
 use crate::compat::arena_link::Link;
@@ -80,6 +81,12 @@ impl<'a> Analyzer<'a> {
             self.types_.enable_char8()?;
         }
         Ok(())
+    }
+
+    /// Whether a left shift of a signed value may lose bits or start below
+    /// zero: C before C99, and C++20.
+    pub(crate) fn left_shift_wraps(&self) -> bool {
+        self.c_before_c99_.get() || self.cxx20_.get()
     }
 
     #[inline(always)]
@@ -664,6 +671,8 @@ impl<'a> Analyzer<'a> {
         template_owner_: slot None,
         owner_specifiers_: slot false,
         placeholder_home_: slot None,
+        befriended_member_: slot None,
+        scanned_lambda_outer_: slot None,
         namespace_friend_class_: slot None,
         access_point_: slot None,
         access_scope_: slot None,
@@ -767,6 +776,7 @@ impl<'a> Analyzer<'a> {
         nullptr_t_: slot None,
         func_: slot None,
         function_name_: slot None,
+        access_unchecked_: slot None,
         pretty_function_: slot None,
         complex_keys_: slot [None; 3],
         int128_key_: slot None,
@@ -1112,6 +1122,15 @@ impl<'a> Analyzer<'a> {
             analyzer.pretty_function_.set(Some(crate::compat::cpp_try!(
                 analyzer.special_key_ref(c"__PRETTY_FUNCTION__")
             )));
+            for name in [
+                &analyzer.func_,
+                &analyzer.function_name_,
+                &analyzer.pretty_function_,
+            ] {
+                if let Some(name) = name.get() {
+                    name.set_names_function(true);
+                }
+            }
             analyzer.complex_keys_.set_at(
                 0,
                 Some(crate::compat::cpp_try!(
@@ -1795,7 +1814,13 @@ impl<'a> Analyzer<'a> {
                     ));
                 }
             }
-            if declare && !parameter.default_value.is_null() {
+            // An instance of the enclosing template has its packs' elements,
+            // which the default's expansions get when it is used. Its names
+            // were looked up in the template.
+            let expanded = declare
+                && !parameter.default_value.is_null()
+                && FrameExpander::new(self, Some(scope_ref))?.get().is_some();
+            if declare && !parameter.default_value.is_null() && !expanded {
                 self.template_depth_
                     .set(self.template_depth_.get().wrapping_add(1));
                 crate::compat::cpp_try!(self.expression_walk(
@@ -1944,6 +1969,7 @@ impl<'a> Analyzer<'a> {
             && !super::template_addresses_cpp::AddressParameterType(ty)
             && (!self.cxx20_.get()
                 || (specs.deduction.is_none()
+                    && !super::conversions_h::IsFloating(ty)
                     && !crate::compat::cpp_try!(self.structural_class_type(ty))))
         {
             return Err(Self::error(
@@ -2057,21 +2083,61 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 }
+/// The open state of a unit that is analyzed in parts.
+pub struct UnitAnalysis<'a> {
+    scope: ArenaNode<'a, Scope>,
+    analyzed: usize,
+}
+
 impl<'a> Analyzer<'a> {
     #[inline(never)]
     pub fn analyze(
         this: &crate::compat::initialized_fields::Stationary<'_, Self>,
         unit: super::ast_record_contracts::ParsedTree<'a>,
     ) -> Result<(), AnalyzerFailure> {
-        this.shared_ref().analyze_inner(unit)
+        let analyzer = this.shared_ref();
+        let scope = analyzer.begin_unit()?;
+        let declarations = &unit.as_node().get().declarations;
+        crate::compat::cpp_try!(analyzer.declarations(declarations, scope));
+        analyzer.finish_unit()
     }
 
-    #[inline(always)]
-    fn analyze_inner(
-        &self,
-        unit: super::ast_record_contracts::ParsedTree<'a>,
+    /// Start a unit whose declarations arrive in parts.
+    pub fn begin(
+        this: &crate::compat::initialized_fields::Stationary<'_, Self>,
+    ) -> Result<UnitAnalysis<'a>, AnalyzerFailure> {
+        Ok(UnitAnalysis {
+            scope: this.shared_ref().begin_unit()?,
+            analyzed: 0,
+        })
+    }
+
+    /// Analyze what `tree` holds beyond the earlier parts: a tree of a later
+    /// part begins with the declarations of the ones before it.
+    pub fn analyze_part(
+        this: &crate::compat::initialized_fields::Stationary<'_, Self>,
+        part: &mut UnitAnalysis<'a>,
+        tree: super::ast_record_contracts::ParsedTree<'a>,
     ) -> Result<(), AnalyzerFailure> {
-        let unit = unit.as_node().get();
+        let analyzer = this.shared_ref();
+        for decl in tree.as_node().get().declarations.iter().skip(part.analyzed) {
+            crate::compat::cpp_try!(analyzer.declaration(decl.get().must(), part.scope));
+            part.analyzed += 1;
+        }
+        Ok(())
+    }
+
+    /// The end-of-unit work of a unit analyzed in parts.
+    pub fn finish(
+        this: &crate::compat::initialized_fields::Stationary<'_, Self>,
+        _part: UnitAnalysis<'a>,
+    ) -> Result<(), AnalyzerFailure> {
+        this.shared_ref().finish_unit()
+    }
+
+    /// The global scope and its predeclared names.
+    #[inline(always)]
+    fn begin_unit(&self) -> Result<ArenaNode<'a, Scope>, AnalyzerFailure> {
         let marker = 0u8;
         self.stack_base_.set(ptr::addr_of!(marker) as usize);
         let global = crate::compat::cpp_try!(self.new_entity_node::<NamespaceEntity>(
@@ -2190,7 +2256,10 @@ impl<'a> Analyzer<'a> {
             .set(self.demand_epoch_.get().wrapping_add(1));
         self.root_epoch_.set(self.demand_epoch_.get());
         self.current_epoch_.set(self.root_epoch_.get());
-        crate::compat::cpp_try!(self.declarations(&unit.declarations, scope));
+        Ok(scope)
+    }
+
+    fn finish_unit(&self) -> Result<(), AnalyzerFailure> {
         if self.c_source_.get() {
             self.finish_c_tentative_definitions()?;
             self.finish_c_function_constraints()?;

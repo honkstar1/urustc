@@ -1,0 +1,20 @@
+// Default member initializer in an anonymous union of a member class template.
+enum { none = -1 };
+struct Id { int v; Id() : v(0) {} Id(const int x) : v(x) {} };
+struct Outer {
+    template<class T> struct Entity {
+        union {
+            struct { T a; T b; T c; };
+            T abc[3] = { none, none, none };
+        };
+        Entity() {}
+    };
+    Entity<Id> member;
+};
+int main() {
+    Outer o;
+    Outer::Entity<Id> e;
+    if (o.member.abc[0].v != -1 || o.member.c.v != -1) return 1;
+    if (e.abc[2].v != -1) return 2;
+    return 0;
+}

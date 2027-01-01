@@ -239,7 +239,7 @@ impl<'a> Analyzer<'a> {
                     .r#type
                     .get()
                     .must(),
-                signature.function_cv,
+                signature.object_cv(),
             )?;
             let reference = self
                 .types_
@@ -352,7 +352,7 @@ impl<'a> Analyzer<'a> {
                 initializer.set(|i| &i.location, location);
                 let mut args = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
                 args.set_child(0, Some(source));
-                initializer.set_opt_child_list(|i| &i.arguments, args.publish());
+                initializer.set_opt_child_list_cell(|i| &i.arguments, args.publish());
                 let initializer = initializer.publish_ref();
                 let constructor = self.initialize_object_view(
                     param_ty,
@@ -415,7 +415,7 @@ impl<'a> Analyzer<'a> {
                     .get()
                     .must()
                     .canonical_type()
-                    .function_cv,
+                    .object_cv(),
             )?;
             let reference = self.types_.reference(object, false)?;
             let key = self.special_key_ref(c"<coroutine-object>")?;
@@ -513,7 +513,7 @@ impl<'a> Analyzer<'a> {
                     dst.set_child(|c| c, items[i]);
                     dst
                 })?;
-                initializer.set_opt_child_list(|i| &i.arguments, args.publish());
+                initializer.set_opt_child_list_cell(|i| &i.arguments, args.publish());
                 let initializer = initializer.publish_ref();
                 coroutine.set_link_ref_node(|c| &c.promise_initializer, Some(initializer));
                 return Ok(true);

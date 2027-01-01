@@ -6,7 +6,6 @@ use crate::parser_bindings::parse_unit;
 use crate::preprocessor_h::PreprocessorOptions;
 use crate::source_language_h::SourceLanguage;
 use crate::syntax_unit_h::{SyntaxUnit, SyntaxUnitFailure};
-use std::os::unix::ffi::OsStrExt;
 
 /// Whether the front end parses `source` as `name` without an error.
 fn parses(name: &str, language: SourceLanguage, source: &[u8]) -> bool {
@@ -18,7 +17,7 @@ fn parses(name: &str, language: SourceLanguage, source: &[u8]) -> bool {
     let mut options = PreprocessorOptions::new();
     options.language = language;
     options.literals = NumberDialect::Gnu;
-    let path = ByteString::from_bytes(file.as_os_str().as_bytes()).unwrap();
+    let path = ByteString::from_bytes(file.as_os_str().as_encoded_bytes()).unwrap();
     let parsed = SyntaxUnit::with_unit::<_, SyntaxUnitFailure>(&options, &path, |u| {
         let parsed = parse_unit(u)?;
         Ok(parsed && u.error().as_bytes().is_empty())

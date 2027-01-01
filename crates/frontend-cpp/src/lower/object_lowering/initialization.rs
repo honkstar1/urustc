@@ -55,6 +55,22 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let object = crate::compat::cpp_try!(self.object_pointer(location));
         self.anonymous_object(object, &mut from, Some(typed), location)
     }
+    // The object of a list with a result source, which a conversion function
+    // can produce.
+    pub(in super::super) fn materialize_result(
+        &self,
+        source: Node<'u, Expr>,
+        object: Value,
+        location: u32,
+    ) -> Result<(), EmissionFailure> {
+        let facts = WithoutParentheses(source).get().facts.get();
+        let conversion = facts.and_then(|facts| facts.conversion.borrow());
+        if Self::conversion_function(conversion) {
+            return self.initialize_from(source, conversion, object, location);
+        }
+        self.materialize(source, object, location)
+    }
+
     #[inline(never)]
     pub fn initialize_from(
         &self,
@@ -75,12 +91,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 ))
                 .into());
             };
-            let mut source: Place = zeroed();
-            source.storage = Value::symbol(crate::compat::cpp_try!(
-                self.lowering_.constant_temporary(Some(value), location)
-            ));
-            let address = crate::compat::cpp_try!(self.address_of(&source));
-            return self.copy_object(value.r#type(), address, object, location);
+            return self.immediate_object(value, value.r#type().must(), object, location);
         }
         if Self::conversion_function(conversion) {
             let conversion = conversion.must();
@@ -310,7 +321,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         if let Some(list) = list {
             if let Some(result_source) = list.get().result_source.node() {
-                return self.materialize(result_source, object, location);
+                return self.materialize_result(result_source, object, location);
+            }
+            if let Some(value) = self.immediate_list(list, constructor) {
+                return self.immediate_object(value, ty, object, location);
             }
             if constructor.is_none()
                 && list
@@ -464,6 +478,33 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let elision = crate::compat::cpp_try!(self.elidable_source(expr, Some(constructor)));
         self.call_special(constructor, variant, object, &single, location, elision)
     }
+    /// The object an immediate constructor made of a braced list.
+    pub(in super::super) fn immediate_list(
+        &self,
+        list: Node<'u, BracedInitList>,
+        constructor: Option<&'u FunctionEntity>,
+    ) -> Option<&'u super::super::constant_values_h::ConstValue> {
+        constructor.filter(|constructor| constructor.is_consteval().get())?;
+        self.lowering_.immediate_conversion(Some(list.upcast()))
+    }
+    /// Copies the object an immediate invocation made into `object`.
+    pub(in super::super) fn immediate_object(
+        &self,
+        value: &'u super::super::constant_values_h::ConstValue,
+        ty: &'u Type,
+        object: Value,
+        location: u32,
+    ) -> Result<(), EmissionFailure> {
+        let image = crate::compat::cpp_try!(self.lowering_.value_image(ty, value, location));
+        if !image.zero && image.symbol == super::super::lowir_instruction_h::kNoId {
+            return Err(crate::compat::cpp_try!(LoweringError::new(
+                location,
+                c"an immediate invocation's result that no data can hold",
+            ))
+            .into());
+        }
+        self.copy_image(image, ty, object, location)
+    }
     pub fn materialize_prvalue(
         &self,
         expr: Node<'u, Expr>,
@@ -521,13 +562,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 }
             }
         }
+        if facts.must().rewrites(expression.kind) {
+            return self.materialize_prvalue(facts.must().replacement().must(), object, location);
+        }
         if let Some(binary) = expression.downcast::<BinaryExpr>() {
             let facts = facts.must();
-            if facts.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
-            {
-                return self.materialize_prvalue(facts.replacement().must(), object, location);
-            }
             if binary.op == TokenKind::OP_SPACESHIP
                 && facts.flags() & (kOperatorCall | kUserConverted) == 0
             {
@@ -566,13 +605,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let facts = facts.must();
         let ty = facts.r#type.get().must();
         if facts.flags() & kImmediateValue != 0 {
-            let mut source: Place = zeroed();
             let value = crate::compat::cpp_try!(self.immediate_result(expression));
-            source.storage = Value::symbol(crate::compat::cpp_try!(
-                self.lowering_.constant_temporary(value, location)
-            ));
-            let address = crate::compat::cpp_try!(self.address_of(&source));
-            return self.copy_object(Some(ty), address, object, location);
+            return self.immediate_object(value.must(), ty, object, location);
+        }
+        if let Some(list) = expression.downcast::<BracedInitList>()
+            && let Some(value) = self.immediate_list(list, constructor)
+        {
+            return self.immediate_object(value, ty, object, location);
         }
         let braced = if let Some(list) = expression.downcast::<BracedInitList>() {
             Some(list)
@@ -854,11 +893,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         kind: SlotKind,
     ) -> Result<Value, EmissionFailure> {
         let e = WithoutParentheses(expr);
-        if e.kind == ExprKind::Binary
-            && e.get().facts.get().must().flags()
-                & (kRewrittenComparison | kUserConverted | kImmediateValue)
-                == kRewrittenComparison
-        {
+        if e.get().facts.get().must().rewrites(e.kind) {
             let replacement = e.get().facts.get().must().replacement().must();
             for i in 0..self.persistent_path_.len() {
                 if self.persistent_path_.at(i) == e {

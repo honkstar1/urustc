@@ -28,6 +28,10 @@ pub struct Identifier {
     id: u32,
     // Newest open macro replacement context; zero when none is open.
     pub macro_open_serial: Cell<u32>,
+    // What the token streams do with the name before the parser sees it.
+    handling: Cell<u8>,
+    // `__func__` or one of its relatives, which a function declares on use.
+    names_function: Cell<bool>,
 }
 const _: () = {
     assert!(size_of::<Identifier>() == urc_memory::host_layout(32, 40));
@@ -35,6 +39,8 @@ const _: () = {
 };
 
 impl Identifier {
+    pub const kPragma: u8 = u8::MAX;
+
     pub fn simple_token(&self, kind: &mut TokenKind) -> bool {
         let keyword = self.keyword.get();
         if keyword == 0 {
@@ -55,6 +61,8 @@ impl Identifier {
             keyword: Cell::new(keyword),
             id,
             macro_open_serial: Cell::new(0),
+            handling: Cell::new(0),
+            names_function: Cell::new(false),
         }
     }
 
@@ -114,6 +122,28 @@ impl Identifier {
     #[inline(always)]
     pub fn set_keyword(&self, keyword: u8) {
         self.keyword.set(keyword);
+    }
+
+    /// Zero for a name that the token streams pass on as it is, `kPragma`
+    /// for a pragma operator, else one more than the name's place among
+    /// those the parser's stream replaces.
+    #[inline(always)]
+    pub fn handling(&self) -> u8 {
+        self.handling.get()
+    }
+
+    #[inline(always)]
+    pub fn names_function(&self) -> bool {
+        self.names_function.get()
+    }
+
+    pub fn set_names_function(&self, names_function: bool) {
+        self.names_function.set(names_function);
+    }
+
+    #[inline(always)]
+    pub fn set_handling(&self, handling: u8) {
+        self.handling.set(handling);
     }
 
     /// The address of the length member, an identity key distinct from the

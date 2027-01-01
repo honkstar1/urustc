@@ -1,0 +1,10 @@
+// size_t literals and delimited escapes
+template <class A, class B> constexpr bool same = false;
+template <class A> constexpr bool same<A, A> = true;
+using size = decltype(sizeof(0));
+static_assert(same<decltype(1uz), size> && same<decltype(1zu), size> && same<decltype(0x1UZ), size> && same<decltype(1Zu), size>);
+static_assert(same<decltype(1z), decltype(static_cast<char*>(nullptr) - static_cast<char*>(nullptr))>);
+static_assert(1'000uz == 1000);
+static_assert('\x{41}' == 'A' && '\o{101}' == 'A' && u'\u{41}' == u'A' && U'\u{1F600}' == U'\U0001F600');
+static_assert(sizeof("\x{41}B") == 3 && "\x{41}B"[1] == 'B');
+int main() { return 0; }

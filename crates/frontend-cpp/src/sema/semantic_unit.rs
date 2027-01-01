@@ -436,6 +436,22 @@ impl<'g> SemanticGraph<'g> {
         self.closure_facts_node(entity).map(ArenaNode::as_ref)
     }
 
+    /// The facts a closure's function belongs to: its own for a conversion of
+    /// a generic lambda (its specialization, invoker and conversion function
+    /// share one record), else those of its closure type.
+    #[inline]
+    pub fn closure_facts_of(&self, function: &FunctionEntity) -> Option<&'g ClosureFacts> {
+        if self.closures.is_empty() {
+            return None;
+        }
+        let owner = function.base.owner.get()?.entity.get_as::<ClassEntity>()?;
+        let facts = self.closure_facts_ref(ptr::from_ref(owner))?;
+        Some(
+            self.closure_facts_ref(ptr::from_ref(function).cast())
+                .unwrap_or(facts),
+        )
+    }
+
     pub fn closure_facts(&self, entity: *const ClassEntity) -> *const ClosureFacts {
         self.closure_facts_node(entity)
             .map_or(ptr::null(), |node| node.as_ptr().cast_const())

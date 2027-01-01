@@ -27,6 +27,9 @@ pub(super) enum ImmediateInitializer<'a> {
 impl<'a> Analyzer<'a> {
     pub(super) fn immediate_context(&self) -> bool {
         self.with_body_ref(|body| {
+            if body.consteval_branch {
+                return true;
+            }
             if let Some(function) = body.function {
                 return function.is_consteval().get();
             }
@@ -159,6 +162,41 @@ impl<'a> Analyzer<'a> {
         };
         cpp_try!(self.immediate_conversion_index_.set(
             expr.facts.ptr().cast_const().cast(),
+            self.immediate_conversions_.len() as u32
+        ));
+        cpp_try!(self.immediate_conversions_.push(value));
+        Ok(())
+    }
+
+    /// Evaluates the object an immediate constructor makes of a braced list.
+    /// The list's facts already describe its elements, so the value is kept
+    /// beside them, as a conversion's is.
+    pub(super) fn check_immediate_list(
+        &self,
+        list: Node<'a, Expr>,
+        constructor: &FunctionEntity,
+    ) -> Result<(), AnalyzerFailure> {
+        if !constructor.is_consteval().get()
+            || !self.semantic()
+            || self.unevaluated_.get() != 0
+            || self.immediate_context()
+            || self.failed()
+        {
+            return Ok(());
+        }
+        cpp_try!(self.allow_immediate_names(Some(list)));
+        if self.immediate_conversion(list.get()).is_some() {
+            return Ok(());
+        }
+        let mut interpreter = cpp_try!(ConstantInterpreter::new(self));
+        let Some(value) = cpp_try!(interpreter.evaluate_immediate(list)) else {
+            return Err(self.error(
+                list.location,
+                Message::new(c"an immediate invocation is not a constant expression"),
+            ));
+        };
+        cpp_try!(self.immediate_conversion_index_.set(
+            list.facts.ptr().cast_const().cast(),
             self.immediate_conversions_.len() as u32
         ));
         cpp_try!(self.immediate_conversions_.push(value));

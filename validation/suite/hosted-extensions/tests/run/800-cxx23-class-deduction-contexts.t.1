@@ -1,0 +1,17 @@
+// Class template argument deduction in new-expressions and in template
+// arguments that a template's body writes.
+extern "C" int printf(const char*, ...);
+template<int N> struct Text { char data[N]{}; constexpr Text(const char (&s)[N]) { for (int i = 0; i < N; ++i) data[i] = s[i]; } };
+template<Text T> struct Length { static constexpr int value = sizeof(T.data) - 1; static constexpr bool ok() { return value > 2; } };
+template<bool> struct Check {};
+template<class T> struct Pair { T a, b; Pair(T x, T y) : a(x), b(y) {} };
+template<class T> int in_body(T t) { Check<Length<::Text{"abc"}>::ok()>(); return Length<Text{"abcd"}>::value + t; }
+template<class T> struct Outer { int m; void set(int k) { Check<Length<::Text{"abc"}>::ok()>(); m = k + Length<Text{"ab"}>::value; } };
+template<class T> T* make(T x) { return (new Pair(x, x + 1))->b > x ? new T(x) : nullptr; }
+struct Base { int v; Base(Pair<int>* p) : v(p->a + p->b) { delete p; } };
+template<class T> struct Derived : Base { Derived(T v) : Base(new Pair(v, 2)) {} };
+int main() {
+  Pair<long>* p = new Pair(3l, 4l); Outer<int> o; o.set(5); int* q = make(7); Derived<int> d(9);
+  int r = p->a + p->b - 7 + in_body(1) - 5 + (o.m - 7) + (*q - 7) + (d.v - 11);
+  delete p; delete q; return r;
+}

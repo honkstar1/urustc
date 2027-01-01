@@ -1,0 +1,19 @@
+// if consteval selects its branch by constant evaluation
+consteval int only(int v) { return v * 2; }
+constexpr int pick(int v) { if consteval { return only(v); } else { return v + 1; } }
+constexpr int negated(int v) { if !consteval { return v + 1; } return v * 3; }
+constexpr int no_else(int v) { if consteval { v += 100; } return v; }
+constexpr int both(int v) { if !consteval { return 7; } else { return only(v); } }
+template <class T> constexpr T tmpl(T v) { if consteval { return only(v); } else { if (v > 3) return 1; return 0; } }
+static_assert(pick(5) == 10 && negated(5) == 15 && no_else(1) == 101 && both(4) == 8 && tmpl(9) == 18);
+int main() {
+  volatile int five = 5;
+  constexpr int c = pick(3);
+  if (c != 6) return 1;
+  if (pick(five) != 6) return 2;
+  if (negated(five) != 6) return 3;
+  if (no_else(five) != 5) return 4;
+  if (both(five) != 7) return 5;
+  if (tmpl<int>(five) != 1) return 6;
+  return 0;
+}

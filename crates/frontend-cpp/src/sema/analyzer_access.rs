@@ -1458,6 +1458,27 @@ impl<'a> Analyzer<'a> {
         Ok(reached)
     }
 
+    /// Runs `declare`; in an explicit specialization the names it uses are
+    /// not access-checked (17.8p6). Bodies and initializers are not run here.
+    #[inline(always)]
+    pub(super) fn specialization_names<T>(&self, declare: impl FnOnce() -> T) -> T {
+        if self.explicit_specialization_.get() {
+            self.unchecked_names(declare)
+        } else {
+            declare()
+        }
+    }
+
+    #[cold]
+    fn unchecked_names<T>(&self, declare: impl FnOnce() -> T) -> T {
+        let saved = self
+            .access_unchecked_
+            .replace(Some(self.instantiation_depth_.get()));
+        let result = declare();
+        self.access_unchecked_.set(saved);
+        result
+    }
+
     #[inline(never)]
     pub(super) fn check_access(
         &self,
@@ -1548,6 +1569,9 @@ impl<'a> Analyzer<'a> {
             ))
         };
         if !reached {
+            if self.access_unchecked_.get() == Some(self.instantiation_depth_.get()) {
+                return Ok(());
+            }
             if self.fixed_access_probe_.get().is_some()
                 && self.fixed_access_depth_.get() == self.instantiation_depth_.get()
             {

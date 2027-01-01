@@ -1,0 +1,87 @@
+// A character array member initialized by a string literal in a default member initializer or parentheses.
+struct Base {
+    int seen = 0;
+    Base() {}
+    Base(int &) {}
+    virtual ~Base() {}
+};
+
+struct Plain : Base {
+    char empty[256] = "";
+    char braced[4] = {"ab"};
+    char bare[4] = ("ab");
+    wchar_t wide[4] = L"ab";
+    char exact[3] = "ab";
+    Plain() {}
+    Plain(int &helper) : Base(helper) {}
+};
+
+struct Listed {
+    char text[4];
+    Listed() : text("ab") {}
+};
+
+struct Implicit {
+    char text[4] = "ab";
+};
+
+struct Union {
+    union {
+        char text[4] = "ab";
+        int number;
+    };
+    Union() {}
+};
+
+template <class T> struct Of {
+    T text[8] = "ab";
+    Of() {}
+};
+
+static void dirty(void *memory, unsigned size) {
+    for (unsigned i = 0; i < size; ++i)
+        static_cast<volatile char *>(memory)[i] = 'x';
+}
+
+void *operator new(decltype(sizeof 0), void *place, int) noexcept { return place; }
+
+static bool is_ab(const char *text, int size) {
+    if (text[0] != 'a' || text[1] != 'b')
+        return false;
+    for (int i = 2; i < size; ++i)
+        if (text[i] != 0)
+            return false;
+    return true;
+}
+
+int main() {
+    int helper = 0;
+    alignas(Plain) char storage[sizeof(Plain)];
+    dirty(storage, sizeof storage);
+    Plain *plain = new (storage, 0) Plain(helper);
+    for (int i = 0; i < 256; ++i)
+        if (plain->empty[i] != 0)
+            return 1;
+    if (!is_ab(plain->braced, 4) || !is_ab(plain->bare, 4) || !is_ab(plain->exact, 3))
+        return 2;
+    if (plain->wide[0] != L'a' || plain->wide[1] != L'b' || plain->wide[3] != 0)
+        return 3;
+    Plain second;
+    if (!is_ab(second.braced, 4) || second.empty[255] != 0)
+        return 4;
+    Listed listed;
+    if (!is_ab(listed.text, 4))
+        return 5;
+    Implicit defaulted;
+    Implicit braces{};
+    Implicit temporary = Implicit();
+    if (!is_ab(defaulted.text, 4) || !is_ab(braces.text, 4) || !is_ab(temporary.text, 4))
+        return 6;
+    Union overlaid;
+    if (!is_ab(overlaid.text, 4))
+        return 7;
+    Of<char> templated;
+    if (!is_ab(templated.text, 8))
+        return 8;
+    return 0;
+}

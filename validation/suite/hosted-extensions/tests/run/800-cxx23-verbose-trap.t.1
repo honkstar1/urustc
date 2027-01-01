@@ -1,0 +1,16 @@
+// __builtin_verbose_trap takes a category and a message and does not return.
+constexpr int half(int n) {
+  if (n % 2) __builtin_verbose_trap("math", "odd value");
+  return n / 2;
+}
+static_assert(half(8) == 4);
+int checked(int n) {
+  if (n < 0) __builtin_verbose_trap("math", "negative value");
+  return n;
+}
+[[noreturn]] void stop() { __builtin_verbose_trap("test", "stop"); }
+int main() {
+  volatile int n = 6;
+  if (n < 0) stop();
+  return half(n) == 3 && checked(n) == 6 ? 0 : 1;
+}

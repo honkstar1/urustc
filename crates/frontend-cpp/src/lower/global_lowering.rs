@@ -882,7 +882,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         crate::compat::cpp_try!(self.demand(destructor, EntryVariant::Complete,));
         let finalizer = Finalizer {
             global: symbol,
-            destructor: crate::compat::cpp_try!(self.function_symbol(destructor)),
+            destructor: crate::compat::cpp_try!(
+                self.entry_symbol(destructor, EntryVariant::Complete)
+            ),
             array: ty.kind == SemanticKind::Array,
             count,
             element_size: crate::compat::cpp_try!(self.size_of(element, location)),
@@ -1121,7 +1123,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
 }
 
 impl ProgramLowering<'_> {
-    fn thread_local_wrapper_complete(&self, wrapper: u32) -> bool {
+    pub(super) fn thread_local_wrapper_complete(&self, wrapper: u32) -> bool {
         let symbol = self.program_.symbol(wrapper as usize);
         if symbol.kind != SymbolKind::FunctionDefinition {
             return false;

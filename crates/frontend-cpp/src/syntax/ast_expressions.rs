@@ -341,7 +341,9 @@ pub struct CastExpr {
     // OP_LPAREN for a C-style cast.
     pub cast: TokenKind,
     pub r#type: OptRef<TypeId>,
-    pub operand: OptChild<Expr>,
+    // Semantic analysis replaces the operand of a cast to an aggregate by the
+    // prvalue it initializes.
+    pub operand: crate::compat::node::OptChildCell<Expr>,
 }
 
 #[repr(C)]
@@ -1165,6 +1167,17 @@ impl LambdaExpr {
     pub fn set_has_throw(&mut self, value: bool) {
         self.flags = (self.flags & !(1 << 6)) | ((value as u8) << 6);
     }
+    /// C++23 `static` (7.5.5.1p4): the call operator is a static member.
+    pub fn is_static(&self) -> bool {
+        self.flags & (1 << 7) != 0
+    }
+    /// Whether the call operator is a const member: neither `mutable`,
+    /// `static` nor of an explicit object parameter.
+    pub fn has_const_call(&self) -> bool {
+        !self.is_mutable()
+            && !self.is_static()
+            && !self.parameters.get().is_some_and(|p| p.explicit_object)
+    }
 }
 
 // Member-wise zero values (C++ value-initialization, the
@@ -1547,7 +1560,7 @@ impl crate::compat::node::DraftCopy for CastExpr {
             base_: crate::compat::node::DraftCopy::copy_plain(&src.base_),
             cast: src.cast,
             r#type: crate::compat::node::OptRef::null(),
-            operand: crate::compat::node::OptChild::null(),
+            operand: crate::compat::node::OptChildCell::null(),
         }
     }
 

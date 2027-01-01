@@ -1,0 +1,12 @@
+// Explicit arguments for a trailing pack require as many call arguments ([temp.arg.explicit]).
+struct Maker {};
+template<class T, class M, class... A> int pick(A&&...) { return 1; }
+template<class T, class... A> int pick(A&&...) { return 2; }
+template<class... A> int count(A...) { return sizeof...(A); }
+int main() {
+    if (pick<int, Maker>() != 1) return 1;
+    if (pick<int>(Maker{}) != 2) return 2;
+    if (count<int>(1, 2) != 2) return 3;
+    if (count<>() != 0) return 4;
+    return 0;
+}

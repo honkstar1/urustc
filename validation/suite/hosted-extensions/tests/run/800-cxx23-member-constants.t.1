@@ -1,0 +1,25 @@
+// A member constant in a default template argument has the value of its own
+// class template specialization, not that of the first one instantiated.
+template<bool B, class T = void> struct Enable {};
+template<class T> struct Enable<true, T> { using Type = T; };
+template<bool B> struct Constant { static constexpr int value = B; };
+
+template<class I> struct Builder {
+  enum Traits : unsigned { Has = I::has };
+  static constexpr bool Lacks = !I::has;
+  template<class T = void, class U = typename Enable<Has, T>::Type, bool V = true>
+  static int get() { return I::code; }
+  template<class T = void, class U = typename Enable<!Has, T>::Type, char V = 0>
+  static int get() { return -1; }
+  template<class T, class U = Constant<Lacks>> static int lacks(T) { return U::value; }
+};
+struct With { static constexpr bool has = true; static constexpr int code = 7; };
+struct Without { static constexpr bool has = false; };
+struct Other { static constexpr bool has = true; static constexpr int code = 9; };
+
+int main() {
+  if (Builder<With>::get() != 7 || Builder<Without>::get() != -1) return 1;
+  if (Builder<Other>::get() != 9) return 2;
+  if (Builder<With>::lacks(0) != 0 || Builder<Without>::lacks(0) != 1) return 3;
+  return 0;
+}

@@ -704,7 +704,7 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                     cast.set(|c| &c.cast, TokenKind::OP_LPAREN);
                     cast.set_ref(|c| &c.r#type, Some(r#type));
                     let operand = Self::parse_cast_expression(this.rb())?;
-                    cast.set_child(|c| &c.operand, operand);
+                    cast.set_child_cell(|c| &c.operand, operand);
                     return Ok(operand.map(|_| cast.publish().upcast()));
                 }
                 Speculated::Rewound(true) => return Ok(None),
@@ -924,7 +924,7 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                     cast.set(|c| &c.cast, TokenKind::OP_LPAREN);
                     cast.set_ref(|c| &c.r#type, Some(r#type));
                     let operand = Self::parse_cast_expression(this.rb())?;
-                    cast.set_child(|c| &c.operand, operand);
+                    cast.set_child_cell(|c| &c.operand, operand);
                     return Ok(operand.map(|_| cast.publish().upcast()));
                 }
                 Speculated::Rewound(()) => {}
@@ -1812,7 +1812,15 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                             && ptr::eq(components[0].identifier_ptr(), this.c23_va_start_)
                     });
                 let mut call = Self::node::<CallExpr>(&this, ExprKind::Call, expr.location)?;
-                call.set_link_node(|c| &c.callee, Some(expr));
+                let callee = match name {
+                    Some(name)
+                        if name.get().last_component().kind == NameComponentKind::Destructor =>
+                    {
+                        Self::destructor_member(&this, name, expr.location)?
+                    }
+                    _ => expr,
+                };
+                call.set_link_node(|c| &c.callee, Some(callee));
                 this.st().next();
                 let arguments =
                     this.cells()
@@ -1852,13 +1860,35 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                 this.st().next();
                 let saved_angle = this.st().angle_.get();
                 this.st().angle_.set(false);
+                let mentions = this.st().pack_mentions_.get();
+                let arguments = this.st().cxx23_;
                 let index = if this.st().at(TokenKind::OP_LBRACE, 0)? {
                     G::parse_braced_init_list(this.rb())?.map(Node::upcast)
-                } else {
+                } else if !arguments {
                     G::parse_expression(this.rb())?
+                } else if this.st().at(TokenKind::OP_RSQUARE, 0)? {
+                    None
+                } else {
+                    let index = G::parse_initializer_clause(this.rb())?;
+                    if index.is_none() {
+                        return Ok(None);
+                    }
+                    index
                 };
-                subscript.set_opt_child(|s| &s.index, index);
                 this.st().angle_.set(saved_angle);
+                if arguments
+                    && (index.is_none()
+                        || this.st().at(TokenKind::OP_COMMA, 0)?
+                        || this.st().at(TokenKind::OP_DOTS, 0)?)
+                {
+                    let Some(call) = Self::parse_subscript_call(this.rb(), expr, index, mentions)?
+                    else {
+                        return Ok(None);
+                    };
+                    expr = call;
+                    continue;
+                }
+                subscript.set_opt_child(|s| &s.index, index);
                 if index.is_none() || !this.st().expect(TokenKind::OP_RSQUARE)? {
                     return Ok(None);
                 }
@@ -2218,7 +2248,7 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         }
         if parsed {
             let operand = G::parse_expression(this.rb())?;
-            cast.set_opt_child(|c| &c.operand, operand);
+            cast.set_child_cell(|c| &c.operand, operand);
             parsed = operand.is_some() && this.st().expect(TokenKind::OP_RPAREN)?;
         }
         this.st().angle_.set(saved_angle);
@@ -2370,34 +2400,33 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
             }
         }
         if flags & LAMBDA_HAS_DECLARATOR != 0 || this.st().cxx23_ {
-            while this.st().at(TokenKind::KW_MUTABLE, 0)?
-                || this.st().at(TokenKind::KW_CONSTEXPR, 0)?
-                || this.st().at(TokenKind::KW_CONSTEVAL, 0)?
-            {
-                let mutable_specifier = this.st().at(TokenKind::KW_MUTABLE, 0)?;
-                let immediate = this.st().at(TokenKind::KW_CONSTEVAL, 0)?;
-                let specifier = if mutable_specifier {
-                    flags & LAMBDA_IS_MUTABLE != 0
-                } else if immediate {
-                    flags & LAMBDA_IS_CONSTEVAL != 0
+            loop {
+                // Each specifier with the one it excludes.
+                let token = this.st().tok(0)?;
+                let (specifier, excluded) = if token.is(TokenKind::KW_MUTABLE) {
+                    (LAMBDA_IS_MUTABLE, LAMBDA_IS_STATIC)
+                } else if token.is(TokenKind::KW_CONSTEXPR) {
+                    (LAMBDA_IS_CONSTEXPR, LAMBDA_IS_CONSTEVAL)
+                } else if token.is(TokenKind::KW_CONSTEVAL) {
+                    (LAMBDA_IS_CONSTEVAL, LAMBDA_IS_CONSTEXPR)
+                } else if token.is(TokenKind::KW_STATIC) {
+                    if !this.st().cxx23_ {
+                        this.require_cxx_extension(
+                            token.location,
+                            23,
+                            c"a static lambda is a C++23 extension",
+                            true,
+                        )?;
+                    }
+                    (LAMBDA_IS_STATIC, LAMBDA_IS_MUTABLE)
                 } else {
-                    flags & LAMBDA_IS_CONSTEXPR != 0
+                    break;
                 };
-                if specifier
-                    || (immediate && flags & LAMBDA_IS_CONSTEXPR != 0)
-                    || (this.st().at(TokenKind::KW_CONSTEXPR, 0)?
-                        && flags & LAMBDA_IS_CONSTEVAL != 0)
-                {
+                if flags & (specifier | excluded) != 0 {
                     this.st().fail()?;
                     return Ok(None);
                 }
-                flags |= if mutable_specifier {
-                    LAMBDA_IS_MUTABLE
-                } else if immediate {
-                    LAMBDA_IS_CONSTEVAL
-                } else {
-                    LAMBDA_IS_CONSTEXPR
-                };
+                flags |= specifier;
                 lambda.set(|l| &l.flags, flags);
                 this.st().next();
             }
@@ -2556,6 +2585,7 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                     }
                     first = false;
                     let mut capture = DraftVal::<LambdaCapture>::zeroed();
+                    let (mut expansion, mut initialized) = (false, false);
                     if this.st().cxx17_ && this.st().accept(TokenKind::OP_STAR)? {
                         if !this.st().expect(TokenKind::KW_THIS)? {
                             return Ok(None);
@@ -2574,6 +2604,19 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                                 TokenKind::OP_ASS
                             },
                         );
+                        // `...name = initializer` declares an init-capture pack.
+                        let dots = this.st().location()?;
+                        if this.st().cxx14_ && this.st().accept(TokenKind::OP_DOTS)? {
+                            expansion = true;
+                            if !this.st().cxx20_ {
+                                this.require_cxx_extension(
+                                    dots,
+                                    20,
+                                    c"an initialized capture pack is a C++20 extension",
+                                    true,
+                                )?;
+                            }
+                        }
                         if !this.st().at_identifier(0)? {
                             this.st().fail()?;
                             return Ok(None);
@@ -2600,10 +2643,17 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                             if initializer.is_none() {
                                 return Ok(None);
                             }
+                            initialized = true;
                         }
                     }
-                    let pack = this.st().accept(TokenKind::OP_DOTS)?;
-                    capture.set(|c| &c.pack, pack);
+                    let trailing = this.st().accept(TokenKind::OP_DOTS)?;
+                    // The ellipsis precedes an init-capture and follows a
+                    // simple capture.
+                    if trailing && initialized || expansion && !initialized {
+                        this.st().fail()?;
+                        return Ok(None);
+                    }
+                    capture.set(|c| &c.pack, trailing || expansion);
                     captures.push(capture)?;
                 }
                 this.st().next();
@@ -2658,6 +2708,7 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                     while !this.st().at(TokenKind::OP_RBRACE, 0)? {
                         let mentions = this.st().pack_mentions_.get();
                         let mut designator = None;
+                        let mut direct = false;
                         let element;
                         if this.st().c_source_
                             && (this.st().at(TokenKind::OP_DOT, 0)?
@@ -2685,9 +2736,15 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                                 designator = this.st().identifier_at(1)?;
                                 this.st().next();
                                 this.st().next();
-                                this.st().accept(TokenKind::OP_ASS)?;
+                                direct = !this.st().accept(TokenKind::OP_ASS)?;
                             }
                             element = G::parse_initializer_clause(this.rb())?;
+                        }
+                        if direct
+                            && let Some(nested) =
+                                element.and_then(|clause| clause.downcast::<BracedInitList>())
+                        {
+                            nested.direct.set(true);
                         }
                         if designator.is_some() {
                             vector::resize(&mut designators, elements.size() as usize, None)?;
@@ -2815,6 +2872,7 @@ const LAMBDA_IS_CONSTEXPR: u8 = 1 << 3;
 const LAMBDA_IS_CONSTEVAL: u8 = 1 << 4;
 const LAMBDA_HAS_NOEXCEPT: u8 = 1 << 5;
 const LAMBDA_HAS_THROW: u8 = 1 << 6;
+const LAMBDA_IS_STATIC: u8 = 1 << 7;
 
 impl<'a, E: ParserThrown> Parser<'a, E> {
     pub(super) fn binary_precedence(

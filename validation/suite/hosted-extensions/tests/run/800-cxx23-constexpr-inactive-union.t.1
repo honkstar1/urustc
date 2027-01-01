@@ -1,0 +1,44 @@
+// Constexpr constructors that leave a union without an active member (P1331).
+struct Handle {
+    Handle() = default;
+    constexpr explicit Handle(int* object) : object(object) {}
+    union { unsigned long packed; int* object; };
+};
+struct Uninitialized {};
+struct Pointer {
+    constexpr Pointer() : handle(nullptr) {}
+    constexpr explicit Pointer(Uninitialized) {}
+    constexpr explicit Pointer(int* object) { handle.object = object; }
+    constexpr int* get() const { return handle.object; }
+    Handle handle;
+};
+union Either {
+    constexpr Either() {}
+    constexpr Either(int value) : value(value) {}
+    int value;
+    float real;
+};
+struct Mixed {
+    constexpr Mixed(int kind) : kind(kind) { if (kind) value = kind * 2; }
+    int kind;
+    union { int value; float real; };
+};
+constexpr int read(int kind) { Mixed m(kind); Either e; e = Either(5); return m.kind ? m.value + e.value : e.value; }
+static_assert(read(3) == 11);
+static_assert(read(0) == 5);
+constexpr Pointer null;
+static_assert(null.get() == nullptr);
+int object = 4;
+Pointer global(&object);
+Pointer nothing{Uninitialized()};
+int main() {
+    if (global.get() != &object || *global.get() != 4) return 1;
+    nothing = global;
+    if (nothing.get() != &object) return 2;
+    Mixed m(object);
+    if (m.value != 8) return 3;
+    Either e;
+    e.real = 1.5f;
+    if (e.real != 1.5f) return 4;
+    return 0;
+}

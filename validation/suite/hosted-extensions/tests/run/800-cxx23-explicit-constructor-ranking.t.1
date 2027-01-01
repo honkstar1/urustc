@@ -1,0 +1,33 @@
+// An explicit constructor does not make a braced argument convertible for overload ranking.
+namespace std {
+template <class E> class initializer_list {
+  const E* p; decltype(sizeof 0) n;
+ public:
+  constexpr decltype(sizeof 0) size() const { return n; }
+  constexpr const E* begin() const { return p; }
+};
+}
+struct X {}; struct Y : X {};
+struct V { int n; V(std::initializer_list<const X*> l) : n(int(l.size())) {} };
+struct W { W(const X*, const X*) {} };
+struct S { S() = default; explicit S(std::initializer_list<const X*>) {} explicit S(int) {} };
+struct D : S { using S::S; D(const S&); };
+struct Q { explicit Q(const X*, const X*) {} };
+struct C { explicit C(std::initializer_list<const X*>); C(const C&); };
+struct Z { explicit Z(int); };
+struct Z2 { int n; Z2(int n) : n(n) {} };
+namespace a { int f(const S&) { return 1; } int f(V v) { return v.n; } }
+namespace b { int f(const D&) { return 1; } int f(V v) { return v.n; } }
+namespace c { int f(const Q&) { return 1; } int f(V v) { return v.n; } }
+namespace d { int f(const Q&) { return 1; } int f(W) { return 4; } }
+namespace e { int f(const C&) { return 1; } int f(V v) { return v.n; } }
+int g(const Z&) { return 1; }
+int g(Z2 z) { return z.n; }
+int main() {
+  Y y;
+  Y* p = &y;
+  if (a::f({p, p}) != 2 || b::f({p, p}) != 2 || c::f({p, p}) != 2) return 1;
+  if (d::f({p, p}) != 4 || e::f({p, p}) != 2) return 2;
+  if (b::f({p}) != 1) return 3;
+  return g({6}) == 6 ? 0 : 4;
+}

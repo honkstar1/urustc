@@ -1,0 +1,31 @@
+// A comparison function against its own reversed form is not ambiguous (clang, GCC and MSVC extension).
+struct Key {
+    int v;
+    operator int() const { return v + 100; }
+    bool operator==(int o) const { return v == o; }
+};
+
+template <class T>
+bool contains(const T* data, int n, const T& item) {
+    for (int i = 0; i < n; ++i)
+        if (data[i] == item) return true;
+    return false;
+}
+
+struct Wrap {
+    int v;
+    bool operator==(const Wrap& o) { return v == o.v; }
+};
+
+int main() {
+    Key a{1}, b{-99};
+    // The written order is taken: a.operator==(int(b)).
+    if (!(a == b)) return 1;
+    if (b == a) return 2;
+    if (a != b) return 3;
+    Key keys[] = {{5}, {1}};
+    if (!contains(keys, 2, b)) return 4;
+    Wrap x{1}, y{1};
+    if (!(x == y)) return 5;
+    return 0;
+}

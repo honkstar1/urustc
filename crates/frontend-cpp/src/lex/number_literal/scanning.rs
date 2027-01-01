@@ -55,6 +55,45 @@ fn ParseIntegerSuffix(text: &[u8], length: u32, suffix: &mut IntegerSuffix) -> b
     pos == length
 }
 
+/// The type a C++23 size suffix gives a literal
+/// of this value, or None for any other suffix.
+fn ExactSuffixType(
+    text: &[u8],
+    value: Option<u64>,
+    decimal: bool,
+    dialect: NumberDialect,
+    target: Target,
+) -> Option<FundamentalType> {
+    use FundamentalType as T;
+    let unsigned_first = matches!(text.first(), Some(b'u' | b'U'));
+    let rest = &text[usize::from(unsigned_first)..];
+    let (signed_type, unsigned_type) = match rest {
+        b"z" | b"Z" | b"zu" | b"zU" | b"Zu" | b"ZU"
+            if HasNumberSyntax(dialect, number_syntax::SizeSuffix)
+                && !(unsigned_first && rest.len() == 2) =>
+        {
+            let layout = target_model::data_layout(target);
+            let is_unsigned = unsigned_first || rest.len() == 2;
+            let (signed_type, unsigned_type) = if layout.pointer_bytes > layout.long_bytes {
+                (T::LongLongInt, T::UnsignedLongLongInt)
+            } else {
+                (T::LongInt, T::UnsignedLongInt)
+            };
+            if is_unsigned {
+                return Some(unsigned_type);
+            }
+            (signed_type, unsigned_type)
+        }
+        _ => return None,
+    };
+    let fits = value.is_none_or(|value| value <= MaxIntegerValue(signed_type, target));
+    Some(if fits || decimal {
+        signed_type
+    } else {
+        unsigned_type
+    })
+}
+
 fn IsImaginarySuffix(ch: u8) -> bool {
     matches!(ch, b'i' | b'I' | b'j' | b'J')
 }
@@ -236,6 +275,24 @@ fn ClassifyInteger(
         longs: 0,
     };
     let mut kind = NumberLiteralKind::Integer;
+    if dialect.0 & (number_syntax::SizeSuffix) != 0 {
+        let mut value = 0;
+        let accumulated = AccumulateDigits(text, digits_begin, digits_end, radix, &mut value);
+        if let Some(r#type) = ExactSuffixType(
+            &text[digits_end as usize..length as usize],
+            accumulated.then_some(value),
+            radix == 10,
+            dialect,
+            target,
+        ) {
+            if accumulated && value <= MaxIntegerValue(r#type, target) {
+                result.kind = kind;
+                result.r#type = r#type;
+                result.integer = value;
+            }
+            return result;
+        }
+    }
     if !ParseIntegerSuffix(
         &text[digits_end as usize..],
         length - digits_end,

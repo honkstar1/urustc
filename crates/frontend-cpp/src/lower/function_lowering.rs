@@ -769,6 +769,13 @@ pub struct HiddenBase {
     pub vtt_index: u32,
     pub vtt_pushed: bool,
 }
+impl HiddenBase {
+    const NONE: Self = Self {
+        active: false,
+        vtt_index: 0,
+        vtt_pushed: false,
+    };
+}
 impl CppDefault for HiddenBase {
     fn cpp_default() -> MaybeUninit<Self> {
         MaybeUninit::uninit()
@@ -1810,11 +1817,7 @@ impl<'u> FunctionLoweringState<'u> {
             virtual_order_: Slot::new(Vec::new()),
             this_values_: Slot::new(Vec::new()),
             tables_pending_: Slot::new(false),
-            hidden_base_: Slot::new(HiddenBase {
-                active: false,
-                vtt_index: 0,
-                vtt_pushed: false,
-            }),
+            hidden_base_: Slot::new(HiddenBase::NONE),
             vtt_rows_: Slot::new(Vec::new()),
             vtt_table_: Slot::new(RValue::ZEROED),
             vtt_table_block_: Slot::new(kNoId),

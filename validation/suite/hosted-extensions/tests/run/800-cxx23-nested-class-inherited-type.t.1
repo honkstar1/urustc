@@ -1,0 +1,35 @@
+// A class nested in a specialization reaches the types its dependent bases
+// declare, wherever a declaration names them.
+template <class K, class V> struct Map {
+    using Element = V;
+    struct Node { V value; };
+    static int count;
+};
+template <class K, class V> int Map<K, V>::count = 6;
+
+template <class K> struct Derived : Map<K, int> {};
+template <class K> struct Direct { struct Fields : Map<K, int> {}; };
+template <class K> struct Indirect { struct Fields : Derived<K> {}; };
+namespace scoped {
+template <class K> struct Outer { class Fields : public Map<K, int> {}; };
+}
+
+int stored = 3;
+const Direct<int>::Fields::Element constant = 4;
+
+int by_reference(const Direct<int>::Fields::Element& value) { return value; }
+
+int main() {
+    const Direct<int>::Fields::Element& bound = stored;
+    Direct<int>::Fields::Element* pointer = &stored;
+    Indirect<int>::Fields::Element& indirect = stored;
+    scoped::Outer<int>::Fields::Element& in_namespace = stored;
+    Direct<int>::Fields::Node node{5};
+    const Direct<int>::Fields::Node& same = node;
+    if (&bound != pointer || &indirect != pointer || &in_namespace != pointer) return 1;
+    if (by_reference(constant) != 4 || same.value != 5) return 2;
+    if ((Direct<int>::Fields::Element)7.5 != 7) return 3;
+    // A static member stays an expression.
+    if ((Direct<int>::Fields::count & stored) != 2) return 4;
+    return 0;
+}

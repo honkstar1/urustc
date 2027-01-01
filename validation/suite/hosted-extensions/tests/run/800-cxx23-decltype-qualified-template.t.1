@@ -1,0 +1,14 @@
+// A member template named through a non-dependent decltype qualifier takes <...> without `template`.
+struct V { template<class T> static constexpr int size() { return sizeof(T); } };
+struct D {
+    V data;
+    void f() { static_assert(decltype(data)::size<char>() == 1, "x"); }
+};
+template<class X> int dependent(X v) { return decltype(v)::template size<short>(); }
+int main() {
+    D d;
+    static_assert(decltype(d.data)::size<int>() == sizeof(int), "x");
+    if (decltype(d.data)::size<char>() != 1) return 1;
+    if (dependent(d.data) != sizeof(short)) return 2;
+    return 0;
+}

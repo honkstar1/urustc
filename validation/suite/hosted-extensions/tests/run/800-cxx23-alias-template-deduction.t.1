@@ -1,0 +1,30 @@
+// Class template argument deduction through an alias template (C++20, 12.2.2.9).
+template<class T, bool Null, class Alloc, class... Rest> struct Ptr {
+    T* object;
+    Ptr(T* o) : object(o) {}
+    Ptr(const Ptr&) = default;
+};
+struct Heap {};
+struct Node { int v; };
+template<class T> using Ref = Ptr<T, false, Heap>;
+struct Range {
+    Ref<Node> items[2];
+    const Ref<Node>* begin() const { return items; }
+    const Ref<Node>* end() const { return items + 2; }
+};
+int main() {
+    Node a{3}, b{4};
+    Range range{{Ref<Node>(&a), Ref<Node>(&b)}};
+    int sum = 0;
+    for (Ref child : range) sum += child.object->v;
+    if (sum != 7) return 1;
+    Ref one = range.items[1];
+    if (one.object->v != 4) return 2;
+    const Ref two{range.items[0]};
+    if (two.object->v != 3) return 3;
+    if (Ref(one).object != &b) return 4;
+    auto* made = new Ref(one);
+    int got = made->object->v;
+    delete made;
+    return got == 4 ? 0 : 5;
+}

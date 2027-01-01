@@ -1,0 +1,24 @@
+// size suffixes where the compiler reads a literal's spelling again
+using size = decltype(sizeof 0);
+template <class A, class B> constexpr bool same = false;
+template <class A> constexpr bool same<A, A> = true;
+template <size N> struct Sized { static constexpr size value = N; };
+template <auto V> struct Any { using type = decltype(V); };
+template <class T> constexpr auto grow(T v) { return v + 1uz; }
+template <class T, class U = decltype(T(1) + 2uz)> U mixed(T v) { return v + 2uz; }
+template <class T> auto listed(T v) -> decltype(v * 3uz) { return v * 3uz; }
+template <class T> struct Inner { T cells[4uz]; static constexpr auto step = 2z; int bits : 3uz; };
+template <class T> requires (sizeof(T) >= 4uz) int constrained(T) { return 1; }
+struct Shape { size a = 5uz; size b[2uz] = {1uz, 0x10uz}; };
+enum Mode : size { kFirst = 3uz, kNext };
+int main() {
+  static_assert(same<Any<4uz>::type, size> && Sized<7uz>::value == 7 && same<decltype(grow(1)), size>);
+  static_assert(same<decltype(mixed('a')), size> && same<decltype(listed(1)), size> && sizeof(Inner<char>) == 8);
+  static_assert(same<decltype(Inner<int>::step), const long> && kNext == 4 && -1z < 0);
+  int cells[3uz] = {1, 2, 3};
+  size total = 0uz;
+  for (auto i = 0uz; i < 3uz; ++i) total += cells[i];
+  switch (total) { case 6uz: break; default: return 1; }
+  if (mixed(4) != 6 || listed(2) != 6 || constrained(1) != 1 || Shape{}.b[1uz] != 16) return 2;
+  return Shape{}.a == 5uz ? 0 : 3;
+}

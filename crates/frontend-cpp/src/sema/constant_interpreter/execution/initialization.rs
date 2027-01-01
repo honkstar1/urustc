@@ -79,7 +79,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         };
         Ok(true)
     }
-    pub(super) fn copy_draft_to_pool(
+    pub(in super::super) fn copy_draft_to_pool(
         &mut self,
         source: &ConstValueDraft<'a>,
         dest_mutable: bool,
@@ -750,7 +750,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         };
         let mut object = ConstPlace::zero();
         let mut value = ConstValueDraft::zero();
-        if !cpp_try!(self.new_object(r#type, &mut object, location, ObjectStorage::Tracked))
+        if !cpp_try!(self.new_object(r#type, &mut object, location, ObjectStorage::Result))
             || !cpp_try!(self.construct(r#type, &object, init, constructor, location))
             || !cpp_try!(self.end_full_expression(0))
             || !cpp_try!(self.read(&object, &mut value, location))
@@ -817,7 +817,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                 returned,
                 &mut object,
                 expr.location,
-                ObjectStorage::Tracked,
+                ObjectStorage::Result,
             )) {
                 return Ok(None);
             }
@@ -915,7 +915,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         } else if ty.unqualified_type().class_entity().is_some() {
             let mut object = ConstPlace::zero();
             let location = expr.location;
-            if !cpp_try!(self.new_object(ty, &mut object, location, ObjectStorage::Tracked))
+            if !cpp_try!(self.new_object(ty, &mut object, location, ObjectStorage::Result))
                 || !cpp_try!(self.materialize(expr, &object))
                 || !cpp_try!(self.end_full_expression(0))
                 || !cpp_try!(self.read(&object, &mut value, location))
