@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-headers-sized-by-constraints/main.rs",
+  "source_sha256": "85d2e30819afdb20744bcbbe3f9cdcf4859c48680fbd0b1270dd8616442c763f",
+  "opponents": [
+    {
+      "cfg": "unsized_entity",
+      "oracle": "nominal type argument must be sized"
+    }
+  ],
+  "stdout": "Some(20)\nNone\nSome(\"two\")\n(3, 30)\n"
+}

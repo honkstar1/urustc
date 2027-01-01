@@ -309,6 +309,9 @@ LowIR instances.
   lifetimes included. A [closure that returns its input](../../validation/suite/rust-closures/tests/spec/hosted-closure-object-output-reject/main.rs)
   cannot promise a `'static` result, and neither can
   [a parameter](../../validation/suite/rust-closures/tests/spec/hosted-parameter-object-output-reject/main.rs) whose bound says otherwise.
+  The bound may write its signature [with a projection](../../validation/suite/rust-closures/tests/spec/hosted-objects-of-projected-callables/main.rs),
+  as `impl Fn(&Screen) -> <Screen as Backend>::Texture` does. Normalize it
+  before you compare it with the object's.
   The object's trait may take its signature from a supertrait, as in
   `trait Rule: Fn(&u32) -> bool`. Each elided lifetime in that bound is the
   signature's own, chosen by each call
