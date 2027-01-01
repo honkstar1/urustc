@@ -59,6 +59,10 @@ rejects an initializer that ends in a brace or has `&&` outside parentheses, but
 It asks whether the token before `else` is a written `}`, so a fragment may also be
 [the last operand](../../validation/suite/rust-macro-matching/tests/spec/hosted-else-after-operands/main.rs), as in `!$e else`.
 
+A `block` fragment starts no type, so it ends a `where` clause and
+[is the function's body](../../validation/suite/rust-macro-matching/tests/spec/hosted-blocks-after-where-clauses/main.rs),
+also after the clause's last comma.
+
 Reject reserved prefixes before trying rules. A `tt` fragment or repetition
 can consume arbitrary valid tokens. It cannot make `word"text"` legal in
 Rust 2024. Compare [the repetition case](../../validation/suite/rust-macro-matching/tests/spec/rules/reserved-hash-joint.rs)

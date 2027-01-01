@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-blocks-after-where-clauses/main.rs",
+  "source_sha256": "ed7238023d0a6154f7c3d4e0ad26a99f3ddfe3b9186af4a59596bdefacfed2ff",
+  "opponents": [
+    {
+      "cfg": "not_copied",
+      "oracle": "closed trait bounds require an implementation proof"
+    }
+  ],
+  "stdout": "28\n16\n0\n"
+}

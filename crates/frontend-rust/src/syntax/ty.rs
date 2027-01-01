@@ -50,7 +50,10 @@ impl Parser<'_> {
     pub(super) fn starts_type(&self, tok: &Tok) -> bool {
         use Keyword::*;
         match tok.kind {
-            Some(TokenKind::Opaque) => true,
+            // (A `block` fragment is the function's body after `where T: A,`.)
+            Some(TokenKind::Opaque) => self.opaque_at(*tok).is_some_and(|found| {
+                matches!(found.fragment, super::Fragment::Ty | super::Fragment::Path)
+            }),
             Some(TokenKind::Punct(punct)) => matches!(
                 punct,
                 Punct::OpenParen
