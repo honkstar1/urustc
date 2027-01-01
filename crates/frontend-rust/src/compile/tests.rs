@@ -411,7 +411,7 @@ fn a_private_item_is_no_part_of_the_interface() {
         0,
     );
     let start = "#![feature(no_core)]\n#![no_core]\nuse core::{Copy, Sized};\n";
-    let text = "struct Reached(u32);\n\
+    let text = "mod held { pub struct Reached(pub(crate) u32); }\nuse held::Reached;\n\
          pub trait Named { type Out; fn number(&self) -> Self::Out; }\n\
          impl Named for Meter { type Out = Reached; fn number(&self) -> Reached { inner::made() } }\n\
          pub struct Meter { at: Reached }\n\

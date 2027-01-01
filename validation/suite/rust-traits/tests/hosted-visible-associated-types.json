@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-visible-associated-types/main.rs",
+  "source_sha256": "9f9803efdfc1c3040215e94108b40b1724379e74564687e8a785879cce7e8053",
+  "opponents": [
+    {
+      "cfg": "in_a_type",
+      "oracle": "private type or trait in public interface"
+    },
+    {
+      "cfg": "as_an_object",
+      "oracle": "private type or trait in public interface"
+    },
+    {
+      "cfg": "in_a_module",
+      "oracle": "private type or trait in public interface"
+    },
+    {
+      "cfg": "in_a_clause",
+      "oracle": "private type or trait in public interface"
+    }
+  ],
+  "stdout": "[2, 1, 0]\n[1, 0]\nSecret(4)\nSome(Secret(5))\n9\n7\n"
+}

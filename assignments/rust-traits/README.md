@@ -125,6 +125,17 @@ including unused bodies. Apply ordinary conformance and method selection.
 A default body supplied by a trait follows the trait-body rules. Overlapping
 specialization families are outside the rust-traits profile.
 
+An impl has no visibility of its own. It is seen where its trait and all types in
+its header are, without those that only a projection names. Whoever sees it can
+name its associated types, so
+[none of them may hold a type, trait or object](../../validation/suite/rust-traits/tests/spec/hosted-visible-associated-types/main.rs)
+that is seen in fewer places. `impl Iterator for Countdown` with `type Item =
+Secret` is an error if `Countdown` is public and `Secret` is not. The same holds
+for the where-clauses and parameter bounds of a generic associated type, also in
+the trait. The bounds that a trait declares on it may be private. Compare the
+declared visibilities, not whether a path leads there. For the signature of a
+function or the type of a field this is only a lint.
+
 ## Proof and method selection
 
 A complete trait goal contains Self, trait identity and every argument, including

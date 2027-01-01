@@ -1879,6 +1879,7 @@
     "pa9/tests/hosted-bounds-of-open-results.json",
     "pa9/tests/hosted-two-bounds-of-open-results-reject.json",
     "pa17/tests/hosted-iterators-of-hidden-types-reject.json",
-    "pa17/tests/hosted-iterators-of-hidden-types.json"
+    "pa17/tests/hosted-iterators-of-hidden-types.json",
+    "pa19/tests/hosted-visible-associated-types.json"
   ]
 }
