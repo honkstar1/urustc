@@ -341,6 +341,10 @@ A [borrow of an imported constant](../../validation/suite/rust-crate-metadata/te
 can need the initializer even when its type and size are already known.
 When deciding whether to promote the borrow, load the selected initializer
 and check the same conditions as for a local constant.
+If you optimize the bodies that you publish, keep
+[the call in a promoted `&ptr::null_mut()`](../../validation/suite/rust-crate-metadata/tests/spec/hosted-promoted-calls-in-templates/main.rs).
+The client evaluates the borrow again. It knows which functions may be called
+there, and would not recognize the code that `null_mut` consists of.
 
 Preserve a trait's stable `diagnostic::on_unimplemented` message, label
 and notes through export. Resolve placeholders against the client's

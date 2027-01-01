@@ -45,7 +45,7 @@ impl KeptBodies {
         (k, typed): (&'a crate::names::Crate, &mut Typed),
         provided: &FxMap<u32, ()>,
         linter: &'a Linter<'_>,
-        request: &Request,
+        (promoted, request): (&'a FxMap<u64, ()>, &Request),
     ) -> Option<inlining::Expansion<'a>> {
         if !k.hosted || request.level == 0 {
             return None;
@@ -73,6 +73,7 @@ impl KeptBodies {
             inherits: (0..self.own).map(inherits).collect(),
             checks: !request.wrapping,
             staged: linter.expanded.state.staged,
+            promoted,
         };
         let hints = &linter.linkage.hints;
         let expected = |typed: &Typed, at: usize| {
@@ -284,7 +285,8 @@ pub(super) fn library_artifact(
     (kept, promoted): (Option<KeptBodies>, &FxMap<u64, ()>),
 ) -> Compiled<Vec<u8>> {
     let expansion = kept.as_ref().and_then(|kept| {
-        kept.expansion((&expanded.krate, typed), &program.provided, linter, request)
+        let of = (&expanded.krate, &mut *typed);
+        kept.expansion(of, &program.provided, linter, (promoted, request))
     });
     let lowered = export::Lowered {
         platform: request.platform,

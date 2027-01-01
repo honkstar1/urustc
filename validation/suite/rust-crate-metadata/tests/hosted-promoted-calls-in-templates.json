@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-promoted-calls-in-templates/main.rs": "45c6ba42e440986dcb788bf3fb56baf432da93cab43464a4f018b308243b34fe",
+    "spec/hosted-promoted-calls-in-templates/slots.rs": "ff7b72376a8821159c861a093b1331d5d87d568dfb15f5ed1dbcd0d7056ebf9d"
+  },
+  "guests": [
+    {
+      "name": "slots",
+      "edition": "2024",
+      "source": "spec/hosted-promoted-calls-in-templates/slots.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-promoted-calls-in-templates/main.rs"
+    }
+  ],
+  "stdout": "false true\ntrue false\n600\ntrue 3\n"
+}

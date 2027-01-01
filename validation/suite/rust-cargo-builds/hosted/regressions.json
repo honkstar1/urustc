@@ -1550,6 +1550,7 @@
     "pa29/tests/hosted-library-lifetime-bounds.json",
     "pa29/tests/hosted-library-opaque-pointers.json",
     "pa29/tests/hosted-projected-lifetime-identities.json",
+    "pa29/tests/hosted-promoted-calls-in-templates.json",
     "pa30/tests/hosted-assembly-section-names.json",
     "pa30/tests/hosted-section-names.json",
     "pa30/tests/hosted-startup-tables.json",
