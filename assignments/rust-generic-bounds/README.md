@@ -249,6 +249,9 @@ The impl's header also implies lifetime bounds, which the definition may use. An
 impl for `&'a T` shows `T: 'a`, which
 [`type With<'b> = T::Rows<'a>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-families-by-implied-bounds/main.rs)
 can need.
+The impl's lifetime bounds count in the same way. With `N: Show + 'static`, the
+definition [`type Output<'a> = N::Line<'a>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-families-under-impl-lifetimes/main.rs)
+meets the `where Self: 'a` of `Show::Line`.
 A [family equality](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow.rs) that
 borrows `Self::Word` for `'a` can use the family's own `Self::Word: 'a`
 clause. Reject the equality if that [bound is missing](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/borrow-reject.rs)

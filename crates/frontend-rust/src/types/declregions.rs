@@ -1059,6 +1059,11 @@ impl Cx<'_> {
             let trait_def = self.out.traits.decls[t as usize].def;
             preds.extend(self.owner_outlives(trait_def));
         }
+        // So do an impl's definitions, whose header has its clauses.
+        if let Some(&at) = self.out.traits.impl_assoc.get(&owner) {
+            let header = self.out.traits.impls[at as usize].self_def;
+            preds.extend(self.owner_outlives(header));
+        }
         if let Some(f) = self.out.traits.families.get(&owner) {
             preds.extend(f.outlives.iter().cloned());
         }
