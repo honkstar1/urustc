@@ -906,6 +906,12 @@ Into<T>> TryFrom<U> for T` if `Json: Into<Document>` is impossible. With
 Into<Feature>`, and so on. Follow the clauses of every impl that matches, and
 limit how many you look at. A clause is impossible too if it makes a parameter a
 part of itself: `Vec<T>: Inner<Of = Vec<T>>`, where `Of` of a `Vec<T>` is `T`.
+The clauses of both impls have to hold together. With
+`impl<P: Points> Describe for P` and `impl<S: Stretch> Describe for &[S]`, each
+clause may hold alone. But if [the only impl of `Points` for a slice](../../validation/suite/rust-trait-solving/tests/spec/hosted-only-impls-keep-impls-apart/main.rs)
+is the one for `&[Point<N>]`, then `S` is a `Point<N>`, which is no `Stretch`.
+When a single impl can meet a clause, apply what it fixes to the other clauses,
+and repeat this as long as something new is fixed.
 
 That no impl exists refutes a clause only where someone would have to write one.
 The language decides [who implements `Sized`](../../validation/suite/rust-trait-solving/tests/spec/hosted-overlaps-the-language-decides/main.rs):
