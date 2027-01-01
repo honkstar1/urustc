@@ -5,7 +5,7 @@ use std::cell::Cell;
 use urc_memory::arena_h::Arena;
 use urc_memory::arena_link::Link;
 use urc_memory::arena_slice::Slice;
-use urc_memory::node::{Child, DerivedNode, Node, OptChild};
+use urc_memory::node::{Child, ChildSlot, DerivedNode, Node, OptChild, OptChildSlot};
 
 const LEAF: u8 = 0;
 const PAIR: u8 = 1;
@@ -56,8 +56,8 @@ struct Text {
 #[repr(C)]
 struct Many {
     base_: Base,
-    items: Slice<Child<Base>>,
-    spare: Slice<OptChild<Base>>,
+    items: Slice<ChildSlot<Base>>,
+    spare: Slice<OptChildSlot<Base>>,
 }
 
 // SAFETY: repr(C) with Base first; MANY is set only in a Many.
@@ -180,16 +180,16 @@ unsafe fn many(arena: *mut Arena, items: &[*mut Base], spare: &[*mut Base]) -> *
         let first = (*arena)
             .allocate(size_of_val(items).max(1), align_of::<*mut Base>())
             .unwrap()
-            .cast::<Child<Base>>();
+            .cast::<ChildSlot<Base>>();
         for (i, &item) in items.iter().enumerate() {
-            first.add(i).write(Child::new(item));
+            first.add(i).write(ChildSlot::new(item));
         }
         let second = (*arena)
             .allocate(size_of_val(spare).max(1), align_of::<*mut Base>())
             .unwrap()
-            .cast::<OptChild<Base>>();
+            .cast::<OptChildSlot<Base>>();
         for (i, &item) in spare.iter().enumerate() {
-            second.add(i).write(OptChild::new(item));
+            second.add(i).write(OptChildSlot::new(item));
         }
         make(
             arena,
@@ -353,7 +353,7 @@ fn null_links_and_identities() {
     );
     assert_eq!(
         size_of::<Pair>(),
-        size_of::<Base>() + 3 * size_of::<*mut Base>()
+        size_of::<Base>() + 3 * size_of::<OptChild<Base>>()
     );
 }
 

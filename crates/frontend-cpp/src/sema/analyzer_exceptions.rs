@@ -12,7 +12,8 @@ use super::token_kind_h::TokenKind;
 use crate::ast_expressions_h::WithoutParentheses;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, Node, OptChild, RefNode};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, Node, RefNode};
 
 // The exception-declaration owner admits the original rows and graph records.
 // The mapped exception-set file keeps the demands and live queue walks.
@@ -1465,7 +1466,7 @@ impl<'a> Analyzer<'a> {
                 if e.kind == ExprKind::Cast {
                     return self.may_throw(e.cast::<CastExpr>().get().operand.get().must(), next);
                 }
-                let operands: &'a [OptChild<Expr>] = if e.kind == ExprKind::BracedInit {
+                let operands: &'a [OptChildSlot<Expr>] = if e.kind == ExprKind::BracedInit {
                     e.cast::<BracedInitList>().get().elements.as_slice()
                 } else {
                     let cast = e.cast::<FunctionalCastExpr>().get();

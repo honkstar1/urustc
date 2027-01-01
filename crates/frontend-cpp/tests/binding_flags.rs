@@ -2,7 +2,10 @@ use urc_frontend_cpp::semantic_graph_h::{Binding, BindingKind};
 
 #[test]
 fn source_bitfields_match_size_and_preserve_each_other() {
-    assert_eq!(size_of::<Binding>(), 64);
+    assert_eq!(
+        size_of::<Binding>(),
+        if urc_memory::stored::COMPACT { 48 } else { 64 }
+    );
     assert_eq!(align_of::<Binding>(), 8);
     // The zero record new_binding's memset leaves: kind 0, every field zero.
     let owner = Binding::zeroed(BindingKind(0), 0);

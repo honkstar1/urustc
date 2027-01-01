@@ -114,7 +114,10 @@ impl CppDefault for TemplateHead {
 }
 
 const _: () = {
-    assert!(std::mem::size_of::<TemplateHead>() == urc_memory::host_layout(40, 72));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<TemplateHead>() == urc_memory::host_layout(40, 72)
+    );
     assert!(std::mem::offset_of!(TemplateHead, parameters) == 0);
     assert!(
         std::mem::offset_of!(TemplateHead, argument_defaults) == urc_memory::host_layout(24, 40)
@@ -128,8 +131,9 @@ pub struct DeductionHeadOrigins {
     pub inner: SameArenaLink<TemplateHead>,
 }
 const _: () = assert!(
-    std::mem::size_of::<DeductionHeadOrigins>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<DeductionHeadOrigins>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<DeductionHeadOrigins>() == 3 * size_of::<usize>()
+            && std::mem::align_of::<DeductionHeadOrigins>() == size_of::<usize>()
 );
 impl Zeroed for DeductionHeadOrigins {
     const ZEROED: Self = Self {
@@ -159,8 +163,9 @@ pub struct ConstraintNode {
     pub right: Link<ConstraintNode>,
 }
 const _: () = assert!(
-    size_of::<ConstraintNode>() == 3 * size_of::<usize>()
-        && align_of::<ConstraintNode>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<ConstraintNode>() == 3 * size_of::<usize>()
+            && align_of::<ConstraintNode>() == size_of::<usize>()
 );
 
 impl Zeroed for ConstraintNode {
@@ -199,8 +204,9 @@ pub struct TypeConstraint {
     pub index: Cell<u32>,
 }
 const _: () = assert!(
-    size_of::<TypeConstraint>() == 2 * size_of::<usize>()
-        && align_of::<TypeConstraint>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<TypeConstraint>() == 2 * size_of::<usize>()
+            && align_of::<TypeConstraint>() == size_of::<usize>()
 );
 impl Zeroed for TypeConstraint {
     const ZEROED: Self = Self {
@@ -228,7 +234,10 @@ pub struct ConstraintPredicateFields {
     pub normalization_state: Cell<FactState>,
 }
 pub type ConstraintPredicate = EntityRecord<Entity, ConstraintPredicateFields>;
-const _: () = assert!(size_of::<ConstraintPredicate>() == urc_memory::host_layout(60, 112));
+const _: () = assert!(
+    urc_memory::stored::COMPACT
+        || size_of::<ConstraintPredicate>() == urc_memory::host_layout(60, 112)
+);
 impl ConstraintPredicateFields {
     #[inline(always)]
     pub fn type_constraint_list(&self) -> &[TypeConstraint] {
@@ -250,7 +259,9 @@ impl ConstraintPredicateFields {
 #[repr(C)]
 pub struct ConceptFields {}
 pub type ConceptEntity = EntityRecord<ConstraintPredicate, ConceptFields>;
-const _: () = assert!(size_of::<ConceptEntity>() == urc_memory::host_layout(60, 112));
+const _: () = assert!(
+    urc_memory::stored::COMPACT || size_of::<ConceptEntity>() == urc_memory::host_layout(60, 112)
+);
 
 #[repr(C)]
 pub struct ConceptEvaluation {
@@ -350,8 +361,9 @@ pub struct ClassTemplateFacts {
     pub template_name: Link<TemplateParameterEntity>,
 }
 const _: () = assert!(
-    std::mem::size_of::<ClassTemplateFacts>() == urc_memory::host_layout(80, 128)
-        && std::mem::align_of::<ClassTemplateFacts>() == 8
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<ClassTemplateFacts>() == urc_memory::host_layout(80, 128)
+            && std::mem::align_of::<ClassTemplateFacts>() == 8
 );
 impl ClassTemplateFacts {
     #[inline(always)]
@@ -446,8 +458,9 @@ pub struct VariableTemplateFacts {
     pub auto_type: Link<Type>,
 }
 const _: () = assert!(
-    std::mem::size_of::<VariableTemplateFacts>() == urc_memory::host_layout(72, 112)
-        && std::mem::align_of::<VariableTemplateFacts>() == 8
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<VariableTemplateFacts>() == urc_memory::host_layout(72, 112)
+            && std::mem::align_of::<VariableTemplateFacts>() == 8
 );
 impl VariableTemplateFacts {
     #[inline(always)]
@@ -510,8 +523,9 @@ pub struct EnumTemplateFacts {
     pub definition_ordinal: Cell<u32>,
 }
 const _: () = assert!(
-    std::mem::size_of::<EnumTemplateFacts>() == 7 * size_of::<usize>()
-        && std::mem::align_of::<EnumTemplateFacts>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<EnumTemplateFacts>() == 7 * size_of::<usize>()
+            && std::mem::align_of::<EnumTemplateFacts>() == size_of::<usize>()
 );
 impl Zeroed for EnumTemplateFacts {
     const ZEROED: Self = Self {
@@ -543,8 +557,9 @@ pub struct PendingSubstitution {
     pub earlier: Link<PendingSubstitution>,
 }
 const _: () = assert!(
-    std::mem::size_of::<PendingSubstitution>() == urc_memory::host_layout(20, 32)
-        && std::mem::align_of::<PendingSubstitution>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<PendingSubstitution>() == urc_memory::host_layout(20, 32)
+            && std::mem::align_of::<PendingSubstitution>() == size_of::<usize>()
 );
 impl Zeroed for PendingSubstitution {
     const ZEROED: Self = Self {
@@ -569,7 +584,10 @@ pub struct AliasTemplateFields {
     pub stand_in: SameArenaLink<ClassEntity>,
 }
 pub type AliasTemplateEntity = EntityRecord<Entity, AliasTemplateFields>;
-const _: () = assert!(size_of::<AliasTemplateEntity>() == urc_memory::host_layout(40, 56));
+const _: () = assert!(
+    urc_memory::stored::COMPACT
+        || size_of::<AliasTemplateEntity>() == urc_memory::host_layout(40, 56)
+);
 
 pub type TypeList<'a> = SmallList<Option<&'a Type>, 4>;
 pub type PackList = SmallList<u32, 4>;

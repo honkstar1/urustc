@@ -21,7 +21,8 @@ use super::token_kind_h::TokenKind;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, DraftView, Node, OptChild, RefNode};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, DraftView, Node, RefNode};
 use crate::compat::reentrant::Slot;
 use crate::compat::{BadAlloc, CppDefault};
 use std::ffi::CStr;
@@ -350,7 +351,9 @@ impl<'a> Analyzer<'a> {
                     .alloc_zeroed::<Initializer>()?;
                 initializer.set(|i| &i.kind, InitializerKind::Parenthesized);
                 initializer.set(|i| &i.location, location);
-                let mut args = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
+                let mut args = self
+                    .arena_
+                    .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)?;
                 args.set_child(0, Some(source));
                 initializer.set_opt_child_list_cell(|i| &i.arguments, args.publish());
                 let initializer = initializer.publish_ref();
@@ -509,8 +512,8 @@ impl<'a> Analyzer<'a> {
                 initializer.set(|i| &i.location, location);
                 let items = operands.as_slice();
                 let args = self.arena_.alloc_draft_slice_with(items.len(), |i| {
-                    let mut dst = DraftVal::<'a, OptChild<Expr>>::zeroed();
-                    dst.set_child(|c| c, items[i]);
+                    let mut dst = DraftVal::<'a, OptChildSlot<Expr>>::zeroed();
+                    dst.put_child(items[i]);
                     dst
                 })?;
                 initializer.set_opt_child_list_cell(|i| &i.arguments, args.publish());
@@ -559,7 +562,9 @@ impl<'a> Analyzer<'a> {
         call.sub_mut(|c| &c.base_).set(|e| &e.location, location);
         call.set_link_node(|c| &c.callee, Some(member.publish_derived().upcast()));
         if let Some(argument) = argument {
-            let mut args = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
+            let mut args = self
+                .arena_
+                .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)?;
             args.set_child(0, Some(argument));
             call.set_opt_child_list_cell(|c| &c.arguments, args.publish());
         }
@@ -1095,7 +1100,7 @@ pub(super) mod allocation_owner {
     use super::super::token_kind_h::TokenKind;
     use super::{ArgBuf, SwapVec};
     use crate::compat::node::Must as _;
-    use crate::compat::node::{DraftVal, Node, OptChild};
+    use crate::compat::node::{DraftVal, Node};
     use crate::compat::{BadAlloc, arena_h::ArenaNode, derived::GraphRef};
     use std::ffi::CStr;
     use std::marker::PhantomData;
@@ -1508,8 +1513,9 @@ pub(super) mod allocation_owner {
                     .analyzer
                     .arena_
                     .alloc_draft_slice_with(tail.len(), |i| {
-                        let mut dst = DraftVal::<'arena, OptChild<Expr>>::zeroed();
-                        dst.set_child(|c| c, Some(tail[i].0));
+                        let mut dst =
+                            DraftVal::<'arena, crate::compat::node::OptChildSlot<Expr>>::zeroed();
+                        dst.put_child(Some(tail[i].0));
                         dst
                     })?;
                 self.record

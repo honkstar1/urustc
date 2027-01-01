@@ -31,9 +31,11 @@ impl TaggedHead for TestHead {
 
 #[test]
 fn ast_link_primitives_pass_miri() {
-    let ident = 42u32;
+    let mut storage = crate::arena_h::MonotonicArenaStorage::new();
+    let targets = storage.monotonic();
+    let ident = &targets.copy_slice(&[42u32]).unwrap()[0];
     // SAFETY: `ident` lives through this test.
-    let oi = unsafe { OptIdent::new(&ident) };
+    let oi = unsafe { OptIdent::new(ident) };
     assert_eq!(oi.get().copied(), Some(42));
     assert!(OptIdent::<u32>::null().get().is_none());
 
@@ -43,15 +45,19 @@ fn ast_link_primitives_pass_miri() {
     assert_eq!(sp.bytes(), b"hello");
     assert_eq!(SpellingLink::empty().bytes(), b"");
 
-    let mut idx_node = 10u64;
-    let mut end_node = 20u64;
-    // SAFETY: stack locals live for this test.
-    let dm = unsafe { IndexOrMember::<u32, u64>::new_member(&ident) };
+    let nodes = targets.copy_slice(&[10u64, 20]).unwrap();
+    // SAFETY: the targets live for this test.
+    let dm = unsafe { IndexOrMember::<u32, u64>::new_member(ident) };
     assert_eq!(dm.member().copied(), Some(42));
     assert!(dm.index().is_none());
     assert!(dm.range_end().is_none());
-    // SAFETY: stack locals live for this test.
-    let di = unsafe { IndexOrMember::<u32, u64>::new_index(&mut idx_node, &mut end_node) };
+    // SAFETY: the targets live for this test.
+    let di = unsafe {
+        IndexOrMember::<u32, u64>::new_index(
+            std::ptr::from_ref(&nodes[0]).cast_mut(),
+            std::ptr::from_ref(&nodes[1]).cast_mut(),
+        )
+    };
     assert!(di.member().is_none());
     assert_eq!(*di.index().unwrap(), 10);
     assert_eq!(*di.range_end().unwrap(), 20);
@@ -63,16 +69,16 @@ fn ast_link_primitives_pass_miri() {
     });
     assert_eq!(tp.loc, 9);
     // SAFETY: `ident` lives for this test and arm 0 matches `(kind=2, alt=0)`.
-    unsafe { tp.set_a(&ident) };
+    unsafe { tp.set_a(ident) };
     assert_eq!(tp.get_a().copied(), Some(42));
     assert!(tp.get_n2().is_none());
     // Changing `alt` changes active arm from 0 to 2 and clears payload!
     tp.update_head(|h| h.alt = 1);
     assert!(tp.get_a().is_none());
     assert!(tp.get_n2().is_none());
-    let mut alt_node = 77u16;
+    let alt_node = &targets.copy_slice(&[77u16, 0]).unwrap()[0];
     // SAFETY: `alt_node` lives for this test and arm 2 matches `(kind=2, alt=1)`.
-    unsafe { tp.set_n2(&mut alt_node) };
+    unsafe { tp.set_n2(std::ptr::from_ref(alt_node).cast_mut()) };
     assert_eq!(*tp.get_n2().unwrap(), 77);
 }
 
@@ -98,7 +104,8 @@ fn declared_arms_select_in_case_order() {
 
 #[test]
 fn update_head_keeps_no_payload_after_a_panic() {
-    let ident = 42u32;
+    let mut storage = crate::arena_h::MonotonicArenaStorage::new();
+    let ident = &storage.monotonic().copy_slice(&[42u32]).unwrap()[0];
     let mut d = DraftVal::new(TestRec {
         tp: TaggedPtr::new_empty(TestHead {
             kind: 0,
@@ -106,7 +113,7 @@ fn update_head_keeps_no_payload_after_a_panic() {
             loc: 0,
         }),
     });
-    d.set_tagged_a(|r| &r.tp, Some(&ident));
+    d.set_tagged_a(|r| &r.tp, Some(ident));
     d.update_tagged_head(|r| &r.tp, |h| h.loc = 5);
     assert_eq!(d.tp.get_a().copied(), Some(42));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -750,7 +757,10 @@ fn safe_ast_hierarchy_family_draft_and_tagged_ptr_split_tail_pass_miri() {
 
     assert_eq!(size_of::<TestExpr>(), 16);
     assert_eq!(size_of::<TestLitExpr>(), 40);
-    assert_eq!(size_of::<TestSelExpr>(), 40);
+    assert_eq!(
+        size_of::<TestSelExpr>(),
+        if crate::stored::COMPACT { 32 } else { 40 }
+    );
     assert_eq!(size_of::<TestWideBitIntLitExpr>(), 56);
 
     let mut family_storage = MonotonicArenaStorage::new();
@@ -882,7 +892,7 @@ fn safe_ast_hierarchy_family_draft_and_tagged_ptr_split_tail_pass_miri() {
     assert_eq!(sel.sub_kind(), KindTag::from_raw(SEL_GENERIC));
     assert_eq!(generic.extra, 55);
 
-    // `TaggedPtrSplit` (exact 16B & 40B) + `TaggedPtrTail` (exact 40B).
+    // `TaggedPtrSplit` and `TaggedPtrTail`, with whole or 32-bit payloads.
     #[repr(C)]
     struct DeclSpecLike {
         ptr: TaggedPtrSplit<[u8; 3], u32, u64, TestExpr, u32, u16, u8>,
@@ -892,7 +902,10 @@ fn safe_ast_hierarchy_family_draft_and_tagged_ptr_split_tail_pass_miri() {
             ptr: TaggedPtrSplit::ZEROED,
         };
     }
-    assert_eq!(size_of::<DeclSpecLike>(), 16);
+    assert_eq!(
+        size_of::<DeclSpecLike>(),
+        if crate::stored::COMPACT { 12 } else { 16 }
+    );
 
     #[repr(C)]
     struct AttrHead {
@@ -917,7 +930,10 @@ fn safe_ast_hierarchy_family_draft_and_tagged_ptr_split_tail_pass_miri() {
             next: OptRef::null(),
         };
     }
-    assert_eq!(size_of::<AttrLike>(), 40);
+    assert_eq!(
+        size_of::<AttrLike>(),
+        if crate::stored::COMPACT { 28 } else { 40 }
+    );
 
     let mut mono_storage = MonotonicArenaStorage::new();
     let mono = mono_storage.monotonic();

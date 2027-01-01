@@ -80,8 +80,18 @@ pub struct NameComponent {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<NameComponent>() == urc_memory::host_layout(24, 40)
-        && std::mem::align_of::<NameComponent>() == size_of::<usize>()
+    std::mem::size_of::<NameComponent>()
+        == if urc_memory::stored::COMPACT {
+            24
+        } else {
+            urc_memory::host_layout(24, 40)
+        }
+        && std::mem::align_of::<NameComponent>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl std::ops::Deref for NameComponent {

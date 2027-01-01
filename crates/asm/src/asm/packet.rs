@@ -1,6 +1,6 @@
 use super::asm_model_h as model;
 use crate::compat::{
-    arena_slice::{ListLink, PackedCellSlice},
+    arena_slice::{ListLink, PackedCellSlice, Slice},
     byte_string::ByteString,
 };
 
@@ -19,8 +19,8 @@ pub struct Packet {
     pub groups: ListLink<model::RegisterGroup>,
     pub immediates: ListLink<model::Immediate>,
     pub pieces: ListLink<model::Piece>,
-    pub registers: ListLink<model::Register>,
-    pub clobbers: ListLink<model::Register>,
+    pub registers: ListLink<model::Register, Slice<model::Register>>,
+    pub clobbers: ListLink<model::Register, Slice<model::Register>>,
     pub constants: ListLink<InputConstant>,
 }
 impl Default for Packet {
@@ -77,7 +77,13 @@ impl Packet {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<Packet>() == 184 && std::mem::align_of::<Packet>() == 8);
+const _: () = assert!(
+    std::mem::size_of::<Packet>()
+        == 56
+            + 6 * std::mem::size_of::<ListLink<InputConstant>>()
+            + 2 * std::mem::size_of::<Slice<u8>>()
+        && std::mem::align_of::<Packet>() == 8
+);
 
 /// The read-only packet inputs that the LowIR importer actually consumes.
 #[derive(Default)]

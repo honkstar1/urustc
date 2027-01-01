@@ -7,7 +7,7 @@ use super::super::ast_h::*;
 use super::super::name_scopes_h::ScopeKind;
 use super::k3_scope_attack_tests::with_parser;
 use super::{Staged, StagedParser};
-use crate::compat::node::OptRef;
+use crate::compat::node::OptRefSlot;
 use crate::compat::stage::Spec;
 
 type S<'a> = Staged<'a, (), ()>;
@@ -25,9 +25,9 @@ fn staged_record_parameter_base_pass_miri() {
         let parameter = parameter.publish_ref();
         let mut list = p
             .arena()
-            .reserve_array::<OptRef<TemplateParameter>>(1)
+            .reserve_array::<OptRefSlot<TemplateParameter>>(1)
             .unwrap();
-        list.at(0).set_ref(|x| x, Some(parameter));
+        list.at(0).put_ref(Some(parameter));
         let mut head = S::draft::<TemplateParameterList>(&p).unwrap();
         head.set_opt_ref_list(|h| &h.parameters, list.publish());
         let head = head.publish_ref();

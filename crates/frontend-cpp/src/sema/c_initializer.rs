@@ -213,17 +213,34 @@ pub type CInitializerWithRegions =
     ExtendedRecord<CInitializer, EitherSlice<CInitializerRectangle, ()>>;
 
 const _: () = {
-    assert!(std::mem::size_of::<CInitializer>() == urc_memory::host_layout(28, 40));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializer>() == urc_memory::host_layout(28, 40)
+    );
     assert!(std::mem::align_of::<CInitializer>() == size_of::<usize>());
-    assert!(std::mem::size_of::<CInitializerRecordChild>() == urc_memory::host_layout(16, 24));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializerRecordChild>() == urc_memory::host_layout(16, 24)
+    );
     assert!(std::mem::size_of::<CInitializerArrayChild>() == 24);
-    assert!(std::mem::size_of::<CInitializerFieldSpans>() == urc_memory::host_layout(32, 40));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializerFieldSpans>() == urc_memory::host_layout(32, 40)
+    );
     assert!(std::mem::size_of::<CInitializerRectangle>() == 40);
     assert!(
-        std::mem::size_of::<CInitializerWithStorageExtent>() == urc_memory::host_layout(40, 48)
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializerWithStorageExtent>()
+                == urc_memory::host_layout(40, 48)
     );
-    assert!(std::mem::size_of::<CInitializerWithFields>() == urc_memory::host_layout(40, 56));
-    assert!(std::mem::size_of::<CInitializerWithRegions>() == urc_memory::host_layout(40, 56));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializerWithFields>() == urc_memory::host_layout(40, 56)
+    );
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<CInitializerWithRegions>() == urc_memory::host_layout(40, 56)
+    );
 };
 
 impl CInitializer {

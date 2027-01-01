@@ -285,10 +285,30 @@ pub struct SpecialMemberDecl {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<SpecialMemberDecl>() == urc_memory::host_layout(56, 104)
-        && std::mem::align_of::<SpecialMemberDecl>() == size_of::<usize>()
-        && std::mem::offset_of!(SpecialMemberDecl, attributes) == urc_memory::host_layout(48, 88)
-        && std::mem::offset_of!(SpecialMemberDecl, declared) == urc_memory::host_layout(52, 96)
+    std::mem::size_of::<SpecialMemberDecl>()
+        == if urc_memory::stored::COMPACT {
+            56
+        } else {
+            urc_memory::host_layout(56, 104)
+        }
+        && std::mem::align_of::<SpecialMemberDecl>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
+        && std::mem::offset_of!(SpecialMemberDecl, attributes)
+            == if urc_memory::stored::COMPACT {
+                48
+            } else {
+                urc_memory::host_layout(48, 88)
+            }
+        && std::mem::offset_of!(SpecialMemberDecl, declared)
+            == if urc_memory::stored::COMPACT {
+                52
+            } else {
+                urc_memory::host_layout(52, 96)
+            }
 );
 
 #[repr(C)]
@@ -410,12 +430,42 @@ pub struct EnumSpecifier {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<EnumSpecifier>() == urc_memory::host_layout(32, 56)
-        && std::mem::align_of::<EnumSpecifier>() == size_of::<usize>()
-        && std::mem::offset_of!(EnumSpecifier, enumerators) == 3 * size_of::<usize>()
-        && std::mem::offset_of!(EnumSpecifier, attributes) == 5 * size_of::<usize>()
-        && std::mem::offset_of!(EnumSpecifier, trailing_comma) == 6 * size_of::<usize>()
-        && std::mem::offset_of!(EnumSpecifier, location) == urc_memory::host_layout(28, 52)
+    std::mem::size_of::<EnumSpecifier>()
+        == if urc_memory::stored::COMPACT {
+            32
+        } else {
+            urc_memory::host_layout(32, 56)
+        }
+        && std::mem::align_of::<EnumSpecifier>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
+        && std::mem::offset_of!(EnumSpecifier, enumerators)
+            == if urc_memory::stored::COMPACT {
+                12
+            } else {
+                3 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(EnumSpecifier, attributes)
+            == if urc_memory::stored::COMPACT {
+                20
+            } else {
+                5 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(EnumSpecifier, trailing_comma)
+            == if urc_memory::stored::COMPACT {
+                24
+            } else {
+                6 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(EnumSpecifier, location)
+            == if urc_memory::stored::COMPACT {
+                28
+            } else {
+                urc_memory::host_layout(28, 52)
+            }
 );
 
 #[repr(C)]

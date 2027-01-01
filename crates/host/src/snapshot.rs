@@ -20,6 +20,7 @@ mod switch;
 
 use crate::region_heap::{self, IMAGE_BASE, SPAN, STACK_SPAN};
 use std::ffi::c_void;
+use std::marker::PhantomData;
 use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicUsize, Ordering};
@@ -51,9 +52,8 @@ impl std::fmt::Display for Unusable {
 /// What a checkpoint wrote.
 #[derive(Debug)]
 pub struct Saved {
-    /// The file's length and how much of it is not a hole.
+    /// The file's length.
     pub file_bytes: u64,
-    pub written_bytes: u64,
 }
 
 /// How a checkpoint returns.
@@ -64,9 +64,10 @@ pub enum Resume {
     Restored(Vec<u8>),
 }
 
-/// The function on the private stack.
+/// The function on the private stack. It stays on the thread whose stack that
+/// is.
 pub struct Guest {
-    _private: (),
+    _stack: PhantomData<*mut ()>,
 }
 
 /// What the guest asks of the host, on the guest's stack.
@@ -75,6 +76,8 @@ struct Request {
     info: *const [u8],
     reply: Option<Reply>,
 }
+
+const REQUEST_SIZE: usize = size_of::<Request>();
 
 enum Reply {
     Saved(Result<Saved, Unusable>),
@@ -122,18 +125,26 @@ pub fn checkpoint(path: &Path, info: &[u8]) -> Resume {
     if !RUNNING.load(Ordering::Relaxed) || !(STACK_BOTTOM..STACK_TOP).contains(&at) {
         return Resume::Saved(Err(Unusable("not on the private stack")));
     }
-    Guest { _private: () }.checkpoint(path, info)
+    Guest {
+        _stack: PhantomData,
+    }
+    .checkpoint(path, info)
 }
 
 /// The guest's first frame.
 ///
 /// # Safety
-/// `work` points to the host's `Some` function, and the host is suspended.
+/// `work` points to a `Some` function, and the host is suspended.
 unsafe extern "win64" fn enter<F: FnOnce(&mut Guest) -> i32>(work: *mut c_void) -> ! {
     // SAFETY: the caller's contract; the function moves to this stack.
     let work = unsafe { (*work.cast::<Option<F>>()).take() };
     if let Some(work) = work {
-        STATUS.store(work(&mut Guest { _private: () }), Ordering::Relaxed);
+        STATUS.store(
+            work(&mut Guest {
+                _stack: PhantomData,
+            }),
+            Ordering::Relaxed,
+        );
     }
     RETURNED.store(true, Ordering::Relaxed);
     let mut finished = 0;
@@ -237,16 +248,23 @@ where
     if !commit_stack(limit) {
         return Err(Unusable("no memory for the private stack"));
     }
-    let mut work = Some(work);
-    // SAFETY: the stack's top is committed and unused; `enter` does not
-    // return; `work` outlives `serve`, which `enter` takes it during.
+    // The function goes to the top of the private stack, so that what its
+    // first frames leave there is the same address in every process.
+    const { assert!(size_of::<Option<F>>() <= FIRST_STACK / 2 && align_of::<Option<F>>() <= 16) };
+    let start = (STACK_TOP - size_of::<Option<F>>()) / 16 * 16;
+    let kept = start as *mut Option<F>;
+    // SAFETY: the stack's top is committed and unused, with room for the
+    // function and the first frame below it; `enter` does not return and
+    // takes the function, which nothing else uses.
     unsafe {
+        kept.write(Some(work));
         let stack = switch::prepare(
+            start,
             STACK_TOP,
             limit,
             STACK_BOTTOM,
             enter::<F>,
-            (&raw mut work).cast(),
+            kept.cast(),
         );
         Ok(serve(stack))
     }

@@ -176,6 +176,7 @@ fn analyze_split<'a, 'u: 'a>(
     let mut part = Analyzer::begin(analyzer)?;
     Analyzer::analyze_part(analyzer, &mut part, unit.parsed_tree())?;
     cout.flush();
+    crate::compat::cpp_try!(unit.trim_scopes());
     pch::checkpoint(invocation, unit.take_prefix_record())?;
     // Without a unit to go on with, the creating process is done.
     let Some(current) = invocation.pch.unit.get() else {

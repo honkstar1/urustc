@@ -1,6 +1,7 @@
 use super::BadAlloc;
 use super::arena_h::{Arena, Block, Mark};
-use std::alloc::{Layout, alloc, dealloc};
+use crate::stored::{alloc, dealloc};
+use std::alloc::Layout;
 use std::mem::{align_of, size_of};
 
 const FIRST_BLOCK_SIZE: usize = 16 * 1024;

@@ -157,8 +157,9 @@ pub struct Type {
     interned: InternedType,
 }
 const _: () = assert!(
-    std::mem::size_of::<Type>() == urc_memory::host_layout(48, 72)
-        && std::mem::align_of::<Type>() == 8
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<Type>() == urc_memory::host_layout(48, 72)
+            && std::mem::align_of::<Type>() == 8
 );
 
 impl Type {

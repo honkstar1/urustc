@@ -56,6 +56,11 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
     pub fn positions(&self) -> &'env dyn SourcePositions {
         self.preprocessor_.positions()
     }
+    /// Free what no unit needs of a precompiled header's prefix, before the
+    /// prefix is saved.
+    pub fn trim_scopes(&self) -> Result<(), BadAlloc> {
+        self.parser_.state.scopes().trim()
+    }
     /// Free what only parsing needs, once the whole unit is parsed.
     pub fn release_scopes(&self) {
         self.parser_.state.scopes().release();

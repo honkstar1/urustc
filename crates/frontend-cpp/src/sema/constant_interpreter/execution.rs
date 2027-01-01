@@ -10,7 +10,8 @@ use crate::compat::arena_h::{DraftSlice, MonotonicArena, SelfSlot};
 use crate::compat::derived::GraphRef;
 use crate::compat::long_double::LongDouble;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Node, OptChild};
+use crate::compat::node::Node;
+use crate::compat::node::OptChildSlot;
 use crate::compat::nullable_owned::NullableOwned;
 use crate::compat::rewind_pool::{PoolKind, TaggedPoolAddr};
 use crate::compat::{BadAlloc, cpp_try, vector};
@@ -80,7 +81,7 @@ impl<'a> InitializerView<'a> {
     }
 
     #[inline(always)]
-    pub(crate) fn arguments(self) -> &'a [OptChild<Expr>] {
+    pub(crate) fn arguments(self) -> &'a [OptChildSlot<Expr>] {
         match self {
             Self::Initializer(init) => init.arguments.as_slice(),
             Self::MemInitializer(mem) => mem.arguments.as_slice(),

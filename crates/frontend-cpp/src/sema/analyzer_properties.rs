@@ -6,6 +6,7 @@
 
 use super::analyzer_h::{Analyzer, AnalyzerFailure, Message};
 use super::analyzer_keys_h::EntityPair;
+use crate::compat::node::OptChildSlot;
 
 use super::ast_expressions_h::{BinaryExpr, CallExpr, Expr, ExprKind, MemberExpr, UnaryExpr};
 use super::ast_types_h::{Attribute, AttributeKind, Declarator};
@@ -21,7 +22,7 @@ use crate::compat::CppDefault;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Node, OptChild, RefNode};
+use crate::compat::node::{Node, RefNode};
 use std::ffi::CStr;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -138,7 +139,9 @@ impl<'a> Analyzer<'a> {
         call.sub_mut(|c| &c.base_).set(|e| &e.kind, ExprKind::Call);
         call.set_link_node(|c| &c.callee, Some(callee));
         if let Some(argument) = argument {
-            let mut arguments = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
+            let mut arguments = self
+                .arena_
+                .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)?;
             arguments.set_child(0, Some(argument));
             let arguments = arguments.publish();
             call.set_opt_child_list_cell(|c| &c.arguments, arguments);

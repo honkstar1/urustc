@@ -10,7 +10,8 @@ use super::token_kind_h::{IsAssignmentOperator, TokenKind};
 use crate::compat::arena_h::{DiscardArena, DraftSlice};
 use crate::compat::arena_slice::ArenaSlice;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Child, DraftNode, DraftVal, Node, OptChild, OptRef, RefNode};
+use crate::compat::node::{DraftNode, DraftVal, Node, RefNode};
+use crate::compat::node::{OptChildSlot, OptRefSlot};
 use crate::compat::{BadAlloc, CppDefault, vector};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -89,9 +90,9 @@ struct ClonedTypeId<'src, 'out> {
 }
 
 #[inline(always)]
-fn opt_ref_draft<'out, T>(target: Option<RefNode<'out, T>>) -> DraftVal<'out, OptRef<T>> {
-    let mut slot: DraftVal<'out, OptRef<T>> = DraftVal::zeroed();
-    slot.set_ref(|x| x, target);
+fn opt_ref_draft<'out, T>(target: Option<RefNode<'out, T>>) -> DraftVal<'out, OptRefSlot<T>> {
+    let mut slot: DraftVal<'out, OptRefSlot<T>> = DraftVal::zeroed();
+    slot.put_ref(target);
     slot
 }
 
@@ -140,7 +141,7 @@ pub(super) struct LambdaAssembly<'call, 'c, 'src, 'out, 'exp, 'ident, E> {
 pub(super) struct LambdaTemplateAssembly<'call, 'c, 'src, 'out, 'exp, 'ident, E> {
     cloner: &'call mut Cloner<'c, 'out, 'exp, 'ident, E>,
     source: RefNode<'src, TemplateParameterList>,
-    changed: Option<DraftSlice<'out, OptRef<TemplateParameter>>>,
+    changed: Option<DraftSlice<'out, OptRefSlot<TemplateParameter>>>,
 }
 
 impl<'c, 'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'c, 'out, 'exp, 'ident, E> {
@@ -289,11 +290,11 @@ impl<'c, 'src: 'ident, 'out, 'exp, 'ident: 'out, E: CloneThrown>
                 let mut changed = crate::compat::cpp_try!(self.cloner.arena.copy_link_slice(slice));
                 let mut dst_iter = changed.iter_mut().skip(i);
                 if let Some(first) = dst_iter.next() {
-                    first.set_ref(|x| x, ty);
+                    first.put_ref(ty);
                 }
                 for (slot, orig) in dst_iter.zip(iter) {
                     let next_ty = crate::compat::cpp_try!(self.cloner.opt_type_id(orig.get()));
-                    slot.set_ref(|x| x, next_ty);
+                    slot.put_ref(next_ty);
                 }
                 self.output
                     .set_opt_ref_list(|l| &l.throw_types, changed.publish());
@@ -718,7 +719,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         &mut self,
         list: &'src OptRefList<T>,
         each: CloneOne<'src, 'out, Self, T, E>,
-    ) -> Result<ArenaSlice<'out, OptRef<T>>, CloneFailure<E>> {
+    ) -> Result<ArenaSlice<'out, OptRefSlot<T>>, CloneFailure<E>> {
         let slice = list.as_slice();
         let mut iter = slice.iter();
         let mut i = 0usize;
@@ -728,24 +729,24 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 let mut out = crate::compat::cpp_try!(self.arena.alloc_copied_links(slice));
                 let mut dst_iter = out.iter_mut().skip(i);
                 if let Some(first) = dst_iter.next() {
-                    first.set_ref(|x| x, item);
+                    first.put_ref(item);
                 }
                 for (slot, orig) in dst_iter.zip(iter) {
                     let next_item = crate::compat::cpp_try!(each(self, orig.get()));
-                    slot.set_ref(|x| x, next_item);
+                    slot.put_ref(next_item);
                 }
                 return Ok(out.publish());
             }
             i += 1;
         }
-        Ok(ArenaSlice::<OptRef<T>>::from_opt_ref_list(list))
+        Ok(ArenaSlice::<OptRefSlot<T>>::from_opt_ref_list(list))
     }
 
     #[inline(never)]
     fn clone_decl_list<'src: 'ident>(
         &mut self,
         list: &'src OptChildList<Decl>,
-    ) -> Result<ArenaSlice<'out, OptChild<Decl>>, CloneFailure<E>> {
+    ) -> Result<ArenaSlice<'out, OptChildSlot<Decl>>, CloneFailure<E>> {
         let slice = list.as_slice();
         let mut iter = slice.iter();
         let mut i = 0usize;
@@ -770,7 +771,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 let mut out = crate::compat::cpp_try!(self.arena.alloc_copied_links(slice));
                 let mut dst_iter = out.iter_mut().skip(i);
                 if let Some(first) = dst_iter.next() {
-                    first.set_child(|x| x, item);
+                    first.put_child(item);
                 }
                 for (slot, orig) in dst_iter.zip(iter) {
                     let Some(next_decl) = orig.get() else {
@@ -787,20 +788,20 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                         continue;
                     }
                     let next_item = crate::compat::cpp_try!(self.decl(Some(next_decl)));
-                    slot.set_child(|x| x, next_item);
+                    slot.put_child(next_item);
                 }
                 return Ok(out.publish());
             }
             i += 1;
         }
-        Ok(ArenaSlice::<OptChild<Decl>>::from_opt_child_list(list))
+        Ok(ArenaSlice::<OptChildSlot<Decl>>::from_opt_child_list(list))
     }
 
     #[inline(always)]
     fn opt_exprs<'src: 'ident>(
         &mut self,
-        list: &'src [OptChild<Expr>],
-    ) -> Result<ArenaSlice<'out, OptChild<Expr>>, CloneFailure<E>> {
+        list: &'src [OptChildSlot<Expr>],
+    ) -> Result<ArenaSlice<'out, OptChildSlot<Expr>>, CloneFailure<E>> {
         if list.is_empty() {
             return Ok(ArenaSlice::from_slice(list));
         }
@@ -810,8 +811,8 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
     #[inline(never)]
     fn exprs<'src: 'ident>(
         &mut self,
-        list: &'src [OptChild<Expr>],
-    ) -> Result<ArenaSlice<'out, OptChild<Expr>>, CloneFailure<E>> {
+        list: &'src [OptChildSlot<Expr>],
+    ) -> Result<ArenaSlice<'out, OptChildSlot<Expr>>, CloneFailure<E>> {
         if list.is_empty() {
             return Ok(ArenaSlice::from_slice(list));
         }
@@ -828,7 +829,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         let mut out = crate::compat::cpp_try!(self.arena.alloc_copied_links(list));
         for (slot, item) in out.iter_mut().zip(list.iter()) {
             let cloned = crate::compat::cpp_try!(self.opt_expr(item.get()));
-            slot.set_child(|x| x, cloned);
+            slot.put_child(cloned);
         }
         Ok(out.publish())
     }
@@ -894,33 +895,55 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 }
             }
         }
-        let mut arguments =
-            crate::compat::cpp_try!(self.arena.alloc_copied_slice(input.arguments.as_slice()));
-        let mut arguments_changed = false;
-        for (item, original) in arguments.iter_mut().zip(input.arguments.iter()) {
-            if self.state.collecting_.is_some() && IsPackArgument(original) {
+        let arguments = crate::compat::cpp_try!(self.changed_arguments(input.arguments.as_slice()));
+        if let Some(arguments) = arguments {
+            out.set_list(|c| &c.arguments, arguments.publish());
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// The template arguments `source` with their types and expressions
+    /// cloned, or nothing when every clone is its original. The array is made
+    /// at the first argument that changes: most lists are kept.
+    fn changed_arguments<'src: 'ident>(
+        &mut self,
+        source: &'src [TemplateArgument],
+    ) -> Result<Option<DraftSlice<'out, TemplateArgument>>, CloneFailure<E>> {
+        let mut arguments: Option<DraftSlice<'out, TemplateArgument>> = None;
+        let collecting = self.state.collecting_.is_some();
+        for (i, original) in source.iter().enumerate() {
+            if collecting && IsPackArgument(original) {
                 crate::compat::cpp_try!(self.collect_pack_template_arg(original));
                 continue;
             }
-            if let Some(ty_node) = original.r#type.get() {
-                let ty = crate::compat::cpp_try!(self.opt_type_id(Some(ty_node)));
-                if ty.map_or(ptr::null_mut(), RefNode::as_ptr) != ty_node.as_ptr() {
+            let mut ty = None;
+            if let Some(node) = original.r#type.get() {
+                ty = crate::compat::cpp_try!(self.opt_type_id_hot(node))
+                    .filter(|ty| ty.as_ptr() != node.as_ptr());
+            }
+            let mut expression = None;
+            if let Some(node) = original.expression.get() {
+                expression = crate::compat::cpp_try!(self.expr(Some(node)));
+            }
+            if ty.is_none() && expression.is_none() {
+                continue;
+            }
+            if arguments.is_none() {
+                arguments = Some(crate::compat::cpp_try!(
+                    self.arena.alloc_copied_slice(source)
+                ));
+            }
+            if let Some(item) = arguments.as_mut().and_then(|a| a.iter_mut().nth(i)) {
+                if ty.is_some() {
                     item.set_ref(|a| &a.r#type, ty);
-                    arguments_changed = true;
                 }
-            }
-            if let Some(expr_node) = original.expression.get() {
-                let expr = crate::compat::cpp_try!(self.expr(Some(expr_node)));
-                item.set_child(|a| &a.expression, expr);
-                if expr.is_some() {
-                    arguments_changed = true;
+                if expression.is_some() {
+                    item.set_child(|a| &a.expression, expression);
                 }
             }
         }
-        if arguments_changed {
-            out.set_list(|c| &c.arguments, arguments.publish());
-        }
-        Ok(changed || arguments_changed)
+        Ok(arguments)
     }
 
     #[inline(always)]
@@ -1121,31 +1144,8 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                         continue;
                     }
                 }
-                let mut arguments =
-                    crate::compat::cpp_try!(self.arena.alloc_copied_slice(arg_slice));
-                let mut arguments_changed = false;
-                let collecting = self.state.collecting_.is_some();
-                for (item, original) in arguments.iter_mut().zip(arg_slice.iter()) {
-                    if collecting && IsPackArgument(original) {
-                        crate::compat::cpp_try!(self.collect_pack_template_arg(original));
-                        continue;
-                    }
-                    if let Some(ty_node) = original.r#type.get() {
-                        let ty = crate::compat::cpp_try!(self.opt_type_id_hot(ty_node));
-                        if ty.map_or(ptr::null_mut(), RefNode::as_ptr) != ty_node.as_ptr() {
-                            item.set_ref(|a| &a.r#type, ty);
-                            arguments_changed = true;
-                        }
-                    }
-                    if let Some(expr_node) = original.expression.get() {
-                        let expr = crate::compat::cpp_try!(self.expr(Some(expr_node)));
-                        item.set_child(|a| &a.expression, expr);
-                        if expr.is_some() {
-                            arguments_changed = true;
-                        }
-                    }
-                }
-                if (renamed_id.is_some() || arguments_changed)
+                let arguments = crate::compat::cpp_try!(self.changed_arguments(arg_slice));
+                if (renamed_id.is_some() || arguments.is_some())
                     && let Some(slot) = crate::compat::cpp_try!(Self::ensure_name_components(
                         &mut components,
                         self.arena,
@@ -1156,7 +1156,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                     if let Some(element) = renamed_id {
                         slot.set_tagged_a(|c| &c.head, Some(element));
                     }
-                    if arguments_changed {
+                    if let Some(arguments) = arguments {
                         slot.set_list(|c| &c.arguments, arguments.publish());
                     }
                 }
@@ -1451,8 +1451,8 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
     #[inline(never)]
     fn expanded_exprs<'src: 'ident>(
         &mut self,
-        list: &'src [OptChild<Expr>],
-    ) -> Result<ArenaSlice<'out, OptChild<Expr>>, CloneFailure<E>> {
+        list: &'src [OptChildSlot<Expr>],
+    ) -> Result<ArenaSlice<'out, OptChildSlot<Expr>>, CloneFailure<E>> {
         let mut out: Vec<Option<Node<'out, Expr>>> = Vec::new();
         for entry in list {
             let Some(item) = entry.get() else {
@@ -1717,8 +1717,8 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
     fn expanded_type_ids<'src: 'ident>(
         &mut self,
         list: &'src OptRefList<TypeId>,
-    ) -> Result<ArenaSlice<'out, OptRef<TypeId>>, CloneFailure<E>> {
-        let mut out = SmallList::<DraftVal<'out, OptRef<TypeId>>, 4>::new();
+    ) -> Result<ArenaSlice<'out, OptRefSlot<TypeId>>, CloneFailure<E>> {
+        let mut out = SmallList::<DraftVal<'out, OptRefSlot<TypeId>>, 4>::new();
         for entry in list.iter() {
             let syntax = entry.get().must();
             if syntax
@@ -1799,7 +1799,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         &mut self,
         list: &'src OptRefList<ParameterDeclaration>,
         mut shadow_idents: Option<&mut SmallList<OptIdentSlot<'ident>, 16>>,
-    ) -> Result<ArenaSlice<'out, OptRef<ParameterDeclaration>>, CloneFailure<E>> {
+    ) -> Result<ArenaSlice<'out, OptRefSlot<ParameterDeclaration>>, CloneFailure<E>> {
         let mut out: Vec<Option<RefNode<'out, ParameterDeclaration>>> = Vec::new();
         for entry in list.iter() {
             let parameter = entry.get().must();

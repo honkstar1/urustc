@@ -524,6 +524,34 @@ unsafe impl<T, B: ZeroBytes, C: ZeroBytes, D: ZeroBytes> SlotOccupancy
     }
 }
 
+// SAFETY: `PairSlot<u32, u32>` reads only its second word (`!= 0`).
+unsafe impl SlotOccupancy for PairSlot<u32, u32> {
+    #[inline(always)]
+    fn is_occupied(&self) -> bool {
+        self.second != 0
+    }
+    #[inline(always)]
+    unsafe fn ptr_is_occupied(ptr: *const Self) -> bool {
+        // SAFETY: caller guarantees `ptr` points to an initialized `Self`.
+        unsafe { (*ptr).second != 0 }
+    }
+}
+
+// SAFETY: `None` of `Option<TaggedNode>` is the null address of its `NonNull`.
+unsafe impl<'a, T: 'a> ZeroBytes for Option<super::arena_h::TaggedNode<'a, T>> {}
+// SAFETY: reads only the `Option` tag word.
+unsafe impl<'a, T: 'a> SlotOccupancy for Option<super::arena_h::TaggedNode<'a, T>> {
+    #[inline(always)]
+    fn is_occupied(&self) -> bool {
+        self.is_some()
+    }
+    #[inline(always)]
+    unsafe fn ptr_is_occupied(ptr: *const Self) -> bool {
+        // SAFETY: caller guarantees `ptr` points to an initialized `Self`.
+        unsafe { (*ptr).is_some() }
+    }
+}
+
 /// Power-of-two `calloc`-backed slot storage whose mask (`len - 1`) is
 /// maintained as a private invariant.
 ///
@@ -889,20 +917,6 @@ pub trait PureSlotHash<T: PureSlotOccupancy> {
     fn initial_index(row: &T) -> usize;
 }
 
-/// Stateless hash function for non-zero `u64` keys in [`MonotonicKeyedEntries`].
-pub trait KeyHash64 {
-    fn hash_key(key: u64) -> usize;
-}
-
-struct KeySlotHash<H: KeyHash64>(PhantomData<H>);
-
-impl<H: KeyHash64> PureSlotHash<PairSlot<u64, u32>> for KeySlotHash<H> {
-    #[inline(always)]
-    fn initial_index(row: &PairSlot<u64, u32>) -> usize {
-        H::hash_key(row.first)
-    }
-}
-
 impl<T: PureSlotOccupancy, const HAS_EMPTY: bool> PowerOfTwoZeroedSlots<T, HAS_EMPTY> {
     /// Reallocate to `new_count` and rehash occupied rows with a stateless
     /// [`PureSlotHash`], which inlines directly into the loop.
@@ -997,32 +1011,33 @@ where
     }
 }
 
-/// Open-addressed `u64 -> u32` slot table paired with a monotonic `Vec<V>` of
-/// `Copy` entries.
+/// Open-addressed slots of `(hash, entry index + 1)` over monotonic `Copy`
+/// entries. A slot is 8 bytes, the entries hold the keys, and a probe
+/// reads an entry only where the 32-bit hashes agree.
 ///
-/// Field order (`entries` before `slots`) preserves C++ reverse-declaration
-/// destruction order (entries vector drops before slots buffer). Because
-/// `entries` only grows and every index written into `slots` comes from a
-/// successful `entries.push`, lookups read `entries` without a runtime bounds
-/// check.
+/// The entries lie in chunks of [`CHUNK`] that never move, so a growth copies
+/// none of them: pages of a saved precompiled header stay shared. Every index
+/// written into `slots` comes from a successful push, so lookups read entries
+/// without a runtime bounds check.
 ///
-/// A [`KeyHash64`] that mutates the table re-entrantly (through a
-/// `thread_local!`) gives unspecified but memory-safe results: keys can be
-/// lost from the slots (their entries stay), so lookups can miss them, and a
-/// growth panics if re-entrant insertions fill its destination. Every entry
-/// index a lookup returns still names a pushed entry.
-pub struct MonotonicKeyedEntries<V: Copy> {
-    entries: crate::storage_slot::StorageSlot<Vec<V>>,
-    slots: PowerOfTwoZeroedSlots<PairSlot<u64, u32>, false>,
+/// An `eq` that mutates the table re-entrantly (through a `thread_local!`)
+/// gives unspecified but memory-safe results. Every entry index a lookup
+/// returns still names a pushed entry.
+pub struct HashedEntries<V: Copy> {
+    chunks: crate::storage_slot::StorageSlot<Vec<Vec<V>>>,
+    len: Cell<u32>,
+    slots: PowerOfTwoZeroedSlots<PairSlot<u32, u32>, false>,
 }
 
-/// Verified handle to an existing entry inside a specific
-/// [`MonotonicKeyedEntries`] instance. Because `MonotonicKeyedEntries` only
-/// grows its backing `Vec<V>`, `index < entries.len()` holds for the entire
-/// lifetime `'a` even across reallocations, allowing check-free reads and writes
-/// that are tied to their owning table instance.
+/// Entries per chunk of a [`HashedEntries`].
+const CHUNK: usize = 1 << 12;
+
+/// Verified handle to an existing entry inside a specific [`HashedEntries`]
+/// instance. Because `HashedEntries` only adds entries, `index` stays below
+/// its length for the entire lifetime `'a`, allowing check-free reads and writes that are tied to their
+/// owning table instance.
 pub struct EntryRef<'a, V: Copy> {
-    table: &'a MonotonicKeyedEntries<V>,
+    table: &'a HashedEntries<V>,
     index: u32,
 }
 
@@ -1044,34 +1059,26 @@ impl<'a, V: Copy> EntryRef<'a, V> {
     #[inline(always)]
     pub fn get(self) -> V {
         // SAFETY: `EntryRef` is constructed exclusively by `self.table` with an
-        // index minted by `self.table.entries.push`, and `self.table.entries`
-        // never shrinks. Re-reading `entries.raw()` handles intervening growth.
-        unsafe {
-            let vec = &*self.table.entries.raw();
-            debug_assert!((self.index as usize) < vec.len());
-            *vec.as_ptr().add(self.index as usize)
-        }
+        // index minted by its push, and entries are never removed.
+        unsafe { self.table.entry(self.index).read() }
     }
 
     #[inline(always)]
     pub fn set(self, value: V) {
-        // SAFETY: as `get`; no other reference into `entries` is live during
-        // this leaf write of a `Copy` value.
-        unsafe {
-            let vec = &mut *self.table.entries.raw();
-            debug_assert!((self.index as usize) < vec.len());
-            *vec.as_mut_ptr().add(self.index as usize) = value;
-        }
+        // SAFETY: as `get`; no reference into the entries is live during this
+        // leaf write of a `Copy` value.
+        unsafe { self.table.entry(self.index).write(value) }
     }
 }
 
-impl<V: Copy> MonotonicKeyedEntries<V> {
+impl<V: Copy> HashedEntries<V> {
     /// Allocate an empty entry vector and a power-of-two `calloc` slot table.
     #[inline]
     pub fn new(initial_slots: usize) -> Result<Self, BadAlloc> {
         let slots = PowerOfTwoZeroedSlots::new_power_of_two(initial_slots)?;
         Ok(Self {
-            entries: crate::storage_slot::StorageSlot::new(Vec::new()),
+            chunks: crate::storage_slot::StorageSlot::new(Vec::new()),
+            len: Cell::new(0),
             slots,
         })
     }
@@ -1083,147 +1090,156 @@ impl<V: Copy> MonotonicKeyedEntries<V> {
 
     #[inline(always)]
     pub fn entries_len(&self) -> usize {
-        self.entries.len()
+        self.len.get() as usize
     }
 
+    /// Make room in the list of chunks for `count` entries.
     #[inline]
     pub fn reserve_entries(&self, count: usize) -> Result<(), BadAlloc> {
-        self.entries.reserve_move(count)
+        // SAFETY: a short exclusive borrow that calls only the allocator.
+        let chunks = unsafe { &mut *self.chunks.raw() };
+        let more = count.div_ceil(CHUNK).saturating_sub(chunks.len());
+        chunks.try_reserve(more).map_err(|_| BadAlloc)
     }
 
-    /// Double the slot table capacity, rehashing occupied keys via `H`.
+    /// Double the slot table capacity, moving slots by their stored hashes.
     #[inline(never)]
-    pub fn grow<H: KeyHash64>(&self) -> Result<(), BadAlloc> {
+    pub fn grow(&self) -> Result<(), BadAlloc> {
         let new_len = self.slots.len().wrapping_mul(2);
-        self.slots.grow_rehash_pure::<KeySlotHash<H>>(new_len)?;
+        self.slots.grow_rehash_by_first(new_len)?;
         Ok(())
     }
 
-    /// Look up `key` (must be non-zero) and return its entry index, if present.
-    ///
-    /// The user's hash runs before the probe reads the table's mask.
+    /// # Safety
+    /// `index` was returned by [`Self::push`], and no borrow of `chunks` is
+    /// live.
     #[inline(always)]
-    pub fn find_index<H: KeyHash64>(&self, key: u64) -> Option<u32> {
-        debug_assert!(key != 0);
-        let hash = H::hash_key(key);
+    unsafe fn entry(&self, index: u32) -> *mut V {
+        debug_assert!(index < self.len.get());
+        // SAFETY: the caller's contract: the chunk exists and the entry lies
+        // within its initialized length.
+        unsafe {
+            let chunks = &mut *self.chunks.raw();
+            chunks
+                .get_unchecked_mut(index as usize / CHUNK)
+                .as_mut_ptr()
+                .add(index as usize % CHUNK)
+        }
+    }
+
+    fn push(&self, value: V) -> Result<(), BadAlloc> {
+        let index = self.len.get();
+        // SAFETY: a short exclusive borrow that calls only the allocator; a
+        // chunk's push stays within its reserved capacity, so no entry moves.
+        let chunks = unsafe { &mut *self.chunks.raw() };
+        if index as usize / CHUNK == chunks.len() {
+            let mut chunk = Vec::new();
+            chunk.try_reserve_exact(CHUNK).map_err(|_| BadAlloc)?;
+            chunks.try_reserve(1).map_err(|_| BadAlloc)?;
+            chunks.push(chunk);
+        }
+        chunks[index as usize / CHUNK].push(value);
+        self.len.set(index + 1);
+        Ok(())
+    }
+
+    /// The probe: the matching entry, or the empty slot that ends the chain.
+    #[inline(always)]
+    fn probe(&self, hash: u32, eq: impl Fn(&V) -> bool) -> Result<(u32, V), usize> {
         let slots = self.slots.probe_window();
-        let mask = self.slots.mask();
-        let mut index = hash & mask;
+        let mut index = hash as usize;
         loop {
             let slot = slots.copy_at(index);
-            if slot.first == 0 {
-                return None;
+            if slot.second == 0 {
+                return Err(index);
             }
-            if slot.first == key {
-                return Some(slot.second);
+            if slot.first == hash {
+                // SAFETY: a nonzero slot word is one more than an index that
+                // `get_or_insert` pushed.
+                let value = unsafe { self.entry(slot.second - 1).read() };
+                if eq(&value) {
+                    return Ok((slot.second - 1, value));
+                }
             }
-            index = index.wrapping_add(1) & mask;
+            index = index.wrapping_add(1);
         }
     }
 
-    /// Look up `key` (must be non-zero) and return `(entry_index, entry)` with
-    /// zero runtime bounds check on the monotonic entry storage.
+    /// The index and a copy of the entry of `hash` that `eq` accepts.
     #[inline(always)]
-    pub fn find_entry<H: KeyHash64>(&self, key: u64) -> Option<(u32, V)> {
-        let entry_index = self.find_index::<H>(key)?;
-        // SAFETY: `entry_index` came from `self.slots`, which only ever stores
-        // indices minted by `self.entries.push` on this same monotonic instance
-        // (and `self.entries` never shrinks). No mutable borrow of `self.entries`
-        // is live, and the `Copy` read ends immediately.
-        let value = unsafe {
-            let vec = &*self.entries.raw();
-            debug_assert!((entry_index as usize) < vec.len());
-            *vec.as_ptr().add(entry_index as usize)
-        };
-        Some((entry_index, value))
+    pub fn find_entry(&self, hash: u32, eq: impl Fn(&V) -> bool) -> Option<(u32, V)> {
+        self.probe(hash, eq).ok()
     }
 
-    /// Look up `key` (must be non-zero) and return its copied `V` with zero
-    /// runtime bounds check.
     #[inline(always)]
-    pub fn find<H: KeyHash64>(&self, key: u64) -> Option<V> {
-        self.find_entry::<H>(key).map(|(_, v)| v)
+    pub fn find_index(&self, hash: u32, eq: impl Fn(&V) -> bool) -> Option<u32> {
+        self.probe(hash, eq).ok().map(|(index, _)| index)
     }
 
-    /// Look up `key` (must be non-zero), growing the slot table when load
-    /// exceeds 50% and inserting `default` into `entries` on miss. Returns
+    #[inline(always)]
+    pub fn find(&self, hash: u32, eq: impl Fn(&V) -> bool) -> Option<V> {
+        self.probe(hash, eq).ok().map(|(_, value)| value)
+    }
+
+    /// Find the entry of `hash` that `eq` accepts, growing the slot table when
+    /// load would exceed 50% and pushing `default` on a miss. Returns
     /// `(entry_index, inserted)`.
-    ///
-    /// The user's hash runs after the growth check and before the probe
-    /// reads the table's mask.
     #[inline]
-    pub fn get_or_insert<H: KeyHash64>(
+    pub fn get_or_insert(
         &self,
-        key: u64,
-        count_before: u32,
+        hash: u32,
+        eq: impl Fn(&V) -> bool,
         default: V,
     ) -> Result<(u32, bool), BadAlloc> {
-        debug_assert!(key != 0);
-        if count_before.wrapping_add(1).wrapping_mul(2) as usize > self.slots.len() {
-            self.grow::<H>()?;
+        let count = self.entries_len();
+        if count.wrapping_add(1).wrapping_mul(2) > self.slots.len() {
+            self.grow()?;
         }
-        let hash = H::hash_key(key);
-        let mask = self.slots.mask();
-        let mut index = hash & mask;
-        {
-            let slots = self.slots.probe_window();
-            loop {
-                let stored = slots.copy_at(index);
-                if stored.first == 0 {
-                    break;
-                }
-                if stored.first == key {
-                    return Ok((stored.second, false));
-                }
-                index = index.wrapping_add(1) & mask;
+        match self.probe(hash, eq) {
+            Ok((index, _)) => Ok((index, false)),
+            Err(slot) => {
+                let entry_index = self.len.get();
+                let tag = entry_index.checked_add(1).ok_or(BadAlloc)?;
+                self.push(default)?;
+                self.slots
+                    .probe_window()
+                    .set_at(slot, PairSlot::new(hash, tag));
+                Ok((entry_index, true))
             }
         }
-        let entry_index = self.entries.len() as u32;
-        self.entries.push(default)?;
-        self.slots
-            .probe_window()
-            .set_at(index, PairSlot::new(key, entry_index));
-        Ok((entry_index, true))
     }
 
-    /// Look up `key` (must be non-zero), growing the slot table when load
-    /// exceeds 50% and inserting `default` into `entries` on miss. Returns
-    /// `(entry_ref, inserted)` with check-free entry access bound to `self`.
+    /// [`Self::get_or_insert`] with check-free entry access bound to `self`.
     #[inline]
-    pub fn get_or_insert_ref<H: KeyHash64>(
+    pub fn get_or_insert_ref(
         &self,
-        key: u64,
-        count_before: u32,
+        hash: u32,
+        eq: impl Fn(&V) -> bool,
         default: V,
     ) -> Result<(EntryRef<'_, V>, bool), BadAlloc> {
-        let (index, inserted) = self.get_or_insert::<H>(key, count_before, default)?;
+        let (index, inserted) = self.get_or_insert(hash, eq, default)?;
         Ok((EntryRef { table: self, index }, inserted))
-    }
-
-    /// Look up `key` (must be non-zero) and return a verified [`EntryRef`]
-    /// bound to `self`, if present.
-    #[inline(always)]
-    pub fn find_ref<H: KeyHash64>(&self, key: u64) -> Option<EntryRef<'_, V>> {
-        let index = self.find_index::<H>(key)?;
-        Some(EntryRef { table: self, index })
     }
 
     #[inline(always)]
     pub fn at(&self, index: u32) -> V {
-        self.entries.at(index as usize)
+        assert!(index < self.len.get(), "entry index outside the table");
+        // SAFETY: entries below the length were pushed.
+        unsafe { self.entry(index).read() }
     }
 
     #[inline(always)]
     pub fn set_at(&self, index: u32, value: V) {
-        self.entries.set_at(index as usize, value);
+        assert!(index < self.len.get(), "entry index outside the table");
+        // SAFETY: as `at`; no reference into the entries is live.
+        unsafe { self.entry(index).write(value) }
     }
 }
 
 #[cfg(test)]
 mod power_of_two_tests {
     use super::{
-        KeyHash64, MonotonicKeyedEntries, PairSlot, PowerOfTwoZeroedSlots, PureSlotHash, QuadSlot,
-        TripleSlot,
+        HashedEntries, PairSlot, PowerOfTwoZeroedSlots, PureSlotHash, QuadSlot, TripleSlot,
     };
 
     struct IdentityFirst;
@@ -1234,12 +1250,8 @@ mod power_of_two_tests {
         }
     }
 
-    struct MixTest;
-    impl KeyHash64 for MixTest {
-        #[inline(always)]
-        fn hash_key(k: u64) -> usize {
-            k.wrapping_mul(0x9E37_79B9_7F4A_7C15) as usize
-        }
+    fn mix(k: u64) -> u32 {
+        k.wrapping_mul(0x9E37_79B9_7F4A_7C15) as u32
     }
 
     #[test]
@@ -1332,39 +1344,44 @@ mod power_of_two_tests {
         assert_eq!(quads.probe_window().copy_at(1).fourth, 100);
         assert_eq!(quads.probe_window().copy_at(3).fourth, 200);
 
-        let entries = MonotonicKeyedEntries::<[u64; 2]>::new(4).unwrap();
-        let mut count = 0u32;
+        // Keys that differ only in their high bits share a hash's low bits;
+        // every seventh pair shares the whole hash.
+        let entries = HashedEntries::<[u64; 2]>::new(4).unwrap();
+        let hash = |key: u64| mix(key % 7);
+        let insert = |key: u64, value: u64| {
+            entries
+                .get_or_insert(hash(key), |e| e[0] == key, [key, value])
+                .unwrap()
+        };
+        let find = |key: u64| entries.find(hash(key), |e| e[0] == key);
         for i in 1..=12u64 {
-            let (idx, inserted) = entries
-                .get_or_insert::<MixTest>(i * 17, count, [i, i * 3])
+            assert_eq!(insert(i * 17, i * 3), (i as u32 - 1, true));
+            assert_eq!(insert(i * 17, 0), (i as u32 - 1, false));
+        }
+        for i in 1..=12u64 {
+            let (handle, inserted) = entries
+                .get_or_insert_ref(hash(i * 17), |e| e[0] == i * 17, [0, 0])
                 .unwrap();
-            assert!(inserted);
-            assert_eq!(idx, count);
-            count += 1;
+            assert!(!inserted);
+            assert_eq!(handle.get(), [i * 17, i * 3]);
+            handle.set([i * 17, i * 5]);
+            assert_eq!(find(i * 17), Some([i * 17, i * 5]));
         }
-        for i in 1..=12u64 {
-            assert_eq!(entries.find::<MixTest>(i * 17), Some([i, i * 3]));
-            let (idx, val) = entries.find_entry::<MixTest>(i * 17).unwrap();
-            assert_eq!(val, [i, i * 3]);
-            let handle = entries.find_ref::<MixTest>(i * 17).unwrap();
-            assert_eq!(handle.index(), idx);
-            assert_eq!(handle.get(), [i, i * 3]);
-            handle.set([i, i * 5]);
-            assert_eq!(entries.find::<MixTest>(i * 17), Some([i, i * 5]));
-        }
-        let first_ref = entries.find_ref::<MixTest>(17).unwrap();
+        let (first_ref, _) = entries
+            .get_or_insert_ref(hash(17), |e| e[0] == 17, [0, 0])
+            .unwrap();
         for i in 13..=40u64 {
-            let (eref, inserted) = entries
-                .get_or_insert_ref::<MixTest>(i * 17, count, [i, i * 7])
-                .unwrap();
-            assert!(inserted);
-            assert_eq!(eref.get(), [i, i * 7]);
-            count += 1;
+            assert!(insert(i * 17, i * 7).1);
         }
-        assert_eq!(first_ref.get(), [1, 5]);
-        first_ref.set([1, 99]);
-        assert_eq!(entries.find::<MixTest>(17), Some([1, 99]));
-        assert_eq!(entries.find::<MixTest>(9999), None);
+        assert_eq!(first_ref.get(), [17, 5]);
+        // A second chunk.
+        for i in 41..=5000u64 {
+            assert!(insert(i * 17, i).1);
+        }
+        assert_eq!(find(5000 * 17), Some([5000 * 17, 5000]));
+        first_ref.set([17, 99]);
+        assert_eq!(find(17), Some([17, 99]));
+        assert_eq!(find(9999), None);
 
         let opt = PowerOfTwoZeroedSlots::<TripleSlot<u64, u32, u32>, true>::default();
         assert!(opt.try_probe_window().is_none());
@@ -1376,17 +1393,9 @@ mod power_of_two_tests {
 
     type Row = PairSlot<u64, u32>;
 
-    struct IdentityKey;
-    impl KeyHash64 for IdentityKey {
-        fn hash_key(k: u64) -> usize {
-            k as usize
-        }
-    }
-
     thread_local! {
         static ROWS: PowerOfTwoZeroedSlots<Row, false> =
             PowerOfTwoZeroedSlots::new_power_of_two(4).unwrap();
-        static KEYED: MonotonicKeyedEntries<u64> = MonotonicKeyedEntries::new(4).unwrap();
         static REENTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
@@ -1430,17 +1439,6 @@ mod power_of_two_tests {
                 });
             }
             row.first as usize
-        }
-    }
-
-    /// A receiver-free key hash that still reaches `KEYED` and grows it once.
-    struct GrowsKeyed;
-    impl KeyHash64 for GrowsKeyed {
-        fn hash_key(k: u64) -> usize {
-            if reenter_once() {
-                KEYED.with(|t| t.grow::<IdentityKey>().unwrap());
-            }
-            k as usize
         }
     }
 
@@ -1588,26 +1586,6 @@ mod power_of_two_tests {
         assert_eq!(u.grow_rehash_pure::<IdentityFirst>(2).unwrap(), 2);
         let w = u.probe_window();
         assert_eq!((w.copy_at(0).first, w.copy_at(1).first), (6, 5));
-    }
-
-    #[test]
-    fn keyed_entries_hash_before_reading_the_table() {
-        // Z04: the user's key hash grows the table. `find` builds its window
-        // after the hash, and `get_or_insert` reads the mask after it, so the
-        // new key lands where the grown table's probe looks for it.
-        KEYED.with(|t| {
-            t.get_or_insert::<IdentityKey>(1, 0, 0xaaaa).unwrap();
-            REENTER.with(|r| r.set(true));
-            assert_eq!(t.find::<GrowsKeyed>(1), Some(0xaaaa));
-            assert_eq!(t.slots_len(), 8);
-            REENTER.with(|r| r.set(true));
-            let (index, inserted) = t.get_or_insert::<GrowsKeyed>(13, 1, 0xbbbb).unwrap();
-            assert!(inserted);
-            assert_eq!(index, 1);
-            assert_eq!(t.slots_len(), 16);
-            assert_eq!(t.find::<IdentityKey>(13), Some(0xbbbb));
-            assert_eq!(t.find::<IdentityKey>(1), Some(0xaaaa));
-        });
     }
 }
 

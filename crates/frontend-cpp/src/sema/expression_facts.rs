@@ -200,8 +200,13 @@ pub struct ConversionView<'a> {
 }
 
 const _: () = {
-    assert!(std::mem::size_of::<Conversion>() == urc_memory::host_layout(36, 56));
-    assert!(std::mem::align_of::<Conversion>() == size_of::<usize>());
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<Conversion>() == urc_memory::host_layout(36, 56)
+    );
+    assert!(
+        urc_memory::stored::COMPACT || std::mem::align_of::<Conversion>() == size_of::<usize>()
+    );
     assert!(std::mem::size_of::<ConversionDraft<'_>>() == urc_memory::host_layout(36, 56));
     assert!(std::mem::align_of::<ConversionDraft<'_>>() == size_of::<usize>());
 };
@@ -346,8 +351,9 @@ pub struct ThreeWayComparison {
     pub values: [Link<Expr>; 4],
 }
 const _: () = assert!(
-    std::mem::size_of::<ThreeWayComparison>() == 5 * size_of::<usize>()
-        && std::mem::align_of::<ThreeWayComparison>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<ThreeWayComparison>() == 5 * size_of::<usize>()
+            && std::mem::align_of::<ThreeWayComparison>() == size_of::<usize>()
 );
 impl Zeroed for ThreeWayComparison {
     const ZEROED: Self = Self {
@@ -647,7 +653,10 @@ pub struct ExprFacts {
     pub data: ExprFactsCell,
 }
 const _: () = {
-    assert!(std::mem::size_of::<ExprFacts>() == urc_memory::host_layout(32, 40));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<ExprFacts>() == urc_memory::host_layout(32, 40)
+    );
     assert!(std::mem::align_of::<ExprFacts>() == 8);
 };
 impl Zeroed for ExprFacts {

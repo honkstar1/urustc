@@ -11,7 +11,12 @@ struct Node {
 
 #[test]
 fn links_lend_arena_records_for_the_holder_borrow() {
-    assert_eq!(size_of::<Link<Node>>(), size_of::<*mut Node>());
+    let link = if urc_memory::stored::COMPACT {
+        4
+    } else {
+        size_of::<*mut Node>()
+    };
+    assert_eq!(size_of::<Link<Node>>(), link);
     let mut owner = Arena::new();
     let arena = ArenaRef::from_mut(&mut owner);
     let node = |value: u32, parent: Link<Node>| Node {
@@ -47,15 +52,15 @@ fn links_lend_arena_records_for_the_holder_borrow() {
         at = record.next.get();
     }
     assert_eq!(count, 200);
-    // Writing through the member address is set by another name.
-    let slot = root.next.as_ptr();
-    // SAFETY: the target is null; no reference read from the link is in use.
-    unsafe { slot.write(std::ptr::null_mut()) };
-    assert!(root.next.get().is_none());
 }
 
+/// Only where a stored pointer is the pointer: the stack is out of an offset's
+/// reach, and storing such a target panics.
 #[test]
 fn a_stack_target_is_held_only_until_the_link_is_set_again() {
+    if urc_memory::stored::COMPACT {
+        return;
+    }
     let mut owner = Arena::new();
     let local = Node {
         value: Cell::new(9),

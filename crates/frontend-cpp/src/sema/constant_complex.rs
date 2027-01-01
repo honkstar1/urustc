@@ -5,7 +5,8 @@ use crate::ast_expressions_h::WithoutParentheses;
 use crate::ast_expressions_h::{BuiltinTraitExpr, Expr, ExprKind};
 use crate::compat::long_double::LongDouble;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Node, OptChild};
+use crate::compat::node::Node;
+use crate::compat::node::OptChildSlot;
 use crate::compat::rewind_pool::TaggedPoolAddr;
 use crate::compat::{BadAlloc, cpp_try, vector};
 use crate::constant_floating_h::{Binary128Comparison, Binary128Operation};
@@ -1188,7 +1189,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
     #[inline(never)]
     pub(super) fn part_list(
         &mut self,
-        parts: &'a [OptChild<Expr>],
+        parts: &'a [OptChildSlot<Expr>],
         ty: &'a Type,
         out: &mut ConstValueDraft<'a>,
         loc: u32,
@@ -1215,7 +1216,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
     #[inline(never)]
     pub(super) fn lane_list(
         &mut self,
-        lanes: &'a [OptChild<Expr>],
+        lanes: &'a [OptChildSlot<Expr>],
         ty: &'a Type,
         out: &mut ConstValueDraft<'a>,
         loc: u32,

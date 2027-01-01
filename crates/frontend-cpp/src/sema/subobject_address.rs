@@ -159,8 +159,9 @@ pub struct SubobjectAddress {
 
 const _: () = {
     assert!(
-        std::mem::size_of::<UnionSelection>() == urc_memory::host_layout(16, 24)
-            && std::mem::align_of::<UnionSelection>() == 8
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<UnionSelection>() == urc_memory::host_layout(16, 24)
+                && std::mem::align_of::<UnionSelection>() == 8
     );
     assert!(
         std::mem::size_of::<UnionSelectionKey<'_>>() == urc_memory::host_layout(16, 24)
@@ -179,8 +180,9 @@ const _: () = {
             && std::mem::align_of::<SubobjectAddressKey<'_>>() == 8
     );
     assert!(
-        std::mem::size_of::<SubobjectAddress>() == urc_memory::host_layout(40, 56)
-            && std::mem::align_of::<SubobjectAddress>() == 8
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<SubobjectAddress>() == urc_memory::host_layout(40, 56)
+                && std::mem::align_of::<SubobjectAddress>() == 8
     );
 };
 

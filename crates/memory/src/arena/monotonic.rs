@@ -405,14 +405,14 @@ impl<'id> MonotonicArena<'id> {
     }
 
     /// Replace a [`LocatedChildList<E>`] member of an AST [`Node<'id, N>`]
-    /// with an `'id`-lived [`ArenaSlice<'id, Child<E>>`], preserving
+    /// with an `'id`-lived [`ArenaSlice<'id, ChildSlot<E>>`], preserving
     /// `closing_location`.
     #[inline(always)]
     pub fn set_ast_located_child_list<N, E>(
         self,
         node: crate::node::Node<'id, N>,
         field: impl for<'h> FnOnce(&'h N) -> &'h crate::arena_slice::LocatedChildList<E>,
-        slice: crate::arena_slice::ArenaSlice<'id, crate::node::Child<E>>,
+        slice: crate::arena_slice::ArenaSlice<'id, crate::node::ChildSlot<E>>,
     ) {
         let holder = node.get();
         let list = field(holder);
@@ -470,13 +470,13 @@ impl<'id> MonotonicArena<'id> {
     }
 
     /// Replace an [`OptChildListCell<E>`] member of an AST [`Node<'id, N>`]
-    /// with an `'id`-lived [`ArenaSlice<'id, OptChild<E>>`].
+    /// with an `'id`-lived [`ArenaSlice<'id, OptChildSlot<E>>`].
     #[inline(always)]
     pub fn set_ast_opt_child_list_cell<N, E: 'id>(
         self,
         node: crate::node::Node<'id, N>,
         field: impl for<'h> FnOnce(&'h N) -> &'h crate::arena_slice::OptChildListCell<E>,
-        slice: crate::arena_slice::ArenaSlice<'id, crate::node::OptChild<E>>,
+        slice: crate::arena_slice::ArenaSlice<'id, crate::node::OptChildSlot<E>>,
     ) {
         let holder = node.get();
         let list = field(holder);
@@ -499,7 +499,7 @@ impl<'id> MonotonicArena<'id> {
         self,
         node: crate::node::RefNode<'id, N>,
         field: impl for<'h> FnOnce(&'h N) -> &'h crate::arena_slice::OptChildListCell<E>,
-        slice: crate::arena_slice::ArenaSlice<'id, crate::node::OptChild<E>>,
+        slice: crate::arena_slice::ArenaSlice<'id, crate::node::OptChildSlot<E>>,
     ) {
         let holder = node.get();
         let list = field(holder);
@@ -523,7 +523,7 @@ impl<'id> MonotonicArena<'id> {
         self,
         node: crate::node::Node<'id, N>,
         field: impl for<'h> FnOnce(&'h N) -> &'h crate::arena_slice::PairedOptChildListCell<E, D>,
-        elements: crate::arena_slice::ArenaSlice<'id, crate::node::OptChild<E>>,
+        elements: crate::arena_slice::ArenaSlice<'id, crate::node::OptChildSlot<E>>,
         designators: Option<crate::arena_slice::ArenaSlice<'id, D>>,
     ) {
         if let Some(d) = designators

@@ -890,6 +890,11 @@ impl<'a> ParserScopes<'a> {
         Self(std::cell::RefCell::new(scopes))
     }
 
+    /// See NameScopes::trim.
+    pub fn trim(&self) -> Result<(), BadAlloc> {
+        self.0.borrow_mut().trim()
+    }
+
     /// See NameScopes::release.
     pub fn release(&self) {
         self.0.borrow_mut().release();

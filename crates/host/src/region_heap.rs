@@ -21,10 +21,11 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::arch::asm;
 use std::ffi::c_void;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 unsafe extern "system" {
     fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
+    fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
     fn AcquireSRWLockExclusive(lock: *mut usize);
     fn ReleaseSRWLockExclusive(lock: *mut usize);
     fn TlsAlloc() -> u32;
@@ -33,17 +34,20 @@ unsafe extern "system" {
 
 const MEM_COMMIT: u32 = 0x1000;
 const MEM_RESERVE: u32 = 0x2000;
-const PAGE_NOACCESS: u32 = 0x01;
+const MEM_RELEASE: u32 = 0x8000;
 const PAGE_READWRITE: u32 = 0x04;
 
 /// Where the image heap's range starts. A saved heap is only good at the
 /// same address. Windows places what asks for no address at random between 0
 /// and 3 TiB, and libraries just below 128 TiB.
 pub const IMAGE_BASE: usize = 0x5000_0000_0000;
-/// Where the ordinary heap starts, if the address is free.
-const ORDINARY_BASE: usize = 0x5100_0000_0000;
-/// Each heap's reserved addresses, its stack included.
-pub const SPAN: usize = 64 << 30;
+/// The image heap's reserved addresses, its stack included.
+pub const SPAN: usize = 8 << 30;
+/// Where the ordinary heap starts: right after the image heap, so that 32-bit
+/// offsets from [`IMAGE_BASE`] reach it (`urc_memory::stored`). Without these
+/// addresses the system's allocator serves the program.
+const ORDINARY_BASE: usize = IMAGE_BASE + SPAN;
+const ORDINARY_SPAN: usize = 56 << 30;
 /// The part at the end of a heap's range that is left for a private stack.
 pub const STACK_SPAN: usize = 64 << 20;
 /// How much of a range is committed at a time.
@@ -67,9 +71,15 @@ const IMAGE: usize = 1;
 
 /// A heap's header, at its base.
 #[repr(C)]
-pub(crate) struct Heap {
-    /// An `SRWLOCK`, free when zero.
+struct Heap {
+    /// An `SRWLOCK`, free when zero, which only the system touches.
     lock: usize,
+    state: State,
+}
+
+/// What a heap's lock protects.
+#[repr(C)]
+struct State {
     /// The first address no block was taken from and the end of the
     /// committed part.
     top: usize,
@@ -90,7 +100,7 @@ struct Span {
 }
 
 /// One thread's lists and its chunk.
-pub(crate) struct Seat {
+struct Seat {
     /// Each class's first free block; a free block's first word is the next.
     free: [*mut u8; CLASSES],
     next: usize,
@@ -100,12 +110,17 @@ pub(crate) struct Seat {
     vacant: *mut Seat,
 }
 
+pub(crate) const SEAT_SIZE: usize = size_of::<Seat>();
+
 static BASES: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// Where in the thread environment block each heap's seat is kept.
 static SEATS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 static SLOTS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// The heap new blocks come from.
 static CURRENT: AtomicUsize = AtomicUsize::new(ORDINARY);
+/// Whether the image heap ran out, so that blocks meant for it came from the
+/// ordinary heap and the image cannot be saved.
+static OVERFLOWED: AtomicBool = AtomicBool::new(false);
 /// Nothing made, being made, made, or no heap: the system's allocator.
 static STATE: AtomicU8 = AtomicU8::new(0);
 const READY: u8 = 2;
@@ -148,18 +163,21 @@ fn set_seat(heap: usize, seat: *mut Seat) {
     unsafe { TlsSetValue(slot, seat.cast()) };
 }
 
-/// Reserves a heap's range at `address`, or anywhere for zero, and writes
-/// its header.
-fn create(address: usize) -> usize {
+/// Reserves a heap's range at `address` and writes
+/// its header. The private stack grows into the range's end, and Wine gives
+/// the pages it commits for that the access they were reserved with.
+fn create(address: usize, span: usize) -> usize {
     // SAFETY: reserving address space touches no memory of the program.
     let base =
-        unsafe { VirtualAlloc(address as *mut c_void, SPAN, MEM_RESERVE, PAGE_NOACCESS) } as usize;
+        unsafe { VirtualAlloc(address as *mut c_void, span, MEM_RESERVE, PAGE_READWRITE) } as usize;
     if base == 0 {
         return 0;
     }
     // SAFETY: the first step lies in the range just reserved.
     let made = unsafe { VirtualAlloc(base as *mut c_void, STEP, MEM_COMMIT, PAGE_READWRITE) };
     if made.is_null() {
+        // SAFETY: nothing uses the range that was just reserved.
+        unsafe { VirtualFree(base as *mut c_void, 0, MEM_RELEASE) };
         return 0;
     }
     // SAFETY: the committed part is writable, zeroed and used by nothing
@@ -167,12 +185,14 @@ fn create(address: usize) -> usize {
     unsafe {
         (base as *mut Heap).write(Heap {
             lock: 0,
-            top: base + PAGE,
-            committed: base + STEP,
-            dirty: base + PAGE,
-            limit: base + SPAN - STACK_SPAN,
-            spans: null_mut(),
-            vacant: null_mut(),
+            state: State {
+                top: base + PAGE,
+                committed: base + STEP,
+                dirty: base + PAGE,
+                limit: base + span - STACK_SPAN,
+                spans: null_mut(),
+                vacant: null_mut(),
+            },
         });
     }
     base
@@ -192,10 +212,7 @@ fn start() -> bool {
     }
     let mut base = 0;
     if new_slot(ORDINARY) && new_slot(IMAGE) {
-        base = create(ORDINARY_BASE);
-        if base == 0 {
-            base = create(0);
-        }
+        base = create(ORDINARY_BASE, ORDINARY_SPAN);
     }
     BASES[ORDINARY].store(base, Ordering::Relaxed);
     let state = if base == 0 { WITHOUT } else { READY };
@@ -215,10 +232,10 @@ impl Locked {
         Self(heap)
     }
 
-    fn heap(&mut self) -> &mut Heap {
-        // SAFETY: the lock gives this thread the header's other fields; the
-        // lock word itself is only touched through the system.
-        unsafe { &mut *self.0 }
+    fn heap(&mut self) -> &mut State {
+        // SAFETY: the lock gives this thread the state, which the reference
+        // covers without the lock word.
+        unsafe { &mut (*self.0).state }
     }
 
     /// Commits through `end`.
@@ -400,7 +417,38 @@ fn take_seat(heap: usize) -> *mut Seat {
         return null_mut();
     }
     // SAFETY: a made heap's header stays.
+    let seat = vacant_seat(&mut unsafe { Locked::new(base) });
+    if !seat.is_null() {
+        set_seat(heap, seat);
+    }
+    seat
+}
+
+/// Returns a small block for a thread without a seat. It may be a thread that
+/// gave its seat back and is ending ([`on_worker`]), so it only borrows one.
+///
+/// # Safety
+/// `block` lies in `heap`, holds `class`'s bytes and is no longer in use.
+#[cold]
+#[inline(never)]
+unsafe fn give_unseated(heap: usize, block: *mut u8, class: usize) {
+    let base = BASES[heap].load(Ordering::Relaxed) as *mut Heap;
+    // SAFETY: the heap holds a block, so it was made.
     let mut locked = unsafe { Locked::new(base) };
+    let seat = vacant_seat(&mut locked);
+    if !seat.is_null() {
+        // SAFETY: the seat was vacant, so no thread uses it, and the lock is
+        // held until it is vacant again; the caller's contract.
+        unsafe {
+            (*seat).give(block, class);
+            (*seat).vacant = locked.heap().vacant;
+        }
+        locked.heap().vacant = seat;
+    }
+}
+
+/// A seat that no thread has, or null.
+fn vacant_seat(locked: &mut Locked) -> *mut Seat {
     let mut seat = locked.heap().vacant;
     if seat.is_null() {
         let (chunk, _) = locked.take(CHUNK);
@@ -423,7 +471,6 @@ fn take_seat(heap: usize) -> *mut Seat {
         // SAFETY: a seat in the list is live, and the lock is held.
         locked.heap().vacant = unsafe { (*seat).vacant };
     }
-    set_seat(heap, seat);
     seat
 }
 
@@ -509,23 +556,13 @@ fn class_below(size: usize) -> usize {
 #[inline(always)]
 fn heap_of(block: *const u8) -> Option<usize> {
     let address = block as usize;
-    for heap in [ORDINARY, IMAGE] {
+    for (heap, span) in [(ORDINARY, ORDINARY_SPAN), (IMAGE, SPAN)] {
         let base = BASES[heap].load(Ordering::Relaxed);
-        if base != 0 && address.wrapping_sub(base) < SPAN {
+        if base != 0 && address.wrapping_sub(base) < span {
             return Some(heap);
         }
     }
     None
-}
-
-#[inline(always)]
-fn seated(heap: usize) -> *mut Seat {
-    let seat = seat_of(heap);
-    if seat.is_null() {
-        take_seat(heap)
-    } else {
-        seat
-    }
 }
 
 /// A block of `size` bytes aligned to [`GRAIN`], and whether it is still
@@ -536,6 +573,23 @@ fn seated(heap: usize) -> *mut Seat {
 #[inline(always)]
 unsafe fn take(size: usize) -> (*mut u8, bool) {
     let heap = CURRENT.load(Ordering::Relaxed);
+    // SAFETY: the caller's contract.
+    let block = unsafe { take_from(heap, size) };
+    if block.0.is_null() && heap == IMAGE {
+        OVERFLOWED.store(true, Ordering::Relaxed);
+        CURRENT.store(ORDINARY, Ordering::Relaxed);
+        // SAFETY: as above.
+        return unsafe { take_from(ORDINARY, size) };
+    }
+    block
+}
+
+/// [`take`] from `heap`.
+///
+/// # Safety
+/// As [`take`].
+#[inline(always)]
+unsafe fn take_from(heap: usize, size: usize) -> (*mut u8, bool) {
     if size <= SMALL {
         let mut seat = seat_of(heap);
         if seat.is_null() {
@@ -548,7 +602,7 @@ unsafe fn take(size: usize) -> (*mut u8, bool) {
         return unsafe { (*seat).small(heap, class(size)) };
     }
     let base = BASES[heap].load(Ordering::Relaxed) as *mut Heap;
-    if base.is_null() || size > SPAN {
+    if base.is_null() || size > ORDINARY_SPAN {
         return (null_mut(), false);
     }
     // SAFETY: a made heap's header stays.
@@ -563,10 +617,14 @@ unsafe fn take(size: usize) -> (*mut u8, bool) {
 #[inline(always)]
 unsafe fn give(heap: usize, block: *mut u8, size: usize) {
     if size <= SMALL {
-        let seat = seated(heap);
-        if !seat.is_null() {
-            // SAFETY: this thread is the seat's only user; caller's contract.
-            unsafe { (*seat).give(block, class(size)) };
+        let seat = seat_of(heap);
+        // SAFETY: this thread is the seat's only user; caller's contract.
+        unsafe {
+            if seat.is_null() {
+                give_unseated(heap, block, class(size));
+            } else {
+                (*seat).give(block, class(size));
+            }
         }
         return;
     }
@@ -715,6 +773,11 @@ pub fn on_worker<R>(work: impl FnOnce() -> R) -> R {
     work()
 }
 
+/// Whether the image heap ran out ([`take`]).
+pub(crate) fn overflowed() -> bool {
+    OVERFLOWED.load(Ordering::Relaxed)
+}
+
 /// Makes the image heap, if it does not exist, and has new blocks come from
 /// it; whether it could be made.
 pub(crate) fn select_image() -> bool {
@@ -722,7 +785,7 @@ pub(crate) fn select_image() -> bool {
         return false;
     }
     if BASES[IMAGE].load(Ordering::Relaxed) == 0 {
-        let base = create(IMAGE_BASE);
+        let base = create(IMAGE_BASE, SPAN);
         if base == 0 {
             return false;
         }
@@ -825,7 +888,7 @@ pub(crate) unsafe fn adopt(mapped_end: usize, seat: usize) -> bool {
             mapped_end as *mut c_void,
             limit - mapped_end,
             MEM_RESERVE,
-            PAGE_NOACCESS,
+            PAGE_READWRITE,
         )
     };
     if rest.is_null() {
@@ -941,6 +1004,21 @@ mod tests {
                 assert_eq!(*value, [(worker + i) as u64; 5]);
             }
         }
+    }
+
+    #[test]
+    fn an_ending_thread_keeps_no_seat() {
+        use super::{ORDINARY, seat_of};
+        let block = Box::new(1_u64);
+        std::thread::spawn(move || {
+            super::on_worker(|| drop(vec![0_u8; 100]));
+            assert!(seat_of(ORDINARY).is_null());
+            // What the thread still frees goes to a seat it does not keep.
+            drop(block);
+            assert!(seat_of(ORDINARY).is_null());
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]

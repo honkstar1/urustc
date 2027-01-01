@@ -27,7 +27,8 @@ use crate::compat::arena_h::ArenaNode;
 use crate::compat::arena_link::Link;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Node, OptChild, RefNode};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{Node, RefNode};
 use crate::compat::zeroed::Zeroed;
 use std::ops::ControlFlow;
 use std::ptr;
@@ -727,7 +728,9 @@ impl<'a> Analyzer<'a> {
             call_draft.set_link_node(|c| &c.callee, Some(access.publish_derived().upcast()));
             call_draft.publish_derived()
         } else {
-            let mut arguments = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
+            let mut arguments = self
+                .arena_
+                .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)?;
             arguments.set_child(0, Some(range_node));
             let arguments = arguments.publish();
             let mut callee = self.arena_.as_discard_arena().alloc_zeroed::<IdExpr>()?;
@@ -1197,7 +1200,9 @@ impl<'a> Analyzer<'a> {
                     .set(|e| &e.kind, ExprKind::Id);
                 let callee_name = self.implicit_name(Some(name), location)?;
                 callee.set_ref(|id| &id.name, Some(callee_name));
-                let mut arguments = self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1)?;
+                let mut arguments = self
+                    .arena_
+                    .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)?;
                 let arg = range_use.call()?;
                 arguments.set_child(0, Some(arg));
                 call_draft.set_link_node(|c| &c.callee, Some(callee.publish_derived().upcast()));

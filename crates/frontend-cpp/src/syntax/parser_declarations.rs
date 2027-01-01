@@ -30,7 +30,8 @@ use super::token_kind_h::TokenKind;
 use super::visibility_pragma_h::VisibilityPragma;
 use crate::compat::BadAlloc;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftNode, DraftVal, LateRecord, Node, OptChild, OptRef, RefNode};
+use crate::compat::node::{DraftNode, DraftVal, LateRecord, Node, RefNode};
+use crate::compat::node::{OptChildSlot, OptRefSlot};
 use crate::compat::stage::{LiftLateRecord, LiftNode, Speculated};
 use crate::compat::zeroed::Zeroed;
 use crate::compat::{byte_string::ByteString, vector};
@@ -63,7 +64,7 @@ pub(super) struct CIdentifierSlots<'s> {
 }
 
 impl<'s> CIdentifierSlots<'s> {
-    pub(super) fn view(&self) -> &[OptRef<ParameterDeclaration>] {
+    pub(super) fn view(&self) -> &[OptRefSlot<ParameterDeclaration>] {
         self.clause.parameters.as_slice()
     }
 
@@ -2161,7 +2162,7 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
         named: bool,
         is_inline: bool,
         outermost: bool,
-    ) -> Result<Option<ArenaSlice<'s, OptChild<Decl>>>, ParserFailure<E>> {
+    ) -> Result<Option<ArenaSlice<'s, OptChildSlot<Decl>>>, ParserFailure<E>> {
         if this.st().accept(TokenKind::OP_COLON2)? {
             if !named || is_inline || !this.st().at_identifier(0)? {
                 this.st().fail()?;
@@ -2183,7 +2184,7 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
             nested.set_ident(|n| &n.name, name);
             nested.set(|n| &n.is_inline, false);
             this.st().next();
-            let mut list = this.arena().reserve_array::<OptChild<Decl>>(1)?;
+            let mut list = this.arena().reserve_array::<OptChildSlot<Decl>>(1)?;
             Self::enter_namespace(&mut this, name, false)?;
             let Some(declarations) =
                 Self::parse_namespace_rest(this.rb(), start, enclosing, named, is_inline, false)?
@@ -2191,11 +2192,11 @@ impl<'a, E: ParserThrown, G: DeclarationDeps<'a, E>> Staged<'a, E, G> {
                 return Ok(None);
             };
             nested.set_opt_child_list(|n| &n.declarations, declarations);
-            list.at(0).set_child(|x| x, Some(nested.publish().upcast()));
+            list.at(0).put_child(Some(nested.publish().upcast()));
             return Ok(Some(list.publish()));
         }
         this.cells().decls_.with_nodes(
-            |declarations| -> Result<Option<ArenaSlice<'s, OptChild<Decl>>>, ParserFailure<E>> {
+            |declarations| -> Result<Option<ArenaSlice<'s, OptChildSlot<Decl>>>, ParserFailure<E>> {
                 let parsed = this.st().expect(TokenKind::OP_LBRACE)?
                     && G::parse_declaration_seq(
                         this.rb(),

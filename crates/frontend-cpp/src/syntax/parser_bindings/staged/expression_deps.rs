@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::node::OptRefSlot;
 use parser_expressions::ExpressionDeps;
 
 impl<'a> ExpressionDeps<'a, ExpansionFailure> for Integrated {
@@ -146,7 +147,7 @@ impl<'a> ExpressionDeps<'a, ExpansionFailure> for Integrated {
     }
     fn parse_throw_types<'s>(
         this: P<'_, 's, 'a>,
-    ) -> Result<Option<ArenaSlice<'s, OptRef<TypeId>>>, Failure> {
+    ) -> Result<Option<ArenaSlice<'s, OptRefSlot<TypeId>>>, Failure> {
         Staged::parse_throw_types(this)
     }
 }

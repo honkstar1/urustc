@@ -495,80 +495,88 @@ impl<'out> DiscardArena<'out> {
         }
     }
 
-    /// Exact `Arena::copy_array` for `Option<Node<'out, E>>` -> `ArenaSlice<'out, OptChild<E>>`.
+    /// Exact `Arena::copy_array` for `Option<Node<'out, E>>` -> `ArenaSlice<'out, OptChildSlot<E>>`.
     #[inline(always)]
     pub fn copy_opt_child_slice<E: 'out>(
         &mut self,
         items: &[Option<crate::node::Node<'out, E>>],
-    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::OptChild<E>>, BadAlloc> {
+    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::OptChildSlot<E>>, BadAlloc> {
         const {
             assert!(
                 size_of::<Option<crate::node::Node<'_, E>>>()
-                    == size_of::<crate::node::OptChild<E>>()
+                    == size_of::<crate::node::OptChildSlot<E>>()
             );
             assert!(
                 align_of::<Option<crate::node::Node<'_, E>>>()
-                    == align_of::<crate::node::OptChild<E>>()
+                    == align_of::<crate::node::OptChildSlot<E>>()
             );
         }
         let len = crate::node::expect_u32_len(items.len());
-        // SAFETY: `Option<Node<'out, E>>` and `OptChild<E>` share exact `*mut E`
+        // SAFETY: `Option<Node<'out, E>>` and `OptChildSlot<E>` share exact `*mut E`
         // nullable representation, and all elements live for `'out`.
         let dst = unsafe {
             (*self.arena.as_ptr()).copy_records(
-                items.as_ptr().cast::<crate::node::OptChild<E>>(),
+                items.as_ptr().cast::<crate::node::OptChildSlot<E>>(),
                 items.len(),
             )?
         };
-        // SAFETY: `dst` holds `len` live `'out` `OptChild<E>` entries.
+        // SAFETY: `dst` holds `len` live `'out` `OptChildSlot<E>` entries.
         Ok(unsafe { crate::arena_slice::ArenaSlice::from_raw_parts(dst, len) })
     }
 
-    /// Exact `Arena::copy_array` for `Option<RefNode<'out, E>>` -> `ArenaSlice<'out, OptRef<E>>`.
+    /// Exact `Arena::copy_array` for `Option<RefNode<'out, E>>` -> `ArenaSlice<'out, OptRefSlot<E>>`.
     #[inline(always)]
     pub fn copy_opt_ref_slice<E: 'out>(
         &mut self,
         items: &[Option<crate::node::RefNode<'out, E>>],
-    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::OptRef<E>>, BadAlloc> {
+    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::OptRefSlot<E>>, BadAlloc> {
         const {
             assert!(
                 size_of::<Option<crate::node::RefNode<'_, E>>>()
-                    == size_of::<crate::node::OptRef<E>>()
+                    == size_of::<crate::node::OptRefSlot<E>>()
             );
             assert!(
                 align_of::<Option<crate::node::RefNode<'_, E>>>()
-                    == align_of::<crate::node::OptRef<E>>()
+                    == align_of::<crate::node::OptRefSlot<E>>()
             );
         }
         let len = crate::node::expect_u32_len(items.len());
-        // SAFETY: `Option<RefNode<'out, E>>` and `OptRef<E>` share exact `*mut E`
+        // SAFETY: `Option<RefNode<'out, E>>` and `OptRefSlot<E>` share exact `*mut E`
         // nullable representation, and all elements live for `'out`.
         let dst = unsafe {
-            (*self.arena.as_ptr())
-                .copy_records(items.as_ptr().cast::<crate::node::OptRef<E>>(), items.len())?
+            (*self.arena.as_ptr()).copy_records(
+                items.as_ptr().cast::<crate::node::OptRefSlot<E>>(),
+                items.len(),
+            )?
         };
-        // SAFETY: `dst` holds `len` live `'out` `OptRef<E>` entries.
+        // SAFETY: `dst` holds `len` live `'out` `OptRefSlot<E>` entries.
         Ok(unsafe { crate::arena_slice::ArenaSlice::from_raw_parts(dst, len) })
     }
 
-    /// Exact `Arena::copy_array` for `Node<'out, E>` -> `ArenaSlice<'out, Child<E>>`.
+    /// Exact `Arena::copy_array` for `Node<'out, E>` -> `ArenaSlice<'out, ChildSlot<E>>`.
     #[inline(always)]
     pub fn copy_child_slice<E: 'out>(
         &mut self,
         items: &[crate::node::Node<'out, E>],
-    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::Child<E>>, BadAlloc> {
+    ) -> Result<crate::arena_slice::ArenaSlice<'out, crate::node::ChildSlot<E>>, BadAlloc> {
         const {
-            assert!(size_of::<crate::node::Node<'_, E>>() == size_of::<crate::node::Child<E>>());
-            assert!(align_of::<crate::node::Node<'_, E>>() == align_of::<crate::node::Child<E>>());
+            assert!(
+                size_of::<crate::node::Node<'_, E>>() == size_of::<crate::node::ChildSlot<E>>()
+            );
+            assert!(
+                align_of::<crate::node::Node<'_, E>>() == align_of::<crate::node::ChildSlot<E>>()
+            );
         }
         let len = crate::node::expect_u32_len(items.len());
-        // SAFETY: `Node<'out, E>` and `Child<E>` share exact `NonNull<E>`
+        // SAFETY: `Node<'out, E>` and `ChildSlot<E>` share exact `NonNull<E>`
         // representation, and all elements live for `'out`.
         let dst = unsafe {
-            (*self.arena.as_ptr())
-                .copy_records(items.as_ptr().cast::<crate::node::Child<E>>(), items.len())?
+            (*self.arena.as_ptr()).copy_records(
+                items.as_ptr().cast::<crate::node::ChildSlot<E>>(),
+                items.len(),
+            )?
         };
-        // SAFETY: `dst` holds `len` live `'out` `Child<E>` entries.
+        // SAFETY: `dst` holds `len` live `'out` `ChildSlot<E>` entries.
         Ok(unsafe { crate::arena_slice::ArenaSlice::from_raw_parts(dst, len) })
     }
 

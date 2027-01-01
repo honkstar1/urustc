@@ -37,7 +37,8 @@ use super::symbol_lowering_cpp::SymbolFailure;
 use super::token_kind_h::TokenKind;
 use crate::ast_expressions_h::WithoutParentheses;
 use crate::compat::derived::GraphRef;
-use crate::compat::node::{Must as _, Node, OptChild};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{Must as _, Node};
 use crate::compat::vector;
 use crate::compat::{BadAlloc, cpp_try};
 use std::ptr;
@@ -79,7 +80,7 @@ impl<'u> InitListSource<'u> {
     fn get(self, index: u32) -> Option<Node<'u, Expr>> {
         match self {
             Self::None => None,
-            Self::List(list) => list.get().elements.get(index).and_then(OptChild::get),
+            Self::List(list) => list.get().elements.get(index).and_then(OptChildSlot::get),
             Self::Single(element) => {
                 if index == 0 {
                     element

@@ -50,6 +50,7 @@ pub mod sort;
 pub mod stable_sort;
 pub mod stage;
 pub mod storage_slot;
+pub mod stored;
 pub mod tagged_const;
 pub mod trusted_slot;
 pub mod typed_key;

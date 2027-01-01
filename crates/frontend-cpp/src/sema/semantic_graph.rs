@@ -85,7 +85,10 @@ pub struct Binding {
     // member it makes the entity).
     pub declared_in: SameArenaLink<Scope>,
 }
-const _: () = assert!(std::mem::size_of::<Binding>() == urc_memory::host_layout(36, 64));
+const _: () = assert!(
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<Binding>() == urc_memory::host_layout(36, 64)
+);
 impl CppDefault for Binding {
     fn cpp_default() -> MaybeUninit<Self> {
         MaybeUninit::uninit()
@@ -252,7 +255,9 @@ pub struct Scope {
     pub initialized: Cell<u32>,
     pub initialized_at_entry: Cell<u32>,
 }
-const _: () = assert!(std::mem::size_of::<Scope>() == urc_memory::host_layout(72, 104));
+const _: () = assert!(
+    urc_memory::stored::COMPACT || std::mem::size_of::<Scope>() == urc_memory::host_layout(72, 104)
+);
 
 /// Visit all containing storage fields from the nested alias to its owner,
 /// lending shared references directly.
@@ -474,7 +479,9 @@ pub struct FunctionList {
     pub binding: SameArenaLink<Binding>,
     pub next: SameArenaLink<FunctionList>,
 }
-const _: () = assert!(std::mem::size_of::<FunctionList>() == 2 * size_of::<usize>());
+const _: () = assert!(
+    urc_memory::stored::COMPACT || std::mem::size_of::<FunctionList>() == 2 * size_of::<usize>()
+);
 impl FunctionList {
     #[inline(always)]
     pub fn new(binding: SameArenaLink<Binding>, next: SameArenaLink<FunctionList>) -> Self {
@@ -632,7 +639,8 @@ mod scope_flags {
 
     #[test]
     fn scope_matches_source_size_and_preserves_independent_flags() {
-        assert_eq!(std::mem::size_of::<Scope>(), 104);
+        let size = if urc_memory::stored::COMPACT { 72 } else { 104 };
+        assert_eq!(std::mem::size_of::<Scope>(), size);
         assert_eq!(std::mem::align_of::<Scope>(), 8);
         assert_eq!(std::mem::offset_of!(Scope, flags_), 1);
         assert_eq!(std::mem::offset_of!(Scope, extended_flags_), 2);

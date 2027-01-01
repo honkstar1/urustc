@@ -12,6 +12,7 @@ use super::parser_stage::{Ps, Staged, StagedParser};
 use super::parser_state_h::{ParserFailure, ParserThrown};
 use super::parser_unit::UnitDeps;
 use super::token_kind_h::TokenKind;
+use crate::compat::node::OptRefSlot;
 use crate::compat::node::{DraftVal, Node, RefNode};
 use crate::compat::scratch_list_h::NodeFrame;
 use std::sync::OnceLock;
@@ -349,7 +350,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
         let outer = this.st().scopes().current();
         let scope = this.st().scopes().push_unnamed(ScopeKind::Function)?;
         let params = this.cells().params_.with_refs(
-            |params| -> Result<ArenaSlice<'s, OptRef<ParameterDeclaration>>, ParserFailure<E>> {
+            |params| -> Result<ArenaSlice<'s, OptRefSlot<ParameterDeclaration>>, ParserFailure<E>> {
                 let mut from = open + 1;
                 for &end in &plan.ends[..plan.count as usize] {
                     let to = end as usize;

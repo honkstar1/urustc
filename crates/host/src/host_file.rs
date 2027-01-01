@@ -31,6 +31,22 @@ pub struct RegularFile {
     pub opened: Option<File>,
 }
 
+/// The size of a file and when it was written, in seconds and nanoseconds
+/// since 1970.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FileStamp {
+    pub size: i64,
+    pub written: (i64, i64),
+}
+
+/// The stamp of a regular file from its whole record.
+fn stamp_of(record: &HostStat) -> Option<FileStamp> {
+    (record.mode & 0o170_000 == 0o100_000).then_some(FileStamp {
+        size: record.size,
+        written: (record.times[2], record.times[3]),
+    })
+}
+
 /// What a folder is known to hold.
 pub enum FolderNames {
     Known(Vec<Box<[u8]>>),

@@ -1515,7 +1515,7 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
             .into());
         }
         let shared = self.core_.shared_;
-        shared.files_.forget_lookups();
+        shared.files_.resume_prefix();
         shared.angle_headers_.borrow_mut().clear();
         shared.include_paths_.borrow_mut().clear();
         shared.install_search_paths(unit.options)?;

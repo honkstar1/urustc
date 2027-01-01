@@ -6,7 +6,8 @@ use super::gnu_builtins_cpp::GnuTraitName;
 use super::identifier_table_h::Identifier;
 use super::token_kind_cpp::{TokenKindSpelling, TokenKindSpelling_alternative};
 use super::token_kind_h::TokenKind;
-use crate::compat::node::{Node, OptChild, SpellingLink};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{Node, SpellingLink};
 use crate::compat::{
     byte_string::{ByteString, StringError},
     vector,
@@ -606,7 +607,7 @@ impl<'out, 'ast> SyntaxRenderer<'out, 'ast> {
     #[inline(never)]
     pub fn expression_list(
         &mut self,
-        list: SliceIter<'ast, OptChild<Expr>>,
+        list: SliceIter<'ast, OptChildSlot<Expr>>,
     ) -> Result<(), StringError> {
         for (i, element) in list.enumerate() {
             if i != 0 {

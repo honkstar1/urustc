@@ -58,6 +58,7 @@ use super::CppDefault;
 use super::ast_node::{Atom, AtomRef, Width};
 use super::derived::family_sealed;
 pub use super::derived::{ExactTagMatch, FamilySlot, KindTag, PrefixOf, TagMatch};
+use super::stored::StoredPtr;
 use super::zeroed::Zeroed;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -287,12 +288,12 @@ impl<T> Deref for Node<'_, T> {
 /// A node's pointer member to a child that is always there: the C++ code
 /// dereferences it without a test.
 ///
-/// The member keeps the pointer's size and layout. It is set when the node
+/// The member is a [`StoredPtr`]. It is set when the node
 /// is built and never afterwards, so it is a plain pointer, not a `Cell`: a
 /// record of such members stays `Freeze`. It is not `Copy`: a copy outside
 /// the tree would outlive it.
 #[repr(transparent)]
-pub struct Child<T>(*mut T);
+pub struct Child<T>(StoredPtr<T>);
 
 impl<T> Child<T> {
     /// A link to `target`.
@@ -303,8 +304,8 @@ impl<T> Child<T> {
     /// module text) with provenance over its whole record. Until then the
     /// link may hold anything, null included.
     #[inline(always)]
-    pub const unsafe fn new(target: *const T) -> Self {
-        Self(target.cast_mut())
+    pub unsafe fn new(target: *const T) -> Self {
+        Self(StoredPtr::new(target))
     }
 
     /// The child.
@@ -313,13 +314,13 @@ impl<T> Child<T> {
         debug_assert!(!self.0.is_null(), "required child link is null");
         // SAFETY: new's contract: a nonnull linked node for as long as the
         // holder can be read, which covers this borrow of the holder.
-        unsafe { Node::from_ptr(self.0) }
+        unsafe { Node::from_ptr(self.0.get()) }
     }
 
     /// The child's identity, as the C++ pointer.
     #[inline(always)]
-    pub const fn ptr(&self) -> *mut T {
-        self.0
+    pub fn ptr(&self) -> *mut T {
+        self.0.get()
     }
 }
 
@@ -329,13 +330,13 @@ impl<T> Child<T> {
 /// As [`Child`], but null is a value: `get` returns an `Option`, which costs
 /// nothing until it is tested, and a zeroed record holds a null link.
 #[repr(transparent)]
-pub struct OptChild<T>(*mut T);
+pub struct OptChild<T>(StoredPtr<T>);
 
 impl<T> OptChild<T> {
     /// A null link.
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::ptr::null_mut())
+        Self(StoredPtr::NULL)
     }
 
     /// A link to `target`.
@@ -345,8 +346,8 @@ impl<T> OptChild<T> {
     /// for as long as it can, `target` is null or a linked node (see the
     /// module text) with provenance over its whole record.
     #[inline(always)]
-    pub const unsafe fn new(target: *const T) -> Self {
-        Self(target.cast_mut())
+    pub unsafe fn new(target: *const T) -> Self {
+        Self(StoredPtr::new(target))
     }
 
     /// The child, or None for a null link.
@@ -354,13 +355,13 @@ impl<T> OptChild<T> {
     pub fn get(&self) -> Option<Node<'_, T>> {
         // SAFETY: new's contract: null or a linked node for as long as the
         // holder can be read, which covers this borrow of the holder.
-        unsafe { Node::from_nullable(self.0) }
+        unsafe { Node::from_nullable(self.0.get()) }
     }
 
     /// The child's identity (null for a null link), as the C++ pointer.
     #[inline(always)]
-    pub const fn ptr(&self) -> *mut T {
-        self.0
+    pub fn ptr(&self) -> *mut T {
+        self.0.get()
     }
 
     #[inline(always)]
@@ -392,8 +393,184 @@ impl<T> CppDefault for Option<Node<'_, T>> {
 
 const _: () = assert!(size_of::<Node<'static, u8>>() == size_of::<*mut u8>());
 const _: () = assert!(size_of::<Option<Node<'static, u8>>>() == size_of::<*mut u8>());
-const _: () = assert!(size_of::<Child<u8>>() == size_of::<*mut u8>());
-const _: () = assert!(size_of::<OptChild<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<Child<u8>>() == size_of::<StoredPtr<u8>>());
+const _: () = assert!(size_of::<OptChild<u8>>() == size_of::<StoredPtr<u8>>());
+const _: () = assert!(size_of::<ChildSlot<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<OptChildSlot<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<OptRefSlot<u8>>() == size_of::<*mut u8>());
+
+/// [`Child`] as an element of a list's array: a whole pointer, so that the
+/// array is also one of [`Node`] handles.
+#[repr(transparent)]
+pub struct ChildSlot<T>(*mut T);
+
+impl<T> ChildSlot<T> {
+    /// # Safety
+    /// [`Child::new`]'s contract.
+    #[inline(always)]
+    pub const unsafe fn new(target: *const T) -> Self {
+        Self(target.cast_mut())
+    }
+
+    /// The child.
+    #[inline(always)]
+    pub fn get(&self) -> Node<'_, T> {
+        debug_assert!(!self.0.is_null(), "required child link is null");
+        // SAFETY: new's contract: a nonnull linked node for as long as the
+        // holder can be read, which covers this borrow of the holder.
+        unsafe { Node::from_ptr(self.0) }
+    }
+
+    /// The child's identity, as the C++ pointer.
+    #[inline(always)]
+    pub const fn ptr(&self) -> *mut T {
+        self.0
+    }
+}
+
+/// [`OptChild`] as an element of a list's array, as [`ChildSlot`].
+#[repr(transparent)]
+pub struct OptChildSlot<T>(*mut T);
+
+impl<T> OptChildSlot<T> {
+    /// A null link.
+    #[inline(always)]
+    pub const fn null() -> Self {
+        Self(std::ptr::null_mut())
+    }
+
+    /// # Safety
+    /// [`OptChild::new`]'s contract.
+    #[inline(always)]
+    pub const unsafe fn new(target: *const T) -> Self {
+        Self(target.cast_mut())
+    }
+
+    /// The child, or None for a null link.
+    #[inline(always)]
+    pub fn get(&self) -> Option<Node<'_, T>> {
+        // SAFETY: new's contract: null or a linked node for as long as the
+        // holder can be read, which covers this borrow of the holder.
+        unsafe { Node::from_nullable(self.0) }
+    }
+
+    /// The child's identity (null for a null link), as the C++ pointer.
+    #[inline(always)]
+    pub const fn ptr(&self) -> *mut T {
+        self.0
+    }
+
+    #[inline(always)]
+    pub const fn is_null(&self) -> bool {
+        self.0.is_null()
+    }
+}
+
+/// [`OptRef`] as an element of a list's array, as [`ChildSlot`].
+#[repr(transparent)]
+pub struct OptRefSlot<T>(*mut T);
+
+impl<T> OptRefSlot<T> {
+    #[inline(always)]
+    pub const fn null() -> Self {
+        Self(std::ptr::null_mut())
+    }
+
+    /// # Safety
+    /// [`OptRef::new`]'s contract.
+    #[inline(always)]
+    pub const unsafe fn new(ptr: *const T) -> Self {
+        Self(ptr.cast_mut())
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> Option<RefNode<'_, T>> {
+        // SAFETY: `new`'s contract guarantees `self.0` is null or live for `&self`.
+        unsafe { RefNode::from_nullable(self.0) }
+    }
+
+    #[inline(always)]
+    pub fn node(&self) -> Option<RefNode<'_, T>> {
+        self.get()
+    }
+
+    #[inline(always)]
+    pub const fn ptr(&self) -> *mut T {
+        self.0
+    }
+
+    #[inline(always)]
+    pub const fn is_null(&self) -> bool {
+        self.0.is_null()
+    }
+}
+
+impl<T> Zeroed for OptChildSlot<T> {
+    const ZEROED: Self = Self::null();
+}
+impl<T> Zeroed for OptRefSlot<T> {
+    const ZEROED: Self = Self::null();
+}
+impl<T> CppDefault for ChildSlot<T> {
+    fn cpp_default() -> MaybeUninit<Self> {
+        MaybeUninit::uninit()
+    }
+}
+impl<T> CppDefault for OptChildSlot<T> {
+    fn cpp_default() -> MaybeUninit<Self> {
+        MaybeUninit::uninit()
+    }
+}
+impl<T> CppDefault for OptRefSlot<T> {
+    fn cpp_default() -> MaybeUninit<Self> {
+        MaybeUninit::uninit()
+    }
+}
+
+/// [`OptIdent`] as an element of a list's array: a whole pointer, as
+/// [`ChildSlot`], so that an array of `Option<&I>` is one of these.
+#[repr(transparent)]
+pub struct OptIdentSlot<I>(*const I, PhantomData<fn(I) -> I>);
+
+impl<I> OptIdentSlot<I> {
+    #[inline(always)]
+    pub const fn null() -> Self {
+        Self(std::ptr::null(), PhantomData)
+    }
+
+    /// # Safety
+    /// [`OptIdent::new`]'s contract.
+    #[inline(always)]
+    pub const unsafe fn new(ptr: *const I) -> Self {
+        Self(ptr, PhantomData)
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> Option<&I> {
+        // SAFETY: `new`'s contract: null or a live immutable `I` outliving
+        // this borrow of the enclosing record.
+        unsafe { self.0.as_ref() }
+    }
+
+    #[inline(always)]
+    pub const fn ptr(&self) -> *const I {
+        self.0
+    }
+
+    #[inline(always)]
+    pub const fn is_null(&self) -> bool {
+        self.0.is_null()
+    }
+}
+
+impl<I> Zeroed for OptIdentSlot<I> {
+    const ZEROED: Self = Self::null();
+}
+impl<I> CppDefault for OptIdentSlot<I> {
+    fn cpp_default() -> MaybeUninit<Self> {
+        MaybeUninit::uninit()
+    }
+}
 
 /// A node record under construction: storage its maker has just allocated
 /// and filled with a whole, initialised `T`, which nothing else addresses
@@ -548,7 +725,7 @@ impl<T: HeadMembers> NodeHead for T {
 /// An optional pointer to a table-owned identifier (`*const I`) stored inside
 /// a linked AST node.
 ///
-/// Exact 1-pointer layout (`size_of == size_of::<*const I>()`). Not `Copy` so
+/// A [`StoredPtr`]. Not `Copy` so
 /// safe code cannot copy a handle out past the identifier table's lifetime or
 /// forge a non-null pointer.
 ///
@@ -563,9 +740,10 @@ impl<T: HeadMembers> NodeHead for T {
 ///     name: OptIdent<&'a str>,
 /// }
 /// let s = String::from("x");
-/// let r: &str = &s;
+/// # let mut storage = urc_memory::arena_h::MonotonicArenaStorage::new();
+/// let r: &&str = &storage.monotonic().copy_slice(&[s.as_str()]).unwrap()[0];
 /// let mut d = DraftVal::new(Rec { name: OptIdent::null() });
-/// d.set_ident(|rec| &rec.name, Some(&r));
+/// d.set_ident(|rec| &rec.name, Some(r));
 /// assert_eq!(*d.name.get().unwrap(), "x");
 /// ```
 ///
@@ -603,12 +781,12 @@ impl<T: HeadMembers> NodeHead for T {
 /// d.set_ident(|r| -> &OptIdent<fn(&'static str) -> &'static str> { &r.name }, Some(&narrow));
 /// ```
 #[repr(transparent)]
-pub struct OptIdent<I>(*const I, PhantomData<fn(I) -> I>);
+pub struct OptIdent<I>(StoredPtr<I>, PhantomData<fn(I) -> I>);
 
 impl<I> OptIdent<I> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::ptr::null(), PhantomData)
+        Self(StoredPtr::NULL, PhantomData)
     }
 
     /// Wrap a raw nullable identifier pointer from the unit's table.
@@ -618,20 +796,20 @@ impl<I> OptIdent<I> {
     /// long as it can, `ptr` is null or addresses an immutable `I` in storage
     /// that outlives the record.
     #[inline(always)]
-    pub const unsafe fn new(ptr: *const I) -> Self {
-        Self(ptr, PhantomData)
+    pub unsafe fn new(ptr: *const I) -> Self {
+        Self(StoredPtr::new(ptr), PhantomData)
     }
 
     #[inline(always)]
     pub fn get(&self) -> Option<&I> {
         // SAFETY: `new`'s contract guarantees `self.0` is null or points to a
         // live immutable `I` outliving this borrow of the enclosing record.
-        unsafe { self.0.as_ref() }
+        unsafe { self.0.get().as_ref() }
     }
 
     #[inline(always)]
-    pub const fn ptr(&self) -> *const I {
-        self.0
+    pub fn ptr(&self) -> *const I {
+        self.0.get()
     }
 
     #[inline(always)]
@@ -650,7 +828,7 @@ impl<I> CppDefault for OptIdent<I> {
     }
 }
 
-const _: () = assert!(size_of::<OptIdent<u8>>() == size_of::<*const u8>());
+const _: () = assert!(size_of::<OptIdent<u8>>() == size_of::<StoredPtr<u8>>());
 
 /// [`OptIdent`] for a member written after its record is linked (C++
 /// `FunctionBody::reserved_call`, stored when the function body's parse
@@ -683,12 +861,12 @@ const _: () = assert!(size_of::<OptIdent<u8>>() == size_of::<*const u8>());
 /// }
 /// ```
 #[repr(transparent)]
-pub struct OptIdentCell<I>(std::cell::Cell<*const I>);
+pub struct OptIdentCell<I>(std::cell::Cell<StoredPtr<I>>);
 
 impl<I> OptIdentCell<I> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::cell::Cell::new(std::ptr::null()))
+        Self(std::cell::Cell::new(StoredPtr::NULL))
     }
 
     /// The identifier, or None for a null link.
@@ -698,13 +876,13 @@ impl<I> OptIdentCell<I> {
         // copy of a cell that held one) holds null or an immutable `I` in
         // storage that outlives every read of the enclosing record, which
         // outlives `&self`.
-        unsafe { self.0.get().as_ref() }
+        unsafe { self.0.get().get().as_ref() }
     }
 
     /// The identifier's identity (null for a null link), as the C++ pointer.
     #[inline(always)]
     pub fn ptr(&self) -> *const I {
-        self.0.get()
+        self.0.get().get()
     }
 
     #[inline(always)]
@@ -720,7 +898,7 @@ impl<I> OptIdentCell<I> {
     /// outlives the record.
     #[inline(always)]
     pub unsafe fn set(&self, ptr: *const I) {
-        self.0.set(ptr);
+        self.0.set(StoredPtr::new(ptr));
     }
 }
 
@@ -734,7 +912,7 @@ impl<I> CppDefault for OptIdentCell<I> {
     }
 }
 
-const _: () = assert!(size_of::<OptIdentCell<u8>>() == size_of::<*const u8>());
+const _: () = assert!(size_of::<OptIdentCell<u8>>() == size_of::<StoredPtr<u8>>());
 
 /// A token spelling (`text: *const u8, length: u32`) stored inside a linked
 /// AST record (exact 16-byte layout of C++ `TokenSpelling`).
@@ -808,8 +986,7 @@ const _: () = assert!(
         && align_of::<SpellingLink>() == size_of::<usize>()
 );
 
-/// Sealed C designator pair (`target` union + `index`), keeping the exact
-/// 16-byte layout (`target: *const (), index: *mut E`).
+/// Sealed C designator pair (`target` union + `index`), two [`StoredPtr`]s.
 ///
 /// When `index` is null, `target` holds `Option<&I>` (a member identifier).
 /// When `index` is non-null, `target` holds `Option<Node<E>>` (`range_end`).
@@ -836,8 +1013,8 @@ const _: () = assert!(
 /// ```
 #[repr(C)]
 pub struct IndexOrMember<I, E> {
-    target: *const (),
-    index: *mut E,
+    target: StoredPtr<()>,
+    index: StoredPtr<E>,
     _marker: PhantomData<(*mut I, *mut E)>,
 }
 
@@ -845,8 +1022,8 @@ impl<I, E> IndexOrMember<I, E> {
     #[inline(always)]
     pub const fn empty() -> Self {
         Self {
-            target: std::ptr::null(),
-            index: std::ptr::null_mut(),
+            target: StoredPtr::NULL,
+            index: StoredPtr::NULL,
             _marker: PhantomData,
         }
     }
@@ -857,10 +1034,10 @@ impl<I, E> IndexOrMember<I, E> {
     /// `member` is null or addresses an immutable `I` outliving every safe
     /// read of the enclosing record.
     #[inline(always)]
-    pub const unsafe fn new_member(member: *const I) -> Self {
+    pub unsafe fn new_member(member: *const I) -> Self {
         Self {
-            target: member.cast(),
-            index: std::ptr::null_mut(),
+            target: StoredPtr::new(member.cast()),
+            index: StoredPtr::NULL,
             _marker: PhantomData,
         }
     }
@@ -875,8 +1052,8 @@ impl<I, E> IndexOrMember<I, E> {
     pub unsafe fn new_index(index: *mut E, range_end: *mut E) -> Self {
         debug_assert!(!index.is_null(), "indexed C designator requires index");
         Self {
-            target: range_end.cast(),
-            index,
+            target: StoredPtr::new(range_end.cast_const().cast()),
+            index: StoredPtr::new(index),
             _marker: PhantomData,
         }
     }
@@ -889,12 +1066,12 @@ impl<I, E> IndexOrMember<I, E> {
     #[inline(always)]
     pub fn index(&self) -> Option<Node<'_, E>> {
         // SAFETY: `new_index` guarantees a non-null `index` is a linked `E`.
-        unsafe { Node::from_nullable(self.index) }
+        unsafe { Node::from_nullable(self.index.get()) }
     }
 
     #[inline(always)]
     pub fn index_ptr(&self) -> *mut E {
-        self.index
+        self.index.get()
     }
 
     #[inline(always)]
@@ -904,13 +1081,13 @@ impl<I, E> IndexOrMember<I, E> {
         }
         // SAFETY: when `index` is null, only `empty` or `new_member` can have
         // initialized `target`, guaranteeing null or a live immutable `I`.
-        unsafe { self.target.cast::<I>().as_ref() }
+        unsafe { self.target.get().cast::<I>().as_ref() }
     }
 
     #[inline(always)]
     pub fn member_ptr(&self) -> *const I {
         if self.index.is_null() {
-            self.target.cast()
+            self.target.get().cast()
         } else {
             std::ptr::null()
         }
@@ -923,7 +1100,7 @@ impl<I, E> IndexOrMember<I, E> {
         }
         // SAFETY: when `index` is non-null, only `new_index` can have
         // initialized `target`, guaranteeing null or a linked `E`.
-        unsafe { Node::from_nullable(self.target.cast::<E>()) }
+        unsafe { Node::from_nullable(self.target.get().cast::<E>()) }
     }
 
     #[inline(always)]
@@ -931,7 +1108,7 @@ impl<I, E> IndexOrMember<I, E> {
         if self.index.is_null() {
             std::ptr::null_mut()
         } else {
-            self.target.cast_mut().cast()
+            self.target.get().cast()
         }
     }
 }
@@ -946,7 +1123,7 @@ impl<I, E> CppDefault for IndexOrMember<I, E> {
     }
 }
 
-const _: () = assert!(size_of::<IndexOrMember<u8, u16>>() == 2 * size_of::<usize>());
+const _: () = assert!(size_of::<IndexOrMember<u8, u16>>() == 2 * size_of::<StoredPtr<u8>>());
 
 /// The most members a tagged head's arm reads ([`HeadArms::atom`]).
 pub const MAX_HEAD_ATOMS: usize = 16;
@@ -1274,9 +1451,10 @@ type TaggedTypes<H, A, N1, N2, N3, N4> =
 ///     tp: TaggedPtr<Head<'a>, &'a u64>,
 /// }
 /// let (x, y) = (1u64, 2u64);
-/// let r: &u64 = &y;
+/// # let mut storage = urc_memory::arena_h::MonotonicArenaStorage::new();
+/// let r: &&u64 = &storage.monotonic().copy_slice(&[&y]).unwrap()[0];
 /// let mut d = DraftVal::new(Rec { tp: TaggedPtr::new_empty(Head { kind: 0, r: &x }) });
-/// d.set_tagged_a(|rec| &rec.tp, Some(&r));
+/// d.set_tagged_a(|rec| &rec.tp, Some(r));
 /// d.update_tagged_head(|rec| &rec.tp, |h| h.r = &y);
 /// assert_eq!((**d.tp.get_a().unwrap(), *d.tp.head().r), (2, 2));
 /// ```
@@ -1346,7 +1524,7 @@ type TaggedTypes<H, A, N1, N2, N3, N4> =
 #[repr(C)]
 pub struct TaggedPtr<H: TaggedHead, A, N1 = (), N2 = (), N3 = (), N4 = ()> {
     head: H,
-    ptr: *const (),
+    ptr: StoredPtr<()>,
     _arms: TaggedTypes<H, A, N1, N2, N3, N4>,
 }
 
@@ -1355,7 +1533,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     pub const fn new_empty(head: H) -> Self {
         Self {
             head,
-            ptr: std::ptr::null(),
+            ptr: StoredPtr::NULL,
             _arms: PhantomData,
         }
     }
@@ -1372,7 +1550,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn update_head(&mut self, f: impl FnOnce(&mut H)) {
         let before = self.head.arm();
-        let ptr = std::mem::replace(&mut self.ptr, std::ptr::null());
+        let ptr = std::mem::replace(&mut self.ptr, StoredPtr::NULL);
         f(&mut self.head);
         if self.head.arm() == before {
             self.ptr = ptr;
@@ -1381,7 +1559,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
 
     #[inline(always)]
     pub fn clear_payload(&mut self) {
-        self.ptr = std::ptr::null();
+        self.ptr = StoredPtr::NULL;
     }
 
     /// Store an arm-0 immutable reference target (`*const A`).
@@ -1392,7 +1570,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub unsafe fn set_a(&mut self, ptr: *const A) {
         debug_assert!(ptr.is_null() || self.head.arm() == 0);
-        self.ptr = ptr.cast();
+        self.ptr = StoredPtr::new(ptr.cast());
     }
 
     /// Store an arm-1 linked node target (`*mut N1`).
@@ -1403,7 +1581,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub unsafe fn set_n1(&mut self, ptr: *mut N1) {
         debug_assert!(ptr.is_null() || self.head.arm() == 1);
-        self.ptr = ptr.cast();
+        self.ptr = StoredPtr::new(ptr.cast());
     }
 
     /// Store an arm-2 linked node target (`*mut N2`).
@@ -1414,7 +1592,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub unsafe fn set_n2(&mut self, ptr: *mut N2) {
         debug_assert!(ptr.is_null() || self.head.arm() == 2);
-        self.ptr = ptr.cast();
+        self.ptr = StoredPtr::new(ptr.cast());
     }
 
     /// Store an arm-3 linked node target (`*mut N3`).
@@ -1425,7 +1603,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub unsafe fn set_n3(&mut self, ptr: *mut N3) {
         debug_assert!(ptr.is_null() || self.head.arm() == 3);
-        self.ptr = ptr.cast();
+        self.ptr = StoredPtr::new(ptr.cast());
     }
 
     /// Store an arm-4 linked node target (`*mut N4`).
@@ -1436,7 +1614,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub unsafe fn set_n4(&mut self, ptr: *mut N4) {
         debug_assert!(ptr.is_null() || self.head.arm() == 4);
-        self.ptr = ptr.cast();
+        self.ptr = StoredPtr::new(ptr.cast());
     }
 
     #[inline(always)]
@@ -1445,7 +1623,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 0 was certified by `set_a` (or is null).
-        unsafe { self.ptr.cast::<A>().as_ref() }
+        unsafe { self.ptr.get().cast::<A>().as_ref() }
     }
 
     #[inline(always)]
@@ -1454,7 +1632,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 1 was certified by `set_n1` (or is null).
-        unsafe { Node::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1463,7 +1641,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 2 was certified by `set_n2` (or is null).
-        unsafe { Node::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1472,7 +1650,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 3 was certified by `set_n3` (or is null).
-        unsafe { Node::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1481,7 +1659,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 4 was certified by `set_n4` (or is null).
-        unsafe { Node::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
@@ -1490,7 +1668,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 1 was certified by `set_n1` (or is null).
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1499,7 +1677,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 2 was certified by `set_n2` (or is null).
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1508,7 +1686,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 3 was certified by `set_n3` (or is null).
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1517,13 +1695,13 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: arm 4 was certified by `set_n4` (or is null).
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
     pub fn ptr_a(&self) -> *const A {
         if self.head.arm() == 0 {
-            self.ptr.cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null()
         }
@@ -1532,7 +1710,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n1(&self) -> *mut N1 {
         if self.head.arm() == 1 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1541,7 +1719,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n2(&self) -> *mut N2 {
         if self.head.arm() == 2 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1550,7 +1728,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n3(&self) -> *mut N3 {
         if self.head.arm() == 3 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1559,7 +1737,7 @@ impl<H: TaggedHead, A, N1, N2, N3, N4> TaggedPtr<H, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n4(&self) -> *mut N4 {
         if self.head.arm() == 4 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1621,7 +1799,7 @@ pub struct TaggedPtrSplit<H1, H2, A, N1 = (), N2 = (), N3 = (), N4 = ()> {
     pub head1: H1,
     arm: u8,
     pub head2: H2,
-    ptr: *const (),
+    ptr: StoredPtr<()>,
     _arms: PhantomData<(*mut A, *mut N1, *mut N2, *mut N3, *mut N4)>,
 }
 
@@ -1632,7 +1810,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             head1,
             arm: TAGGED_ARM_NONE,
             head2,
-            ptr: std::ptr::null(),
+            ptr: StoredPtr::NULL,
             _arms: PhantomData,
         }
     }
@@ -1640,7 +1818,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn clear_payload(&mut self) {
         self.arm = TAGGED_ARM_NONE;
-        self.ptr = std::ptr::null();
+        self.ptr = StoredPtr::NULL;
     }
 
     #[inline(always)]
@@ -1655,7 +1833,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
         }
         // SAFETY: `self.arm == TAGGED_ARM_A` is set only together with a live
         // immutable `A` pointer outliving every safe read of this record.
-        unsafe { self.ptr.cast::<A>().as_ref() }
+        unsafe { self.ptr.get().cast::<A>().as_ref() }
     }
 
     #[inline(always)]
@@ -1664,7 +1842,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N1` certifies a linked `N1` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1673,7 +1851,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N2` certifies a linked `N2` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1682,7 +1860,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N3` certifies a linked `N3` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1691,7 +1869,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N4` certifies a linked `N4` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
@@ -1700,7 +1878,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N1` certifies a live `N1` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1709,7 +1887,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N2` certifies a live `N2` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1718,7 +1896,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N3` certifies a live `N3` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1727,13 +1905,13 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N4` certifies a live `N4` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
     pub fn ptr_a(&self) -> *const A {
         if self.arm == TAGGED_ARM_A {
-            self.ptr.cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null()
         }
@@ -1742,7 +1920,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n1(&self) -> *mut N1 {
         if self.arm == TAGGED_ARM_N1 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1751,7 +1929,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n2(&self) -> *mut N2 {
         if self.arm == TAGGED_ARM_N2 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1760,7 +1938,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n3(&self) -> *mut N3 {
         if self.arm == TAGGED_ARM_N3 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1769,7 +1947,7 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n4(&self) -> *mut N4 {
         if self.arm == TAGGED_ARM_N4 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1779,10 +1957,10 @@ impl<H1, H2, A, N1, N2, N3, N4> TaggedPtrSplit<H1, H2, A, N1, N2, N3, N4> {
     fn set_arm_raw(&mut self, arm: u8, ptr: *const ()) {
         if ptr.is_null() {
             self.arm = TAGGED_ARM_NONE;
-            self.ptr = std::ptr::null();
+            self.ptr = StoredPtr::NULL;
         } else {
             self.arm = arm;
-            self.ptr = ptr;
+            self.ptr = StoredPtr::new(ptr);
         }
     }
 }
@@ -1835,7 +2013,7 @@ impl<H1: CppDefault, H2: CppDefault, A, N1, N2, N3, N4> CppDefault
 #[repr(C)]
 pub struct TaggedPtrTail<H, Tail, A, N1 = (), N2 = (), N3 = (), N4 = ()> {
     pub head: H,
-    ptr: *const (),
+    ptr: StoredPtr<()>,
     pub tail: Tail,
     arm: u8,
     _arms: PhantomData<(*mut A, *mut N1, *mut N2, *mut N3, *mut N4)>,
@@ -1846,7 +2024,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     pub const fn new_empty(head: H, tail: Tail) -> Self {
         Self {
             head,
-            ptr: std::ptr::null(),
+            ptr: StoredPtr::NULL,
             tail,
             arm: TAGGED_ARM_NONE,
             _arms: PhantomData,
@@ -1856,7 +2034,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn clear_payload(&mut self) {
         self.arm = TAGGED_ARM_NONE;
-        self.ptr = std::ptr::null();
+        self.ptr = StoredPtr::NULL;
     }
 
     #[inline(always)]
@@ -1870,7 +2048,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_A` certifies a live immutable `A`.
-        unsafe { self.ptr.cast::<A>().as_ref() }
+        unsafe { self.ptr.get().cast::<A>().as_ref() }
     }
 
     #[inline(always)]
@@ -1879,7 +2057,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N1` certifies a linked `N1` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1888,7 +2066,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N2` certifies a linked `N2` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1897,7 +2075,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N3` certifies a linked `N3` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1906,7 +2084,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N4` certifies a linked `N4` node.
-        unsafe { Node::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { Node::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
@@ -1915,7 +2093,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N1` certifies a live `N1` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N1>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -1924,7 +2102,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N2` certifies a live `N2` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N2>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -1933,7 +2111,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N3` certifies a live `N3` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N3>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -1942,13 +2120,13 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
             return None;
         }
         // SAFETY: `self.arm == TAGGED_ARM_N4` certifies a live `N4` record.
-        unsafe { RefNode::from_nullable(self.ptr.cast::<N4>()) }
+        unsafe { RefNode::from_nullable(self.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
     pub fn ptr_a(&self) -> *const A {
         if self.arm == TAGGED_ARM_A {
-            self.ptr.cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null()
         }
@@ -1957,7 +2135,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n1(&self) -> *mut N1 {
         if self.arm == TAGGED_ARM_N1 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1966,7 +2144,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n2(&self) -> *mut N2 {
         if self.arm == TAGGED_ARM_N2 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1975,7 +2153,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n3(&self) -> *mut N3 {
         if self.arm == TAGGED_ARM_N3 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1984,7 +2162,7 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     #[inline(always)]
     pub fn ptr_n4(&self) -> *mut N4 {
         if self.arm == TAGGED_ARM_N4 {
-            self.ptr.cast_mut().cast()
+            self.ptr.get().cast()
         } else {
             std::ptr::null_mut()
         }
@@ -1994,10 +2172,10 @@ impl<H, Tail, A, N1, N2, N3, N4> TaggedPtrTail<H, Tail, A, N1, N2, N3, N4> {
     fn set_arm_raw(&mut self, arm: u8, ptr: *const ()) {
         if ptr.is_null() {
             self.arm = TAGGED_ARM_NONE;
-            self.ptr = std::ptr::null();
+            self.ptr = StoredPtr::NULL;
         } else {
             self.arm = arm;
-            self.ptr = ptr;
+            self.ptr = StoredPtr::new(ptr);
         }
     }
 }
@@ -2025,12 +2203,27 @@ impl<H: CppDefault, Tail: CppDefault, A, N1, N2, N3, N4> CppDefault
 }
 
 const _: () = {
+    // With stored pointers of 32 bits a record has its 32-bit host size.
+    let compact = crate::stored::COMPACT;
     assert!(
-        size_of::<TaggedPtrSplit<[u8; 3], u32, u8, u8, u8, u8, u8>>() == crate::host_layout(12, 16)
+        size_of::<TaggedPtrSplit<[u8; 3], u32, u8, u8, u8, u8, u8>>()
+            == if compact {
+                12
+            } else {
+                crate::host_layout(12, 16)
+            }
     );
-    assert!(align_of::<TaggedPtrSplit<[u8; 3], u32, u8, u8, u8, u8, u8>>() == size_of::<usize>());
     assert!(
-        size_of::<TaggedPtrSplit<([u8; 8], u32), (), u8, u8, u8>>() == crate::host_layout(20, 24)
+        align_of::<TaggedPtrSplit<[u8; 3], u32, u8, u8, u8, u8, u8>>()
+            == align_of::<crate::stored::StoredPtr<u8>>()
+    );
+    assert!(
+        size_of::<TaggedPtrSplit<([u8; 8], u32), (), u8, u8, u8>>()
+            == if compact {
+                20
+            } else {
+                crate::host_layout(20, 24)
+            }
     );
     assert!(
         size_of::<TaggedPtrTail<([u8; 8], *mut u8), u32, u8, u8>>() == crate::host_layout(24, 32)
@@ -2469,15 +2662,15 @@ impl<T> Deref for RefNode<'_, T> {
 const _: () = assert!(size_of::<RefNode<'static, u8>>() == size_of::<*mut u8>());
 const _: () = assert!(size_of::<Option<RefNode<'static, u8>>>() == size_of::<*mut u8>());
 
-/// An optional pointer to a non-polymorphic AST record (`*mut T`), exact
-/// 1-pointer layout, `!Copy`. Safe reads yield `Option<RefNode<'_, T>>`.
+/// An optional pointer to a non-polymorphic AST record (`*mut T`), a
+/// [`StoredPtr`], `!Copy`. Safe reads yield `Option<RefNode<'_, T>>`.
 #[repr(transparent)]
-pub struct OptRef<T>(*mut T);
+pub struct OptRef<T>(StoredPtr<T>);
 
 impl<T> OptRef<T> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::ptr::null_mut())
+        Self(StoredPtr::NULL)
     }
 
     /// Wrap a raw nullable record pointer.
@@ -2486,14 +2679,14 @@ impl<T> OptRef<T> {
     /// By the time safe code reads the enclosing record, and for as long as it
     /// can, `ptr` is null or addresses a live immutable `T` outliving that read.
     #[inline(always)]
-    pub const unsafe fn new(ptr: *const T) -> Self {
-        Self(ptr.cast_mut())
+    pub unsafe fn new(ptr: *const T) -> Self {
+        Self(StoredPtr::new(ptr))
     }
 
     #[inline(always)]
     pub fn get(&self) -> Option<RefNode<'_, T>> {
         // SAFETY: `new`'s contract guarantees `self.0` is null or live for `&self`.
-        unsafe { RefNode::from_nullable(self.0) }
+        unsafe { RefNode::from_nullable(self.0.get()) }
     }
 
     #[inline(always)]
@@ -2502,8 +2695,8 @@ impl<T> OptRef<T> {
     }
 
     #[inline(always)]
-    pub const fn ptr(&self) -> *mut T {
-        self.0
+    pub fn ptr(&self) -> *mut T {
+        self.0.get()
     }
 
     #[inline(always)]
@@ -2522,7 +2715,7 @@ impl<T> CppDefault for OptRef<T> {
     }
 }
 
-const _: () = assert!(size_of::<OptRef<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<OptRef<u8>>() == size_of::<StoredPtr<u8>>());
 
 /// [`OptRef`] for a member written after its record is linked (C++
 /// `Attribute::next`, which appends write through a tail pointer): the same
@@ -2532,12 +2725,12 @@ const _: () = assert!(size_of::<OptRef<u8>>() == size_of::<*mut u8>());
 /// Safe code stores only through a [`LateFill`] token, which the record's
 /// publication makes at the record's own brand.
 #[repr(transparent)]
-pub struct OptRefCell<T>(std::cell::Cell<*mut T>);
+pub struct OptRefCell<T>(std::cell::Cell<StoredPtr<T>>);
 
 impl<T> OptRefCell<T> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::cell::Cell::new(std::ptr::null_mut()))
+        Self(std::cell::Cell::new(StoredPtr::NULL))
     }
 
     /// Wrap a raw nullable record pointer.
@@ -2545,8 +2738,8 @@ impl<T> OptRefCell<T> {
     /// # Safety
     /// [`OptRef::new`]'s contract.
     #[inline(always)]
-    pub const unsafe fn new(ptr: *const T) -> Self {
-        Self(std::cell::Cell::new(ptr.cast_mut()))
+    pub unsafe fn new(ptr: *const T) -> Self {
+        Self(std::cell::Cell::new(StoredPtr::new(ptr)))
     }
 
     #[inline(always)]
@@ -2554,7 +2747,7 @@ impl<T> OptRefCell<T> {
         // SAFETY: every store (new, set, LateFill::fill) holds a null or live
         // immutable `T` outliving every read of the enclosing record, which
         // outlives `&self`.
-        unsafe { RefNode::from_nullable(self.0.get()) }
+        unsafe { RefNode::from_nullable(self.0.get().get()) }
     }
 
     #[inline(always)]
@@ -2564,7 +2757,7 @@ impl<T> OptRefCell<T> {
 
     #[inline(always)]
     pub fn ptr(&self) -> *mut T {
-        self.0.get()
+        self.0.get().get()
     }
 
     #[inline(always)]
@@ -2572,11 +2765,11 @@ impl<T> OptRefCell<T> {
         self.0.get().is_null()
     }
 
-    /// The member's own address, as C++ `&record->next` (a tail pointer).
-    /// Writing through it is [`OptRefCell::set`], with its contract.
+    /// The member's own address, as C++ `&record->next` (a tail pointer), for
+    /// an identity.
     #[inline(always)]
-    pub fn as_ptr(&self) -> *mut *mut T {
-        self.0.as_ptr()
+    pub fn as_ptr(&self) -> *const () {
+        self.0.as_ptr().cast_const().cast()
     }
 
     /// Stores `ptr` (null clears the member).
@@ -2587,7 +2780,7 @@ impl<T> OptRefCell<T> {
     /// that outlives the record.
     #[inline(always)]
     pub unsafe fn set(&self, ptr: *const T) {
-        self.0.set(ptr.cast_mut());
+        self.0.set(StoredPtr::new(ptr));
     }
 }
 
@@ -2601,7 +2794,7 @@ impl<T> CppDefault for OptRefCell<T> {
     }
 }
 
-const _: () = assert!(size_of::<OptRefCell<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<OptRefCell<u8>>() == size_of::<StoredPtr<u8>>());
 
 /// [`OptChild`] for a member written after its record is linked (C++
 /// `FunctionBody::body`, filled when a deferred body is parsed, and
@@ -2613,12 +2806,12 @@ const _: () = assert!(size_of::<OptRefCell<u8>>() == size_of::<*mut u8>());
 /// publication makes at the record's own brand. `ptr` and `is_null` are not
 /// `const` (a `Cell` is read at run time).
 #[repr(transparent)]
-pub struct OptChildCell<T>(std::cell::Cell<*mut T>);
+pub struct OptChildCell<T>(std::cell::Cell<StoredPtr<T>>);
 
 impl<T> OptChildCell<T> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::cell::Cell::new(std::ptr::null_mut()))
+        Self(std::cell::Cell::new(StoredPtr::NULL))
     }
 
     /// A link to `target`.
@@ -2626,8 +2819,8 @@ impl<T> OptChildCell<T> {
     /// # Safety
     /// [`OptChild::new`]'s contract.
     #[inline(always)]
-    pub const unsafe fn new(target: *const T) -> Self {
-        Self(std::cell::Cell::new(target.cast_mut()))
+    pub unsafe fn new(target: *const T) -> Self {
+        Self(std::cell::Cell::new(StoredPtr::new(target)))
     }
 
     /// The child, or None for a null link.
@@ -2636,13 +2829,13 @@ impl<T> OptChildCell<T> {
         // SAFETY: every store (new, set, LateRecord::fill_child) holds null
         // or a linked node outliving every read of the enclosing record,
         // which outlives `&self`.
-        unsafe { Node::from_nullable(self.0.get()) }
+        unsafe { Node::from_nullable(self.0.get().get()) }
     }
 
     /// The child's identity (null for a null link), as the C++ pointer.
     #[inline(always)]
     pub fn ptr(&self) -> *mut T {
-        self.0.get()
+        self.0.get().get()
     }
 
     #[inline(always)]
@@ -2658,7 +2851,7 @@ impl<T> OptChildCell<T> {
     /// record.
     #[inline(always)]
     pub unsafe fn set(&self, target: *const T) {
-        self.0.set(target.cast_mut());
+        self.0.set(StoredPtr::new(target));
     }
 }
 
@@ -2672,7 +2865,7 @@ impl<T> CppDefault for OptChildCell<T> {
     }
 }
 
-const _: () = assert!(size_of::<OptChildCell<u8>>() == size_of::<*mut u8>());
+const _: () = assert!(size_of::<OptChildCell<u8>>() == size_of::<StoredPtr<u8>>());
 
 /// The right to store into one [`OptRefCell`] member of a published record,
 /// at the brand the record was published at (C++ a tail pointer
@@ -2994,7 +3187,7 @@ impl<'out, T> LateFill<'out, T> {
     /// The member's address (C++ `Attribute** tail`), for a raw function
     /// that the migration seam calls to append at it.
     #[inline(always)]
-    pub fn as_raw_slot(&self) -> *mut *mut T {
+    pub fn as_raw_slot(&self) -> *const () {
         self.cell.as_ptr()
     }
 
@@ -3088,7 +3281,6 @@ type LateRecordBrand<'out, R> = PhantomData<(fn(&'out ()) -> &'out (), fn(R) -> 
 /// #         },
 /// #     };
 /// # }
-/// # static NAME: Leaf = Leaf { value: 7 };
 /// # struct Host<'a> { core: StageCore<'a> }
 /// # unsafe impl StageHost for Host<'_> {
 /// #     type Checkpoint = Mark;
@@ -3106,7 +3298,9 @@ type LateRecordBrand<'out, R> = PhantomData<(fn(&'out ()) -> &'out (), fn(R) -> 
 ///     let leaf = p.arena().alloc_zeroed::<Leaf>().unwrap().publish_ref();
 ///     // later, when the body is parsed
 ///     body.fill_ref(|b| &b.second, Some(leaf));
-///     body.fill_ident(|b| &b.name, Some(&NAME));
+///     let mut name = p.arena().alloc_zeroed::<Leaf>().unwrap();
+///     name.set(|n| &n.value, 7);
+///     body.fill_ident(|b| &b.name, Some(name.publish_ref().get()));
 ///     assert!(decl.get().body.second.get().is_some());
 ///     assert!(decl.get().body.first.is_null());
 ///     assert_eq!(decl.get().body.name.get().map(|n| n.value), Some(7));
@@ -5361,6 +5555,35 @@ pub(crate) fn draft_copy_value<S: DraftCopy>(src: &S) -> S {
     unsafe { copy.assume_init() }
 }
 
+impl<'out, E> DraftVal<'out, OptChildSlot<E>> {
+    /// Stores an element of a list's array under construction.
+    #[inline(always)]
+    pub fn put_child<'t: 'out>(&mut self, target: Option<Node<'t, E>>) {
+        let target = target.map_or(std::ptr::null_mut(), Node::as_ptr);
+        // SAFETY: null or a linked node outliving `'t: 'out`.
+        *self = DraftVal::new(unsafe { OptChildSlot::new(target) });
+    }
+}
+
+impl<'out, E> DraftVal<'out, ChildSlot<E>> {
+    /// [`DraftVal::put_child`] for a required child.
+    #[inline(always)]
+    pub fn put_child_req<'t: 'out>(&mut self, target: Node<'t, E>) {
+        // SAFETY: a linked node outliving `'t: 'out`.
+        *self = DraftVal::new(unsafe { ChildSlot::new(target.as_ptr()) });
+    }
+}
+
+impl<'out, E> DraftVal<'out, OptRefSlot<E>> {
+    /// [`DraftVal::put_child`] for a record.
+    #[inline(always)]
+    pub fn put_ref<'t: 'out>(&mut self, target: Option<RefNode<'t, E>>) {
+        let target = target.map_or(std::ptr::null_mut(), RefNode::as_ptr);
+        // SAFETY: null or a live record outliving `'t: 'out`.
+        *self = DraftVal::new(unsafe { OptRefSlot::new(target) });
+    }
+}
+
 macro_rules! copy_link {
     ($([$($g:tt)*] $t:ty),* $(,)?) => {$(
         impl<$($g)*> copy_link_sealed::Sealed for $t {}
@@ -5369,6 +5592,9 @@ macro_rules! copy_link {
 }
 
 copy_link! {
+    [T] ChildSlot<T>,
+    [T] OptChildSlot<T>,
+    [T] OptRefSlot<T>,
     [T] Child<T>,
     [T] OptChild<T>,
     [T] OptRef<T>,
@@ -5377,6 +5603,7 @@ copy_link! {
     [T] OptChildCell<T>,
     [I] OptIdentCell<I>,
     [I] OptIdent<I>,
+    [I] OptIdentSlot<I>,
     [] SpellingLink,
     [T, K] super::arena_link::Link<T, K>,
     // Only the two kinds a value link has: `ValueLink` stays covariant in its
@@ -5385,7 +5612,7 @@ copy_link! {
     [T] super::arena_link::ValueLink<T, super::arena_link::reach::ByTarget>,
     [T] super::arena_link::ValueLink<T, super::arena_link::reach::Narrow>,
     [] super::arena_link::CStrLink,
-    [T] super::arena_slice::ListLink<T>,
+    [T, S] super::arena_slice::ListLink<T, S>,
     [E] super::arena_slice::ChildList<E>,
     [E] super::arena_slice::OptChildList<E>,
     [E] super::arena_slice::OptRefList<E>,
@@ -5951,9 +6178,9 @@ impl<'out, T> FamilyDraft<'out, T> {
     }
 
     #[inline(always)]
-    pub fn set_list<'t: 'out, E>(
+    pub fn set_list<'t: 'out, E, S: super::arena_slice::ListRepr<E>>(
         &mut self,
-        field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::ListLink<E>,
+        field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::ListLink<E, S>,
         slice: super::arena_slice::ArenaSlice<'t, E>,
     ) {
         self.draft_val_mut().set_list(field, slice);
@@ -5969,9 +6196,9 @@ impl<'out, T> FamilyDraft<'out, T> {
     }
 
     #[inline(always)]
-    pub fn set_list_slice<'t: 'out, U>(
+    pub fn set_list_slice<'t: 'out, U, S: super::arena_slice::ListRepr<U>>(
         &mut self,
-        field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::ListLink<U>,
+        field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::ListLink<U, S>,
         target: &'t [U],
     ) {
         self.draft_val_mut().set_list_slice(field, target);
@@ -5981,7 +6208,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_opt_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::OptChildList<E>,
-        slice: super::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        slice: super::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
     ) {
         self.draft_val_mut().set_opt_child_list(field, slice);
     }
@@ -5999,7 +6226,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_opt_child_list_cell<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::OptChildListCell<E>,
-        slice: super::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        slice: super::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
     ) {
         self.draft_val_mut().set_opt_child_list_cell(field, slice);
     }
@@ -6008,7 +6235,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_opt_ref_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::OptRefList<E>,
-        slice: super::arena_slice::ArenaSlice<'t, OptRef<E>>,
+        slice: super::arena_slice::ArenaSlice<'t, OptRefSlot<E>>,
     ) {
         self.draft_val_mut().set_opt_ref_list(field, slice);
     }
@@ -6017,7 +6244,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::ChildList<E>,
-        slice: super::arena_slice::ArenaSlice<'t, Child<E>>,
+        slice: super::arena_slice::ArenaSlice<'t, ChildSlot<E>>,
     ) {
         self.draft_val_mut().set_child_list(field, slice);
     }
@@ -6026,7 +6253,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_located_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::LocatedChildList<E>,
-        slice: super::arena_slice::ArenaSlice<'t, Child<E>>,
+        slice: super::arena_slice::ArenaSlice<'t, ChildSlot<E>>,
     ) {
         self.draft_val_mut().set_located_child_list(field, slice);
     }
@@ -6035,7 +6262,7 @@ impl<'out, T> FamilyDraft<'out, T> {
     pub fn set_paired<'t: 'out, E, D>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h super::arena_slice::PairedOptChildListCell<E, D>,
-        elements: super::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        elements: super::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
         designators: Option<super::arena_slice::ArenaSlice<'t, D>>,
     ) {
         self.draft_val_mut()

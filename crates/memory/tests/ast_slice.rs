@@ -3,6 +3,7 @@
 //! and `as_slice`. Run under Miri as well.
 use std::cell::Cell;
 use std::ptr::{self, NonNull};
+use urc_memory::arena_h::MonotonicArenaStorage;
 use urc_memory::arena_slice::{OptChildListCell, Slice};
 use urc_memory::zeroed::Zeroed;
 
@@ -176,12 +177,18 @@ fn child_views_remain_valid_across_replacement() {
     let mut right = 2u32;
     let left = ptr::addr_of_mut!(left);
     let right = ptr::addr_of_mut!(right);
-    let mut first = [left, ptr::null_mut()];
-    let mut second = [right, left, ptr::null_mut()];
+    let mut storage = MonotonicArenaStorage::new();
+    let arena = storage.monotonic().as_arena_ref();
+    let first = arena.copy_slice_mut(&[left, ptr::null_mut()]).unwrap();
+    let second = arena
+        .copy_slice_mut(&[right, left, ptr::null_mut()])
+        .unwrap();
     let list = OptChildListCell::none();
     assert!(list.as_slice().is_empty());
     assert!(list.get(0).is_none());
-    assert_eq!(size_of_val(&list), size_of::<Slice<*mut u32>>());
+    let compact = urc_memory::stored::COMPACT;
+    let size = size_of::<Slice<*mut u32>>();
+    assert_eq!(size_of_val(&list), if compact { 8 } else { size });
 
     let first_ptr = first.as_mut_ptr();
     let second_ptr = second.as_mut_ptr();

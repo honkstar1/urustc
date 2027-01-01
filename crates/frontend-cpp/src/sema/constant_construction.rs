@@ -11,7 +11,8 @@ use crate::c_initializer_h::*;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
-use crate::compat::node::{Node, OptChild};
+use crate::compat::node::Node;
+use crate::compat::node::OptChildSlot;
 use crate::compat::rewind_pool::TaggedPoolAddr;
 use crate::compat::{cpp_try, vector};
 use crate::constant_interpreter_cpp::InitializerView;
@@ -34,7 +35,7 @@ use std::ptr;
 #[derive(Clone, Copy)]
 enum ConstructArgs<'a> {
     None,
-    Slice(&'a [OptChild<Expr>]),
+    Slice(&'a [OptChildSlot<Expr>]),
     Single(Node<'a, Expr>),
 }
 
@@ -52,7 +53,7 @@ impl<'a> ConstructArgs<'a> {
     fn first(self) -> Option<Node<'a, Expr>> {
         match self {
             Self::None => None,
-            Self::Slice(slice) => slice.first().and_then(OptChild::get),
+            Self::Slice(slice) => slice.first().and_then(OptChildSlot::get),
             Self::Single(expr) => Some(expr),
         }
     }
@@ -617,7 +618,11 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                     .is_some_and(|facts| facts.single_class_element())
             {
                 return self.materialize(
-                    list.get().elements.get(0).and_then(OptChild::get).must(),
+                    list.get()
+                        .elements
+                        .get(0)
+                        .and_then(OptChildSlot::get)
+                        .must(),
                     target,
                 );
             }
@@ -769,7 +774,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             && ty.is_reference()
         {
             return if list.elements.len() == 1 {
-                list.get().elements.get(0).and_then(OptChild::get)
+                list.get().elements.get(0).and_then(OptChildSlot::get)
             } else {
                 None
             };
@@ -812,7 +817,12 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                     return self.c_initialize(plan, target, location, false);
                 }
                 if list.elements.len() == 1 {
-                    let first = list.get().elements.get(0).and_then(OptChild::get).must();
+                    let first = list
+                        .get()
+                        .elements
+                        .get(0)
+                        .and_then(OptChildSlot::get)
+                        .must();
                     let inner = WithoutParentheses(first);
                     if inner.kind == ExprKind::Literal
                         && inner.get().facts.get().must().r#type.get().must().kind
@@ -851,7 +861,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                 ));
             }
             if !list.elements.is_empty() {
-                single = list.get().elements.get(0).and_then(OptChild::get);
+                single = list.get().elements.get(0).and_then(OptChildSlot::get);
             }
         } else if init.kind() == InitializerKind::Parenthesized {
             let args = init.arguments();

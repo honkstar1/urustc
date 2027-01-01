@@ -1586,7 +1586,7 @@ impl<'a> Analyzer<'a> {
     fn collect_suffix_parameters(
         &self,
         clause: &'a ParameterClause,
-        clause_params: &'a [crate::compat::node::OptRef<ParameterDeclaration>],
+        clause_params: &'a [crate::compat::node::OptRefSlot<ParameterDeclaration>],
         scope: ArenaNode<'a, Scope>,
         location: u32,
         base: usize,

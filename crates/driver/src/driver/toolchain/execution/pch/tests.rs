@@ -70,11 +70,7 @@ impl Prefix {
     /// the prefix.
     fn with(&self, names: &[&str]) -> Option<String> {
         let folders = self.folders(names);
-        let current = Info {
-            key: self.info.key.clone(),
-            ..Info::default()
-        };
-        stale(&self.info, &current, &folders, (0, folders.len())).unwrap()
+        stale(&self.info, &folders, (0, folders.len())).unwrap()
     }
 }
 
@@ -107,6 +103,8 @@ fn words_that_change_a_header_are_in_the_key() {
         "-include",
         "-include-pch",
         "-fsyntax-only",
+        "-Xclang",
+        "-fno-validate-pch",
         "-MD",
         "-MF",
         "-Iinc",
@@ -158,10 +156,9 @@ fn the_order_of_folders_counts_where_a_search_sees_it() {
 fn other_folders_or_options_are_noticed() {
     let prefix = Prefix::new("options");
     assert!(prefix.with(&["old"]).unwrap().contains("b/c.h"));
-    let current = Info::default();
-    let folders = prefix.folders(&["old", "late"]);
-    let reason = stale(&prefix.info, &current, &folders, (0, 2)).unwrap();
+    let reason = other_settings(&prefix.info, &Info::default());
     assert!(reason.unwrap().contains("the options differ in "));
+    assert_eq!(other_settings(&prefix.info, &prefix.info), None);
 }
 
 #[test]

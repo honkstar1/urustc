@@ -1286,6 +1286,81 @@ impl<'id, T: 'id> std::ops::Deref for InArena<'id, T> {
 }
 
 type BrandedRef<'id, T> = PhantomData<(&'id T, fn(&'id ()) -> &'id ())>;
+
+/// An [`ArenaNode`] with 16 bits of its holder's data. A 64-bit user address
+/// leaves its upper 16 bits free; a 32-bit one has them beside it.
+pub struct TaggedNode<'id, T> {
+    ptr: NonNull<T>,
+    #[cfg(not(target_pointer_width = "64"))]
+    tag: u16,
+    _brand: BrandedRef<'id, T>,
+}
+
+impl<T> Clone for TaggedNode<'_, T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for TaggedNode<'_, T> {}
+
+#[cfg(target_pointer_width = "64")]
+impl<'id, T> TaggedNode<'id, T> {
+    const ADDRESS: usize = (1 << 48) - 1;
+
+    #[inline(always)]
+    pub fn new(node: ArenaNode<'id, T>, tag: u16) -> Self {
+        assert!(
+            node.ptr.addr().get() <= Self::ADDRESS,
+            "address over 48 bits"
+        );
+        Self {
+            ptr: node.ptr.map_addr(|address| address | (tag as usize) << 48),
+            _brand: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub fn tag(self) -> u16 {
+        (self.ptr.addr().get() >> 48) as u16
+    }
+
+    #[inline(always)]
+    pub fn node(self) -> ArenaNode<'id, T> {
+        // SAFETY: `new` took a non-zero address with no bit above the mask.
+        let address =
+            unsafe { std::num::NonZeroUsize::new_unchecked(self.ptr.addr().get() & Self::ADDRESS) };
+        ArenaNode {
+            ptr: self.ptr.with_addr(address),
+            _brand: PhantomData,
+        }
+    }
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+impl<'id, T> TaggedNode<'id, T> {
+    #[inline(always)]
+    pub fn new(node: ArenaNode<'id, T>, tag: u16) -> Self {
+        Self {
+            ptr: node.ptr,
+            tag,
+            _brand: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub fn tag(self) -> u16 {
+        self.tag
+    }
+
+    #[inline(always)]
+    pub fn node(self) -> ArenaNode<'id, T> {
+        ArenaNode {
+            ptr: self.ptr,
+            _brand: PhantomData,
+        }
+    }
+}
 #[repr(transparent)]
 pub struct ArenaNode<'id, T> {
     ptr: NonNull<T>,
@@ -1766,33 +1841,33 @@ impl<'out, T> DraftSlice<'out, T> {
     }
 }
 
-impl<'out, E> DraftSlice<'out, super::node::OptChild<E>> {
+impl<'out, E> DraftSlice<'out, super::node::OptChildSlot<E>> {
     #[inline(always)]
     pub fn set_child<'t: 'out>(&mut self, index: usize, target: Option<super::node::Node<'t, E>>) {
         let Some(slot) = self.as_mut_slice().get_mut(index) else {
             super::node::index_out_of_bounds()
         };
-        slot.set_child(|x| x, target);
+        slot.put_child(target);
     }
 }
 
-impl<'out, E> DraftSlice<'out, super::node::OptRef<E>> {
+impl<'out, E> DraftSlice<'out, super::node::OptRefSlot<E>> {
     #[inline(always)]
     pub fn set_ref<'t: 'out>(&mut self, index: usize, target: Option<super::node::RefNode<'t, E>>) {
         let Some(slot) = self.as_mut_slice().get_mut(index) else {
             super::node::index_out_of_bounds()
         };
-        slot.set_ref(|x| x, target);
+        slot.put_ref(target);
     }
 }
 
-impl<'out, E> DraftSlice<'out, super::node::Child<E>> {
+impl<'out, E> DraftSlice<'out, super::node::ChildSlot<E>> {
     #[inline(always)]
     pub fn set_child_req<'t: 'out>(&mut self, index: usize, target: super::node::Node<'t, E>) {
         let Some(slot) = self.as_mut_slice().get_mut(index) else {
             super::node::index_out_of_bounds()
         };
-        slot.set_child_req(|x| x, target);
+        slot.put_child_req(target);
     }
 }
 

@@ -27,7 +27,8 @@ use crate::compat::arena_slice::ArenaSlice;
 use crate::compat::byte_string::BorrowedCStr;
 use crate::compat::long_double::LongDouble;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, DraftView, Node, OptChild, RefNode};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, DraftView, Node, RefNode};
 use crate::compat::vector;
 use std::cell::Cell;
 use std::ffi::CStr;
@@ -35,7 +36,7 @@ use std::ptr;
 
 struct DesignatedList<'a> {
     ordinals: Vec<u32>,
-    elements: ArenaSlice<'a, OptChild<Expr>>,
+    elements: ArenaSlice<'a, OptChildSlot<Expr>>,
     union_member: Option<&'a DataMember>,
 }
 
@@ -1215,11 +1216,11 @@ impl<'a> Analyzer<'a> {
         let copied = if elements.is_empty() {
             ArenaSlice::empty()
         } else {
-            crate::compat::cpp_try!(self.arena_.alloc_draft_slice_with::<OptChild<Expr>>(
+            crate::compat::cpp_try!(self.arena_.alloc_draft_slice_with::<OptChildSlot<Expr>>(
                 elements.len(),
                 |idx| {
-                    let mut slot = DraftVal::<'a, OptChild<Expr>>::zeroed();
-                    slot.set_opt_child(|c| c, Some(elements[idx]));
+                    let mut slot = DraftVal::<'a, OptChildSlot<Expr>>::zeroed();
+                    slot.put_child(Some(elements[idx]));
                     slot
                 },
             ))
@@ -1234,7 +1235,7 @@ impl<'a> Analyzer<'a> {
 
     fn members_accept(
         &self,
-        elements: &'a [OptChild<Expr>],
+        elements: &'a [OptChildSlot<Expr>],
         ordinals: &[u32],
         union_member: Option<&'a DataMember>,
         next: &mut u32,
@@ -1297,7 +1298,7 @@ impl<'a> Analyzer<'a> {
 
     fn elements_accept(
         &self,
-        elements: &'a [OptChild<Expr>],
+        elements: &'a [OptChildSlot<Expr>],
         union_member: Option<&'a DataMember>,
         next: &mut u32,
         array: &'a Type,
@@ -1321,7 +1322,7 @@ impl<'a> Analyzer<'a> {
 
     fn element_accepts(
         &self,
-        elements: &'a [OptChild<Expr>],
+        elements: &'a [OptChildSlot<Expr>],
         union_member: Option<&'a DataMember>,
         next: &mut u32,
         ty: &'a Type,

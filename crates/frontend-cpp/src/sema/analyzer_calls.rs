@@ -860,7 +860,9 @@ impl<'a> Analyzer<'a> {
         if req(chosen.function).explicit_object().get() {
             let mut row = self
                 .arena_
-                .alloc_zeroed_draft_slice::<crate::compat::node::OptChild<Expr>>(extended.len())?;
+                .alloc_zeroed_draft_slice::<crate::compat::node::OptChildSlot<Expr>>(
+                    extended.len(),
+                )?;
             for (i, &arg) in extended.as_slice().iter().enumerate() {
                 row.set_child(i, arg);
             }

@@ -748,9 +748,9 @@ impl<'out, T> DraftVal<'out, T> {
     }
 
     #[inline(always)]
-    pub fn set_list<'t: 'out, E>(
+    pub fn set_list<'t: 'out, E, S: crate::arena_slice::ListRepr<E>>(
         &mut self,
-        field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::ListLink<E>,
+        field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::ListLink<E, S>,
         slice: crate::arena_slice::ArenaSlice<'t, E>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
@@ -759,7 +759,7 @@ impl<'out, T> DraftVal<'out, T> {
             let offset = draft_field_offset(&*ptr, field);
             ptr.cast::<u8>()
                 .add(offset)
-                .cast::<crate::arena_slice::ListLink<E>>()
+                .cast::<crate::arena_slice::ListLink<E, S>>()
                 .write(crate::arena_slice::ListLink::new(slice.as_raw_slice()));
         }
     }
@@ -787,9 +787,9 @@ impl<'out, T> DraftVal<'out, T> {
     }
 
     #[inline(always)]
-    pub fn set_list_slice<'t: 'out, U>(
+    pub fn set_list_slice<'t: 'out, U, S: crate::arena_slice::ListRepr<U>>(
         &mut self,
-        field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::ListLink<U>,
+        field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::ListLink<U, S>,
         target: &'t [U],
     ) {
         self.set_list(field, crate::arena_slice::ArenaSlice::from_slice(target));
@@ -799,7 +799,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_opt_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::OptChildList<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
         let raw = slice.as_raw_slice();
@@ -831,7 +831,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_opt_child_list_cell<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::OptChildListCell<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
         let raw = slice.as_raw_slice();
@@ -851,7 +851,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_opt_ref_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::OptRefList<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, OptRef<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, OptRefSlot<E>>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
         let raw = slice.as_raw_slice();
@@ -871,7 +871,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::ChildList<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, Child<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, ChildSlot<E>>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
         let raw = slice.as_raw_slice();
@@ -891,7 +891,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_located_child_list<'t: 'out, E>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::LocatedChildList<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, Child<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, ChildSlot<E>>,
     ) {
         let ptr = std::ptr::from_mut(&mut self.val);
         let raw = slice.as_raw_slice();
@@ -913,7 +913,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_paired<'t: 'out, E, D>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::PairedOptChildListCell<E, D>,
-        elements: crate::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        elements: crate::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
         designators: Option<crate::arena_slice::ArenaSlice<'t, D>>,
     ) {
         if let Some(d) = designators {
@@ -944,7 +944,7 @@ impl<'out, T> DraftVal<'out, T> {
     pub fn set_paired_keep_designators<'t: 'out, 'd: 'out, E, D>(
         &mut self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::PairedOptChildListCell<E, D>,
-        elements: crate::arena_slice::ArenaSlice<'t, OptChild<E>>,
+        elements: crate::arena_slice::ArenaSlice<'t, OptChildSlot<E>>,
         source: &'d crate::arena_slice::PairedOptChildListCell<E, D>,
     ) {
         if source.has_designators() {

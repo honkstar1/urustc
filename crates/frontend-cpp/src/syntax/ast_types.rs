@@ -44,8 +44,18 @@ pub struct DeclSpecifier {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<DeclSpecifier>() == urc_memory::host_layout(12, 16)
-        && std::mem::align_of::<DeclSpecifier>() == size_of::<usize>()
+    std::mem::size_of::<DeclSpecifier>()
+        == if urc_memory::stored::COMPACT {
+            12
+        } else {
+            urc_memory::host_layout(12, 16)
+        }
+        && std::mem::align_of::<DeclSpecifier>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl std::ops::Deref for DeclSpecifier {
@@ -211,8 +221,18 @@ pub struct Attribute {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<Attribute>() == urc_memory::host_layout(24, 40)
-        && std::mem::align_of::<Attribute>() == size_of::<usize>()
+    std::mem::size_of::<Attribute>()
+        == if urc_memory::stored::COMPACT {
+            24
+        } else {
+            urc_memory::host_layout(24, 40)
+        }
+        && std::mem::align_of::<Attribute>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl std::ops::Deref for Attribute {
@@ -262,11 +282,31 @@ pub struct TypeId {
 
 // The C++ layout, unchanged by the cell.
 const _: () = assert!(
-    std::mem::size_of::<TypeId>() == 4 * size_of::<usize>()
-        && std::mem::align_of::<TypeId>() == size_of::<usize>()
+    std::mem::size_of::<TypeId>()
+        == if urc_memory::stored::COMPACT {
+            16
+        } else {
+            4 * size_of::<usize>()
+        }
+        && std::mem::align_of::<TypeId>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
         && std::mem::offset_of!(TypeId, specifiers) == 0
-        && std::mem::offset_of!(TypeId, declarator) == 2 * size_of::<usize>()
-        && std::mem::offset_of!(TypeId, location) == 3 * size_of::<usize>()
+        && std::mem::offset_of!(TypeId, declarator)
+            == if urc_memory::stored::COMPACT {
+                8
+            } else {
+                2 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(TypeId, location)
+            == if urc_memory::stored::COMPACT {
+                12
+            } else {
+                3 * size_of::<usize>()
+            }
 );
 
 #[repr(C)]
@@ -278,7 +318,7 @@ pub struct PtrOperator {
     // Pointer to member: the nested-name-specifier, as a name.
     pub class_name: OptRef<Name>,
     // The cv-qualifier-seq in source order.
-    pub cv: ListLink<TokenKind>,
+    pub cv: ListLink<TokenKind, crate::compat::arena_slice::Slice<TokenKind>>,
     pub atomic: bool,
 }
 
@@ -397,10 +437,30 @@ pub struct Declarator {
 
 // The C++ layout, unchanged by the cell.
 const _: () = assert!(
-    std::mem::size_of::<Declarator>() == urc_memory::host_layout(36, 64)
-        && std::mem::align_of::<Declarator>() == size_of::<usize>()
-        && std::mem::offset_of!(Declarator, suffixes) == urc_memory::host_layout(24, 40)
-        && std::mem::offset_of!(Declarator, attributes) == urc_memory::host_layout(32, 56)
+    std::mem::size_of::<Declarator>()
+        == if urc_memory::stored::COMPACT {
+            36
+        } else {
+            urc_memory::host_layout(36, 64)
+        }
+        && std::mem::align_of::<Declarator>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
+        && std::mem::offset_of!(Declarator, suffixes)
+            == if urc_memory::stored::COMPACT {
+                24
+            } else {
+                urc_memory::host_layout(24, 40)
+            }
+        && std::mem::offset_of!(Declarator, attributes)
+            == if urc_memory::stored::COMPACT {
+                32
+            } else {
+                urc_memory::host_layout(32, 56)
+            }
 );
 
 #[repr(transparent)]
@@ -464,12 +524,37 @@ pub struct ParameterDeclaration {
 
 // The C++ layout, unchanged by the two cells.
 const _: () = assert!(
-    std::mem::size_of::<ParameterDeclaration>() == urc_memory::host_layout(24, 40)
-        && std::mem::align_of::<ParameterDeclaration>() == size_of::<usize>()
+    std::mem::size_of::<ParameterDeclaration>()
+        == if urc_memory::stored::COMPACT {
+            24
+        } else {
+            urc_memory::host_layout(24, 40)
+        }
+        && std::mem::align_of::<ParameterDeclaration>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
         && std::mem::offset_of!(ParameterDeclaration, specifiers) == 0
-        && std::mem::offset_of!(ParameterDeclaration, declarator) == 2 * size_of::<usize>()
-        && std::mem::offset_of!(ParameterDeclaration, default_argument) == 3 * size_of::<usize>()
-        && std::mem::offset_of!(ParameterDeclaration, location) == 4 * size_of::<usize>()
+        && std::mem::offset_of!(ParameterDeclaration, declarator)
+            == if urc_memory::stored::COMPACT {
+                8
+            } else {
+                2 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(ParameterDeclaration, default_argument)
+            == if urc_memory::stored::COMPACT {
+                12
+            } else {
+                3 * size_of::<usize>()
+            }
+        && std::mem::offset_of!(ParameterDeclaration, location)
+            == if urc_memory::stored::COMPACT {
+                16
+            } else {
+                4 * size_of::<usize>()
+            }
 );
 
 #[repr(transparent)]

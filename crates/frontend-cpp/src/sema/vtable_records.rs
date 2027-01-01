@@ -41,8 +41,9 @@ impl VirtualBase {
     }
 }
 const _: () = assert!(
-    size_of::<VirtualBase>() == 2 * size_of::<usize>()
-        && align_of::<VirtualBase>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<VirtualBase>() == 2 * size_of::<usize>()
+            && align_of::<VirtualBase>() == size_of::<usize>()
 );
 
 impl Zeroed for VirtualBase {
@@ -67,8 +68,9 @@ pub struct VirtualSlot {
     pub adjusted: crate::compat::arena_link::RefValueLink<FunctionEntity>,
 }
 const _: () = assert!(
-    size_of::<VirtualSlot>() == 4 * size_of::<usize>()
-        && align_of::<VirtualSlot>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<VirtualSlot>() == 4 * size_of::<usize>()
+            && align_of::<VirtualSlot>() == size_of::<usize>()
 );
 
 impl Zeroed for VirtualSlot {
@@ -107,10 +109,19 @@ pub struct VirtualFacts {
     pub ms_vbptr: Cell<u32>,
 }
 const _: () = {
-    assert!(std::mem::size_of::<VirtualFacts>() == urc_memory::host_layout(56, 80));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::size_of::<VirtualFacts>() == urc_memory::host_layout(56, 80)
+    );
     assert!(std::mem::align_of::<VirtualFacts>() == 8);
-    assert!(std::mem::offset_of!(VirtualFacts, virtual_bases) == urc_memory::host_layout(36, 56));
-    assert!(std::mem::offset_of!(VirtualFacts, nvalign) == urc_memory::host_layout(48, 72));
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::offset_of!(VirtualFacts, virtual_bases) == urc_memory::host_layout(36, 56)
+    );
+    assert!(
+        urc_memory::stored::COMPACT
+            || std::mem::offset_of!(VirtualFacts, nvalign) == urc_memory::host_layout(48, 72)
+    );
 };
 
 impl Zeroed for VirtualFacts {
@@ -207,8 +218,9 @@ pub struct VtableSegment {
     pub within: u32,
 }
 const _: () = assert!(
-    size_of::<VtableSegment>() == urc_memory::host_layout(24, 32)
-        && align_of::<VtableSegment>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<VtableSegment>() == urc_memory::host_layout(24, 32)
+            && align_of::<VtableSegment>() == size_of::<usize>()
 );
 
 impl Zeroed for VtableSegment {
@@ -236,8 +248,9 @@ pub struct VtableEntry {
     pub overrider: u32,
 }
 const _: () = assert!(
-    size_of::<VtableEntry>() == urc_memory::host_layout(12, 16)
-        && align_of::<VtableEntry>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<VtableEntry>() == urc_memory::host_layout(12, 16)
+            && align_of::<VtableEntry>() == size_of::<usize>()
 );
 
 impl Zeroed for VtableEntry {
@@ -260,8 +273,18 @@ pub struct VtableGroup {
     pub entries: ListLink<VtableEntry>,
 }
 const _: () = assert!(
-    size_of::<VtableGroup>() == 4 * size_of::<usize>()
-        && align_of::<VtableGroup>() == size_of::<usize>()
+    size_of::<VtableGroup>()
+        == if urc_memory::stored::COMPACT {
+            16
+        } else {
+            4 * size_of::<usize>()
+        }
+        && align_of::<VtableGroup>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl Zeroed for VtableGroup {

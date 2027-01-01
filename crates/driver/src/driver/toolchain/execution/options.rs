@@ -507,6 +507,15 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
             }
             i += 1;
             invocation.pch.include.assign(args[i].as_bytes())?;
+        } else if a == pch::TRUST {
+            invocation.pch.trusted = true;
+        } else if a == b"-Xclang"
+            && args
+                .get(i + 1)
+                .is_some_and(|next| next.as_bytes() == pch::TRUST)
+        {
+            i += 1;
+            invocation.pch.trusted = true;
         } else if parse_language_option(
             args,
             &mut i,

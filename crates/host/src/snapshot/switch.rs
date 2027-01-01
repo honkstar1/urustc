@@ -92,14 +92,15 @@ unsafe extern "win64" {
 pub(super) const LIMIT_AT: usize = 184;
 const CONTEXT: usize = 336;
 
-/// Lays out a suspended stack that calls `entry(argument)` when resumed;
-/// its stack pointer.
+/// Lays out a suspended stack that calls `entry(argument)` when resumed, with
+/// its first frame below `start`; its stack pointer.
 ///
 /// # Safety
-/// `top` is 16-byte aligned, `limit` to `top` is committed memory no one
-/// uses with more than [`CONTEXT`] bytes, `bottom` starts its reservation,
-/// and `entry` never returns.
+/// `start` is 16-byte aligned and not above the stack's `top`, `limit` to
+/// `start` is committed memory no one uses with more than [`CONTEXT`] bytes,
+/// `bottom` starts its reservation, and `entry` never returns.
 pub(super) unsafe fn prepare(
+    start: usize,
     top: usize,
     limit: usize,
     bottom: usize,
@@ -113,7 +114,7 @@ pub(super) unsafe fn prepare(
         asm!("stmxcsr [{m}]", "fnstcw [{c}]", m = in(reg) &raw mut mxcsr,
              c = in(reg) &raw mut control, options(nostack));
     }
-    let stack = top - CONTEXT;
+    let stack = start - CONTEXT;
     // SAFETY: the caller's contract; the writes stay within `CONTEXT` bytes.
     unsafe {
         (stack as *mut u8).write_bytes(0, CONTEXT);

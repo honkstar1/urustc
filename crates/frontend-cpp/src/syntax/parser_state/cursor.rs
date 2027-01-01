@@ -93,8 +93,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
     /// table shared (it interns
     /// through `&self` only). The loans are disjoint by construction. Scope
     /// and edge records go into scope_arena, which nothing but this state
-    /// allocates from or rewinds while `'a` lasts; the syntax arena gets a
-    /// same-size request for each (NameScopes). The state takes each loan's
+    /// allocates from or rewinds while `'a` lasts. The state takes each loan's
     /// pointer or a short borrow at each use and keeps no reference across a
     /// demand, a rewind, or a point where an owner's other identities may
     /// touch it. The caller keeps the original owner drop order.
@@ -116,10 +115,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
         }: crate::parser_state_h::ParserOptions,
     ) -> Result<(Self, StageCore<'a>), ParserFailure<E>> {
         let core = StageCore::new(arena);
-        let scopes = crate::compat::cpp_try!(NameScopes::new(
-            core.reservations(),
-            ArenaRef::from_mut(scope_arena)
-        ));
+        let scopes = crate::compat::cpp_try!(NameScopes::new(ArenaRef::from_mut(scope_arena)));
         let stack_budget = stack_budget_bytes();
         let gnu_names = crate::compat::cpp_try!(GnuNames::new(identifiers));
         let mut state = Self {

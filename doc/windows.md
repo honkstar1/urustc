@@ -50,6 +50,15 @@ note with the reason and reads the header as text. Warning options may differ,
 and so may include folders where that leads to the same files. A header that
 uses `#embed` cannot be saved.
 
+Where a build system keeps track of the headers, `-Xclang -fno-validate-pch`
+makes `urc` trust the file, as it does with Clang: it looks at no header and no
+include folder of the saved part, which may have changed or be missing. Only the
+options, the working folder and the executable still have to agree.
+
+A file serves other machines too, such as the helpers of a distributed build,
+if they run the same executable in the same working folder. Their version of
+Windows does not matter, and Wine will do.
+
 ## What is missing
 
 * Debug information (CodeView).
@@ -64,4 +73,6 @@ uses `#embed` cannot be saved.
 * `#pragma code_seg`, and the flags of `#pragma section`, are ignored.
 
 `make validation FEATURES="x86_64-windows"` runs the
-[checks](../validation/suite/x86_64-windows/README.md).
+[checks](../validation/suite/x86_64-windows/README.md). On a Windows host,
+`validation/suite/scripts/run_x86_64_windows.py` also links and runs them, as
+the `windows-cpp` job of CI does.

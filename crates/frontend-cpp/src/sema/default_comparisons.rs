@@ -28,7 +28,8 @@ use super::token_kind_h::TokenKind;
 use crate::compat::arena_h::ArenaNode;
 use crate::compat::byte_string::BorrowedCStr;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, Node, OptRef};
+use crate::compat::node::OptRefSlot;
+use crate::compat::node::{DraftVal, Node};
 use crate::compat::{cpp_try, decimal, vector};
 use std::ptr;
 
@@ -150,7 +151,7 @@ impl<'a> Analyzer<'a> {
         let count = ty.param_count();
         let mut param_list = cpp_try!(
             self.arena_
-                .alloc_zeroed_draft_slice::<OptRef<ParameterDeclaration>>(count as usize)
+                .alloc_zeroed_draft_slice::<OptRefSlot<ParameterDeclaration>>(count as usize)
         );
         for i in 0..count as usize {
             let mut parameter = cpp_try!(

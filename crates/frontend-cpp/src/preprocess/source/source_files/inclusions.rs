@@ -1,5 +1,6 @@
 use super::arena_h::CoPool;
 use super::identifier_table_h::Identifier;
+use super::include_folders::plain_path;
 use super::preprocess_error_h::PreprocessError;
 use super::source_buffer_h::{SourceBuffer, SourceTranslation};
 use super::source_files_h::*;
@@ -72,6 +73,7 @@ impl<'a> SourceFiles<'a> {
             record_: RefCell::new(None),
             by_identity_: RefCell::new(UnorderedMap::new()),
             by_path_: RefCell::new(UnorderedMap::new()),
+            saved_: Default::default(),
             inclusions_: RefCell::new(Vec::new()),
             next_base_: Cell::new(0),
             translation_: translation,
@@ -137,10 +139,18 @@ impl<'a> SourceFiles<'a> {
     }
 
     /// Forget which paths have no file, and the folder listings: a process
-    /// that resumes a saved prefix looks again.
-    pub fn forget_lookups(&self) {
+    /// that resumes a saved prefix looks again. The files that the prefix read
+    /// are known by their paths. They need not be there, and another machine
+    /// or a build that writes them anew gives them other identities.
+    pub fn resume_prefix(&self) {
         self.by_path_.borrow_mut().clear();
         *self.folders_.borrow_mut() = Default::default();
+        let inclusions = self.inclusions_.borrow();
+        let files = inclusions.iter().map(|inclusion| inclusion.file);
+        *self.saved_.borrow_mut() = files
+            .filter(|file| file.has_identity())
+            .filter_map(|file| Some((plain_path(file.path())?, file)))
+            .collect();
     }
 
     pub fn open_primary(
@@ -177,6 +187,12 @@ impl<'a> SourceFiles<'a> {
     ) -> Result<Option<SourceFileHandle<'a>>, SourceFilesFailure> {
         if !self.folders_.borrow().may_hold(path) {
             return Ok(None);
+        }
+        if !self.saved_.borrow().is_empty()
+            && let Some(name) = plain_path(path)
+            && let Some(saved) = self.saved_.borrow().get(&name)
+        {
+            return Ok(Some(*saved));
         }
         let Some(regular) = find_regular(path_prefix(path)) else {
             return Ok(None);

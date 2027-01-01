@@ -8,8 +8,8 @@ use super::host_file::{
     EIO, HostMallocBlock, errno_window, fill_prefix, open_read_only, refill_prefix,
 };
 pub use super::host_file::{
-    FolderNames, LISTS_FOLDERS, RegularFile, find_regular, folder_names, open_nonblocking_read,
-    stat_path,
+    FileStamp, FolderNames, LISTS_FOLDERS, RegularFile, find_regular, folder_names,
+    open_nonblocking_read, stat_path, stat_stamp,
 };
 use super::stream::InputStreamBuffer;
 use super::{BadAlloc, RuntimeError};

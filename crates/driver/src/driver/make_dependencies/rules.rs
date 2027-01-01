@@ -29,7 +29,7 @@ pub fn write_make_rule(
     headers: &[ByteString],
 ) -> Result<(), StringError> {
     if options.msvc_driver {
-        return write_cl_rule(out, &options.targets, source, headers, cfg!(windows));
+        return write_cl_rule(out, options, source, headers, cfg!(windows));
     }
     let mut column = 0;
     if options.targets.is_empty() {
@@ -80,14 +80,14 @@ pub fn write_make_rule(
 /// and lines end with CR LF.
 fn write_cl_rule(
     out: &mut dyn OutputStream,
-    targets: &[ByteString],
+    options: &MakeDependencies,
     source: &ByteString,
     headers: &[ByteString],
     windows: bool,
 ) -> Result<(), StringError> {
     let end: &[u8] = if windows { b"\r\n" } else { b"\n" };
     let mut column = 0;
-    for target in targets {
+    for target in &options.targets {
         if column != 0 && column + target.len() + 2 > 75 {
             out.insert_bytes(b" \\");
             out.insert_bytes(end);
@@ -104,8 +104,9 @@ fn write_cl_rule(
     }
     out.insert_char(b':');
     column += 1;
-    let mut seen = std::collections::HashSet::new();
-    for path in std::iter::once(source).chain(headers) {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut phony = Vec::new();
+    for (index, path) in std::iter::once(source).chain(headers).enumerate() {
         let mut path = path.as_bytes();
         while let Some(rest) = path.strip_prefix(b"./") {
             path = rest;
@@ -135,10 +136,21 @@ fn write_cl_rule(
             out.insert_char(b' ');
             column = 2;
         }
+        let quoted = quote_make_name(&ByteString::from_bytes(&name)?)?;
         out.insert_char(b' ');
-        out.insert_bytes(quote_make_name(&ByteString::from_bytes(&name)?)?.as_bytes());
+        out.insert_bytes(quoted.as_bytes());
         column += name.len() + 1;
+        if index != 0 {
+            phony.push(quoted);
+        }
     }
     out.insert_bytes(end);
+    if options.phony {
+        for name in &phony {
+            out.insert_bytes(name.as_bytes());
+            out.insert_char(b':');
+            out.insert_bytes(end);
+        }
+    }
     Ok(())
 }

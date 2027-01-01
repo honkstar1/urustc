@@ -3,23 +3,43 @@
 //! before the one that has the header. A listing is read once and is only
 //! trusted to say that a name is absent.
 
+use crate::compat::byte_hash::hash_bytes;
 use crate::compat::byte_string::ByteString;
 use crate::compat::file_input::{FolderNames, LISTS_FOLDERS, folder_names, path_prefix};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 type Name = Box<[u8]>;
+type Names = HashSet<Name, BuildHasherDefault<NameHasher>>;
+type ByName<T> = HashMap<Name, T, BuildHasherDefault<NameHasher>>;
+
+/// Hashes one name. Every compile fills these tables with the names of
+/// thousands of files, for which the standard hash is slow.
+#[derive(Default)]
+struct NameHasher(u64);
+
+impl Hasher for NameHasher {
+    fn write(&mut self, name: &[u8]) {
+        self.0 = hash_bytes(name);
+    }
+    /// The length of the name, which its hash has already.
+    fn write_usize(&mut self, _: usize) {}
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 #[derive(Default)]
 pub struct IncludeFolders {
     /// `None` for a folder whose listing could not be read.
-    listings: RefCell<HashMap<Name, Option<HashSet<Name>>>>,
+    listings: RefCell<ByName<Option<Names>>>,
     order: OnceCell<SearchOrder>,
 }
 
 /// The include folders by the names that are directly in them.
 struct SearchOrder {
-    holders: HashMap<Name, Vec<u32>>,
+    holders: ByName<Vec<u32>>,
     /// The folders without a listing, which are always tried.
     unlisted: Vec<u32>,
 }
@@ -73,6 +93,19 @@ fn folder_and_name(path: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((folder, name))
 }
 
+/// One name for all the ways to write the path of a file, where paths can be
+/// compared without looking at the file.
+pub fn plain_path(path: &ByteString) -> Option<Vec<u8>> {
+    if !LISTS_FOLDERS {
+        return None;
+    }
+    let (mut folder, name) = folder_and_name(path_prefix(path).to_bytes())?;
+    (!may_be_short(&name)).then(|| {
+        folder.extend(name);
+        folder
+    })
+}
+
 impl IncludeFolders {
     /// False only if there is no file at `path`.
     pub fn may_hold(&self, path: &ByteString) -> bool {
@@ -93,7 +126,7 @@ impl IncludeFolders {
             return listing.as_ref().is_none_or(|names| names.contains(name));
         }
         let listing = if self.parent_lacks(&folder) {
-            Some(HashSet::new())
+            Some(Names::default())
         } else {
             read_listing(&folder)
         };
@@ -145,7 +178,7 @@ impl IncludeFolders {
 
     fn search_order(&self, folders: &[ByteString]) -> SearchOrder {
         let mut order = SearchOrder {
-            holders: HashMap::new(),
+            holders: ByName::default(),
             unlisted: Vec::new(),
         };
         for (index, folder) in folders.iter().enumerate() {
@@ -171,7 +204,7 @@ impl IncludeFolders {
     }
 }
 
-fn read_listing(folder: &[u8]) -> Option<HashSet<Name>> {
+fn read_listing(folder: &[u8]) -> Option<Names> {
     let folder = if folder.is_empty() { b"." } else { folder };
     match folder_names(folder) {
         FolderNames::Known(names) => Some(
@@ -180,7 +213,7 @@ fn read_listing(folder: &[u8]) -> Option<HashSet<Name>> {
                 .map(|name| name.to_ascii_lowercase().into())
                 .collect(),
         ),
-        FolderNames::Missing => Some(HashSet::new()),
+        FolderNames::Missing => Some(Names::default()),
         FolderNames::Unknown => None,
     }
 }
@@ -220,6 +253,18 @@ mod tests {
             "a/\u{e9}.h",
         ] {
             assert_eq!(split(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_path_has_one_plain_form() {
+        let plain = |path: &str| plain_path(&ByteString::from_bytes(path.as_bytes()).unwrap());
+        let expected = LISTS_FOLDERS.then(|| b"../a/c.h".to_vec());
+        for path in ["../a/c.h", "..\\A\\.\\b/../C.h"] {
+            assert_eq!(plain(path), expected, "{path}");
+        }
+        for other in ["a/LONGNA~1.H", "//host/share/c.h"] {
+            assert_eq!(plain(other), None, "{other}");
         }
     }
 

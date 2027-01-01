@@ -34,7 +34,8 @@ use crate::compat::arena_h::ArenaNode;
 use crate::compat::cpp_try;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, Node, OptChild};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, Node};
 use std::ptr;
 
 impl<'a> Analyzer<'a> {
@@ -2639,10 +2640,10 @@ impl<'a> Analyzer<'a> {
         }
         let arguments = cpp_try!(self.arena_.try_alloc_draft_slice_with(
             types.len(),
-            |i| -> Result<DraftVal<'a, OptChild<Expr>>, AnalyzerFailure> {
+            |i| -> Result<DraftVal<'a, OptChildSlot<Expr>>, AnalyzerFailure> {
                 let operand = cpp_try!(self.declval_operand(types[i], location, false));
-                let mut slot = DraftVal::<'a, OptChild<Expr>>::zeroed();
-                slot.set_child(|c| c, Some(operand));
+                let mut slot = DraftVal::<'a, OptChildSlot<Expr>>::zeroed();
+                slot.put_child(Some(operand));
                 Ok(slot)
             },
         ))

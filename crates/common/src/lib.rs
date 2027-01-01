@@ -33,6 +33,9 @@ pub mod compat;
 /// Saving a computation's memory to a file and going on from it.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use urc_host::snapshot;
+// Stored pointers are offsets from the image heap's base.
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+const _: () = assert!(urc_memory::stored::BASE == urc_host::region_heap::IMAGE_BASE);
 #[path = "support/floating/extended_float.rs"]
 pub mod extended_float_h;
 #[path = "support/file_handle.rs"]

@@ -13,7 +13,7 @@ use super::target_model_h::{
     word_integer,
 };
 use super::type_table_cpp::InternedTypeKey;
-use crate::compat::arena_h::{ArenaNode, MonotonicArena};
+use crate::compat::arena_h::{ArenaNode, MonotonicArena, TaggedNode};
 use crate::compat::node::Must as _;
 use std::{cell::Cell, mem, ptr};
 
@@ -26,8 +26,8 @@ use std::{cell::Cell, mem, ptr};
 /// mask privately and lends bounded `Cell` windows without runtime checks on
 /// probes, so `&TypeTable<'g>` may be shared by every holder of the table.
 ///
-/// An occupied slot in `slots_` holds `Some(&'g Type)` published by this table
-/// alongside its 32-bit hash. `count_` only decides when insertion grows the
+/// An occupied slot in `slots_` holds a `Type` published by this table, tagged
+/// with bits of its 32-bit hash. `count_` only decides when insertion grows the
 /// table.
 // Owning fields are ordered in reverse C++ declaration order so Rust's forward
 // field drop order destroys `c_unqualified_arrays_` -> `subobject_addresses_`
@@ -59,11 +59,10 @@ pub(super) struct SubobjectAddressHash;
 #[derive(Default)]
 pub(super) struct InternedTypeHash;
 
-pub(super) type Slot<'g> = crate::compat::zeroed_slots::PairSlot<u32, Option<ArenaNode<'g, Type>>>;
-const _: () = assert!(
-    mem::size_of::<Slot<'_>>() == 2 * size_of::<usize>()
-        && mem::align_of::<Slot<'_>>() == size_of::<usize>()
-);
+/// A published type and the upper half of its hash. The whole hash is in the
+/// record's `params.aux`.
+pub(super) type Slot<'g> = Option<TaggedNode<'g, Type>>;
+const _: () = assert!(mem::size_of::<Slot<'_>>() == 8);
 
 impl<'g> TypeTable<'g> {
     #[inline]
@@ -149,7 +148,7 @@ impl<'g> TypeTable<'g> {
     }
 }
 
-// These rows have valid all-zero fields (`None` for `Option<&'g Type>`) and no
+// These rows have a valid all-zero value (`None`) and no
 // destructor. The interner allocates its power-of-two slots before publishing
 // the table and has no empty owner.
 pub(super) type SlotStorage<'g> =

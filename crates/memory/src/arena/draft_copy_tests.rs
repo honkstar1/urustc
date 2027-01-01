@@ -123,7 +123,7 @@ fn assert_same(a: &Rec, b: &Rec) {
 fn member_copies_match_the_source_and_the_byte_copy_requests() {
     let mut raw = Arena::new();
     let mut da = DiscardArena::from_mut(&mut raw);
-    let value = 77u64;
+    let value = &da.copy_copy_slice(&[77u64]).unwrap().as_slice()[0];
     let leaf = da
         .alloc_draft(DraftVal::from_copy(Base {
             kind: 0,
@@ -155,7 +155,7 @@ fn member_copies_match_the_source_and_the_byte_copy_requests() {
     draft.set_child(|r| &r.child, Some(leaf));
     draft.set_list(|r| &r.list, nums);
     draft.set_ref(|r| &r.inner.target, Some(target));
-    draft.set_tagged_a(|r| &r.inner.tag, Some(&value));
+    draft.set_tagged_a(|r| &r.inner.tag, Some(value));
     let src = draft.publish_derived();
 
     // Each copy makes the request the C++ copy makes: one record, or

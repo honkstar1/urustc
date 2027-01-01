@@ -33,8 +33,9 @@ pub struct Decomposition {
     pub bindings: PackedCellSlice<Link<BindingEntity>, Cell<DecompositionForm>>,
 }
 const _: () = assert!(
-    size_of::<Decomposition>() == urc_memory::host_layout(20, 32)
-        && align_of::<Decomposition>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<Decomposition>() == urc_memory::host_layout(20, 32)
+            && align_of::<Decomposition>() == size_of::<usize>()
 );
 impl Decomposition {
     #[inline(always)]
@@ -80,8 +81,9 @@ pub struct BindingFields {
 }
 pub type BindingEntity = EntityRecord<VariableEntity, BindingFields>;
 const _: () = assert!(
-    size_of::<BindingEntity>() == urc_memory::host_layout(96, 144)
-        && align_of::<BindingEntity>() == 8
+    urc_memory::stored::COMPACT
+        || size_of::<BindingEntity>() == urc_memory::host_layout(96, 144)
+            && align_of::<BindingEntity>() == 8
 );
 
 #[inline(always)]

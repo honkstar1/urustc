@@ -1906,10 +1906,10 @@ impl<'s> StageArena<'_, 's> {
     pub fn copy_ident_slice<'t: 's, I: 't>(
         &mut self,
         source: &[Option<&'t I>],
-    ) -> Result<ArenaSlice<'s, crate::node::OptIdent<I>>, BadAlloc> {
+    ) -> Result<ArenaSlice<'s, crate::node::OptIdentSlot<I>>, BadAlloc> {
         let copied = self.inner.copy_copy_slice(source)?;
         // SAFETY: `Option<&I>` is a nullable pointer to `I` (the null-pointer
-        // layout) and `OptIdent<I>` is transparent over `*const I`, so the
+        // layout) and `OptIdentSlot<I>` is transparent over `*const I`, so the
         // copied elements are valid links; each is null or an `I` that
         // outlives 't: 's, the arena's brand (OptIdent::new's contract). The
         // pointer and count are the copy's, also for none.
@@ -2086,7 +2086,7 @@ mod tests {
     struct Headed {
         kind: crate::derived::KindTag<HeadFam>,
         location: u32,
-        payload: u64,
+        payload: u32,
     }
     impl Zeroed for Headed {
         const ZEROED: Self = Self {
@@ -2770,12 +2770,12 @@ mod tests {
         let mut host = Host::new(&mut arena);
         let p = Spec::root(&mut host);
         let mut value = DraftVal::<Headed>::zeroed();
-        value.set(|headed| &headed.payload, u64::MAX);
+        value.set(|headed| &headed.payload, u32::MAX);
         value.set_head(crate::derived::KindTag::from_raw(7), 0x0102_0304);
         let by_value = p.arena().alloc_draft(value).unwrap().publish_ref();
         assert_eq!(
             (by_value.kind.raw(), by_value.location, by_value.payload),
-            (7, 0x0102_0304, u64::MAX)
+            (7, 0x0102_0304, u32::MAX)
         );
         // Through a draft that is already in the arena.
         let mut draft = p.arena().alloc_zeroed::<Headed>().unwrap();
@@ -3317,7 +3317,7 @@ mod tests {
         });
     }
 
-    fn bare<'s>(p: &P<'_, 's, '_>, payload: u64) -> crate::node::Node<'s, Headed> {
+    fn bare<'s>(p: &P<'_, 's, '_>, payload: u32) -> crate::node::Node<'s, Headed> {
         let mut draft = p.arena().alloc_zeroed::<Headed>().unwrap();
         draft.set_head(crate::derived::KindTag::from_raw(BARE), 1);
         draft.set(|h| &h.payload, payload);
@@ -3325,7 +3325,7 @@ mod tests {
         draft.publish_bare()
     }
 
-    fn payloads(slice: &[crate::node::OptChild<Headed>]) -> Vec<Option<u64>> {
+    fn payloads(slice: &[crate::node::OptChildSlot<Headed>]) -> Vec<Option<u32>> {
         slice.iter().map(|c| c.get().map(|n| n.payload)).collect()
     }
 
@@ -3383,7 +3383,7 @@ mod tests {
             // A kept region: its frame's nodes come out at the outer brand.
             let kept = p
                 .rb()
-                .speculate::<LiftArenaSlice<crate::node::OptChild<Headed>>, (), ()>(
+                .speculate::<LiftArenaSlice<crate::node::OptChildSlot<Headed>>, (), ()>(
                     |q, _| {
                         let inner_node = bare(&q, 20);
                         let slice = nodes.with_nodes(|inner| {
@@ -3593,7 +3593,7 @@ mod tests {
         assert_eq!(stack.len(), 0);
     }
 
-    fn children(slice: &[crate::node::Child<Headed>]) -> Vec<u64> {
+    fn children(slice: &[crate::node::ChildSlot<Headed>]) -> Vec<u32> {
         slice.iter().map(|c| c.get().payload).collect()
     }
 
@@ -3622,7 +3622,7 @@ mod tests {
             });
             let kept = p
                 .rb()
-                .speculate::<LiftArenaSlice<crate::node::Child<Headed>>, (), ()>(
+                .speculate::<LiftArenaSlice<crate::node::ChildSlot<Headed>>, (), ()>(
                     |q, _| {
                         let c = bare(&q, 3);
                         let slice = nodes.with_children(|inner| {

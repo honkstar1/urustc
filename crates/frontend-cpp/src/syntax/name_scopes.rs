@@ -1,9 +1,9 @@
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::identifier_table_h::Identifier;
 use super::telemetry_h::Counter;
+use crate::compat::BadAlloc;
 use crate::compat::CppDefault;
 use crate::compat::arena_h::{ArenaNode, ArenaRef, ExtTag, ExtendedRecord};
-use crate::compat::stage::Reservations;
 use std::{cell::Cell, mem::MaybeUninit};
 
 pub type ScopeRef<'a> = ArenaNode<'a, Scope<'a>>;
@@ -183,15 +183,14 @@ impl<'a> NameBinding<'a> {
 /// a `ScopeRef<'a>` or `EdgeRef<'a>` stays a valid reference for all of `'a`
 /// (step F4, contract 7.4 (b)); a scope a rewound region made is then
 /// unreachable through the graph (the undo log unlinks it) but still valid
-/// memory. C++ allocates them in the syntax arena, which tentatives rewind;
-/// to keep that arena's requests, blocks and counters exact, each record
-/// makes a request of the same size and alignment there too, at the same
-/// point (`arena_`), which nothing reads.
+/// memory.
 pub struct NameScopes<'a> {
-    arena_: Reservations<'a>,
     scope_arena_: ArenaRef<'a>,
     slots_: Vec<Slot<'a>>,
     slot_mask_: u32,
+    /// A bit per scope id: a function or block scope, whose names cannot be
+    /// looked up again once its declaration is parsed.
+    local_ids_: Vec<u64>,
     log_: Vec<LogEntry<'a>>,
     count_: u32,
     next_scope_id_: u32,
@@ -224,6 +223,22 @@ impl<'a> NameScopes<'a> {
         self.marks_ = Vec::new();
         self.memo_ = Vec::new();
         self.name_epochs_ = Vec::new();
+    }
+
+    /// Keep only what the declarations after a precompiled header's prefix
+    /// can look up: not the names of the prefix's function and block scopes,
+    /// and not the kept searches, which are made anew on demand.
+    pub fn trim(&mut self) -> Result<(), BadAlloc> {
+        self.log_ = Vec::new();
+        self.pending_ = Vec::new();
+        self.memo_ = Vec::new();
+        self.memo_count_ = 0;
+        let local_ids = std::mem::take(&mut self.local_ids_);
+        let local = |id: u64| {
+            let word = local_ids.get(id as usize / 64);
+            word.is_some_and(|word| word >> (id % 64) & 1 != 0)
+        };
+        self.retain(|key| !local(key >> 32))
     }
     pub fn set_c_source(&mut self, on: bool) {
         self.c_source_ = on;

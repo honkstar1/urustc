@@ -13,10 +13,10 @@ use super::subobject_address_h::{
 };
 use super::target_model_h::{ExtendedFloat, Target, data_layout};
 use super::type_table_h::{
-    InternedTypeHash, Slot, SlotStorage, SubobjectAddressHash, TypeTable, UnionSelectionHash,
+    InternedTypeHash, SlotStorage, SubobjectAddressHash, TypeTable, UnionSelectionHash,
 };
 use crate::compat::BadAlloc;
-use crate::compat::arena_h::{ArenaNode, MonotonicArena};
+use crate::compat::arena_h::{ArenaNode, MonotonicArena, TaggedNode};
 use crate::compat::arena_slice::PackedRefSlice;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
@@ -545,7 +545,7 @@ impl<'g> TypeTable<'g> {
         let mut index = hash as usize;
         loop {
             let slot = slots.copy_at(index);
-            let candidate = slot.second.must();
+            let candidate = slot.must().node();
             if ptr::eq(candidate.as_ref(), ty) {
                 return candidate;
             }
@@ -587,7 +587,9 @@ impl<'g> TypeTable<'g> {
     #[inline(never)]
     fn grow(&self) -> Result<(), BadAlloc> {
         let new_len = self.slots_.len().wrapping_mul(2);
-        self.slots_.grow_rehash_by_first(new_len)?;
+        self.slots_.grow_rehash(new_len, |slot| {
+            slot.map_or(0, |slot| slot.node().as_ref().params.aux as usize)
+        })?;
         Ok(())
     }
 
@@ -601,17 +603,24 @@ impl<'g> TypeTable<'g> {
     ) -> Result<&'g Type, usize> {
         let slots = self.slots_.probe_window();
         let mut index = hash as usize;
+        let tag = Self::slot_tag(hash);
         loop {
-            let slot = slots.copy_at(index);
-            let Some(candidate) = slot.second else {
+            let Some(slot) = slots.copy_at(index) else {
                 return Err(index);
             };
-            let candidate_ref = candidate.as_ref();
-            if slot.first == hash && Self::same(candidate_ref, key, params, prefix) {
-                return Ok(candidate_ref);
+            if slot.tag() == tag {
+                let candidate = slot.node().as_ref();
+                if candidate.params.aux == hash && Self::same(candidate, key, params, prefix) {
+                    return Ok(candidate);
+                }
             }
             index = index.wrapping_add(1);
         }
+    }
+
+    #[inline(always)]
+    fn slot_tag(hash: u32) -> u16 {
+        (hash >> 16) as u16
     }
 
     // The constructor knows most fields of a fresh key. Keep hashing
@@ -700,7 +709,7 @@ impl<'g> TypeTable<'g> {
         });
         self.slots_
             .probe_window()
-            .set_at(index, Slot::new(hash, Some(node)));
+            .set_at(index, Some(TaggedNode::new(node, Self::slot_tag(hash))));
         self.count_.set(self.count_.get().wrapping_add(1));
         if self.count_.get().wrapping_mul(2) as usize > self.slots_.len() {
             crate::compat::cpp_try!(self.grow());

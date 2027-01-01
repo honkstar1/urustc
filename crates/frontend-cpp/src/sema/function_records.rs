@@ -219,7 +219,10 @@ pub struct FunctionTemplateFacts {
     pub trailing_result: Cell<bool>,
     pub deduction_guide: Cell<DeductionGuideKind>,
 }
-const _: () = assert!(size_of::<FunctionTemplateFacts>() == urc_memory::host_layout(32, 48));
+const _: () = assert!(
+    urc_memory::stored::COMPACT
+        || size_of::<FunctionTemplateFacts>() == urc_memory::host_layout(32, 48)
+);
 impl FunctionTemplateFacts {
     #[inline(always)]
     pub fn argument_count(&self) -> u32 {
@@ -289,8 +292,9 @@ pub struct SubobjectInit {
     pub parameter_copy: Link<FunctionEntity>,
 }
 const _: () = assert!(
-    size_of::<SubobjectInit>() == urc_memory::host_layout(36, 64)
-        && align_of::<SubobjectInit>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<SubobjectInit>() == urc_memory::host_layout(36, 64)
+            && align_of::<SubobjectInit>() == size_of::<usize>()
 );
 impl SubobjectInit {
     #[inline(always)]
@@ -579,7 +583,9 @@ pub struct FunctionFields {
 // The C++ size: its bit-fields share one unit (`bits`), so every arena
 // request for the record, and the reserved-bytes counter, match the C++.
 pub type FunctionEntity = EntityRecord<Entity, FunctionFields>;
-const _: () = assert!(size_of::<FunctionEntity>() == urc_memory::host_layout(188, 288));
+const _: () = assert!(
+    urc_memory::stored::COMPACT || size_of::<FunctionEntity>() == urc_memory::host_layout(188, 288)
+);
 impl FunctionFields {
     pub const COLD: u8 = 1;
     pub const UNWIND_FREE: u8 = 2;
@@ -736,7 +742,9 @@ pub struct Capture {
     pub initializer: Link<Initializer>,
 }
 const _: () = assert!(
-    size_of::<Capture>() == 4 * size_of::<usize>() && align_of::<Capture>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<Capture>() == 4 * size_of::<usize>()
+            && align_of::<Capture>() == size_of::<usize>()
 );
 impl Zeroed for Capture {
     const ZEROED: Self = Self {
@@ -804,8 +812,9 @@ pub struct ClosureFacts {
     pub body_token: Cell<u32>,
 }
 const _: () = assert!(
-    size_of::<ClosureFacts>() == urc_memory::host_layout(60, 96)
-        && align_of::<ClosureFacts>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || size_of::<ClosureFacts>() == urc_memory::host_layout(60, 96)
+            && align_of::<ClosureFacts>() == size_of::<usize>()
 );
 impl ClosureFacts {
     #[inline(always)]

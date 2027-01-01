@@ -13,34 +13,6 @@ use std::marker::PhantomData;
 use std::ops::Deref;
 use std::ptr::{self, NonNull};
 
-/// A reservation in a staged arena. A reservation may be rewound, so this
-/// view never returns a pointer, a reference, or a handle into its storage.
-#[derive(Clone, Copy)]
-pub struct Reservations<'a> {
-    arena: NonNull<Arena>,
-    _claim: PhantomData<&'a Arena>,
-}
-impl Reservations<'_> {
-    #[inline(always)]
-    pub fn reserve<T>(self) -> Result<(), BadAlloc> {
-        // SAFETY: StageCore::reservations ties this copy to its exclusive
-        // arena claim. Nothing lends the arena record and the allocation
-        // runs no client code. Only the request is made, as for a scope
-        // record whose storage is in a separate monotonic arena.
-        unsafe { (*self.arena.as_ptr()).allocate(size_of::<T>(), align_of::<T>())? };
-        Ok(())
-    }
-}
-impl<'a> StageCore<'a> {
-    #[inline(always)]
-    pub fn reservations(&self) -> Reservations<'a> {
-        Reservations {
-            arena: self.arena,
-            _claim: PhantomData,
-        }
-    }
-}
-
 /// Safe callbacks for the part of a checkpoint that holds no branded data.
 pub trait StageState: Sized {
     type Fields: StageFields;

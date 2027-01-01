@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Host Linux, macOS and WASI file descriptors and pathname ABIs.
 
-use super::{FolderNames, HostStat, RegularFile};
+use super::{FileStamp, FolderNames, HostStat, RegularFile, stamp_of};
 use crate::process_abi::{close, dup2, fcntl, read, write};
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::fs::File;
@@ -68,6 +68,11 @@ pub fn stat_path(path: &CStr) -> Option<HostStat> {
     // included, into the output. WASI uses the same offsets but can leave
     // reserved words and padding unwritten, so its buffer starts zeroed.
     Some(unsafe { record.assume_init() })
+}
+
+/// The stamp of the regular file at `path`.
+pub fn stat_stamp(path: &CStr) -> Option<FileStamp> {
+    stamp_of(&stat_path(path)?)
 }
 
 /// open64(path, flags): `None` on failure, otherwise the descriptor, owned by

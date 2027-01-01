@@ -321,12 +321,12 @@ fn ext_tag_and_discard_arena_pass_miri() {
         };
     }
 
-    let ident = 55u32;
     let mut da = DiscardArena::from_mut(&mut raw_arena);
+    let ident = &da.copy_copy_slice(&[55u32]).unwrap().as_slice()[0];
     let mut leaf_draft = da.alloc_zeroed::<LeafRec>().unwrap();
-    leaf_draft.set_ident(|l| &l.id, Some(&ident));
-    leaf_draft.set_tagged_a(|l| &l.tag, Some(&ident));
-    leaf_draft.set_index_member_member(|l| &l.desig, Some(&ident));
+    leaf_draft.set_ident(|l| &l.id, Some(ident));
+    leaf_draft.set_tagged_a(|l| &l.tag, Some(ident));
+    leaf_draft.set_index_member_member(|l| &l.desig, Some(ident));
     let leaf = leaf_draft.publish_ref();
     assert_eq!(leaf.id.get().copied(), Some(55));
     assert_eq!(leaf.tag.get_a().copied(), Some(55));
@@ -1239,7 +1239,8 @@ fn train118_primitives_pass_miri() {
     let arena = storage.monotonic();
 
     // 1. LengthPrefixedU64Link + U64Prefixed (empty, non-empty, copy, DraftVal, exact bytes).
-    assert_eq!(size_of::<LengthPrefixedU64Link>(), 8);
+    let link = if crate::stored::COMPACT { 4 } else { 8 };
+    assert_eq!(size_of::<LengthPrefixedU64Link>(), link);
     assert_eq!(size_of::<U64Prefixed<'_>>(), 8);
     assert_eq!(size_of::<Option<U64Prefixed<'_>>>(), 8);
 

@@ -1,6 +1,7 @@
 //! Pointer-and-count arena views with the pinned array layout.
 
-use super::node::{Child, Node, OptChild, OptRef, RefNode};
+use super::node::{ChildSlot, Node, OptChildSlot, OptRefSlot, RefNode};
+use super::stored::{COMPACT, StoredPtr};
 use super::{CppDefault, zeroed::Zeroed};
 use std::{cell::Cell, marker::PhantomData, mem::MaybeUninit, ptr::NonNull};
 
@@ -163,6 +164,15 @@ struct ReadView<'a, T> {
 }
 
 impl<'a, T> ReadView<'a, T> {
+    /// For a list a holder lends for `'a`.
+    #[inline(always)]
+    fn of(slice: Slice<T>) -> Self {
+        Self {
+            slice,
+            _borrow: PhantomData,
+        }
+    }
+
     #[inline(always)]
     fn iter(self) -> SliceIter<'a, T> {
         const { assert!(size_of::<T>() != 0, "Slice of a zero-sized type") };
@@ -376,6 +386,99 @@ impl<T> StableSliceCell<T> {
     }
 }
 
+/// How a list member keeps its [`Slice`]: [`StoredSlice`], or the `Slice`
+/// itself for elements that a stored pointer cannot address (alignment under
+/// four).
+pub trait ListRepr<T>: Copy {
+    const NONE: Self;
+    fn pack(list: Slice<T>) -> Self;
+    fn unpack(self) -> Slice<T>;
+}
+
+impl<T> ListRepr<T> for Slice<T> {
+    const NONE: Self = Self::none();
+    #[inline(always)]
+    fn pack(list: Slice<T>) -> Self {
+        list
+    }
+    #[inline(always)]
+    fn unpack(self) -> Slice<T> {
+        self
+    }
+}
+
+impl<T> ListRepr<T> for StoredSlice<T> {
+    const NONE: Self = StoredSlice::NONE;
+    #[inline(always)]
+    fn pack(list: Slice<T>) -> Self {
+        StoredSlice::new(list)
+    }
+    #[inline(always)]
+    fn unpack(self) -> Slice<T> {
+        self.get()
+    }
+}
+
+/// A [`Slice`] as a record stores it: its pointer as a [`StoredPtr`]. Where
+/// stored pointers are pointers, this has the `Slice`'s layout.
+#[repr(C)]
+pub struct StoredSlice<T> {
+    data: StoredPtr<T>,
+    size: u32,
+}
+
+impl<T> Copy for StoredSlice<T> {}
+impl<T> Clone for StoredSlice<T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> StoredSlice<T> {
+    const NONE: Self = Self {
+        data: StoredPtr::NULL,
+        size: 0,
+    };
+
+    /// A list of elements is an arena array, which a stored pointer reaches.
+    /// An empty list may hold any address; one out of reach is stored null.
+    #[inline(always)]
+    fn new(list: Slice<T>) -> Self {
+        const { assert!(!COMPACT || align_of::<T>() >= 4) };
+        let data = if list.size == 0 && !StoredPtr::reaches(list.data) {
+            StoredPtr::NULL
+        } else {
+            StoredPtr::new(list.data)
+        };
+        Self {
+            data,
+            size: list.size,
+        }
+    }
+
+    #[inline(always)]
+    fn get(self) -> Slice<T> {
+        Slice {
+            data: self.data.get(),
+            size: self.size,
+        }
+    }
+
+    #[inline(always)]
+    fn read_view<'a>(self) -> ReadView<'a, T> {
+        ReadView {
+            slice: self.get(),
+            _borrow: PhantomData,
+        }
+    }
+}
+
+const _: () =
+    assert!(size_of::<StoredSlice<u64>>() == if COMPACT { 8 } else { size_of::<Slice<u64>>() });
+const _: () =
+    assert!(align_of::<StoredSlice<u64>>() == if COMPACT { 4 } else { align_of::<Slice<u64>>() });
+
 // ---------------------------------------------------------------------------
 // List members.
 //
@@ -398,13 +501,13 @@ impl<T> StableSliceCell<T> {
 /// A list member of a syntax record whose elements are plain records (C++
 /// `syntax::Slice<T>` as a member): read through a borrow of the holder.
 #[repr(transparent)]
-pub struct ListLink<T>(Slice<T>);
+pub struct ListLink<T, S = StoredSlice<T>>(S, PhantomData<Slice<T>>);
 
-impl<T> ListLink<T> {
+impl<T, S: ListRepr<T>> ListLink<T, S> {
     /// The empty list (null and 0).
     #[inline(always)]
     pub const fn none() -> Self {
-        Self(Slice::none())
+        Self(S::NONE, PhantomData)
     }
 
     /// A member holding `list`.
@@ -416,8 +519,8 @@ impl<T> ListLink<T> {
     /// written only through their own cells, links and slots meanwhile.
     /// The elements keep clause 4 of "linked nodes" (`compat::node`).
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<T>) -> Self {
-        Self(list)
+    pub unsafe fn new(list: Slice<T>) -> Self {
+        Self(S::pack(list), PhantomData)
     }
 
     /// The list as the C++ value handle, for a parameter or a local view.
@@ -426,31 +529,14 @@ impl<T> ListLink<T> {
     /// As [`Slice::from_raw_parts`]: no copy of the result is read after the
     /// record that holds this member stops being readable.
     #[inline(always)]
-    pub const unsafe fn slice(&self) -> Slice<T> {
-        self.0
-    }
-
-    /// The member's handle in place, for a callee that takes the C++
-    /// `const Slice&` of the member (no copy of the handle).
-    ///
-    /// # Safety
-    /// As [`ListLink::slice`], for the handle read through the reference.
-    #[inline(always)]
-    pub const unsafe fn slice_ref(&self) -> &Slice<T> {
-        &self.0
-    }
-
-    /// The member's own address, as C++ `&record->list`: a read through it
-    /// copies the handle, with [`ListLink::slice`]'s contract.
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *const Slice<T> {
-        &raw const self.0
+    pub unsafe fn slice(&self) -> Slice<T> {
+        self.0.unpack()
     }
 
     /// The element count (C++ `size`).
     #[inline(always)]
     pub fn len(&self) -> u32 {
-        self.0.len()
+        self.0.unpack().len()
     }
 
     #[inline]
@@ -461,44 +547,44 @@ impl<T> ListLink<T> {
     /// The element pointer (C++ `data`, `begin()`).
     #[inline(always)]
     pub fn as_ptr(&self) -> *mut T {
-        self.0.as_ptr()
+        self.0.unpack().as_ptr()
     }
 
     #[inline(always)]
     pub fn begin(&self) -> *mut T {
-        self.0.begin()
+        self.0.unpack().begin()
     }
 
     #[inline(always)]
     pub fn end(&self) -> *mut T {
-        self.0.end()
+        self.0.unpack().end()
     }
 
     /// The address of element `index`, computed without reading it.
     #[inline(always)]
     pub fn at(&self, index: u32) -> *mut T {
-        self.0.at(index)
+        self.0.unpack().at(index)
     }
 
     #[inline(always)]
     pub fn empty(&self) -> bool {
-        self.0.empty()
+        self.0.unpack().is_empty()
     }
 
     /// The elements in order (see [`Slice::iter`]): no test but the end.
     #[inline(always)]
     pub fn iter(&self) -> SliceIter<'_, T> {
-        self.0.iter()
+        ReadView::of(self.0.unpack()).iter()
     }
 
     /// The elements as a Rust slice; tests the count (see [`Slice::as_slice`]).
     pub fn as_slice(&self) -> &[T] {
-        self.0.as_slice()
+        ReadView::of(self.0.unpack()).into_slice()
     }
 
     /// The element at `index`, or `None` past the end (bounds-tested).
     pub fn get(&self, index: u32) -> Option<&T> {
-        self.0.get(index)
+        ReadView::of(self.0.unpack()).get(index)
     }
 }
 
@@ -512,7 +598,7 @@ impl<T> ListLink<T> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a ListLink<T> {
+impl<'a, T, S: ListRepr<T>> IntoIterator for &'a ListLink<T, S> {
     type Item = &'a T;
     type IntoIter = SliceIter<'a, T>;
 
@@ -528,15 +614,15 @@ impl<'a, T> IntoIterator for &'a ListLink<T> {
 ///
 /// The elements are stored as the C++ pointers; the raw readers (`at`,
 /// `as_ptr`, `begin`, `end`) address them as `*mut E`, the safe readers as
-/// [`Child<E>`], which has the pointer's layout.
+/// [`ChildSlot<E>`], which has the pointer's layout.
 #[repr(transparent)]
-pub struct ChildList<E>(Slice<Child<E>>);
+pub struct ChildList<E>(StoredSlice<ChildSlot<E>>);
 
 impl<E> ChildList<E> {
     /// The empty list (null and 0).
     #[inline(always)]
     pub const fn none() -> Self {
-        Self(Slice::none())
+        Self(StoredSlice::NONE)
     }
 
     /// A member holding `list`.
@@ -546,9 +632,11 @@ impl<E> ChildList<E> {
     /// `compat::node`) with provenance over its whole record, by the time and
     /// for as long as safe code can read the holder.
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<*mut E>) -> Self {
-        // SAFETY: Child<E> is a transparent *mut E; the caller's contract.
-        Self(unsafe { Slice::from_raw_parts(list.as_ptr().cast(), list.len()) })
+    pub unsafe fn new(list: Slice<*mut E>) -> Self {
+        // SAFETY: ChildSlot<E> is a transparent *mut E; the caller's contract.
+        Self(StoredSlice::new(unsafe {
+            Slice::from_raw_parts(list.as_ptr().cast(), list.len())
+        }))
     }
 
     /// The list as the C++ value handle, for a parameter or a local view.
@@ -557,21 +645,15 @@ impl<E> ChildList<E> {
     /// No copy of the result is read after the record that holds this member
     /// stops being readable (the contract of [`ListLink::slice`]).
     #[inline(always)]
-    pub const unsafe fn slice(&self) -> Slice<*mut E> {
+    pub unsafe fn slice(&self) -> Slice<*mut E> {
+        let list = self.0.get();
         // SAFETY: the caller's contract; the cast is layout-preserving.
-        unsafe { Slice::from_raw_parts(self.0.as_ptr().cast(), self.0.len()) }
-    }
-
-    /// The member's own address as the C++ handle's, as C++ `&record->list`:
-    /// a read through it copies the handle, with `slice`'s contract.
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *const Slice<*mut E> {
-        (&raw const self.0).cast()
+        unsafe { Slice::from_raw_parts(list.as_ptr().cast(), list.len()) }
     }
 
     #[inline(always)]
     pub fn len(&self) -> u32 {
-        self.0.len()
+        self.0.size
     }
 
     #[inline]
@@ -581,66 +663,66 @@ impl<E> ChildList<E> {
 
     #[inline(always)]
     pub fn as_ptr(&self) -> *mut *mut E {
-        self.0.as_ptr().cast()
+        self.0.get().as_ptr().cast()
     }
 
     #[inline(always)]
     pub fn begin(&self) -> *mut *mut E {
-        self.0.begin().cast()
+        self.0.get().begin().cast()
     }
 
     #[inline(always)]
     pub fn end(&self) -> *mut *mut E {
-        self.0.end().cast()
+        self.0.get().end().cast()
     }
 
     #[inline(always)]
     pub fn at(&self, index: u32) -> *mut *mut E {
-        self.0.at(index).cast()
+        self.0.get().at(index).cast()
     }
 
     #[inline(always)]
     pub fn empty(&self) -> bool {
-        self.0.empty()
+        self.0.size == 0
     }
 
     /// The children in order: `for x in list.iter() { x.get() }`.
     #[inline(always)]
-    pub fn iter(&self) -> SliceIter<'_, Child<E>> {
-        self.0.iter()
+    pub fn iter(&self) -> SliceIter<'_, ChildSlot<E>> {
+        self.0.read_view().iter()
     }
 
     /// The children as a Rust slice; tests the count.
-    pub fn as_slice(&self) -> &[Child<E>] {
-        self.0.as_slice()
+    pub fn as_slice(&self) -> &[ChildSlot<E>] {
+        self.0.read_view().into_slice()
     }
 
     /// The child link at `index`, or `None` past the end (bounds-tested).
-    pub fn get(&self, index: u32) -> Option<&Child<E>> {
-        self.0.get(index)
+    pub fn get(&self, index: u32) -> Option<&ChildSlot<E>> {
+        self.0.read_view().get(index)
     }
 }
 
 impl<'a, E> IntoIterator for &'a ChildList<E> {
-    type Item = &'a Child<E>;
-    type IntoIter = SliceIter<'a, Child<E>>;
+    type Item = &'a ChildSlot<E>;
+    type IntoIter = SliceIter<'a, ChildSlot<E>>;
 
     #[inline(always)]
-    fn into_iter(self) -> SliceIter<'a, Child<E>> {
+    fn into_iter(self) -> SliceIter<'a, ChildSlot<E>> {
         self.iter()
     }
 }
 
 /// As [`ChildList`], for a list whose elements may be null (read through
-/// [`OptChild<E>`]).
+/// [`OptChildSlot<E>`]).
 #[repr(transparent)]
-pub struct OptChildList<E>(Slice<OptChild<E>>);
+pub struct OptChildList<E>(StoredSlice<OptChildSlot<E>>);
 
 impl<E> OptChildList<E> {
     /// The empty list (null and 0).
     #[inline(always)]
     pub const fn none() -> Self {
-        Self(Slice::none())
+        Self(StoredSlice::NONE)
     }
 
     /// A member holding `list`.
@@ -650,9 +732,11 @@ impl<E> OptChildList<E> {
     /// `compat::node`) with provenance over its whole record, by the time and
     /// for as long as safe code can read the holder.
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<*mut E>) -> Self {
-        // SAFETY: OptChild<E> is a transparent *mut E; the caller's contract.
-        Self(unsafe { Slice::from_raw_parts(list.as_ptr().cast(), list.len()) })
+    pub unsafe fn new(list: Slice<*mut E>) -> Self {
+        // SAFETY: OptChildSlot<E> is a transparent *mut E; the caller's contract.
+        Self(StoredSlice::new(unsafe {
+            Slice::from_raw_parts(list.as_ptr().cast(), list.len())
+        }))
     }
 
     /// The list as the C++ value handle, for a parameter or a local view.
@@ -661,21 +745,15 @@ impl<E> OptChildList<E> {
     /// No copy of the result is read after the record that holds this member
     /// stops being readable (the contract of [`ListLink::slice`]).
     #[inline(always)]
-    pub const unsafe fn slice(&self) -> Slice<*mut E> {
+    pub unsafe fn slice(&self) -> Slice<*mut E> {
+        let list = self.0.get();
         // SAFETY: the caller's contract; the cast is layout-preserving.
-        unsafe { Slice::from_raw_parts(self.0.as_ptr().cast(), self.0.len()) }
-    }
-
-    /// The member's own address as the C++ handle's, as C++ `&record->list`:
-    /// a read through it copies the handle, with `slice`'s contract.
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *const Slice<*mut E> {
-        (&raw const self.0).cast()
+        unsafe { Slice::from_raw_parts(list.as_ptr().cast(), list.len()) }
     }
 
     #[inline(always)]
     pub fn len(&self) -> u32 {
-        self.0.len()
+        self.0.size
     }
 
     #[inline]
@@ -685,38 +763,38 @@ impl<E> OptChildList<E> {
 
     #[inline(always)]
     pub fn as_ptr(&self) -> *mut *mut E {
-        self.0.as_ptr().cast()
+        self.0.get().as_ptr().cast()
     }
 
     #[inline(always)]
     pub fn begin(&self) -> *mut *mut E {
-        self.0.begin().cast()
+        self.0.get().begin().cast()
     }
 
     #[inline(always)]
     pub fn end(&self) -> *mut *mut E {
-        self.0.end().cast()
+        self.0.get().end().cast()
     }
 
     #[inline(always)]
     pub fn at(&self, index: u32) -> *mut *mut E {
-        self.0.at(index).cast()
+        self.0.get().at(index).cast()
     }
 
     #[inline(always)]
     pub fn empty(&self) -> bool {
-        self.0.empty()
+        self.0.size == 0
     }
 
     /// The child links in order: `for x in list.iter() { x.get() }`.
     #[inline(always)]
-    pub fn iter(&self) -> SliceIter<'_, OptChild<E>> {
-        self.0.iter()
+    pub fn iter(&self) -> SliceIter<'_, OptChildSlot<E>> {
+        self.0.read_view().iter()
     }
 
     /// The child links as a Rust slice; tests the count.
-    pub fn as_slice(&self) -> &[OptChild<E>] {
-        self.0.as_slice()
+    pub fn as_slice(&self) -> &[OptChildSlot<E>] {
+        self.0.read_view().into_slice()
     }
 
     /// The child links as a zero-cost slice of `Option<Node<'_, E>>`.
@@ -726,21 +804,21 @@ impl<E> OptChildList<E> {
     }
 
     /// The child link at `index`, or `None` past the end (bounds-tested).
-    pub fn get(&self, index: u32) -> Option<&OptChild<E>> {
-        self.0.get(index)
+    pub fn get(&self, index: u32) -> Option<&OptChildSlot<E>> {
+        self.0.read_view().get(index)
     }
 }
 
-/// Zero-cost view of `&'a [OptChild<E>]` as `&'a [Option<Node<'a, E>>]`.
+/// Zero-cost view of `&'a [OptChildSlot<E>]` as `&'a [Option<Node<'a, E>>]`.
 #[inline(always)]
-pub fn opt_child_slice_as_nodes<'a, E>(slice: &'a [OptChild<E>]) -> &'a [Option<Node<'a, E>>] {
+pub fn opt_child_slice_as_nodes<'a, E>(slice: &'a [OptChildSlot<E>]) -> &'a [Option<Node<'a, E>>] {
     const {
         assert!(
-            size_of::<OptChild<E>>() == size_of::<Option<Node<'_, E>>>()
-                && align_of::<OptChild<E>>() == align_of::<Option<Node<'_, E>>>()
+            size_of::<OptChildSlot<E>>() == size_of::<Option<Node<'_, E>>>()
+                && align_of::<OptChildSlot<E>>() == align_of::<Option<Node<'_, E>>>()
         );
     }
-    // SAFETY: `OptChild<E>` is `#[repr(transparent)]` over `*mut E` (no `Cell`)
+    // SAFETY: `OptChildSlot<E>` is `#[repr(transparent)]` over `*mut E` (no `Cell`)
     // holding null or a linked `E` node valid for `'a` with whole-record
     // provenance, matching the exact nullable-pointer niche layout of
     // `Option<Node<'a, E>>`.
@@ -748,19 +826,19 @@ pub fn opt_child_slice_as_nodes<'a, E>(slice: &'a [OptChild<E>]) -> &'a [Option<
 }
 
 impl<'a, E> IntoIterator for &'a OptChildList<E> {
-    type Item = &'a OptChild<E>;
-    type IntoIter = SliceIter<'a, OptChild<E>>;
+    type Item = &'a OptChildSlot<E>;
+    type IntoIter = SliceIter<'a, OptChildSlot<E>>;
 
     #[inline(always)]
-    fn into_iter(self) -> SliceIter<'a, OptChild<E>> {
+    fn into_iter(self) -> SliceIter<'a, OptChildSlot<E>> {
         self.iter()
     }
 }
 
-/// A list member of nullable non-polymorphic AST record links (`OptRef<E>`),
+/// A list member of nullable non-polymorphic AST record links (`OptRefSlot<E>`),
 /// matching [`OptChildList`] layout and methods.
 #[repr(transparent)]
-pub struct OptRefList<E>(ListLink<OptRef<E>>);
+pub struct OptRefList<E>(ListLink<OptRefSlot<E>>);
 
 impl<E> OptRefList<E> {
     #[inline(always)]
@@ -774,8 +852,8 @@ impl<E> OptRefList<E> {
     /// Every non-null element addresses a live immutable `E` outliving every
     /// safe read of the enclosing record.
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<*mut E>) -> Self {
-        // SAFETY: OptRef<E> is a transparent *mut E; caller certifies elements.
+    pub unsafe fn new(list: Slice<*mut E>) -> Self {
+        // SAFETY: OptRefSlot<E> is a transparent *mut E; caller certifies elements.
         Self(unsafe { ListLink::new(Slice::from_raw_parts(list.as_ptr().cast(), list.len())) })
     }
 
@@ -784,17 +862,12 @@ impl<E> OptRefList<E> {
     /// # Safety
     /// No copy of the result is read after the enclosing record stops being readable.
     #[inline(always)]
-    pub const unsafe fn slice(&self) -> Slice<*mut E> {
+    pub unsafe fn slice(&self) -> Slice<*mut E> {
         // SAFETY: layout-preserving cast under caller's lifetime contract.
         unsafe {
             let s = self.0.slice();
             Slice::from_raw_parts(s.as_ptr().cast(), s.len())
         }
-    }
-
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *const Slice<*mut E> {
-        (&raw const self.0).cast()
     }
 
     #[inline(always)]
@@ -833,21 +906,21 @@ impl<E> OptRefList<E> {
     }
 
     #[inline(always)]
-    pub fn iter(&self) -> SliceIter<'_, OptRef<E>> {
+    pub fn iter(&self) -> SliceIter<'_, OptRefSlot<E>> {
         self.0.iter()
     }
 
-    pub fn as_slice(&self) -> &[OptRef<E>] {
+    pub fn as_slice(&self) -> &[OptRefSlot<E>] {
         self.0.as_slice()
     }
 
-    pub fn get(&self, index: u32) -> Option<&OptRef<E>> {
+    pub fn get(&self, index: u32) -> Option<&OptRefSlot<E>> {
         self.0.get(index)
     }
 
     /// Borrow the `index`-th entry directly as `Option<RefNode<'_, E>>`.
     pub fn get_node(&self, index: u32) -> Option<RefNode<'_, E>> {
-        self.get(index).and_then(OptRef::get)
+        self.get(index).and_then(OptRefSlot::get)
     }
 }
 
@@ -862,16 +935,16 @@ impl<E> CppDefault for OptRefList<E> {
 }
 
 impl<'a, E> IntoIterator for &'a OptRefList<E> {
-    type Item = &'a OptRef<E>;
-    type IntoIter = SliceIter<'a, OptRef<E>>;
+    type Item = &'a OptRefSlot<E>;
+    type IntoIter = SliceIter<'a, OptRefSlot<E>>;
 
     #[inline(always)]
-    fn into_iter(self) -> SliceIter<'a, OptRef<E>> {
+    fn into_iter(self) -> SliceIter<'a, OptRefSlot<E>> {
         self.iter()
     }
 }
 
-const _: () = assert!(size_of::<OptRefList<u8>>() == size_of::<Slice<*mut u8>>());
+const _: () = assert!(size_of::<OptRefList<u8>>() == size_of::<StoredSlice<u64>>());
 
 /// An immutable arena-lived `Slice<T>` branded with lifetime `'out`.
 ///
@@ -986,8 +1059,8 @@ impl<'out, T> ArenaSlice<'out, T> {
     #[inline(always)]
     pub fn from_opt_child_list<'src: 'out, E>(
         link: &'src OptChildList<E>,
-    ) -> ArenaSlice<'out, OptChild<E>> {
-        // SAFETY: `link`'s storage lives for `'src: 'out` and `OptChild<E>` is transparent `*mut E`.
+    ) -> ArenaSlice<'out, OptChildSlot<E>> {
+        // SAFETY: `link`'s storage lives for `'src: 'out` and `OptChildSlot<E>` is transparent `*mut E`.
         let raw = unsafe { link.slice() };
         // SAFETY: layout-preserving cast of live `'src: 'out` slice.
         unsafe { ArenaSlice::from_raw_parts(raw.as_ptr().cast(), raw.len()) }
@@ -996,7 +1069,7 @@ impl<'out, T> ArenaSlice<'out, T> {
     #[inline(always)]
     pub fn from_opt_child_list_cell<'src: 'out, E>(
         link: &'src OptChildListCell<E>,
-    ) -> ArenaSlice<'out, OptChild<E>> {
+    ) -> ArenaSlice<'out, OptChildSlot<E>> {
         // SAFETY: `link`'s current array stays allocated for `'src: 'out`.
         let raw = unsafe { link.slice() };
         // SAFETY: layout-preserving cast of live `'src: 'out` slice.
@@ -1006,16 +1079,18 @@ impl<'out, T> ArenaSlice<'out, T> {
     #[inline(always)]
     pub fn from_opt_ref_list<'src: 'out, E>(
         link: &'src OptRefList<E>,
-    ) -> ArenaSlice<'out, OptRef<E>> {
-        // SAFETY: `link`'s storage lives for `'src: 'out` and `OptRef<E>` is transparent `*mut E`.
+    ) -> ArenaSlice<'out, OptRefSlot<E>> {
+        // SAFETY: `link`'s storage lives for `'src: 'out` and `OptRefSlot<E>` is transparent `*mut E`.
         let raw = unsafe { link.slice() };
         // SAFETY: layout-preserving cast of live `'src: 'out` slice.
         unsafe { ArenaSlice::from_raw_parts(raw.as_ptr().cast(), raw.len()) }
     }
 
     #[inline(always)]
-    pub fn from_child_list<'src: 'out, E>(link: &'src ChildList<E>) -> ArenaSlice<'out, Child<E>> {
-        // SAFETY: `link`'s storage lives for `'src: 'out` and `Child<E>` is transparent `NonNull<E>`.
+    pub fn from_child_list<'src: 'out, E>(
+        link: &'src ChildList<E>,
+    ) -> ArenaSlice<'out, ChildSlot<E>> {
+        // SAFETY: `link`'s storage lives for `'src: 'out` and `ChildSlot<E>` is transparent `NonNull<E>`.
         let raw = unsafe { link.slice() };
         // SAFETY: layout-preserving cast of live `'src: 'out` slice.
         unsafe { ArenaSlice::from_raw_parts(raw.as_ptr().cast(), raw.len()) }
@@ -1024,7 +1099,7 @@ impl<'out, T> ArenaSlice<'out, T> {
     #[inline(always)]
     pub fn from_located_child_list<'src: 'out, E>(
         link: &'src LocatedChildList<E>,
-    ) -> ArenaSlice<'out, Child<E>> {
+    ) -> ArenaSlice<'out, ChildSlot<E>> {
         // SAFETY: `link`'s storage lives for `'src: 'out`.
         let raw = unsafe { link.as_slice() };
         // SAFETY: layout-preserving cast of live `'src: 'out` slice.
@@ -1088,7 +1163,7 @@ impl<'out, T> ArenaSlice<'out, T> {
     }
 }
 
-impl<'out, E> ArenaSlice<'out, OptChild<E>> {
+impl<'out, E> ArenaSlice<'out, OptChildSlot<E>> {
     /// Zero-cost view of this arena-lived child list as `&'out [Option<Node<'out, E>>]`.
     #[inline(always)]
     pub fn as_nodes(self) -> &'out [Option<Node<'out, E>>] {
@@ -1096,13 +1171,13 @@ impl<'out, E> ArenaSlice<'out, OptChild<E>> {
     }
 
     /// Borrow a slice of `'out`-lived `Option<Node<'out, E>>` as an
-    /// [`ArenaSlice<'out, OptChild<E>>`] with zero allocation and zero copying.
+    /// [`ArenaSlice<'out, OptChildSlot<E>>`] with zero allocation and zero copying.
     #[inline(always)]
     pub fn from_opt_nodes(nodes: &'out [Option<Node<'out, E>>]) -> Self {
         const {
             assert!(
-                size_of::<OptChild<E>>() == size_of::<Option<Node<'_, E>>>()
-                    && align_of::<OptChild<E>>() == align_of::<Option<Node<'_, E>>>()
+                size_of::<OptChildSlot<E>>() == size_of::<Option<Node<'_, E>>>()
+                    && align_of::<OptChildSlot<E>>() == align_of::<Option<Node<'_, E>>>()
             );
         }
         let len = super::node::expect_u32_len(nodes.len());
@@ -1110,9 +1185,11 @@ impl<'out, E> ArenaSlice<'out, OptChild<E>> {
             Self::empty()
         } else {
             // SAFETY: `Option<Node<'out, E>>` has the exact nullable-pointer
-            // representation of `OptChild<E>` (`*mut E`), and `nodes` is a live
+            // representation of `OptChildSlot<E>` (`*mut E`), and `nodes` is a live
             // immutable slice of linked `'out` children.
-            unsafe { Self::from_raw_parts(nodes.as_ptr().cast::<OptChild<E>>().cast_mut(), len) }
+            unsafe {
+                Self::from_raw_parts(nodes.as_ptr().cast::<OptChildSlot<E>>().cast_mut(), len)
+            }
         }
     }
 }
@@ -1125,13 +1202,13 @@ impl<'out, E> ArenaSlice<'out, OptChild<E>> {
 /// replaced array stays allocated with the tree, so an iteration that began
 /// before a `set` stays valid.
 #[repr(transparent)]
-pub struct OptChildListCell<E>(StableSliceCell<OptChild<E>>);
+pub struct OptChildListCell<E>(Cell<StoredSlice<OptChildSlot<E>>>);
 
 impl<E> OptChildListCell<E> {
     /// The empty list (null and 0).
     #[inline(always)]
     pub const fn none() -> Self {
-        Self(StableSliceCell::none())
+        Self(Cell::new(StoredSlice::NONE))
     }
 
     /// A member holding `list`.
@@ -1139,11 +1216,11 @@ impl<E> OptChildListCell<E> {
     /// # Safety
     /// As [`OptChildListCell::set`].
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<*mut E>) -> Self {
-        // SAFETY: OptChild<E> is a transparent *mut E; the caller's contract.
-        Self(unsafe {
-            StableSliceCell::new(Slice::from_raw_parts(list.as_ptr().cast(), list.len()))
-        })
+    pub unsafe fn new(list: Slice<*mut E>) -> Self {
+        // SAFETY: OptChildSlot<E> is a transparent *mut E; the caller's contract.
+        Self(Cell::new(StoredSlice::new(unsafe {
+            Slice::from_raw_parts(list.as_ptr().cast(), list.len())
+        })))
     }
 
     /// Replaces the list.
@@ -1154,11 +1231,10 @@ impl<E> OptChildListCell<E> {
     /// can read the holder (an arena array of the tree does).
     #[inline(always)]
     pub unsafe fn set(&self, list: Slice<*mut E>) {
-        // SAFETY: OptChild<E> is a transparent *mut E; the caller's contract.
-        unsafe {
-            self.0
-                .set(Slice::from_raw_parts(list.as_ptr().cast(), list.len()))
-        };
+        // SAFETY: OptChildSlot<E> is a transparent *mut E; the caller's contract.
+        self.0.set(StoredSlice::new(unsafe {
+            Slice::from_raw_parts(list.as_ptr().cast(), list.len())
+        }));
     }
 
     /// The list as the C++ value handle, for a parameter or a local view.
@@ -1168,22 +1244,14 @@ impl<E> OptChildListCell<E> {
     /// stops being readable (the contract of [`ListLink::slice`]).
     #[inline(always)]
     pub unsafe fn slice(&self) -> Slice<*mut E> {
-        let (ptr, len) = self.0.parts();
+        let list = self.0.get().get();
         // SAFETY: the caller's contract; the cast is layout-preserving.
-        unsafe { Slice::from_raw_parts(ptr.cast(), len) }
-    }
-
-    /// The member's own address as the C++ handle's, as C++ `&record->list`:
-    /// a read through it copies the handle, with `slice`'s contract, and a
-    /// write through it is `set`, with `set`'s.
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *mut Slice<*mut E> {
-        self.0.as_ptr().cast()
+        unsafe { Slice::from_raw_parts(list.as_ptr().cast(), list.len()) }
     }
 
     #[inline(always)]
     pub fn len(&self) -> u32 {
-        self.0.len()
+        self.0.get().size
     }
 
     #[inline]
@@ -1193,33 +1261,33 @@ impl<E> OptChildListCell<E> {
 
     #[inline(always)]
     pub fn as_ptr(&self) -> *mut *mut E {
-        self.0.parts().0.cast()
+        self.0.get().get().as_ptr().cast()
     }
 
     #[inline(always)]
     pub fn begin(&self) -> *mut *mut E {
-        self.0.begin().cast()
+        self.0.get().get().begin().cast()
     }
 
     #[inline(always)]
     pub fn end(&self) -> *mut *mut E {
-        self.0.end().cast()
+        self.0.get().get().end().cast()
     }
 
     #[inline(always)]
     pub fn at(&self, index: u32) -> *mut *mut E {
-        self.0.at(index).cast()
+        self.0.get().get().at(index).cast()
     }
 
     #[inline(always)]
     pub fn empty(&self) -> bool {
-        self.0.empty()
+        self.0.get().size == 0
     }
 
     /// The child links of the list the member holds now, in order.
     #[inline(always)]
-    pub fn iter(&self) -> SliceIter<'_, OptChild<E>> {
-        self.0.iter()
+    pub fn iter(&self) -> SliceIter<'_, OptChildSlot<E>> {
+        self.0.get().read_view().iter()
     }
 }
 
@@ -1231,8 +1299,8 @@ impl<E> OptChildListCell<E> {
 impl<E> OptChildListCell<E> {
     /// The child links of the list the member holds now, as a Rust slice;
     /// tests the count (see [`Slice::as_slice`]).
-    pub fn as_slice(&self) -> &[OptChild<E>] {
-        self.0.as_slice()
+    pub fn as_slice(&self) -> &[OptChildSlot<E>] {
+        self.0.get().read_view().into_slice()
     }
 
     /// The child links of the list the member holds now as a zero-cost slice of
@@ -1244,8 +1312,8 @@ impl<E> OptChildListCell<E> {
 
     /// The child link at `index` of the list the member holds now, or `None`
     /// past its end (bounds-tested).
-    pub fn get(&self, index: u32) -> Option<&OptChild<E>> {
-        self.0.get(index)
+    pub fn get(&self, index: u32) -> Option<&OptChildSlot<E>> {
+        self.0.get().read_view().get(index)
     }
 }
 
@@ -1304,7 +1372,7 @@ impl<E> OptChildListCell<E> {
 /// }
 /// ```
 #[repr(transparent)]
-pub struct ListLinkCell<T>(StableSliceCell<T>);
+pub struct ListLinkCell<T>(Cell<StoredSlice<T>>);
 
 const _: () = assert!(
     size_of::<ListLinkCell<u64>>() == size_of::<ListLink<u64>>()
@@ -1315,7 +1383,7 @@ impl<T> ListLinkCell<T> {
     /// The empty list (null and 0).
     #[inline(always)]
     pub const fn none() -> Self {
-        Self(StableSliceCell::none())
+        Self(Cell::new(StoredSlice::NONE))
     }
 
     /// A member holding `list`.
@@ -1323,9 +1391,9 @@ impl<T> ListLinkCell<T> {
     /// # Safety
     /// As [`ListLinkCell::set`].
     #[inline(always)]
-    pub const unsafe fn new(list: Slice<T>) -> Self {
+    pub unsafe fn new(list: Slice<T>) -> Self {
         // SAFETY: the caller's contract, which includes StableSliceCell's.
-        Self(unsafe { StableSliceCell::new(list) })
+        Self(Cell::new(StoredSlice::new(list)))
     }
 
     /// Replaces the list.
@@ -1337,7 +1405,7 @@ impl<T> ListLinkCell<T> {
     #[inline(always)]
     pub unsafe fn set(&self, list: Slice<T>) {
         // SAFETY: the caller's contract, which includes StableSliceCell::set's.
-        unsafe { self.0.set(list) };
+        self.0.set(StoredSlice::new(list));
     }
 
     /// The list as the C++ value handle, for a parameter or a local view.
@@ -1347,23 +1415,12 @@ impl<T> ListLinkCell<T> {
     /// that holds this member stops being readable.
     #[inline(always)]
     pub unsafe fn slice(&self) -> Slice<T> {
-        let (ptr, len) = self.0.parts();
-        // SAFETY: the caller's contract; the parts are the stored handle's.
-        unsafe { Slice::from_raw_parts(ptr, len) }
+        self.0.get().get()
     }
 
-    /// The member's own address, as C++ `&record->list`: a read through it
-    /// copies the handle, with `slice`'s contract, and a write through it is
-    /// `set`, with `set`'s.
-    #[inline(always)]
-    pub const fn slice_ptr(&self) -> *mut Slice<T> {
-        self.0.as_ptr()
-    }
-
-    /// The element count (C++ `size`).
     #[inline(always)]
     pub fn len(&self) -> u32 {
-        self.0.len()
+        self.0.get().size
     }
 
     #[inline]
@@ -1374,47 +1431,47 @@ impl<T> ListLinkCell<T> {
     /// The element pointer (C++ `data`, `begin()`).
     #[inline(always)]
     pub fn as_ptr(&self) -> *mut T {
-        self.0.parts().0
+        self.0.get().get().as_ptr()
     }
 
     #[inline(always)]
     pub fn begin(&self) -> *mut T {
-        self.0.begin()
+        self.0.get().get().begin()
     }
 
     #[inline(always)]
     pub fn end(&self) -> *mut T {
-        self.0.end()
+        self.0.get().get().end()
     }
 
     /// The address of element `index`, computed without reading it.
     #[inline(always)]
     pub fn at(&self, index: u32) -> *mut T {
-        self.0.at(index)
+        self.0.get().get().at(index)
     }
 
     #[inline(always)]
     pub fn empty(&self) -> bool {
-        self.0.empty()
+        self.0.get().size == 0
     }
 
     /// The elements of the list the member holds now, in order (see
     /// [`Slice::iter`]): no test but the end.
     #[inline(always)]
     pub fn iter(&self) -> SliceIter<'_, T> {
-        self.0.iter()
+        self.0.get().read_view().iter()
     }
 
     /// The elements of the list the member holds now, as a Rust slice; tests
     /// the count (see [`Slice::as_slice`]).
     pub fn as_slice(&self) -> &[T] {
-        self.0.as_slice()
+        self.0.get().read_view().into_slice()
     }
 
     /// The element at `index` of the list the member holds now, or `None`
     /// past its end (bounds-tested).
     pub fn get(&self, index: u32) -> Option<&T> {
-        self.0.get(index)
+        self.0.get().read_view().get(index)
     }
 }
 
@@ -1577,14 +1634,14 @@ impl<E> PairedElements<E> {
 
     /// The child links of the list, in order.
     #[inline(always)]
-    pub fn iter(&self) -> SliceIter<'_, OptChild<E>> {
+    pub fn iter(&self) -> SliceIter<'_, OptChildSlot<E>> {
         self.0.iter()
     }
 
     /// The child links of the list as a Rust slice (see
     /// [`OptChildListCell::as_slice`]).
     #[inline(always)]
-    pub fn as_slice(&self) -> &[OptChild<E>] {
+    pub fn as_slice(&self) -> &[OptChildSlot<E>] {
         self.0.as_slice()
     }
 
@@ -1596,7 +1653,7 @@ impl<E> PairedElements<E> {
 
     /// The child link at `index` (see [`OptChildListCell::get`]).
     #[inline(always)]
-    pub fn get(&self, index: u32) -> Option<&OptChild<E>> {
+    pub fn get(&self, index: u32) -> Option<&OptChildSlot<E>> {
         self.0.get(index)
     }
 }
@@ -1733,7 +1790,8 @@ impl<E, D> CppDefault for PairedOptChildListCell<E, D> {
 }
 
 const _: () = assert!(
-    size_of::<PairedOptChildListCell<u8, *const u8>>() == 4 * size_of::<usize>()
+    size_of::<PairedOptChildListCell<u8, *const u8>>()
+        == if COMPACT { 24 } else { 4 * size_of::<usize>() }
         && align_of::<PairedOptChildListCell<u8, *const u8>>() == size_of::<usize>()
 );
 
@@ -2648,7 +2706,7 @@ const _: () = assert!(
 );
 
 // Empty lists, the value a zeroed C++ member holds.
-impl<T> Zeroed for ListLink<T> {
+impl<T, S: ListRepr<T>> Zeroed for ListLink<T, S> {
     const ZEROED: Self = Self::none();
 }
 impl<E> Zeroed for ChildList<E> {
@@ -2665,7 +2723,7 @@ impl<T> Zeroed for ListLinkCell<T> {
 }
 
 // C++ default-initialization leaves a list member indeterminate.
-impl<T> CppDefault for ListLink<T> {
+impl<T, S: ListRepr<T>> CppDefault for ListLink<T, S> {
     fn cpp_default() -> MaybeUninit<Self> {
         MaybeUninit::uninit()
     }
@@ -2691,12 +2749,12 @@ impl<E> CppDefault for OptChildListCell<E> {
     }
 }
 
-// Every list member has the layout of the C++ Slice it holds.
-const _: () = assert!(size_of::<ListLink<u64>>() == size_of::<Slice<u64>>());
-const _: () = assert!(size_of::<ChildList<u8>>() == size_of::<Slice<*mut u8>>());
-const _: () = assert!(size_of::<OptChildList<u8>>() == size_of::<Slice<*mut u8>>());
-const _: () = assert!(size_of::<OptChildListCell<u8>>() == size_of::<Slice<*mut u8>>());
-const _: () = assert!(align_of::<OptChildListCell<u8>>() == align_of::<Slice<*mut u8>>());
+// Every list member has the layout of the stored slice it holds.
+const _: () = assert!(size_of::<ListLink<u64>>() == size_of::<StoredSlice<u64>>());
+const _: () = assert!(size_of::<ChildList<u8>>() == size_of::<StoredSlice<u64>>());
+const _: () = assert!(size_of::<OptChildList<u8>>() == size_of::<StoredSlice<u64>>());
+const _: () = assert!(size_of::<OptChildListCell<u8>>() == size_of::<StoredSlice<u64>>());
+const _: () = assert!(align_of::<OptChildListCell<u8>>() == align_of::<StoredSlice<u64>>());
 
 /// A linked child list whose closing location occupies the ordinary Slice's
 /// tail padding on 64-bit targets. Not Copy: safe traversal borrows the owner.
@@ -2807,21 +2865,21 @@ impl<E> LocatedChildList<E> {
         this
     }
 
-    fn children(&self) -> &[Child<E>] {
+    fn children(&self) -> &[ChildSlot<E>] {
         let len = self.size.get() as usize;
         if len == 0 {
             &[]
         } else {
             // SAFETY: assign / set_slice guarantee the array and the linked
             // children remain allocated, in place, and unchanged through this
-            // borrow even if `set_slice` later replaces the handle. `Child<E>`
+            // borrow even if `set_slice` later replaces the handle. `ChildSlot<E>`
             // has the original pointer layout.
             unsafe { std::slice::from_raw_parts(self.data.get().cast(), len) }
         }
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = Node<'_, E>> {
-        self.children().iter().map(Child::get)
+        self.children().iter().map(ChildSlot::get)
     }
 }
 
@@ -4299,291 +4357,8 @@ unsafe impl<
     type Stored = StoredLinkedTriple<N, M1, B, M2, P, U, M3>;
 }
 
-const EITHER_SLICE_EMPTY: u8 = 0;
-const EITHER_SLICE_LEFT: u8 = 1;
-const EITHER_SLICE_RIGHT: u8 = 2;
-
-/// Compact 16-byte `#[repr(C)]` tagged either-slice draft (`Empty` / `&'id [A]` / `&'id [B]`).
-///
-/// Erases directly into [`EitherSlice<A, B>`] inside a monotonic `'id` arena
-/// via [`super::arena_h::EraseInArena`].
-#[repr(C)]
-pub struct EitherSliceDraft<'id, A, B> {
-    data: *const (),
-    len: u32,
-    tag: u8,
-    _pad: [u8; 3],
-    _borrow: PhantomData<(&'id [A], &'id [B])>,
-}
-
-impl<A, B> Clone for EitherSliceDraft<'_, A, B> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<A, B> Copy for EitherSliceDraft<'_, A, B> {}
-
-impl<A, B> Default for EitherSliceDraft<'_, A, B> {
-    #[inline(always)]
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
-impl<A, B> Zeroed for EitherSliceDraft<'_, A, B> {
-    const ZEROED: Self = Self::empty();
-}
-
-impl<A, B> CppDefault for EitherSliceDraft<'_, A, B> {
-    fn cpp_default() -> MaybeUninit<Self> {
-        MaybeUninit::uninit()
-    }
-}
-
-impl<'id, A, B> EitherSliceDraft<'id, A, B> {
-    #[inline(always)]
-    pub const fn empty() -> Self {
-        Self {
-            data: std::ptr::null(),
-            len: 0,
-            tag: EITHER_SLICE_EMPTY,
-            _pad: [0; 3],
-            _borrow: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub fn from_left(slice: &'id [A]) -> Self {
-        let len = super::node::expect_u32_len(slice.len());
-        Self {
-            data: if len == 0 {
-                std::ptr::null()
-            } else {
-                slice.as_ptr().cast()
-            },
-            len,
-            tag: EITHER_SLICE_LEFT,
-            _pad: [0; 3],
-            _borrow: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub fn from_right(slice: &'id [B]) -> Self {
-        let len = super::node::expect_u32_len(slice.len());
-        Self {
-            data: if len == 0 {
-                std::ptr::null()
-            } else {
-                slice.as_ptr().cast()
-            },
-            len,
-            tag: EITHER_SLICE_RIGHT,
-            _pad: [0; 3],
-            _borrow: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub const fn len(&self) -> u32 {
-        self.len
-    }
-
-    #[inline(always)]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    #[inline(always)]
-    pub fn as_left(&self) -> Option<&'id [A]> {
-        if self.tag != EITHER_SLICE_LEFT {
-            return None;
-        }
-        if self.len == 0 {
-            return Some(&[]);
-        }
-        // SAFETY: `EITHER_SLICE_LEFT` with `len > 0` was constructed by
-        // `from_left` from a live `&'id [A]` of length `len`.
-        Some(unsafe { std::slice::from_raw_parts(self.data.cast::<A>(), self.len as usize) })
-    }
-
-    #[inline(always)]
-    pub(crate) const fn into_raw_parts(self) -> (*const (), u32, u8) {
-        (self.data, self.len, self.tag)
-    }
-
-    #[inline(always)]
-    pub fn as_right(&self) -> Option<&'id [B]> {
-        if self.tag != EITHER_SLICE_RIGHT {
-            return None;
-        }
-        if self.len == 0 {
-            return Some(&[]);
-        }
-        // SAFETY: `EITHER_SLICE_RIGHT` with `len > 0` was constructed by
-        // `from_right` from a live `&'id [B]` of length `len`.
-        Some(unsafe { std::slice::from_raw_parts(self.data.cast::<B>(), self.len as usize) })
-    }
-}
-
-/// Lifetime-erased, non-`Copy`, interior-mutable twin of [`EitherSliceDraft`]
-/// stored directly inside a monotonic `'id` arena.
-///
-/// Invariant in `A` and `B`: the setters store through a shared projection
-/// to this field, so a covariant marker would let the projection name the
-/// field at a supertype and store elements the declared type reads back too
-/// long.
-///
-/// ```
-/// use urc_memory::arena_slice::{EitherSlice, EitherSliceDraft};
-/// use urc_memory::node::DraftVal;
-/// struct Rec<'a> {
-///     e: EitherSlice<&'a u64, ()>,
-/// }
-/// let x = 3u64;
-/// let elems: [&u64; 1] = [&x];
-/// let mut draft = DraftVal::new(Rec { e: EitherSlice::empty() });
-/// draft.set_either_slice(|r| &r.e, EitherSliceDraft::from_left(&elems));
-/// assert_eq!(*draft.e.as_left().unwrap()[0], 3);
-/// ```
-///
-/// A field declared with `'static` elements no longer accepts shorter ones
-/// (S-I-A4):
-///
-/// ```compile_fail,E0597
-/// use urc_memory::arena_slice::{EitherSlice, EitherSliceDraft};
-/// use urc_memory::node::DraftVal;
-/// struct Rec {
-///     e: EitherSlice<&'static u64, ()>,
-/// }
-/// let leaked: &'static u64 = {
-///     let short = Box::new(0xfee1_u64);
-///     let elems: [&u64; 1] = [&*short];
-///     let mut draft = DraftVal::new(Rec { e: EitherSlice::empty() });
-///     draft.set_either_slice(|r| &r.e, EitherSliceDraft::from_left(&elems));
-///     draft.e.as_left().unwrap()[0]
-/// };
-/// println!("{leaked}");
-/// ```
-#[repr(C)]
-pub struct EitherSlice<A, B> {
-    data: Cell<*const ()>,
-    len: Cell<u32>,
-    tag: Cell<u8>,
-    _pad: [u8; 3],
-    _types: PhantomData<(*mut A, *mut B)>,
-}
-
-impl<A, B> Default for EitherSlice<A, B> {
-    #[inline(always)]
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
-impl<A, B> Zeroed for EitherSlice<A, B> {
-    const ZEROED: Self = Self::empty();
-}
-
-impl<A, B> CppDefault for EitherSlice<A, B> {
-    fn cpp_default() -> MaybeUninit<Self> {
-        MaybeUninit::uninit()
-    }
-}
-
-impl<A, B> EitherSlice<A, B> {
-    #[inline(always)]
-    pub const fn empty() -> Self {
-        Self {
-            data: Cell::new(std::ptr::null()),
-            len: Cell::new(0),
-            tag: Cell::new(EITHER_SLICE_EMPTY),
-            _pad: [0; 3],
-            _types: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub fn clear(&self) {
-        self.data.set(std::ptr::null());
-        self.len.set(0);
-        self.tag.set(EITHER_SLICE_EMPTY);
-    }
-
-    /// # Safety
-    /// `(data, len, tag)` must come from an [`EitherSliceDraft`] whose target
-    /// slice lives at least as long as this stationary holder can be read.
-    #[inline(always)]
-    pub(crate) unsafe fn set_raw(&self, data: *const (), len: u32, tag: u8) {
-        self.data.set(data);
-        self.len.set(len);
-        self.tag.set(tag);
-    }
-
-    /// # Safety
-    /// Same contract as [`Self::set_raw`], constructing an `EitherSlice` value
-    /// for placement inside a branded draft or arena record.
-    #[inline(always)]
-    pub(crate) const unsafe fn from_raw(data: *const (), len: u32, tag: u8) -> Self {
-        Self {
-            data: Cell::new(data),
-            len: Cell::new(len),
-            tag: Cell::new(tag),
-            _pad: [0; 3],
-            _types: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub fn to_draft(&self) -> EitherSliceDraft<'_, A, B> {
-        EitherSliceDraft {
-            data: self.data.get(),
-            len: self.len.get(),
-            tag: self.tag.get(),
-            _pad: self._pad,
-            _borrow: PhantomData,
-        }
-    }
-
-    #[inline(always)]
-    pub fn len(&self) -> u32 {
-        self.len.get()
-    }
-
-    #[inline(always)]
-    pub fn is_empty(&self) -> bool {
-        self.len.get() == 0
-    }
-
-    #[inline(always)]
-    pub fn as_left(&self) -> Option<&[A]> {
-        self.to_draft().as_left()
-    }
-
-    #[inline(always)]
-    pub fn as_right(&self) -> Option<&[B]> {
-        self.to_draft().as_right()
-    }
-}
-
-// SAFETY: `EitherSliceDraft<'id, A, B>` and `EitherSlice<A, B>` have identical
-// 16-byte `#[repr(C)]` layout, `EitherSlice` has no drop glue and is `!Copy`
-// with private fields, and every accessor binds borrows to `&self`.
-unsafe impl<'id, A: 'id, B: 'id> super::arena_h::EraseInArena<'id> for EitherSliceDraft<'id, A, B> {
-    type Stored = EitherSlice<A, B>;
-}
-
-const _: () = {
-    assert!(
-        size_of::<EitherSliceDraft<'static, u32, u64>>() == crate::host_layout(12, 16)
-            && align_of::<EitherSliceDraft<'static, u32, u64>>() == size_of::<usize>()
-    );
-    assert!(
-        size_of::<EitherSlice<u32, u64>>() == crate::host_layout(12, 16)
-            && align_of::<EitherSlice<u32, u64>>() == size_of::<usize>()
-    );
-};
+mod either;
+pub use either::{EitherSlice, EitherSliceDraft};
 
 #[cfg(test)]
 mod counted_bytes_tests;

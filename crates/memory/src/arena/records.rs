@@ -134,7 +134,7 @@ impl<'id, T: 'id> InArena<'id, T> {
     pub fn set_opt_child_list_cell<'t: 'id, E>(
         self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::OptChildListCell<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, crate::node::OptChild<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, crate::node::OptChildSlot<E>>,
     ) {
         let holder = self.holder;
         let slot = field(holder);
@@ -154,7 +154,7 @@ impl<'id, T: 'id> InArena<'id, T> {
     pub fn set_located_child_list<'t: 'id, E>(
         self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::LocatedChildList<E>,
-        slice: crate::arena_slice::ArenaSlice<'t, crate::node::Child<E>>,
+        slice: crate::arena_slice::ArenaSlice<'t, crate::node::ChildSlot<E>>,
     ) {
         let holder = self.holder;
         let slot = field(holder);
@@ -174,7 +174,7 @@ impl<'id, T: 'id> InArena<'id, T> {
     pub fn set_paired<'t: 'id, E, D>(
         self,
         field: impl for<'h> FnOnce(&'h T) -> &'h crate::arena_slice::PairedOptChildListCell<E, D>,
-        elements: crate::arena_slice::ArenaSlice<'t, crate::node::OptChild<E>>,
+        elements: crate::arena_slice::ArenaSlice<'t, crate::node::OptChildSlot<E>>,
         designators: Option<crate::arena_slice::ArenaSlice<'t, D>>,
     ) {
         if let Some(d) = designators

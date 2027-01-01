@@ -687,6 +687,14 @@ pub fn consume_preprocess_option(args: &[ByteString], i: &mut usize) -> Result<b
         consume_required_option_argument(args, i, b"-include", b"file")?;
         return Ok(true);
     }
+    if args[*i].as_bytes() == b"-Xclang"
+        && args
+            .get(*i + 1)
+            .is_some_and(|next| next.as_bytes() == b"-fno-validate-pch")
+    {
+        *i += 1;
+        return Ok(true);
+    }
     if args[*i].as_bytes() == b"-nostdinc"
         || args[*i].as_bytes() == b"-nostdinc++"
         || starts_with(

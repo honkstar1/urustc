@@ -2273,7 +2273,7 @@ impl<'a> Analyzer<'a> {
         let components = components.publish();
         let mut arguments = self
             .arena_
-            .alloc_zeroed_draft_slice::<crate::compat::node::OptChild<Expr>>(1)?;
+            .alloc_zeroed_draft_slice::<crate::compat::node::OptChildSlot<Expr>>(1)?;
         arguments.set_child(0, expr.get().index.get());
         let arguments = arguments.publish();
         let mut arena = self.arena_.as_discard_arena();

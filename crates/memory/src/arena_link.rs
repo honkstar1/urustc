@@ -1,7 +1,6 @@
 //! A C++ pointer member between records of a long-lived arena (the semantic
-//! graph's scopes, bindings and lists). The member keeps the pointer's size
-//! and layout (`Cell<*mut T>`), so a zeroed record holds a null link, as the
-//! C++ memset leaves it.
+//! graph's scopes, bindings and lists). The member is a [`StoredPtr`] in a
+//! `Cell`, so a zeroed record holds a null link, as the C++ memset leaves it.
 //!
 //! The records have no lifetime parameter, as `Identifier` has none: each one
 //! is allocated in an arena, initialized there, then reached only by shared
@@ -11,6 +10,7 @@
 //! address and with its state changed only through its own Cells, while the
 //! link holds it and while any reference lent from it then is in use. So `get`
 //! can lend the target for as long as the borrow of the link.
+use crate::stored::{StoredNonNull, StoredPtr};
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -18,6 +18,7 @@ use std::ptr::NonNull;
 /// A required, read-only link owned by a record that cannot escape its
 /// target's owner. Neither copying the link nor replacing its target is a
 /// safe operation. Reading does not test a pointer the source never tests.
+/// It stays a whole pointer: arrays of references are copied to arrays of it.
 #[repr(transparent)]
 pub struct RequiredLink<T>(NonNull<T>);
 
@@ -41,18 +42,18 @@ impl<T> RequiredLink<T> {
     }
 
     #[inline(always)]
-    pub const fn ptr(&self) -> *const T {
+    pub fn ptr(&self) -> *const T {
         self.0.as_ptr()
     }
 }
 
-/// A non-null interior-mutable arena link (`Cell<NonNull<T>>`, 8 bytes).
+/// A non-null interior-mutable arena link.
 ///
 /// Like [`RequiredLink<T>`], reading requires zero null test; like [`Link<T>`],
 /// a monotonic arena record can redirect it once after publication (e.g.
 /// `Type::canonical` / `Type::unqualified`) via [`crate::arena_h::ArenaNode::set_required_link_ref`].
 #[repr(transparent)]
-pub struct RequiredCellLink<T>(Cell<NonNull<T>>);
+pub struct RequiredCellLink<T>(Cell<StoredNonNull<T>>);
 
 impl<T> RequiredCellLink<T> {
     /// # Safety
@@ -61,16 +62,14 @@ impl<T> RequiredCellLink<T> {
     pub unsafe fn new(target: *const T) -> Self {
         debug_assert!(!target.is_null());
         // SAFETY: caller guarantees non-null live shareable `T`.
-        Self(Cell::new(unsafe {
-            NonNull::new_unchecked(target.cast_mut())
-        }))
+        Self(Cell::new(unsafe { StoredNonNull::new_unchecked(target) }))
     }
 
     #[inline(always)]
     pub fn get(&self) -> &T {
         // SAFETY: every stored target is non-null, live, and shareable for at
         // least the holder's lifetime.
-        unsafe { self.0.get().as_ref() }
+        unsafe { &*self.0.get().as_ptr() }
     }
 
     #[inline(always)]
@@ -84,12 +83,11 @@ impl<T> RequiredCellLink<T> {
     pub unsafe fn set(&self, target: *const T) {
         debug_assert!(!target.is_null());
         // SAFETY: caller guarantees non-null target.
-        self.0
-            .set(unsafe { NonNull::new_unchecked(target.cast_mut()) });
+        self.0.set(unsafe { StoredNonNull::new_unchecked(target) });
     }
 }
 
-/// A nullable arena link (`Cell<*mut T>`, 8 bytes) restricted to targets whose
+/// A nullable arena link restricted to targets whose
 /// nodes carry the **exact same** monotonic brand `'id` as its holder. A brand
 /// promises only that every record a value of the brand reaches lives at
 /// least until the brand ends; it does not name an arena, and the target may
@@ -100,12 +98,12 @@ impl<T> RequiredCellLink<T> {
 /// `Option<ArenaNode<'id, T>>` without adding a lifetime parameter to the
 /// enclosing record struct.
 #[repr(transparent)]
-pub struct SameArenaLink<T>(Cell<*mut T>);
+pub struct SameArenaLink<T>(Cell<StoredPtr<T>>);
 
 impl<T> SameArenaLink<T> {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(Cell::new(std::ptr::null_mut()))
+        Self(Cell::new(StoredPtr::NULL))
     }
 
     #[inline(always)]
@@ -113,12 +111,12 @@ impl<T> SameArenaLink<T> {
         // SAFETY: every non-null target was stored with the holder's brand,
         // so it lives as long as the holder is reachable and is never moved
         // or mutably borrowed after publication.
-        unsafe { self.0.get().as_ref() }
+        unsafe { self.ptr().as_ref() }
     }
 
     #[inline(always)]
     pub fn ptr(&self) -> *mut T {
-        self.0.get()
+        self.0.get().get()
     }
 
     #[inline(always)]
@@ -128,7 +126,7 @@ impl<T> SameArenaLink<T> {
 
     #[inline(always)]
     pub fn clear(&self) {
-        self.0.set(std::ptr::null_mut());
+        self.0.set(StoredPtr::NULL);
     }
 
     #[inline(always)]
@@ -138,7 +136,7 @@ impl<T> SameArenaLink<T> {
     {
         // SAFETY: a stored target is a whole record that lives until the
         // holder's brand ends (set's contract), so through this borrow too.
-        unsafe { super::derived::GraphRef::from_nullable(self.0.get()) }
+        unsafe { super::derived::GraphRef::from_nullable(self.ptr()) }
     }
 
     #[inline(always)]
@@ -146,7 +144,7 @@ impl<T> SameArenaLink<T> {
     where
         T: LinkTarget<Reach = reach::Whole>,
     {
-        let target = self.0.get();
+        let target = self.ptr();
         // SAFETY: same as `Link::get_as`.
         let base = unsafe { target.as_ref() }?;
         if D::matches(base) {
@@ -166,7 +164,7 @@ impl<T> SameArenaLink<T> {
     /// brand) satisfies this.
     #[inline(always)]
     pub unsafe fn set(&self, target: *mut T) {
-        self.0.set(target);
+        self.0.set(StoredPtr::new(target));
     }
 }
 
@@ -293,13 +291,13 @@ impl<T: LinkTarget<Reach = reach::Narrow>, const N: usize> LinkTarget for [T; N]
 /// member at exactly its declared type (pinned in [`CopyLink`](crate::node::CopyLink)'s
 /// variance table).
 #[repr(transparent)]
-pub struct Link<T, K = reach::ByTarget>(Cell<*mut T>, PhantomData<fn(K) -> K>);
+pub struct Link<T, K = reach::ByTarget>(Cell<StoredPtr<T>>, PhantomData<fn(K) -> K>);
 
 impl<T, K> Link<T, K> {
     /// A null link.
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(Cell::new(std::ptr::null_mut()), PhantomData)
+        Self(Cell::new(StoredPtr::NULL), PhantomData)
     }
 
     /// A link holding target, as a C++ member initializer stores it.
@@ -307,8 +305,8 @@ impl<T, K> Link<T, K> {
     /// # Safety
     /// set's contract for target, for the record this link is placed in.
     #[inline(always)]
-    pub const unsafe fn new(target: *const T) -> Self {
-        Self(Cell::new(target.cast_mut()), PhantomData)
+    pub unsafe fn new(target: *const T) -> Self {
+        Self(Cell::new(StoredPtr::new(target)), PhantomData)
     }
 
     /// The target, or None for a null link.
@@ -316,20 +314,13 @@ impl<T, K> Link<T, K> {
     pub fn get(&self) -> Option<&T> {
         // SAFETY: set's contract: a nonnull target is live, unmoved and
         // shareable for as long as the holder, which outlives this borrow.
-        unsafe { self.0.get().as_ref() }
+        unsafe { self.ptr().as_ref() }
     }
 
     /// The target's identity (null for a null link), as the C++ pointer.
     #[inline(always)]
     pub fn ptr(&self) -> *mut T {
-        self.0.get()
-    }
-
-    /// The member's own address, as C++ `&record->link` (writing through it
-    /// is set, with set's contract).
-    #[inline(always)]
-    pub fn as_ptr(&self) -> *mut *mut T {
-        self.0.as_ptr()
+        self.0.get().get()
     }
 
     #[inline(always)]
@@ -340,7 +331,7 @@ impl<T, K> Link<T, K> {
     /// Clears the link to null. Clearing cannot introduce a dangling target.
     #[inline(always)]
     pub fn clear(&self) {
-        self.0.set(std::ptr::null_mut());
+        self.0.set(StoredPtr::NULL);
     }
 
     /// Stores target (null clears the link).
@@ -357,7 +348,7 @@ impl<T, K> Link<T, K> {
     /// as long as safe code can read the record this link is placed in.
     #[inline(always)]
     pub unsafe fn set(&self, target: *const T) {
-        self.0.set(target.cast_mut());
+        self.0.set(StoredPtr::new(target));
     }
 }
 
@@ -370,7 +361,7 @@ impl<T> Link<T> {
     where
         T: LinkTarget<Reach = reach::Whole>,
     {
-        let target = self.0.get();
+        let target = self.ptr();
         // SAFETY: set's contract: a nonnull target is a T that is live,
         // unmoved and shareable for as long as the holder, which outlives
         // this borrow.
@@ -500,7 +491,7 @@ impl<T> Link<T> {
         // SAFETY: set's contract for a syntax node: null or a linked node,
         // stored with its record's provenance, for as long as the holder can
         // be read, which covers this borrow of the holder.
-        unsafe { super::node::Node::from_nullable(self.0.get()) }
+        unsafe { super::node::Node::from_nullable(self.ptr()) }
     }
 }
 
@@ -522,12 +513,12 @@ impl<T, K> Link<T, K> {
 /// [`crate::node::DraftVal::set_u64_prefixed`], or `unsafe` [`Self::set_raw`],
 /// tying every borrowed word slice to the stationary holder's lifetime.
 #[repr(transparent)]
-pub struct LengthPrefixedU64Link(Cell<*const u64>);
+pub struct LengthPrefixedU64Link(Cell<StoredPtr<u64>>);
 
 impl LengthPrefixedU64Link {
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(Cell::new(std::ptr::null()))
+        Self(Cell::new(StoredPtr::NULL))
     }
 
     #[inline(always)]
@@ -537,19 +528,19 @@ impl LengthPrefixedU64Link {
 
     #[inline(always)]
     pub fn clear(&self) {
-        self.0.set(std::ptr::null());
+        self.0.set(StoredPtr::NULL);
     }
 
     #[inline(always)]
     pub fn as_ptr(&self) -> *const u64 {
-        self.0.get()
+        self.0.get().get()
     }
 
     /// Borrow the payload words `&[w0..w_{len-1}]` (skipping the leading count
     /// word), or `None` when null.
     #[inline(always)]
     pub fn get(&self) -> Option<&[u64]> {
-        let ptr = self.0.get();
+        let ptr = self.as_ptr();
         if ptr.is_null() {
             return None;
         }
@@ -570,7 +561,7 @@ impl LengthPrefixedU64Link {
     /// `&self`, or `None` when null.
     #[inline(always)]
     pub fn prefixed(&self) -> Option<super::arena_h::U64Prefixed<'_>> {
-        let ptr = self.0.get();
+        let ptr = self.as_ptr();
         if ptr.is_null() {
             None
         } else {
@@ -588,7 +579,7 @@ impl LengthPrefixedU64Link {
     /// long as this holder or any reference lent from it can be read.
     #[inline(always)]
     pub unsafe fn set_raw(&self, ptr: *const u64) {
-        self.0.set(ptr);
+        self.0.set(StoredPtr::new(ptr));
     }
 }
 
@@ -598,10 +589,7 @@ impl super::CppDefault for LengthPrefixedU64Link {
     }
 }
 
-const _: () = assert!(
-    std::mem::size_of::<LengthPrefixedU64Link>() == size_of::<usize>()
-        && std::mem::align_of::<LengthPrefixedU64Link>() == size_of::<usize>()
-);
+const _: () = assert!(size_of::<LengthPrefixedU64Link>() == size_of::<StoredPtr<u64>>());
 
 type LinkBrand<T, K> = PhantomData<(fn(T) -> T, K)>;
 // A link inside a record that is copied by
@@ -633,9 +621,10 @@ type LinkBrand<T, K> = PhantomData<(fn(T) -> T, K)>;
 ///     link: RefValueLink<&'a u64>,
 /// }
 /// let x = 9u64;
-/// let r: &u64 = &x;
+/// # let mut storage = urc_memory::arena_h::MonotonicArenaStorage::new();
+/// let r: &&u64 = &storage.monotonic().copy_slice(&[&x]).unwrap()[0];
 /// let mut d = DraftVal::new(Rec { link: RefValueLink::null() });
-/// d.set_value_link_ref(|rec| &rec.link, Some(&r));
+/// d.set_value_link_ref(|rec| &rec.link, Some(r));
 /// assert_eq!(**d.link.get().unwrap(), 9);
 /// ```
 ///
@@ -657,7 +646,7 @@ type LinkBrand<T, K> = PhantomData<(fn(T) -> T, K)>;
 /// println!("{leaked}");
 /// ```
 #[repr(transparent)]
-pub struct ValueLink<T, K = reach::ByTarget>(*const T, LinkBrand<T, K>);
+pub struct ValueLink<T, K = reach::ByTarget>(StoredPtr<T>, LinkBrand<T, K>);
 
 impl<T, K> Clone for ValueLink<T, K> {
     #[inline(always)]
@@ -672,7 +661,7 @@ impl<T, K> ValueLink<T, K> {
     /// A null link.
     #[inline(always)]
     pub const fn null() -> Self {
-        Self(std::ptr::null(), PhantomData)
+        Self(StoredPtr::NULL, PhantomData)
     }
 
     /// A link holding target.
@@ -682,8 +671,8 @@ impl<T, K> ValueLink<T, K> {
     /// address and unchanged but through its Cells, for as long as any copy
     /// of this link can be read.
     #[inline(always)]
-    pub const unsafe fn new(target: *const T) -> Self {
-        Self(target, PhantomData)
+    pub unsafe fn new(target: *const T) -> Self {
+        Self(StoredPtr::new(target), PhantomData)
     }
 
     /// The target, or None for a null link.
@@ -692,13 +681,13 @@ impl<T, K> ValueLink<T, K> {
         // SAFETY: new's contract: a nonnull target is live, unmoved and
         // shareable for as long as this copy of the link can be read, which
         // covers this borrow of it.
-        unsafe { self.0.as_ref() }
+        unsafe { self.ptr().as_ref() }
     }
 
     /// The target's identity (null for a null link), as the C++ pointer.
     #[inline(always)]
-    pub const fn ptr(&self) -> *const T {
-        self.0
+    pub fn ptr(&self) -> *const T {
+        self.0.get()
     }
 
     #[inline(always)]
@@ -720,7 +709,7 @@ impl<T> ValueLink<T> {
         // changed only through its cells while this copy of the link can be
         // read (which covers this borrow of it), stored as its whole record's
         // address with that record's provenance: GraphRef's invariant.
-        unsafe { super::derived::GraphRef::from_nullable(self.0) }
+        unsafe { super::derived::GraphRef::from_nullable(self.ptr()) }
     }
 }
 
@@ -738,7 +727,7 @@ impl<T> Link<T> {
         // changed only through its cells while the holder can be read (which
         // covers this borrow of it), stored as its whole record's address
         // with that record's provenance: GraphRef's invariant.
-        unsafe { super::derived::GraphRef::from_nullable(self.0.get()) }
+        unsafe { super::derived::GraphRef::from_nullable(self.ptr()) }
     }
 }
 

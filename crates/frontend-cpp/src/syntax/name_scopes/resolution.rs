@@ -81,11 +81,10 @@ fn Merge<'a>(previous: NameBinding<'a>, binding: NameBinding<'a>) -> NameBinding
     merged
 }
 impl<'a> NameScopes<'a> {
-    /// `arena` is the syntax arena (reservations only) and `scope_arena`
-    /// the arena that holds the scope and edge records; the caller never
-    /// rewinds the latter while `'a` lasts (see the type).
+    /// `scope_arena` holds the scope and edge records; the caller never
+    /// rewinds it while `'a` lasts (see the type).
     #[inline(never)]
-    pub fn new(arena: Reservations<'a>, scope_arena: ArenaRef<'a>) -> Result<Self, BadAlloc> {
+    pub fn new(scope_arena: ArenaRef<'a>) -> Result<Self, BadAlloc> {
         let mut slots = Vec::new();
         crate::compat::cpp_try!(vector::resize(
             &mut slots,
@@ -113,13 +112,12 @@ impl<'a> NameScopes<'a> {
             visit: Cell::new(0),
             depth: Cell::new(0),
         };
-        crate::compat::cpp_try!(Self::reserve::<Scope<'a>>(arena));
         let global = crate::compat::cpp_try!(scope_arena.alloc_arena_node(global_scope));
         Ok(Self {
-            arena_: arena,
             scope_arena_: scope_arena,
             slots_: slots,
             slot_mask_: kInitialSlots as u32 - 1,
+            local_ids_: Vec::new(),
             log_: Vec::new(),
             count_: 0,
             next_scope_id_: 1,
@@ -185,13 +183,50 @@ impl<'a> NameScopes<'a> {
         }
         Ok(())
     }
+    /// Removes the names whose keys `keep` does not select. The table shrinks
+    /// if half of it stays free, and is else emptied and filled where it is.
+    pub(super) fn retain(&mut self, keep: impl Fn(u64) -> bool) -> Result<(), BadAlloc> {
+        let mut kept = Vec::new();
+        for &slot in &self.slots_ {
+            if slot.key != kEmptyKey && keep(slot.key) {
+                crate::compat::cpp_try!(vector::push(&mut kept, slot));
+            }
+        }
+        let empty = Slot {
+            key: kEmptyKey,
+            binding: NameBinding::with_category(NameCategory::None, false, None, false, false),
+        };
+        // At most half full, as `declare` keeps it.
+        let len = (kept.len().wrapping_add(1).wrapping_mul(2))
+            .next_power_of_two()
+            .max(kInitialSlots);
+        if len < self.slots_.len() {
+            self.slots_ = Vec::new();
+            crate::compat::cpp_try!(vector::resize(&mut self.slots_, len, empty));
+            self.slot_mask_ = (len as u32).wrapping_sub(1);
+        } else {
+            self.slots_.fill(empty);
+        }
+        self.count_ = kept.len() as u32;
+        for slot in kept {
+            *self.find_slot_mut(slot.key) = slot;
+        }
+        Ok(())
+    }
     pub fn push(
         &mut self,
         kind: ScopeKind,
         name: Option<&'a Identifier>,
     ) -> Result<ScopeRef<'a>, BadAlloc> {
         let scope = self.make_scope(ExtTag::new_base(kind.0), name);
-        crate::compat::cpp_try!(Self::reserve::<Scope<'a>>(self.arena_));
+        if kind == ScopeKind::Function || kind == ScopeKind::Block {
+            let (word, bit) = (scope.id as usize / 64, 1u64 << (scope.id % 64));
+            if word >= self.local_ids_.len() {
+                let len = (word + 1).max(self.local_ids_.len() * 2);
+                crate::compat::cpp_try!(vector::resize(&mut self.local_ids_, len, 0));
+            }
+            self.local_ids_[word] |= bit;
+        }
         let scope = crate::compat::cpp_try!(self.scope_arena_.alloc_arena_node(scope));
         self.next_scope_id_ = self.next_scope_id_.wrapping_add(1);
         self.current_ = Some(scope);
@@ -205,7 +240,6 @@ impl<'a> NameScopes<'a> {
         name: Option<&'a Identifier>,
         definition: u32,
     ) -> Result<ScopeRef<'a>, BadAlloc> {
-        crate::compat::cpp_try!(Self::reserve::<super::EnumScope<'a>>(self.arena_));
         let scope = crate::compat::cpp_try!(self.scope_arena_.alloc_extended(
             || self.make_scope(ExtTag::new_base(0), name),
             |s| &s.kind_tag,
@@ -214,14 +248,6 @@ impl<'a> NameScopes<'a> {
         self.next_scope_id_ = self.next_scope_id_.wrapping_add(1);
         self.current_ = Some(scope);
         Ok(scope)
-    }
-
-    /// The request C++ makes for a `T` record in the syntax arena, made
-    /// there and not used: the record itself is in the scope arena (see the
-    /// type). Nothing writes or reads the bytes.
-    #[inline(always)]
-    fn reserve<T>(arena: Reservations<'a>) -> Result<(), BadAlloc> {
-        arena.reserve::<T>()
     }
 
     fn make_scope(&self, kind_tag: ScopeKindTag<'a>, name: Option<&'a Identifier>) -> Scope<'a> {
@@ -635,7 +661,6 @@ impl<'a> NameScopes<'a> {
         if from.memo.get() {
             self.edge_epoch_ = self.edge_epoch_.wrapping_add(1);
         }
-        crate::compat::cpp_try!(Self::reserve::<ScopeEdge<'a>>(self.arena_));
         let edge = crate::compat::cpp_try!(self.scope_arena_.alloc_arena_node(ScopeEdge {
             target: to,
             at,

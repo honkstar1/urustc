@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::node::OptChildSlot;
 impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     pub fn drop_member_cleanups(&self, first: usize) {
         let mut kept = first;
@@ -1472,7 +1473,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     let object = crate::compat::cpp_try!(
                         self.structured_element(base, element, i, location, false)
                     );
-                    let item = list_node.get().elements.get(next).and_then(OptChild::get);
+                    let item = list_node
+                        .get()
+                        .elements
+                        .get(next)
+                        .and_then(OptChildSlot::get);
                     let call_res = self.element_count_.with_cleared(|| {
                         if let Some(braced) = item.and_then(Node::downcast::<BracedInitList>) {
                             next += 1;
@@ -1914,7 +1919,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if ty.is_reference() {
                 element = Some(Self::reference_initializer(elem));
             } else if let Some(inner) = elem.downcast::<BracedInitList>() {
-                element = inner.get().elements.get(0).and_then(OptChild::get);
+                element = inner.get().elements.get(0).and_then(OptChildSlot::get);
             }
         }
         let storage = if ty.is_reference() {

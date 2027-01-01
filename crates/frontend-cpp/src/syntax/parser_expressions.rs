@@ -34,7 +34,7 @@ use crate::compat::byte_string::ByteString;
 use crate::compat::node::DraftNode;
 use crate::compat::node::DraftVal;
 use crate::compat::node::Must as _;
-use crate::compat::node::OptRef;
+use crate::compat::node::OptRefSlot;
 use crate::compat::node::{Node, RefNode};
 use crate::compat::stage::StageList;
 use crate::compat::stage::{LiftRefNode, LiftVal, Speculated};
@@ -160,7 +160,7 @@ pub(super) trait ExpressionDeps<'a, E: ParserThrown>: ConstraintDeps<'a, E> {
     fn local_label<'s>(this: &Ps<'_, 's, 'a, E>, name: &'a Identifier) -> &'a Identifier;
     fn parse_throw_types<'s>(
         this: Ps<'_, 's, 'a, E>,
-    ) -> Result<Option<ArenaSlice<'s, OptRef<TypeId>>>, ParserFailure<E>>;
+    ) -> Result<Option<ArenaSlice<'s, OptRefSlot<TypeId>>>, ParserFailure<E>>;
 }
 
 const kLogicalOrPrecedence: i32 = 3;
@@ -868,8 +868,8 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         if let Some(r#type) = r#type {
             // C++ copy_array(&type, 1): one request of one pointer-sized
             // element, as copy_records makes it.
-            let mut element = DraftVal::<OptRef<TypeId>>::zeroed();
-            element.set_ref(|e| e, Some(r#type));
+            let mut element = DraftVal::<OptRefSlot<TypeId>>::zeroed();
+            element.put_ref(Some(r#type));
             let types = this.arena().copy_drafts([element])?;
             expr.set_opt_ref_list(|e| &e.types, types);
         }
@@ -1498,9 +1498,10 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
     fn single_type<'s>(
         this: &Ps<'_, 's, 'a, E>,
         r#type: RefNode<'s, TypeId>,
-    ) -> Result<crate::compat::arena_slice::ArenaSlice<'s, OptRef<TypeId>>, ParserFailure<E>> {
-        let mut element = DraftVal::<OptRef<TypeId>>::zeroed();
-        element.set_ref(|e| e, Some(r#type));
+    ) -> Result<crate::compat::arena_slice::ArenaSlice<'s, OptRefSlot<TypeId>>, ParserFailure<E>>
+    {
+        let mut element = DraftVal::<OptRefSlot<TypeId>>::zeroed();
+        element.put_ref(Some(r#type));
         Ok(this.arena().copy_drafts([element])?)
     }
 

@@ -179,9 +179,9 @@ pub(super) struct Links {
 
 /// A deferred store `*member = head`.
 struct Entry {
-    /// The holder's link member (an `OptRefCell<T>`, a `Cell` of a
-    /// pointer), inside the holder.
-    member: NonNull<Cell<*mut ()>>,
+    /// The holder's link member (an `OptRefCell<T>`, whose layout does not
+    /// depend on `T`), inside the holder.
+    member: NonNull<OptRefCell<()>>,
     /// The holder, for the address checks of a rewind.
     holder: *const u8,
     /// `T`, so that a lookup matches the member's type as well as its
@@ -225,7 +225,7 @@ impl Links {
 
     #[cold]
     #[inline(never)]
-    fn latest_cold(&self, member: NonNull<Cell<*mut ()>>, ty: TypeId) -> Option<Head> {
+    fn latest_cold(&self, member: NonNull<OptRefCell<()>>, ty: TypeId) -> Option<Head> {
         self.entries
             .borrow()
             .iter()

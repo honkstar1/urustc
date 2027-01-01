@@ -22,6 +22,7 @@ use super::source_language_h::CEdition;
 use super::token_kind_h::TokenKind;
 use crate::compat::BadAlloc;
 use crate::compat::node::Must as _;
+use crate::compat::node::OptRefSlot;
 use crate::compat::node::{DraftNode, DraftVal, LateRecord, Node, RefNode};
 use crate::compat::stage::{LiftLateRecord, LiftRefNode, LiftVec, Speculated};
 use crate::compat::vector;
@@ -252,7 +253,7 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
     #[inline(never)]
     pub(super) fn parse_throw_types<'s>(
         mut this: Ps<'_, 's, 'a, E>,
-    ) -> Result<Option<ArenaSlice<'s, OptRef<TypeId>>>, ParserFailure<E>> {
+    ) -> Result<Option<ArenaSlice<'s, OptRefSlot<TypeId>>>, ParserFailure<E>> {
         if !this.st().expect(TokenKind::OP_LPAREN)? {
             return Ok(None);
         }
@@ -349,113 +350,104 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
         let saved_template = this.st().pending_template_.get();
         this.st().angle_.set(false);
         this.st().pending_template_.set(false);
-        let parameters =
-            this.cells().params_.with_refs(
-                |parameters| -> Result<
-                    Option<ArenaSlice<'s, OptRef<ParameterDeclaration>>>,
-                    ParserFailure<E>,
-                > {
-                    if this.st().c_source_
-                        && c_prefix.is_none()
-                        && let Some(identifier) = this.st().identifier_at(0)?
-                        && (this.st().at(TokenKind::OP_COMMA, 1)?
-                            || this.st().at(TokenKind::OP_RPAREN, 1)?)
-                    {
-                        let first_name =
-                            this.st().scopes().lookup_ident(identifier, false, false)?;
-                        clause.set(
-                            |c| &c.c_identifier_list,
-                            first_name.category != NameCategory::Type
-                                && first_name.category != NameCategory::TypeTemplate,
-                        );
-                    }
-                    let mut parsed = true;
-                    while !this.st().at(TokenKind::OP_RPAREN, 0)? {
-                        if this.st().at(TokenKind::OP_DOTS, 0)? {
-                            if this.st().c_source_ && parameters.size() == 0 {
-                                let token = this.st().tok(0)?;
-                                this.require_c_extension_token(
-                                    &token,
-                                    CEdition::C23,
-                                    c"a parameter list with only an ellipsis requires C23",
-                                )?;
-                            }
-                            this.st().next();
-                            clause.set(|c| &c.ellipsis, true);
-                            break;
+        let parameters = this.cells().params_.with_refs(
+            |parameters| -> Result<
+                Option<ArenaSlice<'s, OptRefSlot<ParameterDeclaration>>>,
+                ParserFailure<E>,
+            > {
+                if this.st().c_source_
+                    && c_prefix.is_none()
+                    && let Some(identifier) = this.st().identifier_at(0)?
+                    && (this.st().at(TokenKind::OP_COMMA, 1)?
+                        || this.st().at(TokenKind::OP_RPAREN, 1)?)
+                {
+                    let first_name = this.st().scopes().lookup_ident(identifier, false, false)?;
+                    clause.set(
+                        |c| &c.c_identifier_list,
+                        first_name.category != NameCategory::Type
+                            && first_name.category != NameCategory::TypeTemplate,
+                    );
+                }
+                let mut parsed = true;
+                while !this.st().at(TokenKind::OP_RPAREN, 0)? {
+                    if this.st().at(TokenKind::OP_DOTS, 0)? {
+                        if this.st().c_source_ && parameters.size() == 0 {
+                            let token = this.st().tok(0)?;
+                            this.require_c_extension_token(
+                                &token,
+                                CEdition::C23,
+                                c"a parameter list with only an ellipsis requires C23",
+                            )?;
                         }
-                        if this.st().cxx23_
-                            && parameters.size() == 0
-                            && this.st().accept(TokenKind::KW_THIS)?
-                        {
-                            clause.set(|c| &c.explicit_object, true);
-                        }
-                        let mut late = None;
-                        let parameter = if clause.c_identifier_list {
-                            Self::parse_c_identifier_parameter(this.rb())?.map(
-                                |(parameter, token)| {
-                                    late = Some(token);
-                                    parameter
-                                },
-                            )
-                        } else {
-                            Self::parse_parameter_declaration(
-                                this.rb(),
-                                definite,
-                                type_only,
-                                c_prefix,
-                            )?
-                        };
-                        c_prefix = None;
-                        let Some(parameter) = parameter else {
-                            parsed = false;
-                            break;
-                        };
-                        if clause.explicit_object
-                            && parameters.size() == 0
-                            && (!parameter.default_argument.is_null()
-                                || parameter
-                                    .declarator
-                                    .get()
-                                    .is_some_and(|d| d.pack.get() != PackPosition::None))
-                        {
-                            this.st().fail()?;
-                            return Ok(None);
-                        }
-                        definite = true;
-                        if parameter.default_argument.get().is_some() {
-                            clause.set(|c| &c.has_defaults, true);
-                        }
-                        if this.st().c_source_
-                            && parameter
-                                .declarator
-                                .get()
-                                .is_some_and(|declarator| declarator.c_prototype_star)
-                        {
-                            clause.set(|c| &c.c_prototype_star, true);
-                        }
-                        parameters.push(Some(parameter))?;
-                        if let (Some(slots), Some(late)) = (slots.as_deref_mut(), late) {
-                            vector::push(slots, late)?;
-                        }
-                        if this.st().accept(TokenKind::OP_COMMA)? {
-                            continue;
-                        }
-                        if this.st().accept(TokenKind::OP_DOTS)? {
-                            clause.set(|c| &c.ellipsis, true);
-                            clause.set(|c| &c.ellipsis_without_comma, true);
-                        }
+                        this.st().next();
+                        clause.set(|c| &c.ellipsis, true);
                         break;
                     }
-                    this.st().angle_.set(saved_angle);
-                    this.st().pending_template_.set(saved_template);
-                    this.st().scopes().set_current(outer);
-                    if !parsed || !this.st().expect(TokenKind::OP_RPAREN)? {
+                    if this.st().cxx23_
+                        && parameters.size() == 0
+                        && this.st().accept(TokenKind::KW_THIS)?
+                    {
+                        clause.set(|c| &c.explicit_object, true);
+                    }
+                    let mut late = None;
+                    let parameter = if clause.c_identifier_list {
+                        Self::parse_c_identifier_parameter(this.rb())?.map(|(parameter, token)| {
+                            late = Some(token);
+                            parameter
+                        })
+                    } else {
+                        Self::parse_parameter_declaration(this.rb(), definite, type_only, c_prefix)?
+                    };
+                    c_prefix = None;
+                    let Some(parameter) = parameter else {
+                        parsed = false;
+                        break;
+                    };
+                    if clause.explicit_object
+                        && parameters.size() == 0
+                        && (!parameter.default_argument.is_null()
+                            || parameter
+                                .declarator
+                                .get()
+                                .is_some_and(|d| d.pack.get() != PackPosition::None))
+                    {
+                        this.st().fail()?;
                         return Ok(None);
                     }
-                    Ok(Some(parameters.take_opt_refs(&mut this.arena())?))
-                },
-            )?;
+                    definite = true;
+                    if parameter.default_argument.get().is_some() {
+                        clause.set(|c| &c.has_defaults, true);
+                    }
+                    if this.st().c_source_
+                        && parameter
+                            .declarator
+                            .get()
+                            .is_some_and(|declarator| declarator.c_prototype_star)
+                    {
+                        clause.set(|c| &c.c_prototype_star, true);
+                    }
+                    parameters.push(Some(parameter))?;
+                    if let (Some(slots), Some(late)) = (slots.as_deref_mut(), late) {
+                        vector::push(slots, late)?;
+                    }
+                    if this.st().accept(TokenKind::OP_COMMA)? {
+                        continue;
+                    }
+                    if this.st().accept(TokenKind::OP_DOTS)? {
+                        clause.set(|c| &c.ellipsis, true);
+                        clause.set(|c| &c.ellipsis_without_comma, true);
+                    }
+                    break;
+                }
+                this.st().angle_.set(saved_angle);
+                this.st().pending_template_.set(saved_template);
+                this.st().scopes().set_current(outer);
+                if !parsed || !this.st().expect(TokenKind::OP_RPAREN)? {
+                    return Ok(None);
+                }
+                Ok(Some(parameters.take_opt_refs(&mut this.arena())?))
+            },
+        )?;
         let Some(parameters) = parameters else {
             return Ok(None);
         };
@@ -1853,13 +1845,15 @@ pub(super) mod generic_storage {
     use crate::compat::BadAlloc;
     use crate::compat::CppDefault;
     use crate::compat::arena_h::MonotonicArena;
-    use crate::compat::node::{DraftVal, OptRef, RefNode};
+    use crate::compat::node::{DraftVal, RefNode};
     use crate::compat::stage::{StageArena, StageArray};
     use std::mem::MaybeUninit;
 
     pub(in super::super) struct SignatureStorage<'h, 'g>(StageArena<'h, 'g>);
 
-    pub(in super::super) struct ParameterRow<'g>(StageArray<'g, OptRef<ParameterDeclaration>>);
+    pub(in super::super) struct ParameterRow<'g>(
+        StageArray<'g, crate::compat::node::OptRefSlot<ParameterDeclaration>>,
+    );
 
     pub(in super::super) struct SuffixRow<'g>(StageArray<'g, DeclaratorSuffix>);
 
@@ -1879,7 +1873,7 @@ pub(super) mod generic_storage {
             index: usize,
             parameter: RefNode<'g, ParameterDeclaration>,
         ) {
-            self.0.at(index).set_ref(|slot| slot, Some(parameter));
+            self.0.at(index).put_ref(Some(parameter));
         }
     }
 
@@ -1891,9 +1885,11 @@ pub(super) mod generic_storage {
             let input = parameters.get().parameters.as_slice();
             let mut row = self
                 .0
-                .reserve_array::<OptRef<ParameterDeclaration>>(input.len())?;
+                .reserve_array::<crate::compat::node::OptRefSlot<ParameterDeclaration>>(
+                    input.len(),
+                )?;
             for (i, source) in input.iter().enumerate() {
-                row.at(i).set_ref(|slot| slot, source.get());
+                row.at(i).put_ref(source.get());
             }
             Ok(ParameterRow(row))
         }
@@ -1964,14 +1960,14 @@ pub(super) mod generic_storage {
             assert!(count >= n, "template parameter row overflow");
             let mut values = self
                 .0
-                .reserve_array::<OptRef<TemplateParameter>>(count as usize)?;
+                .reserve_array::<crate::compat::node::OptRefSlot<TemplateParameter>>(
+                    count as usize,
+                )?;
             for (i, source) in written.iter().enumerate() {
-                values.at(i).set_ref(|slot| slot, source.get());
+                values.at(i).put_ref(source.get());
             }
             for (i, source) in invented.iter().enumerate() {
-                values
-                    .at(written.len() + i)
-                    .set_ref(|slot| slot, Some(source.0));
+                values.at(written.len() + i).put_ref(Some(source.0));
             }
             copy.set_opt_ref_list(|h| &h.parameters, values.publish());
             Ok(copy.publish_ref())

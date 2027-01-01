@@ -14,6 +14,7 @@ use crate::compat::arena_link::{SameArenaLink, ValueLink};
 use crate::compat::arena_slice::{ArenaSlice, OptChildList};
 use crate::compat::byte_string::BorrowedCStr;
 use crate::compat::derived::GraphRef;
+use crate::compat::node::OptChildSlot;
 use crate::compat::node::{DraftVal, Node, OptChild, RefNode};
 use crate::compat::zeroed::Zeroed;
 use crate::compat::{BadAlloc, CppDefault};
@@ -150,8 +151,18 @@ pub struct RuntimeTypeEvaluation {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<RuntimeTypeEvaluation>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<RuntimeTypeEvaluation>() == size_of::<usize>()
+    std::mem::size_of::<RuntimeTypeEvaluation>()
+        == if urc_memory::stored::COMPACT {
+            12
+        } else {
+            3 * size_of::<usize>()
+        }
+        && std::mem::align_of::<RuntimeTypeEvaluation>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl Zeroed for RuntimeTypeEvaluation {
@@ -270,8 +281,18 @@ pub struct RepeatedTypeEvaluation {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<RepeatedTypeEvaluation>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<RepeatedTypeEvaluation>() == size_of::<usize>()
+    std::mem::size_of::<RepeatedTypeEvaluation>()
+        == if urc_memory::stored::COMPACT {
+            12
+        } else {
+            3 * size_of::<usize>()
+        }
+        && std::mem::align_of::<RepeatedTypeEvaluation>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl Zeroed for RepeatedTypeEvaluation {
@@ -292,7 +313,7 @@ impl RepeatedTypeEvaluation {
     pub fn alloc_in<'a>(
         arena: MonotonicArena<'a>,
         sequence: &'a RuntimeTypeEvaluation,
-        bounds: ArenaSlice<'a, OptChild<Expr>>,
+        bounds: ArenaSlice<'a, OptChildSlot<Expr>>,
     ) -> Result<ArenaNode<'a, Self>, BadAlloc> {
         let mut draft = DraftVal::<'a, Self>::zeroed();
         draft.set_value_link_ref(|r| &r.sequence, Some(sequence));

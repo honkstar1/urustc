@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::node::OptRefSlot;
 impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E> {
     #[inline(never)]
     pub(super) fn specifiers<'src: 'ident>(
@@ -339,8 +340,8 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
     #[inline(never)]
     pub(super) fn collect_parameter_shadow_idents<'src: 'ident>(
         &self,
-        cloned_list: &[OptRef<ParameterDeclaration>],
-        source_list: &'src [OptRef<ParameterDeclaration>],
+        cloned_list: &[OptRefSlot<ParameterDeclaration>],
+        source_list: &'src [OptRefSlot<ParameterDeclaration>],
         idents: &mut SmallList<OptIdentSlot<'ident>, 16>,
     ) -> Result<(), CloneFailure<E>> {
         for (cloned_entry, src_entry) in cloned_list.iter().zip(source_list.iter()) {
@@ -363,7 +364,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
     pub(super) fn finish_parameter_clause<'src: 'ident>(
         &mut self,
         clause_node: RefNode<'src, ParameterClause>,
-        parameters: ArenaSlice<'out, OptRef<ParameterDeclaration>>,
+        parameters: ArenaSlice<'out, OptRefSlot<ParameterDeclaration>>,
     ) -> Result<Option<RefNode<'out, ParameterClause>>, CloneFailure<E>> {
         if ptr::eq(
             parameters.as_ptr().cast::<u8>(),
@@ -410,7 +411,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         let slice = clause.parameters.as_slice();
         let mut iter = slice.iter();
         let mut i = 0usize;
-        let mut changed_out: Option<DraftSlice<'out, OptRef<ParameterDeclaration>>> = None;
+        let mut changed_out: Option<DraftSlice<'out, OptRefSlot<ParameterDeclaration>>> = None;
         while let Some(original) = iter.next() {
             let item = match original.get() {
                 Some(param_node) => crate::compat::cpp_try!(self.parameter_nonnull(param_node)),
@@ -420,7 +421,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 let mut draft = crate::compat::cpp_try!(self.arena.alloc_copied_links(slice));
                 let mut dst_iter = draft.iter_mut().skip(i);
                 if let Some(first) = dst_iter.next() {
-                    first.set_ref(|x| x, item);
+                    first.put_ref(item);
                 }
                 for (slot, orig) in dst_iter.zip(iter) {
                     let next_item = match orig.get() {
@@ -429,7 +430,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                         }
                         None => None,
                     };
-                    slot.set_ref(|x| x, next_item);
+                    slot.put_ref(next_item);
                 }
                 changed_out = Some(draft);
                 break;

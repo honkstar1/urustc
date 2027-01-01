@@ -1,8 +1,14 @@
-//! The saved memory points into system libraries, such as at the C library's
-//! streams. Windows loads those at another address after a restart, so the
-//! file lists these pointers and the process that resumes it moves them.
+//! The saved memory points into system libraries, which another process may
+//! have at another address and another machine in another version. Only the
+//! pointers to the C library's standard streams are in use, and the process
+//! that resumes the file puts its own there. The rest is what earlier calls
+//! left in memory that is not initialized since. The file holds null for all
+//! of them, so that it does not depend on where the libraries are, and so that
+//! a use of the rest that should not be fails at once rather than after the
+//! next restart.
 
-use super::{IMAGE_BASE, SPAN, Unusable};
+use super::{IMAGE_BASE, SPAN};
+use crate::process_abi::Standard;
 use std::ffi::c_void;
 
 #[repr(C)]
@@ -22,48 +28,30 @@ struct Information {
 unsafe extern "system" {
     fn VirtualQuery(address: *const c_void, information: *mut Information, size: usize) -> usize;
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
-    fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
-    fn LoadLibraryW(name: *const u16) -> *mut c_void;
 }
 
 const MEM_COMMIT: u32 = 0x1000;
 const MEM_IMAGE: u32 = 0x0100_0000;
 
-/// A library that the saved memory points into.
-#[derive(Debug, PartialEq, Eq)]
-struct Module {
-    path: Vec<u16>,
-    base: usize,
-    /// When it was linked and how large it is.
-    version: u64,
-}
+const STREAMS: [Standard; 3] = [Standard::Input, Standard::Output, Standard::Error];
 
-/// The words of the saved memory that point into libraries.
+/// The words of the saved memory that point at the standard streams.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Relocations {
-    modules: Vec<Module>,
-    /// Each word's address and the index of the module it points into.
+    /// Each word's address and the number of its stream.
     words: Vec<(usize, usize)>,
 }
 
-/// The link time and size of the module loaded at `base`.
-///
-/// # Safety
-/// `base` is a loaded module's.
-unsafe fn version(base: usize) -> u64 {
-    // SAFETY: the caller's contract; a module starts with its PE headers,
-    // which hold the offset of the signature, the time after it and the size
-    // in the optional header.
-    unsafe {
-        let headers = base + (base as *const u32).byte_add(0x3c).read_unaligned() as usize;
-        let time = (headers as *const u32).byte_add(8).read_unaligned();
-        let size = (headers as *const u32).byte_add(0x50).read_unaligned();
-        u64::from(time) << 32 | u64::from(size)
-    }
+/// The words of this process's memory that point into libraries. They are
+/// null while this value lives.
+pub struct LibraryWords {
+    /// Each word's address and what it held.
+    words: Vec<(usize, usize)>,
 }
 
-/// The modules other than the executable, by address.
-fn modules() -> Vec<(usize, usize, usize)> {
+/// The start and end of each part of the modules other than the executable, by
+/// address.
+fn modules() -> Vec<(usize, usize)> {
     // SAFETY: a null name asks for the executable's own module.
     let executable = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
     let mut regions = Vec::with_capacity(1024);
@@ -86,25 +74,25 @@ fn modules() -> Vec<(usize, usize, usize)> {
             && found.kind == MEM_IMAGE
             && found.allocation_base != executable
         {
-            regions.push((found.base, end, found.allocation_base));
+            regions.push((found.base, end));
         }
         address = end;
     }
 }
 
-impl Relocations {
-    /// The words in the `parts`, each from its start to its end, that point
-    /// into a library, leaving out the `unused` runs. Any word with such a
-    /// value counts: a value that only looks like one is far less likely than
-    /// one in 2^40, as libraries lie high in the address space.
+impl LibraryWords {
+    /// Clears the words in the `parts`, each from its start to its end, that
+    /// point into a library, leaving out the `unused` runs. Any word with such
+    /// a value counts: a value that only looks like one is far less likely
+    /// than one in 2^40, as libraries lie high in the address space.
     ///
     /// # Safety
-    /// The parts are committed memory that nothing writes meanwhile.
-    pub unsafe fn of(parts: &[(usize, usize)], unused: &[(usize, usize)]) -> Self {
+    /// The parts are committed memory that nothing else uses while the value
+    /// lives.
+    pub unsafe fn clear(parts: &[(usize, usize)], unused: &[(usize, usize)]) -> Self {
         let regions = modules();
         let low = regions.first().map_or(usize::MAX, |region| region.0);
-        let mut found = Self::default();
-        let mut bases = Vec::new();
+        let mut found = Self { words: Vec::new() };
         for &(start, end) in parts {
             let mut at = start;
             let mut runs = unused
@@ -123,107 +111,58 @@ impl Relocations {
                 let value = unsafe { (at as *const usize).read() };
                 if value >= low {
                     let next = regions.partition_point(|region| region.0 <= value);
-                    if let Some(&(_, region_end, base)) = next.checked_sub(1).map(|i| &regions[i])
-                        && value < region_end
-                    {
-                        let index = bases.iter().position(|&b| b == base).unwrap_or_else(|| {
-                            bases.push(base);
-                            bases.len() - 1
-                        });
-                        found.words.push((at, index));
+                    let region = next.checked_sub(1).map(|i| regions[i]);
+                    if region.is_some_and(|(_, region_end)| value < region_end) {
+                        found.words.push((at, value));
+                        // SAFETY: the caller's contract.
+                        unsafe { (at as *mut usize).write(0) };
                     }
                 }
                 at += 8;
             }
         }
-        for base in bases {
-            let mut path = vec![0_u16; 1 << 12];
-            // SAFETY: `base` is a loaded module's; the name is written within
-            // the buffer.
-            let (len, version) = unsafe {
-                let size = path.len() as u32;
-                let len = GetModuleFileNameW(base as *mut c_void, path.as_mut_ptr(), size);
-                (len, version(base))
-            };
-            path.truncate(len as usize);
-            found.modules.push(Module {
-                path,
-                base,
-                version,
-            });
-        }
         found
     }
 
+    /// The words that point at the standard streams.
+    pub fn relocations(&self) -> Relocations {
+        let streams = STREAMS.map(|stream| stream.file() as usize);
+        let words = self.words.iter().filter_map(|&(at, value)| {
+            let stream = streams.iter().position(|&stream| stream == value)?;
+            Some((at, stream))
+        });
+        Relocations {
+            words: words.collect(),
+        }
+    }
+}
+
+impl Drop for LibraryWords {
+    fn drop(&mut self) {
+        for &(at, value) in &self.words {
+            // SAFETY: `clear`'s contract; the word is one it read there.
+            unsafe { (at as *mut usize).write(value) };
+        }
+    }
+}
+
+impl Relocations {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let number = |out: &mut Vec<u8>, value: u64| out.extend_from_slice(&value.to_le_bytes());
-        number(&mut out, self.modules.len() as u64);
-        for module in &self.modules {
-            number(&mut out, module.base as u64);
-            number(&mut out, module.version);
-            number(&mut out, module.path.len() as u64);
-            out.extend(module.path.iter().flat_map(|unit| unit.to_le_bytes()));
-        }
-        number(&mut out, self.words.len() as u64);
-        for &(at, module) in &self.words {
-            number(&mut out, at as u64);
-            number(&mut out, module as u64);
-        }
-        out
+        let numbers = self.words.iter().flat_map(|&(at, stream)| [at, stream]);
+        numbers
+            .flat_map(|number| (number as u64).to_le_bytes())
+            .collect()
     }
 
-    pub fn decode(mut bytes: &[u8]) -> Option<Self> {
-        fn number(bytes: &mut &[u8]) -> Option<usize> {
-            let (word, rest) = bytes.split_first_chunk()?;
-            *bytes = rest;
-            usize::try_from(u64::from_le_bytes(*word)).ok()
-        }
-        let mut found = Self::default();
-        for _ in 0..number(&mut bytes)? {
-            let base = number(&mut bytes)?;
-            let version = number(&mut bytes)? as u64;
-            let len = number(&mut bytes)?;
-            let (path, rest) = bytes.split_at_checked(len.checked_mul(2)?)?;
-            bytes = rest;
-            let path = path
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&b| u16::from_le_bytes(b));
-            found.modules.push(Module {
-                path: path.collect(),
-                base,
-                version,
-            });
-        }
-        for _ in 0..number(&mut bytes)? {
-            let at = number(&mut bytes)?;
-            let module = number(&mut bytes)?;
-            if module >= found.modules.len() {
-                return None;
-            }
-            found.words.push((at, module));
-        }
-        bytes.is_empty().then_some(found)
-    }
-
-    /// How far each module has moved in this process, which loads it if it
-    /// must.
-    pub fn deltas(&self) -> Result<Vec<usize>, Unusable> {
-        let delta = |module: &Module| {
-            let mut path = module.path.clone();
-            path.push(0);
-            // SAFETY: the name is terminated; the module is one the creating
-            // process had loaded from this place.
-            let base = unsafe { LoadLibraryW(path.as_ptr()) } as usize;
-            // SAFETY: a loaded module's handle is its base.
-            if base == 0 || unsafe { version(base) } != module.version {
-                return Err(Unusable("a system library changed"));
-            }
-            Ok(base.wrapping_sub(module.base))
-        };
-        self.modules.iter().map(delta).collect()
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (words, rest) = bytes.as_chunks::<16>();
+        let words = words.iter().map(|word| {
+            let number = u128::from_le_bytes(*word);
+            (number as u64 as usize, (number >> 64) as usize)
+        });
+        let words: Vec<_> = words.collect();
+        let known = words.iter().all(|&(_, stream)| stream < STREAMS.len());
+        (rest.is_empty() && known).then_some(Self { words })
     }
 
     /// Whether every word lies in one of the `parts`.
@@ -235,19 +174,15 @@ impl Relocations {
         })
     }
 
-    /// Moves the words by what [`Self::deltas`] found.
+    /// Points the words at this process's streams.
     ///
     /// # Safety
     /// The words are mapped, writable and used by nothing yet.
-    pub unsafe fn apply(&self, deltas: &[usize]) {
-        for &(at, module) in &self.words {
-            if deltas[module] != 0 {
-                // SAFETY: the caller's contract.
-                unsafe {
-                    let word = at as *mut usize;
-                    word.write(word.read().wrapping_add(deltas[module]));
-                }
-            }
+    pub unsafe fn apply(&self) {
+        let streams = STREAMS.map(|stream| stream.file() as usize);
+        for &(at, stream) in &self.words {
+            // SAFETY: the caller's contract.
+            unsafe { (at as *mut usize).write(streams[stream]) };
         }
     }
 }

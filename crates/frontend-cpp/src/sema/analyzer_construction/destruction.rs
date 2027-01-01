@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::node::OptIdentSlot;
 impl<'a> Analyzer<'a> {
     pub(in super::super) fn destructor_deleted(
         &self,
@@ -910,7 +911,8 @@ impl<'a> Analyzer<'a> {
         arguments: &'a [Option<Node<'a, Expr>>],
         scope: ArenaNode<'a, Scope>,
         location: u32,
-    ) -> Result<Option<ArenaSlice<'a, crate::compat::node::OptChild<Expr>>>, AnalyzerFailure> {
+    ) -> Result<Option<ArenaSlice<'a, crate::compat::node::OptChildSlot<Expr>>>, AnalyzerFailure>
+    {
         if !self.cxx20_.get() || arguments.is_empty() || ty.is_reference() {
             return Ok(None);
         }
@@ -1005,7 +1007,7 @@ impl<'a> Analyzer<'a> {
                 list_draft.set_paired(
                     |l| &l.items,
                     ArenaSlice::from_opt_nodes(view_args),
-                    None::<ArenaSlice<'a, OptIdent<Identifier>>>,
+                    None::<ArenaSlice<'a, OptIdentSlot<Identifier>>>,
                 );
                 let list = list_draft.publish_derived();
                 let cast_expr = req(expr.downcast::<FunctionalCastExpr>());

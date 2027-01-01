@@ -14,8 +14,9 @@ pub struct CArrayPatch {
     pub upper: Link<CArrayPatch>,
 }
 const _: () = assert!(
-    std::mem::size_of::<CArrayPatch>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<CArrayPatch>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<CArrayPatch>() == 3 * size_of::<usize>()
+            && std::mem::align_of::<CArrayPatch>() == size_of::<usize>()
 );
 
 impl Zeroed for CArrayPatch {
@@ -51,8 +52,9 @@ pub struct CArrayConstant {
     pub same_variants: Link<CArrayConstant>,
 }
 const _: () = assert!(
-    std::mem::size_of::<CArrayConstant>() == 5 * size_of::<usize>()
-        && std::mem::align_of::<CArrayConstant>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<CArrayConstant>() == 5 * size_of::<usize>()
+            && std::mem::align_of::<CArrayConstant>() == size_of::<usize>()
 );
 
 impl Zeroed for CArrayConstant {

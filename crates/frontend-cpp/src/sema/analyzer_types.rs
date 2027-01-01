@@ -42,7 +42,8 @@ use crate::compat::BadAlloc;
 use crate::compat::arena_h::{ArenaNode, MonotonicArena};
 use crate::compat::arena_slice::{ArenaSlice, ListLink, all_some_refs, refs_as_opt_refs};
 use crate::compat::byte_string::{BorrowedCStr, ByteString, StringError};
-use crate::compat::node::{DraftVal, Must as _, Node, OptChild, RefNode};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, Must as _, Node, RefNode};
 use std::ffi::CStr;
 use std::ptr;
 
@@ -1430,8 +1431,8 @@ impl<'a> Analyzer<'a> {
             let bounds_slice = self
                 .arena_
                 .alloc_draft_slice_with(bounds.len(), |i| {
-                    let mut child = DraftVal::<OptChild<Expr>>::zeroed();
-                    child.set_child(|c| c, bounds[i].0);
+                    let mut child = DraftVal::<OptChildSlot<Expr>>::zeroed();
+                    child.put_child(bounds[i].0);
                     child
                 })?
                 .publish();

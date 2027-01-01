@@ -8,6 +8,7 @@ use super::token_kind_h::TokenKind;
 use crate::compat::CppDefault;
 use crate::compat::arena_link::Link;
 use crate::compat::arena_slice::{CountedByteHeader, CountedByteLink};
+use crate::compat::node::OptIdentSlot;
 use crate::compat::node::{IndexOrMember, Node, OptChild, OptIdent, SpellingLink};
 use crate::construction::write_uninit_field;
 use std::cell::Cell;
@@ -459,8 +460,18 @@ pub struct CDesignator {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<CDesignator>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<CDesignator>() == size_of::<usize>()
+    std::mem::size_of::<CDesignator>()
+        == if urc_memory::stored::COMPACT {
+            12
+        } else {
+            3 * size_of::<usize>()
+        }
+        && std::mem::align_of::<CDesignator>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 #[repr(C)]
@@ -487,7 +498,7 @@ pub struct BracedInitList {
     // The four members the analysis rewrites in place (the C++ whole-list
     // assignment of Analyzer::aggregate_initialize) are paired in one cell so
     // `designators` stays coupled to `elements.len()`.
-    pub items: crate::compat::arena_slice::PairedOptChildListCell<Expr, OptIdent<Identifier>>,
+    pub items: crate::compat::arena_slice::PairedOptChildListCell<Expr, OptIdentSlot<Identifier>>,
     pub c_designators: ListLink<CDesignatedEntry>,
     // Aligned with the explicit clauses after C++ designator resolution.
     // Empty for a positional list. Bases are always omitted when nonempty.
@@ -505,7 +516,8 @@ impl BracedInitList {
 }
 
 impl std::ops::Deref for BracedInitList {
-    type Target = crate::compat::arena_slice::PairedOptChildListCell<Expr, OptIdent<Identifier>>;
+    type Target =
+        crate::compat::arena_slice::PairedOptChildListCell<Expr, OptIdentSlot<Identifier>>;
     #[inline(always)]
     fn deref(&self) -> &Self::Target {
         &self.items

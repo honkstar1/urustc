@@ -76,6 +76,8 @@ struct Request {
     precompiled_file: Option<Vec<u8>>,
     no_precompiled: bool,
     include_pch: Option<Vec<u8>>,
+    /// `-fno-validate-pch`: a build system checks the files of the header.
+    trusted_pch: bool,
     warnings: Vec<Vec<u8>>,
 }
 
@@ -486,6 +488,7 @@ impl Request {
                 Some(file) => self.include_pch = Some(file.to_vec()),
                 None => return Err(missing()),
             },
+            super::pch::TRUST => self.trusted_pch = true,
             b"-fno-pch-timestamp"
             | b"-fvalidate-ast-input-files-content"
             | b"-gcodeview-ghash"
@@ -804,6 +807,9 @@ fn compilation(
     }
     if let PrecompiledHeader::Use { file, .. } = &precompiled {
         add(&[b"-include-pch", file]);
+        if request.trusted_pch {
+            add(&[super::pch::TRUST]);
+        }
     }
     for file in &request.forced_includes {
         add(&[b"-include", file]);

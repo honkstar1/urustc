@@ -9,7 +9,8 @@ use super::gnu_builtins_cpp::GnuTraitName;
 use super::identifier_table_h::Identifier;
 use super::token_kind_cpp::{TokenKindName, TokenKindSpelling, TokenKindSpelling_alternative};
 use super::token_kind_h::TokenKind;
-use crate::compat::node::{Node, OptChild, SpellingLink};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{Node, SpellingLink};
 use crate::compat::{
     byte_string::{ByteString, StringError},
     output_stream::OutputStream,
@@ -1392,7 +1393,7 @@ impl<'out, 'ast> AstDumper<'out, 'ast> {
     fn expression_list(
         &mut self,
         label: &[u8],
-        list: SliceIter<'ast, OptChild<Expr>>,
+        list: SliceIter<'ast, OptChildSlot<Expr>>,
     ) -> Result<(), StringError> {
         crate::compat::cpp_try!(self.open(label, b""));
         for expression in list {

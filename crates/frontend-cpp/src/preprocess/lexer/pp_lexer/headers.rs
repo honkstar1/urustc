@@ -4,7 +4,7 @@
 use crate::pp_lexer_h::{DirectiveContext, PPLexer, PPLexerOptions};
 use crate::pp_token_h::{LexedPPToken, PPTokenKind};
 use crate::source_buffer_h::{SourceBuffer, SourceFailure};
-use crate::source_files_h::FileIdentity;
+use crate::source_files_h::{FileIdentity, FixedState};
 use crate::translation_reader_h::SourceChar;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -25,7 +25,7 @@ pub struct HeaderCache(Mutex<Headers>);
 
 #[derive(Default)]
 struct Headers {
-    files: HashMap<(u64, u64), Entry>,
+    files: HashMap<(u64, u64), Entry, FixedState>,
     reserved: usize,
     #[cfg(test)]
     fail_reservation: bool,

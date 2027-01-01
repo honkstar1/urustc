@@ -13,7 +13,7 @@ use crate::compat::arena_h::{ArenaGrowBuf, ArenaNode, ExtendedRecord, MonotonicA
 use crate::compat::reentrant::{self, ScopedChain};
 use crate::compat::storage_slot::Keyed;
 use crate::compat::zeroed_slots::{
-    MonotonicKeyedEntries, PairSlot, PowerOfTwoZeroedSlots, QuadSlot,
+    EntryRef, HashedEntries, PairSlot, PowerOfTwoZeroedSlots, QuadSlot,
 };
 use crate::compat::{CppDefault, bit_vector::BitVector};
 use std::{cell::Cell, mem::MaybeUninit, ptr};
@@ -65,16 +65,45 @@ impl<'g> LookupResult<'g> {
     }
 }
 
-pub(super) type SlotRow = PairSlot<u64, u32>;
-pub(super) type OverloadRow<'g> =
-    QuadSlot<Option<&'g Scope>, u32, *const Type, Option<ArenaNode<'g, FunctionList>>>;
+/// A scope's declarations of one name, under [`NameLookup::key_of_id`].
+#[derive(Clone, Copy)]
+pub(super) struct NamedEntry<'g> {
+    pub(super) key: u64,
+    pub(super) entry: NameEntry<'g>,
+}
+/// The current declaration of one non-template function signature of a name.
+#[derive(Clone, Copy)]
+pub(super) struct OverloadEntry<'g> {
+    pub(super) key: u64,
+    pub(super) signature: *const Type,
+    pub(super) node: Option<ArenaNode<'g, FunctionList>>,
+}
+/// A [`NameEntry`] of the name table, read and written in place.
+#[derive(Clone, Copy)]
+pub(super) struct NameRef<'a, 'g>(EntryRef<'a, NamedEntry<'g>>);
+impl<'g> NameRef<'_, 'g> {
+    #[inline(always)]
+    pub(super) fn index(self) -> u32 {
+        self.0.index()
+    }
+    #[inline(always)]
+    pub(super) fn get(self) -> NameEntry<'g> {
+        self.0.get().entry
+    }
+    #[inline(always)]
+    pub(super) fn set(self, entry: NameEntry<'g>) {
+        let mut named = self.0.get();
+        named.entry = entry;
+        self.0.set(named);
+    }
+}
 pub(super) type LookupResultRow<'g> =
     QuadSlot<Option<ArenaNode<'g, Binding>>, Option<ArenaNode<'g, FunctionList>>, [bool; 4], u32>;
 pub(super) type MemberRow<'g> =
     QuadSlot<Option<&'g Scope>, u32, PairSlot<u8, u32>, LookupResultRow<'g>>;
 const _: () = {
-    assert!(std::mem::size_of::<SlotRow>() == 16);
-    assert!(std::mem::size_of::<OverloadRow<'static>>() == 4 * size_of::<usize>());
+    assert!(std::mem::size_of::<NamedEntry<'static>>() == urc_memory::host_layout(24, 40));
+    assert!(std::mem::size_of::<OverloadEntry<'static>>() == urc_memory::host_layout(16, 24));
     assert!(std::mem::size_of::<LookupResultRow<'static>>() == urc_memory::host_layout(16, 24));
     assert!(std::mem::size_of::<MemberRow<'static>>() == urc_memory::host_layout(32, 48));
 };
@@ -100,7 +129,6 @@ pub struct NameLookup<'g> {
     limit_: Cell<u32>,
     member_limit_: Cell<u32>,
     c_source_: Cell<bool>,
-    overload_count_: Cell<u32>,
     member_count_: Cell<u32>,
     base_visit_: Cell<u32>,
     union_visit_: Cell<u32>,
@@ -126,7 +154,7 @@ pub struct NameLookup<'g> {
     template_overloads_: reentrant::Slot<
         FlatMap<TemplateOverloadKey<'g>, ArenaNode<'g, FunctionList>, TemplateOverloadHash>,
     >,
-    overloads_: PowerOfTwoZeroedSlots<OverloadRow<'g>, false>,
+    overloads_: HashedEntries<OverloadEntry<'g>>,
     next_level_: reentrant::Slot<Vec<&'g Scope>>,
     level_: reentrant::Slot<Vec<&'g Scope>>,
     frontier_: reentrant::Slot<Vec<&'g Scope>>,
@@ -136,7 +164,7 @@ pub struct NameLookup<'g> {
     checkpoints_: reentrant::Slot<FlatMap<u32, Checkpoints<'g>, KeyHash>>,
     default_parameter_roots_: reentrant::Slot<Vec<ArenaNode<'g, Scope>>>,
     default_parameter_root_index_: reentrant::Slot<super::pointer_map_h::PointerMap>,
-    table_: MonotonicKeyedEntries<NameEntry<'g>>,
+    table_: HashedEntries<NamedEntry<'g>>,
 }
 
 #[derive(Clone, Copy)]
@@ -173,7 +201,10 @@ pub(super) struct ImportedExtra<'g> {
 }
 
 pub(super) type ImportedFunction<'g> = ExtendedRecord<FunctionList, ImportedExtra<'g>>;
-const _: () = assert!(std::mem::size_of::<ImportedFunction<'static>>() == 4 * size_of::<usize>());
+const _: () = assert!(
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<ImportedFunction<'static>>() == 4 * size_of::<usize>()
+);
 
 #[derive(Clone, Copy)]
 pub(super) struct ImportedFunctionKey {

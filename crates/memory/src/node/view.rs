@@ -139,8 +139,8 @@ impl<'out, T> DraftView<'out, T> {
     ) -> &'out [Option<Node<'out, E>>] {
         const {
             assert!(
-                size_of::<OptChild<E>>() == size_of::<Option<Node<'_, E>>>()
-                    && align_of::<OptChild<E>>() == align_of::<Option<Node<'_, E>>>()
+                size_of::<OptChildSlot<E>>() == size_of::<Option<Node<'_, E>>>()
+                    && align_of::<OptChildSlot<E>>() == align_of::<Option<Node<'_, E>>>()
             );
         }
         let slot = project_view_field(&self.value, field);
@@ -149,7 +149,7 @@ impl<'out, T> DraftView<'out, T> {
             return &[];
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view; its
-        // non-empty array and linked children live for `'out`, and `OptChild<E>`
+        // non-empty array and linked children live for `'out`, and `OptChildSlot<E>`
         // has the exact nullable-pointer layout of `Option<Node<'out, E>>`.
         unsafe { std::slice::from_raw_parts(slot.as_ptr().cast::<Option<Node<'out, E>>>(), len) }
     }
@@ -161,8 +161,8 @@ impl<'out, T> DraftView<'out, T> {
     ) -> &'out [Option<Node<'out, E>>] {
         const {
             assert!(
-                size_of::<OptChild<E>>() == size_of::<Option<Node<'_, E>>>()
-                    && align_of::<OptChild<E>>() == align_of::<Option<Node<'_, E>>>()
+                size_of::<OptChildSlot<E>>() == size_of::<Option<Node<'_, E>>>()
+                    && align_of::<OptChildSlot<E>>() == align_of::<Option<Node<'_, E>>>()
             );
         }
         let slot = project_view_field(&self.value, field);
@@ -247,7 +247,7 @@ impl<'out, T> DraftView<'out, T> {
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view, so
         // arm-A target lives for `'out`.
-        unsafe { slot.ptr.cast::<A>().as_ref() }
+        unsafe { slot.ptr.get().cast::<A>().as_ref() }
     }
 
     #[inline(always)]
@@ -260,7 +260,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { Node::from_nullable(slot.ptr.cast::<N1>()) }
+        unsafe { Node::from_nullable(slot.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -273,7 +273,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { Node::from_nullable(slot.ptr.cast::<N2>()) }
+        unsafe { Node::from_nullable(slot.ptr.get().cast::<N2>()) }
     }
 
     #[inline(always)]
@@ -286,7 +286,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { RefNode::from_nullable(slot.ptr.cast::<N1>()) }
+        unsafe { RefNode::from_nullable(slot.ptr.get().cast::<N1>()) }
     }
 
     #[inline(always)]
@@ -299,7 +299,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { RefNode::from_nullable(slot.ptr.cast::<N3>()) }
+        unsafe { RefNode::from_nullable(slot.ptr.get().cast::<N3>()) }
     }
 
     #[inline(always)]
@@ -312,7 +312,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { RefNode::from_nullable(slot.ptr.cast::<N4>()) }
+        unsafe { RefNode::from_nullable(slot.ptr.get().cast::<N4>()) }
     }
 
     #[inline(always)]
@@ -325,7 +325,7 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { slot.ptr.cast::<A>().as_ref() }
+        unsafe { slot.ptr.get().cast::<A>().as_ref() }
     }
 
     #[inline(always)]
@@ -338,6 +338,6 @@ impl<'out, T> DraftView<'out, T> {
             return None;
         }
         // SAFETY: `slot` lies physically inside this `'out`-branded view.
-        unsafe { RefNode::from_nullable(slot.ptr.cast::<N1>()) }
+        unsafe { RefNode::from_nullable(slot.ptr.get().cast::<N1>()) }
     }
 }

@@ -2,7 +2,7 @@
 //! Files on Windows, whose C library reads paths in the system's code page
 //! and changes line ends. The standard library does neither.
 
-use super::{FolderNames, HostStat, RegularFile, zeroed_window};
+use super::{FileStamp, FolderNames, HostStat, RegularFile, stamp_of, zeroed_window};
 use std::ffi::{CStr, c_int, c_void};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, Read, Write};
@@ -20,15 +20,21 @@ fn named(path: &CStr) -> Option<&str> {
     path.to_str().ok()
 }
 
+/// `WIN32_FILE_ATTRIBUTE_DATA`: nine 32-bit words. The first has the
+/// attributes, 5 and 6 when the file was written, low half first, and 7 and 8
+/// its size, high half first.
+type FileAttributes = [u32; 9];
+
 /// `BY_HANDLE_FILE_INFORMATION`: thirteen 32-bit words, of which the volume's
 /// number is at 7 and the two halves of the file's number are at 11 and 12.
 type FileInformation = [u32; 13];
 
-// SAFETY: this is the declaration of kernel32, with the record as words. It
-// writes the record during the call and keeps no pointer.
+// SAFETY: these are the declarations of kernel32, with the records as words.
+// It writes a record during the call and keeps no pointer.
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetFileInformationByHandle(file: *mut c_void, information: *mut FileInformation) -> c_int;
+    fn GetFileAttributesExW(name: *const u16, level: c_int, data: *mut FileAttributes) -> c_int;
 }
 
 /// The volume and the number of an open file or folder, by which the C++
@@ -46,6 +52,42 @@ fn identity(file: &File) -> Option<(u64, u64)> {
     ))
 }
 
+/// From 1601 in units of 100 ns to 1970 in seconds and nanoseconds.
+fn since_1970(time: u64) -> (i64, i64) {
+    (
+        (time / 10_000_000) as i64 - 11_644_473_600,
+        (time % 10_000_000 * 100) as i64,
+    )
+}
+
+/// The stamp of the regular file at `path`. It is asked for thousands of
+/// files, and opening each of them takes twice as long.
+pub fn stat_stamp(path: &CStr) -> Option<FileStamp> {
+    const FOLDER: u32 = 0x10;
+    const LEADS_ELSEWHERE: u32 = 0x400;
+    // Longer names need the form that the standard library gives them.
+    const LONGEST: usize = 240;
+    let name = named(path)?;
+    let mut words: FileAttributes = [0; 9];
+    if name.len() <= LONGEST {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: the name is terminated, and the record is writable and has
+        // the size and the alignment that the system expects at level 0.
+        if unsafe { GetFileAttributesExW(wide.as_ptr(), 0, &mut words) } == 0 {
+            return None;
+        }
+        if words[0] & LEADS_ELSEWHERE == 0 {
+            let pair =
+                |high: usize, low: usize| u64::from(words[high]) << 32 | u64::from(words[low]);
+            return (words[0] & FOLDER == 0).then(|| FileStamp {
+                size: pair(7, 8) as i64,
+                written: since_1970(pair(6, 5)),
+            });
+        }
+    }
+    stamp_of(&stat_path(path)?)
+}
+
 /// What the C library's `stat` says that the compiler uses, with the numbers
 /// that `stat` itself leaves out on Windows.
 pub fn stat_path(path: &CStr) -> Option<HostStat> {
@@ -60,24 +102,15 @@ pub fn stat_path(path: &CStr) -> Option<HostStat> {
         .ok()?;
     let metadata = file.metadata().ok()?;
     let (device, inode) = identity(&file)?;
-    // From 1601 in units of 100 ns to 1970 in seconds.
-    let seconds = |time: u64| (time / 10_000_000) as i64 - 11_644_473_600;
-    let nanoseconds = |time: u64| (time % 10_000_000 * 100) as i64;
-    let (read, written) = (metadata.last_access_time(), metadata.last_write_time());
+    let read = since_1970(metadata.last_access_time());
+    let written = since_1970(metadata.last_write_time());
     Some(HostStat {
         device,
         inode,
         links: 1,
         mode: if metadata.is_dir() { FOLDER } else { REGULAR },
         size: metadata.len() as i64,
-        times: [
-            seconds(read),
-            nanoseconds(read),
-            seconds(written),
-            nanoseconds(written),
-            seconds(written),
-            nanoseconds(written),
-        ],
+        times: [read.0, read.1, written.0, written.1, written.0, written.1],
         ..HostStat::default()
     })
 }
@@ -233,6 +266,8 @@ mod tests {
         let record = stat_path(&path).expect("a file");
         assert_eq!((record.mode & 0o170_000, record.size), (0o100_000, 3));
         assert!(record.times[2] > 1_700_000_000);
+        assert_eq!(stat_stamp(&path), stamp_of(&record));
+        assert!(stat_stamp(&path).is_some());
         let file = open_read_only(&path).expect("a file");
         let mut window = [MaybeUninit::uninit(); 8];
         assert_eq!(
@@ -241,9 +276,11 @@ mod tests {
         );
         assert_eq!(read_link(&path, &mut [0; 8]), -1);
         // Two files differ, and so do a file and its folder.
-        let folder = CString::new(std::env::temp_dir().to_str().expect("a name")).expect("a name");
-        let folder = stat_path(&folder).expect("a folder");
+        let named_folder =
+            CString::new(std::env::temp_dir().to_str().expect("a name")).expect("a name");
+        let folder = stat_path(&named_folder).expect("a folder");
         assert_eq!(folder.mode & 0o170_000, 0o040_000);
+        assert_eq!(stat_stamp(&named_folder), None);
         assert_ne!((record.device, record.inode), (folder.device, folder.inode));
         let again = stat_path(&path).expect("a file");
         assert_eq!((record.device, record.inode), (again.device, again.inode));
@@ -251,6 +288,7 @@ mod tests {
         drop(file);
         std::fs::remove_file(named(&path).expect("a name")).expect("the file");
         assert!(stat_path(&path).is_none() && open_nonblocking_read(&path).is_none());
+        assert_eq!(stat_stamp(&path), None);
     }
 
     #[test]

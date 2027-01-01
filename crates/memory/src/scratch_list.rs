@@ -3,7 +3,9 @@
 
 use super::arena_h::{Arena, MonotonicArena};
 use super::arena_slice::{ArenaSlice, Slice};
-use super::node::{Child, DraftVal, Node, OptChild, OptRef, RefNode, index_out_of_bounds};
+use super::node::{
+    ChildSlot, DraftVal, Node, OptChildSlot, OptRefSlot, RefNode, index_out_of_bounds,
+};
 use super::stage::{Carry, Liftable, Outlives, Spec, Speculated, StageArena, StageHost};
 use super::storage_slot::StorageSlot;
 use super::{BadAlloc, vector};
@@ -1177,8 +1179,8 @@ impl<'s, T> NodeFrame<'_, 's, T> {
     pub fn take_opt_children(
         &mut self,
         arena: &mut StageArena<'_, 's>,
-    ) -> Result<ArenaSlice<'s, OptChild<T>>, BadAlloc> {
-        self.0.take::<OptChild<T>>(arena)
+    ) -> Result<ArenaSlice<'s, OptChildSlot<T>>, BadAlloc> {
+        self.0.take::<OptChildSlot<T>>(arena)
     }
 }
 
@@ -1237,8 +1239,8 @@ impl<'s, T> RefFrame<'_, 's, T> {
     pub fn take_opt_refs(
         &mut self,
         arena: &mut StageArena<'_, 's>,
-    ) -> Result<ArenaSlice<'s, OptRef<T>>, BadAlloc> {
-        self.0.take::<OptRef<T>>(arena)
+    ) -> Result<ArenaSlice<'s, OptRefSlot<T>>, BadAlloc> {
+        self.0.take::<OptRefSlot<T>>(arena)
     }
 }
 
@@ -1342,8 +1344,8 @@ impl<'s, T> ChildFrame<'_, 's, T> {
     pub fn take_children(
         &mut self,
         arena: &mut StageArena<'_, 's>,
-    ) -> Result<ArenaSlice<'s, Child<T>>, BadAlloc> {
-        self.0.take::<Child<T>>(arena)
+    ) -> Result<ArenaSlice<'s, ChildSlot<T>>, BadAlloc> {
+        self.0.take::<ChildSlot<T>>(arena)
     }
 }
 

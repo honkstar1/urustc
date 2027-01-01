@@ -48,9 +48,7 @@ use crate::compat::arena_h::{ArenaGrowBuf, ArenaNode, ExtendedRecord, MonotonicA
 use crate::compat::arena_link::SameArenaLink;
 use crate::compat::derived::GraphRef;
 use crate::compat::reentrant::{ScopedChain, Slot as MemberSlotCell};
-use crate::compat::zeroed_slots::{
-    EntryRef, KeyHash64, MonotonicKeyedEntries, PairSlot, PowerOfTwoZeroedSlots, QuadSlot,
-};
+use crate::compat::zeroed_slots::{HashedEntries, PairSlot, QuadSlot};
 use crate::compat::{BadAlloc, bit_vector::BitVector, byte_string::StringError, vector};
 use std::{cell::Cell, ptr};
 
@@ -273,7 +271,7 @@ fn lookup_result_from_row<'g>(row: LookupResultRow<'g>) -> LookupResult<'g> {
 
 enum OverloadTarget<'g> {
     None,
-    OverloadSlot(usize),
+    OverloadSlot(u32),
     TemplateOverload,
     Variant(ArenaNode<'g, OverloadVariant<'g>>),
 }
@@ -284,20 +282,14 @@ enum OverloadTarget<'g> {
 // call, so shared borrows of the lookup may overlap freely.
 impl crate::compat::reentrant::SharedOwnerTarget for NameLookup<'_> {}
 
-struct MixKey64;
-impl KeyHash64 for MixKey64 {
-    #[inline(always)]
-    fn hash_key(key: u64) -> usize {
-        Mix64(key) as usize
-    }
-}
-
 impl<'g> NameLookup<'g> {
     #[inline(never)]
     pub fn new(arena: MonotonicArena<'g>) -> Result<Self, BadAlloc> {
-        let table = crate::compat::cpp_try!(MonotonicKeyedEntries::new(1024));
-        let overloads = crate::compat::cpp_try!(PowerOfTwoZeroedSlots::new_power_of_two(256));
-        let members = crate::compat::cpp_try!(PowerOfTwoZeroedSlots::new_power_of_two(256));
+        let table = crate::compat::cpp_try!(HashedEntries::new(1024));
+        let overloads = crate::compat::cpp_try!(HashedEntries::new(256));
+        let members = crate::compat::cpp_try!(
+            crate::compat::zeroed_slots::PowerOfTwoZeroedSlots::new_power_of_two(256)
+        );
         Ok(Self {
             parameter_prefix_: ScopedChain::new(),
             arena_: arena,
@@ -322,7 +314,6 @@ impl<'g> NameLookup<'g> {
             level_: MemberSlotCell::new(Vec::new()),
             next_level_: MemberSlotCell::new(Vec::new()),
             overloads_: overloads,
-            overload_count_: Cell::new(0),
             template_overloads_: MemberSlotCell::new(FlatMap::new()),
             overload_variants_: MemberSlotCell::new(FlatMap::new()),
             variants_by_entity_: MemberSlotCell::new(FlatMap::new()),
@@ -370,7 +361,7 @@ impl<'g> NameLookup<'g> {
 
     #[inline(never)]
     fn grow(&self) -> Result<(), BadAlloc> {
-        self.table_.grow::<MixKey64>()
+        self.table_.grow()
     }
 
     pub fn reserve(&self, names: u32) -> Result<(), BadAlloc> {
@@ -387,30 +378,29 @@ impl<'g> NameLookup<'g> {
         name: &Identifier,
         name_id: u32,
         initial: NameEntry<'g>,
-    ) -> Result<(EntryRef<'_, NameEntry<'g>>, bool), BadAlloc> {
+    ) -> Result<(NameRef<'_, 'g>, bool), BadAlloc> {
         let bit = NameBit(name);
         let bits = scope.name_bits.get();
         if bits & bit == 0 {
             scope.name_bits.set(bits | bit);
         }
         let key = Self::key_of_id(scope, name_id);
-        let (eref, inserted) = crate::compat::cpp_try!(self.table_.get_or_insert_ref::<MixKey64>(
-            key,
-            self.count_.get(),
-            initial,
+        let (eref, inserted) = crate::compat::cpp_try!(self.table_.get_or_insert_ref(
+            Mix64(key) as u32,
+            |named| named.key == key,
+            NamedEntry {
+                key,
+                entry: initial,
+            },
         ));
         if inserted {
             self.count_.set(self.count_.get().wrapping_add(1));
         }
-        Ok((eref, inserted))
+        Ok((NameRef(eref), inserted))
     }
 
     #[inline]
-    fn entry_ref(
-        &self,
-        scope: &Scope,
-        name: &Identifier,
-    ) -> Result<EntryRef<'_, NameEntry<'g>>, BadAlloc> {
+    fn entry_ref(&self, scope: &Scope, name: &Identifier) -> Result<NameRef<'_, 'g>, BadAlloc> {
         Ok(crate::compat::cpp_try!(self.insert_entry_ref(
             scope,
             name,
@@ -427,14 +417,14 @@ impl<'g> NameLookup<'g> {
 
     #[inline(always)]
     pub fn entry_at(&self, index: u32) -> NameEntry<'g> {
-        self.table_.at(index)
+        self.table_.at(index).entry
     }
 
     #[inline(always)]
     pub fn set_entry_value(&self, index: u32, binding: Option<ArenaNode<'g, Binding>>) {
-        let mut entry = self.table_.at(index);
-        entry.value = binding;
-        self.table_.set_at(index, entry);
+        let mut named = self.table_.at(index);
+        named.entry.value = binding;
+        self.table_.set_at(index, named);
     }
 
     #[inline(always)]
@@ -442,8 +432,9 @@ impl<'g> NameLookup<'g> {
         if scope.name_bits.get() & NameBit(name) == 0 {
             return None;
         }
+        let key = Self::key_of(scope, name);
         self.table_
-            .find_index::<MixKey64>(Self::key_of(scope, name))
+            .find_index(Mix64(key) as u32, |named| named.key == key)
     }
 
     #[inline]
@@ -451,7 +442,16 @@ impl<'g> NameLookup<'g> {
         if scope.name_bits.get() & NameBit(name) == 0 {
             return None;
         }
-        self.table_.find::<MixKey64>(Self::key_of(scope, name))
+        Some(self.find_name(Self::key_of(scope, name))?.1)
+    }
+
+    /// The index and declarations of a name table key.
+    #[inline(always)]
+    fn find_name(&self, key: u64) -> Option<(u32, NameEntry<'g>)> {
+        let (index, named) = self
+            .table_
+            .find_entry(Mix64(key) as u32, |named| named.key == key)?;
+        Some((index, named.entry))
     }
 
     pub fn declare(
@@ -579,7 +579,7 @@ impl<'g> NameLookup<'g> {
         scope: &'g Scope,
         name_id: u32,
         binding: ArenaNode<'g, Binding>,
-        entry_ref: EntryRef<'_, NameEntry<'g>>,
+        entry_ref: NameRef<'_, 'g>,
     ) -> Result<(), BadAlloc> {
         let binding_ref = binding.as_ref();
         let function = binding
@@ -597,7 +597,7 @@ impl<'g> NameLookup<'g> {
         if !templated {
             let slot_idx =
                 crate::compat::cpp_try!(self.ensure_overload_slot(scope, name_id, signature));
-            existing = self.overloads_.probe_window().copy_at(slot_idx).fourth;
+            existing = self.overloads_.at(slot_idx).node;
             target = OverloadTarget::OverloadSlot(slot_idx);
         } else if indexed_template {
             shape = function
@@ -661,10 +661,9 @@ impl<'g> NameLookup<'g> {
         }
         match target {
             OverloadTarget::OverloadSlot(slot_idx) => {
-                let slots = self.overloads_.probe_window();
-                let mut row = slots.copy_at(slot_idx);
-                row.fourth = Some(node);
-                slots.set_at(slot_idx, row);
+                let mut overload = self.overloads_.at(slot_idx);
+                overload.node = Some(node);
+                self.overloads_.set_at(slot_idx, overload);
             }
             OverloadTarget::TemplateOverload => {
                 let key = TemplateOverloadKey {
@@ -718,7 +717,7 @@ impl<'g> NameLookup<'g> {
 
     fn prepend_function(
         &self,
-        entry_ref: EntryRef<'_, NameEntry<'g>>,
+        entry_ref: NameRef<'_, 'g>,
         node: ArenaNode<'g, FunctionList>,
         scope: &Scope,
     ) {
@@ -920,17 +919,23 @@ impl<'g> NameLookup<'g> {
             self.find_overload_slot(scope, name, removed.signature.ptr())
         };
         if let Some(slot_idx) = slot {
-            let slots = self.overloads_.probe_window();
-            let mut row = slots.copy_at(slot_idx);
-            if let Some(node) = row.fourth
+            let mut overload = self.overloads_.at(slot_idx);
+            if let Some(node) = overload.node
                 && node.binding.get().must().entity.ptr().cast_const()
                     == function.as_ptr().cast_const()
             {
-                row.fourth = None;
-                slots.set_at(slot_idx, row);
+                overload.node = None;
+                self.overloads_.set_at(slot_idx, overload);
             }
         }
         Ok(())
+    }
+
+    /// The overload table's key and hash for a name's signature.
+    #[inline(always)]
+    fn overload_key(scope: &Scope, name_id: u32, signature: *const Type) -> (u64, u32) {
+        let key = Self::key_of_id(scope, name_id);
+        (key, Mix64(key ^ Mix64(signature.addr() as u64)) as u32)
     }
 
     #[inline(never)]
@@ -939,20 +944,11 @@ impl<'g> NameLookup<'g> {
         scope: &'g Scope,
         name: &Identifier,
         signature: *const Type,
-    ) -> Option<usize> {
-        let slots = self.overloads_.probe_window();
-        let mask = self.overloads_.mask() as u64;
-        let name_id = name.id();
-        let mut index =
-            Mix64(Self::key_of_id(scope, name_id) ^ Mix64(signature.addr() as u64)) & mask;
-        loop {
-            let row = slots.copy_at(index as usize);
-            let row_scope = row.first?;
-            if ptr::eq(row_scope, scope) && row.second == name_id && row.third == signature {
-                return Some(index as usize);
-            }
-            index = index.wrapping_add(1) & mask;
-        }
+    ) -> Option<u32> {
+        let (key, hash) = Self::overload_key(scope, name.id(), signature);
+        self.overloads_.find_index(hash, |overload| {
+            overload.key == key && overload.signature == signature
+        })
     }
 
     #[inline(never)]
@@ -961,39 +957,18 @@ impl<'g> NameLookup<'g> {
         scope: &'g Scope,
         name_id: u32,
         signature: *const Type,
-    ) -> Result<usize, BadAlloc> {
-        if self.overload_count_.get().wrapping_add(1).wrapping_mul(2) as usize
-            > self.overloads_.len()
-        {
-            let new_len = self.overloads_.len() * 2;
-            let count = crate::compat::cpp_try!(self.overloads_.grow_rehash(new_len, |slot| {
-                let slot_scope = slot.first.must();
-                Mix64(Self::key_of_id(slot_scope, slot.second) ^ Mix64(slot.third.addr() as u64))
-                    as usize
-            }));
-            self.overload_count_.set(count);
-        }
-        let slots = self.overloads_.probe_window();
-        let mask = self.overloads_.mask() as u64;
-        let mut index =
-            Mix64(Self::key_of_id(scope, name_id) ^ Mix64(signature.addr() as u64)) & mask;
-        loop {
-            let row = slots.copy_at(index as usize);
-            let Some(row_scope) = row.first else {
-                break;
-            };
-            if ptr::eq(row_scope, scope) && row.second == name_id && row.third == signature {
-                return Ok(index as usize);
-            }
-            index = index.wrapping_add(1) & mask;
-        }
-        self.overload_count_
-            .set(self.overload_count_.get().wrapping_add(1));
-        slots.set_at(
-            index as usize,
-            QuadSlot::new(Some(scope), name_id, signature, None),
-        );
-        Ok(index as usize)
+    ) -> Result<u32, BadAlloc> {
+        let (key, hash) = Self::overload_key(scope, name_id, signature);
+        let (index, _) = crate::compat::cpp_try!(self.overloads_.get_or_insert(
+            hash,
+            |overload| overload.key == key && overload.signature == signature,
+            OverloadEntry {
+                key,
+                signature,
+                node: None,
+            },
+        ));
+        Ok(index)
     }
 
     #[inline(never)]
@@ -1008,19 +983,12 @@ impl<'g> NameLookup<'g> {
             let key = TemplateOverloadKey::new(scope, name, signature, shape);
             return self.template_overloads_.find(&key);
         }
-        let slots = self.overloads_.probe_window();
-        let mask = self.overloads_.mask() as u64;
-        let name_id = name.id();
-        let mut index =
-            Mix64(Self::key_of_id(scope, name_id) ^ Mix64(signature.addr() as u64)) & mask;
-        loop {
-            let row = slots.copy_at(index as usize);
-            let row_scope = row.first?;
-            if ptr::eq(row_scope, scope) && row.second == name_id && row.third == signature {
-                return row.fourth;
-            }
-            index = index.wrapping_add(1) & mask;
-        }
+        let (key, hash) = Self::overload_key(scope, name.id(), signature);
+        self.overloads_
+            .find(hash, |overload| {
+                overload.key == key && overload.signature == signature
+            })?
+            .node
     }
 
     #[cold]
@@ -1111,10 +1079,7 @@ impl<'g> NameLookup<'g> {
         if scope.name_bits.get() & name_bit == 0 {
             return LookupResult::default();
         }
-        let Some(entry) = self
-            .table_
-            .find::<MixKey64>(Self::key_of_id(scope, name_id))
-        else {
+        let Some((_, entry)) = self.find_name(Self::key_of_id(scope, name_id)) else {
             return LookupResult::default();
         };
         let (binding, functions) = Self::select_entry_pair_unlimited(entry, filter);
@@ -1137,10 +1102,7 @@ impl<'g> NameLookup<'g> {
         if scope.name_bits.get() & name_bit == 0 {
             return Ok((None, None));
         }
-        let Some((entry_idx, entry)) = self
-            .table_
-            .find_entry::<MixKey64>(Self::key_of_id(scope, name_id))
-        else {
+        let Some((entry_idx, entry)) = self.find_name(Self::key_of_id(scope, name_id)) else {
             return Ok((None, None));
         };
         if limit != Self::kNoLimit && scope.kind == ScopeKind::Namespace {
@@ -1158,10 +1120,7 @@ impl<'g> NameLookup<'g> {
         name_id: u32,
         filter: LookupFilter,
     ) -> Result<LookupCandidates<'g>, BadAlloc> {
-        let Some((entry_index, entry)) = self
-            .table_
-            .find_entry::<MixKey64>(Self::key_of_id(scope, name_id))
-        else {
+        let Some((entry_index, entry)) = self.find_name(Self::key_of_id(scope, name_id)) else {
             return Ok((None, None));
         };
         // The function checkpoints read the namespace limit.
@@ -1221,7 +1180,7 @@ impl<'g> NameLookup<'g> {
         &self,
         entry_index: u32,
     ) -> Result<Option<ArenaNode<'g, FunctionList>>, BadAlloc> {
-        let head = self.table_.at(entry_index).functions;
+        let head = self.table_.at(entry_index).entry.functions;
         let limit = self.limit_.get();
         if limit == Self::kNoLimit {
             return Ok(head);

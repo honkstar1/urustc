@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::node::ChildSlot;
 impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E> {
     #[inline(never)]
     pub(in super::super) fn expr<'src: 'ident>(
@@ -253,12 +254,12 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
         let stmt = stmt_node.get();
         if !stmt.items.empty() {
             let shadows = self.state.shadows_.len();
-            let src_items = ArenaSlice::<Child<Stmt>>::from_located_child_list(&stmt.items);
-            let mut items: DraftSlice<'out, Child<Stmt>> =
+            let src_items = ArenaSlice::<ChildSlot<Stmt>>::from_located_child_list(&stmt.items);
+            let mut items: DraftSlice<'out, ChildSlot<Stmt>> =
                 crate::compat::cpp_try!(self.arena.alloc_copied_links(src_items.as_slice()));
             for (slot, item) in items.iter_mut().zip(stmt.items.iter()) {
                 let cloned = crate::compat::cpp_try!(self.stmt(Some(item))).must();
-                slot.set_child_req(|x| x, cloned);
+                slot.put_child_req(cloned);
             }
             result.set_located_child_list(|c| &c.items, items.publish());
             self.state.shadows_.truncate(shadows);
@@ -373,7 +374,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                     }
                     None => None,
                 };
-                slot.set_child(|x| x, copied);
+                slot.put_child(copied);
             }
             result.set_opt_child_list(|s| &s.labels, labels.publish());
         }

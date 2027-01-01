@@ -45,7 +45,7 @@ use crate::compat::arena_h::{ArenaNode, InArena};
 use crate::compat::arena_slice::{ArenaCellSlice, ArenaSlice};
 use crate::compat::byte_string::{BorrowedCStr, ByteString};
 use crate::compat::derived::GraphRef;
-use crate::compat::node::{DraftVal, DraftView, Node, OptIdent, RefNode};
+use crate::compat::node::{DraftVal, DraftView, Node, RefNode};
 use crate::compat::reentrant::Slot;
 use crate::compat::vector;
 use std::ffi::CStr;

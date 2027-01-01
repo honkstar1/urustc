@@ -170,7 +170,7 @@ mod tests {
     };
     use super::super::identifier_table_h::IdentifierTable;
     use super::*;
-    use crate::compat::node::OptRef;
+    use crate::compat::node::OptRefSlot;
     use crate::compat::stage::StageArena;
 
     #[test]
@@ -186,9 +186,9 @@ mod tests {
             .unwrap()
             .publish_ref();
         let mut written = storage
-            .reserve_array::<OptRef<TemplateParameter>>(1)
+            .reserve_array::<OptRefSlot<TemplateParameter>>(1)
             .unwrap();
-        written.at(0).set_ref(|slot| slot, Some(explicit));
+        written.at(0).put_ref(Some(explicit));
         let mut head = storage.alloc_zeroed::<TemplateParameterList>().unwrap();
         head.set(|h| &h.location, 23);
         head.set_opt_ref_list(|h| &h.parameters, written.publish());
@@ -213,10 +213,10 @@ mod tests {
             .unwrap()
             .publish_ref();
         let mut row = storage
-            .reserve_array::<OptRef<ParameterDeclaration>>(2)
+            .reserve_array::<OptRefSlot<ParameterDeclaration>>(2)
             .unwrap();
-        row.at(0).set_ref(|slot| slot, Some(other));
-        row.at(1).set_ref(|slot| slot, Some(source));
+        row.at(0).put_ref(Some(other));
+        row.at(1).put_ref(Some(source));
         let mut clause = storage.alloc_zeroed::<ParameterClause>().unwrap();
         clause.set_opt_ref_list(|p| &p.parameters, row.publish());
         let clause = clause.publish_ref();

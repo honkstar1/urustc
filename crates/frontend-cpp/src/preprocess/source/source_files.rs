@@ -12,6 +12,8 @@ use crate::compat::file_input::FileReadFailure;
 use crate::compat::hash_map::{MapKey, PathKey, UnorderedMap};
 use crate::compat::reentrant::Slot;
 use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, DefaultHasher};
 
 #[derive(Clone, Copy, Debug)]
 pub struct FileIdentity {
@@ -121,6 +123,10 @@ pub enum SearchStart {
     After(u32),
 }
 
+/// Hashes alike in every process: the tables are part of a precompiled header,
+/// which is the same file each time it is made from the same sources.
+pub type FixedState = BuildHasherDefault<DefaultHasher>;
+
 /// A name, where the search for it started and the folder that had it.
 pub type IncludeSearch = (Vec<u8>, SearchStart, Option<u32>);
 
@@ -130,7 +136,7 @@ pub struct LookupRecord {
     /// Each path that was tried, and whether a file was there.
     pub paths: Vec<(ByteString, bool)>,
     /// The searches of the include folders.
-    pub searches: std::collections::HashSet<IncludeSearch>,
+    pub searches: HashSet<IncludeSearch, FixedState>,
     /// `__has_embed` or `#embed` looked for a resource, which is not recorded.
     pub embeds: bool,
 }
@@ -145,6 +151,8 @@ pub struct SourceFiles<'a> {
     pub(super) translation_: SourceTranslation,
     pub(super) next_base_: Cell<u32>,
     pub(super) inclusions_: RefCell<Vec<SourceInclusion<'a>>>,
+    /// The files of a saved prefix by their paths.
+    pub(super) saved_: RefCell<HashMap<Vec<u8>, SourceFileHandle<'a>, FixedState>>,
     pub(super) by_path_: RefCell<UnorderedMap<PathKey, Option<SourceFileHandle<'a>>>>,
     pub(super) by_identity_: RefCell<UnorderedMap<FileIdentity, SourceFileHandle<'a>>>,
     pub(super) files_: CoPool<'a, Identifier, SourceFileData>,

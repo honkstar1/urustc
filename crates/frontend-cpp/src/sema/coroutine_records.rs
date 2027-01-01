@@ -5,6 +5,7 @@ use super::function_records_h::FunctionEntity;
 use crate::compat::arena_h::{ArenaNode, MonotonicArena};
 use crate::compat::arena_link::{Link, ValueLink};
 use crate::compat::arena_slice::PackedCellSlice;
+use crate::compat::node::OptChildSlot;
 use crate::compat::node::{DraftVal, Node, OptChild, OptRef};
 use crate::compat::zeroed::Zeroed;
 use crate::compat::{BadAlloc, CppDefault};
@@ -19,8 +20,9 @@ pub struct CoroutineParameterCopy {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<CoroutineParameterCopy>() == 3 * size_of::<usize>()
-        && std::mem::align_of::<CoroutineParameterCopy>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<CoroutineParameterCopy>() == 3 * size_of::<usize>()
+            && std::mem::align_of::<CoroutineParameterCopy>() == size_of::<usize>()
 );
 
 impl Zeroed for CoroutineParameterCopy {
@@ -48,8 +50,18 @@ pub struct CoroutineAwait {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<CoroutineAwait>() == 6 * size_of::<usize>()
-        && std::mem::align_of::<CoroutineAwait>() == size_of::<usize>()
+    std::mem::size_of::<CoroutineAwait>()
+        == if urc_memory::stored::COMPACT {
+            24
+        } else {
+            6 * size_of::<usize>()
+        }
+        && std::mem::align_of::<CoroutineAwait>()
+            == if urc_memory::stored::COMPACT {
+                4
+            } else {
+                size_of::<usize>()
+            }
 );
 
 impl Zeroed for CoroutineAwait {
@@ -99,7 +111,7 @@ pub struct CoroutineFacts {
     pub parameter_copies: PackedCellSlice<CoroutineParameterCopy>,
     pub allocate: Link<FunctionEntity>,
     pub deallocate: Link<FunctionEntity>,
-    pub allocation_arguments: PackedCellSlice<OptChild<Expr>>,
+    pub allocation_arguments: PackedCellSlice<OptChildSlot<Expr>>,
     pub return_on_allocation_failure: Link<Expr>,
     pub handle: Link<VariableEntity>,
     pub return_object: Link<Expr>,
@@ -113,8 +125,9 @@ pub struct CoroutineFacts {
 }
 
 const _: () = assert!(
-    std::mem::size_of::<CoroutineFacts>() == 17 * size_of::<usize>()
-        && std::mem::align_of::<CoroutineFacts>() == size_of::<usize>()
+    urc_memory::stored::COMPACT
+        || std::mem::size_of::<CoroutineFacts>() == 17 * size_of::<usize>()
+            && std::mem::align_of::<CoroutineFacts>() == size_of::<usize>()
 );
 
 impl Zeroed for CoroutineFacts {

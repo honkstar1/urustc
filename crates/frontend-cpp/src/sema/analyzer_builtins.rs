@@ -39,7 +39,8 @@ use crate::compat::arena_h::ArenaNode;
 use crate::compat::arena_slice::ArenaSlice;
 use crate::compat::byte_string::{BorrowedCStr, ByteString};
 use crate::compat::node::Must as _;
-use crate::compat::node::{DraftVal, Node, OptChild};
+use crate::compat::node::OptChildSlot;
+use crate::compat::node::{DraftVal, Node};
 use std::ffi::CStr;
 use std::ptr;
 
@@ -1594,7 +1595,7 @@ impl<'a> Analyzer<'a> {
             // arguments. They have no effect and are not evaluated.
             let mut operands = self
                 .arena_
-                .alloc_zeroed_draft_slice::<OptChild<Expr>>(needed as usize)?;
+                .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(needed as usize)?;
             for i in 0..needed {
                 operands.set_child(i as usize, Some(BuiltinArgument(expr, i)));
             }
@@ -1628,8 +1629,10 @@ impl<'a> Analyzer<'a> {
             self.types_.fundamental_ref(FundamentalType::Void)
         };
         if form.weak != 0xff {
-            let mut operands =
-                crate::compat::cpp_try!(self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(6));
+            let mut operands = crate::compat::cpp_try!(
+                self.arena_
+                    .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(6)
+            );
             let mut weak = DraftVal::<'a, KeywordLiteralExpr>::zeroed();
             weak.sub_mut(|w| &w.base_)
                 .set(|e| &e.kind, ExprKind::KeywordLiteral);
@@ -1851,8 +1854,10 @@ impl<'a> Analyzer<'a> {
                 .sub_mut(|p| &p.base_)
                 .set(|e| &e.location, callable.location);
             let callee = callee.publish_derived();
-            let mut operand =
-                crate::compat::cpp_try!(self.arena_.alloc_zeroed_draft_slice::<OptChild<Expr>>(1));
+            let mut operand = crate::compat::cpp_try!(
+                self.arena_
+                    .alloc_zeroed_draft_slice::<OptChildSlot<Expr>>(1)
+            );
             operand.set_child(0, Some(access.upcast()));
             self.arena_
                 .set_ast_link_node(expr, |c| &c.callee, Some(callee.upcast()));

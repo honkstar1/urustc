@@ -7,9 +7,10 @@
 //! text, so the result does not depend on the file.
 
 use super::*;
+use crate::compat::file_input::{FileStamp as Stamp, stat_stamp};
 use crate::include_folders::IncludeFolders;
 use crate::preprocessor_h::PrefixRecord;
-use crate::source_files_h::{IncludeSearch, SearchStart};
+use crate::source_files_h::{FixedState, IncludeSearch, SearchStart};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -20,6 +21,9 @@ use std::time::SystemTime;
 /// Says that the `cl` driver mode wrote the command line.
 pub const CL_UNIT: &[u8] = b"--internal-cl-unit";
 
+/// `-Xclang -fno-validate-pch`: the build system knows that the file fits.
+pub const TRUST: &[u8] = b"-fno-validate-pch";
+
 /// What the command line says about precompiled headers.
 #[derive(Default)]
 pub struct Settings {
@@ -27,6 +31,8 @@ pub struct Settings {
     pub create: bool,
     /// The file of `-include-pch`.
     pub include: ByteString,
+    /// The files and the include searches of the prefix are not looked at.
+    pub trusted: bool,
     /// The unit itself includes the header, by `/FI` or in its source.
     pub cl_unit: bool,
     /// What the creating process compiles after the header: the command line
@@ -55,6 +61,7 @@ pub fn key_word(word: &[u8]) -> bool {
             word,
             b"-o" | b"-c" | b"-x" | b"-include" | b"-include-pch" | b"-fsyntax-only"
         )
+        && !matches!(word, b"-Xclang" | TRUST)
         && word != b"-w"
         && !word.starts_with(b"-W")
         && !word.starts_with(b"-M")
@@ -116,29 +123,18 @@ fn since_1970(time: SystemTime) -> (i64, i64) {
     })
 }
 
-/// A file as the manifest knows it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Stamp {
-    size: i64,
-    /// Seconds and nanoseconds since 1970.
-    written: (i64, i64),
-}
-
+/// The file at `path` as the manifest knows it.
 fn stamp(path: &ByteString) -> Option<Stamp> {
-    let record = stat_path(path_prefix(path))?;
-    (record.mode & 0o170000 == 0o100000).then_some(Stamp {
-        size: record.size,
-        written: (record.times[2], record.times[3]),
-    })
+    stat_stamp(path_prefix(path))
 }
 
 /// The files of a folder by name, in lower case; `None` if it has no listing.
-type Listing = Option<HashMap<String, Stamp>>;
+type Listing = Option<HashMap<String, Stamp, FixedState>>;
 
 /// Files as their folders list them. One listing takes about as long as
 /// looking at one file, and a prefix has thousands of files.
 #[derive(Default)]
-struct Listed(HashMap<PathBuf, Listing>);
+struct Listed(HashMap<PathBuf, Listing, FixedState>);
 
 impl Listed {
     /// Whether the file at `path` is as `saved` says. A listing can be behind
@@ -176,7 +172,7 @@ fn listing(folder: &Path) -> Listing {
     } else {
         folder
     };
-    let mut files = HashMap::new();
+    let mut files = HashMap::default();
     for entry in std::fs::read_dir(folder).ok()? {
         let entry = entry.ok()?;
         let data = entry.metadata().ok()?;
@@ -465,26 +461,32 @@ fn place(
         .nth(earlier)
 }
 
-/// Why the file that says `saved` cannot serve this command line, which
-/// searches `folders`.
-fn stale(
-    saved: &Info,
-    current: &Info,
-    folders: &[ByteString],
-    parts: (usize, usize),
-) -> Result<Option<String>, StringError> {
-    let shown = |text: &[u8]| String::from_utf8_lossy(text).into_owned();
+fn shown(text: &[u8]) -> String {
+    String::from_utf8_lossy(text).into_owned()
+}
+
+/// Why the file that says `saved` cannot serve this command line, as far as
+/// that shows without looking at other files.
+fn other_settings(saved: &Info, current: &Info) -> Option<String> {
     if saved.key != current.key {
         let differs = |a: &Info, b: &Info| a.key.iter().find(|w| !b.key.contains(w)).cloned();
         let option = differs(saved, current).or_else(|| differs(current, saved));
-        return Ok(Some(match option {
+        return Some(match option {
             Some(option) => format!("the options differ in {}", shown(&option)),
             None => "the options differ in their order".into(),
-        }));
+        });
     }
-    if saved.directory != current.directory || saved.language != current.language {
-        return Ok(Some("the working folder or language differs".into()));
-    }
+    (saved.directory != current.directory || saved.language != current.language)
+        .then(|| "the working folder or language differs".into())
+}
+
+/// Why the file that says `saved` cannot serve a compile that searches
+/// `folders`: it would read another prefix.
+fn stale(
+    saved: &Info,
+    folders: &[ByteString],
+    parts: (usize, usize),
+) -> Result<Option<String>, StringError> {
     let listings = IncludeFolders::default();
     let mut files = Listed::default();
     for (path, was) in &saved.files {
@@ -622,11 +624,15 @@ fn resume(
         return Err("it serves only the compile of one source file".into());
     }
     let memory = |_| "out of memory".to_owned();
-    let options = invocation.source_preprocessor(&invocation.inputs[0]);
-    let (folders, parts) = search_folders(options).map_err(memory)?;
-    let current = settings_of(invocation);
-    if let Some(reason) = stale(info, &current, &folders, parts).map_err(memory)? {
+    if let Some(reason) = other_settings(info, &settings_of(invocation)) {
         return Err(reason);
+    }
+    if !invocation.pch.trusted {
+        let options = invocation.source_preprocessor(&invocation.inputs[0]);
+        let (folders, parts) = search_folders(options).map_err(memory)?;
+        if let Some(reason) = stale(info, &folders, parts).map_err(memory)? {
+            return Err(reason);
+        }
     }
     let mut input = Vec::new();
     for argument in args {
