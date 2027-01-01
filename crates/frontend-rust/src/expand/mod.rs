@@ -3241,13 +3241,7 @@ impl Session<'_> {
         let file = p.ctx.file;
         let (k, state) = self.parts();
         let edition = k.edition_of(file);
-        // A definition in another unit matches with its own text.
-        let (source, def_text) = if def_file == file {
-            (&mut k.files[file as usize], None)
-        } else {
-            let (source, def) = two_files(&mut k.files, file, def_file);
-            (source, Some(&mut def.text))
-        };
+        let source = &mut k.files[file as usize];
         let node = *source.ast.node(p.node);
         let Kind::Macro { capture, .. } = node.kind else {
             unreachable!("an invocation is a macro node");
@@ -3257,10 +3251,25 @@ impl Session<'_> {
             &mut state.engine.macros.opaques,
             &mut state.files[file as usize].opaques,
         );
+        let undecided = state.engine.with_text(&mut source.text, |engine| {
+            engine.read(ast.capture(capture), edition)
+        });
+        if undecided {
+            let mut toks = state.engine.edition_keywords();
+            state.settle_keywords(k, file, &mut toks);
+            state.engine.settle_input(&toks);
+        }
+        // A definition in another unit matches with its own text.
+        let (source, def_text) = if def_file == file {
+            (&mut k.files[file as usize], None)
+        } else {
+            let (source, def) = two_files(&mut k.files, file, def_file);
+            (source, Some(&mut def.text))
+        };
         let result = state
             .engine
             .with_texts(&mut source.text, def_text, |engine| {
-                engine.expand(pa7, ast.capture(capture), node.span.lo, edition)
+                engine.expand(pa7, node.span.lo)
             });
         std::mem::swap(
             &mut state.engine.macros.opaques,

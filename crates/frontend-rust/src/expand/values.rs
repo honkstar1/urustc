@@ -533,6 +533,8 @@ impl Session<'_> {
         }
         let mut toks = std::mem::take(&mut self.toks);
         flatten_nodes(forest, &source.text, work.first..work.after, &mut toks);
+        let state = self.c.pa8.as_deref().expect("expansion state");
+        state.settle_keywords(&self.c.krate, file, &mut toks);
         let eof = toks.last().map_or(lo, |tok| tok.span.hi);
         let parsed = self.parse_waiting(file, (lo, eof), &toks, Grammar::Expr);
         self.toks = toks;

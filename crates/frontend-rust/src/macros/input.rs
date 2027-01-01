@@ -41,6 +41,8 @@ pub(super) struct Input {
     pub first_offset: u32,
     open: Vec<(u32, u32, u32)>,
     body: String,
+    /// The tokens that are keywords in some editions only.
+    pub edition_keywords: Vec<u32>,
     /// The edition fragments of this input parse by (its unit's).
     pub edition: crate::edition::Edition,
 }
@@ -51,6 +53,7 @@ impl Input {
         self.toks.clear();
         self.close.clear();
         self.docs.clear();
+        self.edition_keywords.clear();
         self.open.clear();
         let forest = &capture.forest;
         let children = forest.children(0);
@@ -77,6 +80,12 @@ impl Input {
                     Some((style, body)) => self.push_doc(macros, node.span, style, body),
                     None => {
                         let tok = classify(&macros.text, node.span, kind);
+                        if tok
+                            .kw
+                            .is_some_and(|kw| !kw.reserved_in(crate::edition::Edition::E2015))
+                        {
+                            self.edition_keywords.push(self.toks.len() as u32);
+                        }
                         self.push(tok);
                     }
                 },
@@ -206,5 +215,6 @@ fn punct_tok(punct: Punct, lo: u32) -> Tok {
         span: Span { lo, hi: lo + 1 },
         kind: Some(TokenKind::Punct(punct)),
         kw: None,
+        settled: false,
     }
 }

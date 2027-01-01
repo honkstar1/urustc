@@ -1016,6 +1016,8 @@ impl Session<'_> {
         let close = source.ast.capture(capture).span.hi - 1;
         let mut toks = std::mem::take(&mut self.toks);
         super::builtins::flatten(&source.ast.capture(capture).forest, &source.text, &mut toks);
+        let state = self.c.pa8.as_deref().expect("expansion state");
+        state.settle_keywords(&self.c.krate, file, &mut toks);
         let literal = template_literal(&source.text, &toks);
         let input = literal.map(|(template, span)| {
             self.format_list(file, &toks, 1, close).map(|args| Input {
@@ -1075,6 +1077,8 @@ impl Session<'_> {
         let close = ast.capture(capture).span.hi - 1;
         let mut toks = std::mem::take(&mut self.toks);
         super::builtins::flatten(&ast.capture(capture).forest, &source.text, &mut toks);
+        let state = self.c.pa8.as_deref().expect("expansion state");
+        state.settle_keywords(&self.c.krate, file, &mut toks);
         let listed = self
             .format_expr_end(file, &toks, 0, close)
             .and_then(|end| self.format_list(file, &toks, end, close));
@@ -1117,6 +1121,8 @@ impl Session<'_> {
             unreachable!("an invocation is a macro node");
         };
         super::builtins::flatten(&source.ast.capture(capture).forest, &source.text, &mut toks);
+        let state = self.c.pa8.as_deref().expect("expansion state");
+        state.settle_keywords(&self.c.krate, file, &mut toks);
         let explicit = input.args.len();
         let resolved = resolve(&input.template, &mut input.args, direct).map_err(|error| {
             let at = match error {

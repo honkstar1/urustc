@@ -704,6 +704,7 @@ fn token_at(input: &Input, index: u32) -> Tok {
             },
             kind: None,
             kw: None,
+            settled: false,
         },
     }
 }

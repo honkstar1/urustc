@@ -34,6 +34,10 @@ pub struct Tok {
     /// it names when that keyword cannot be raw (`r#self`): such a token
     /// is not a name.
     pub kw: Option<Keyword>,
+    /// Whether `kw` is that of the token's own edition, which another
+    /// crate's macro may have given it, and not one the cursor's edition
+    /// decides.
+    pub settled: bool,
 }
 
 impl Tok {
@@ -152,14 +156,14 @@ impl<'src> Cursor<'src> {
     }
 
     /// Reads keywords and prefixes by the rules of `edition` (a new cursor
-    /// reads them as edition 2024 does). rustc asks each token's span;
-    /// the tokens a cursor reads share one unit's edition.
+    /// reads them as edition 2024 does), except for the tokens that have
+    /// their own ([`Tok::settled`]; rustc asks each token's span).
     pub fn set_edition(&mut self, edition: crate::edition::Edition) {
         self.gen_ident = !edition.at_least_2024();
         self.idents_2015 = edition == crate::edition::Edition::E2015;
         self.lexer.set_legacy(!edition.at_least_2021());
         if self.gen_ident {
-            for tok in &mut self.buf[..] {
+            for tok in self.buf.iter_mut().filter(|tok| !tok.settled) {
                 if tok.kw == Some(Keyword::Gen) || (self.idents_2015 && ident_in_2015(tok.kw)) {
                     tok.kw = None;
                 }
@@ -230,6 +234,7 @@ impl<'src> Cursor<'src> {
             span: Span { lo: at, hi: at },
             kind: None,
             kw: None,
+            settled: false,
         }
     }
 
@@ -376,7 +381,7 @@ impl<'src> Cursor<'src> {
                 break;
             };
             let mut tok = listed;
-            if adjust {
+            if adjust && !tok.settled {
                 if self.gen_ident && tok.kw == Some(Keyword::Gen) {
                     tok.kw = None;
                 }
@@ -409,6 +414,7 @@ pub fn classify_bytes(bytes: &[u8], span: Span, kind: TokenKind) -> Tok {
         span,
         kind: Some(kind),
         kw,
+        settled: false,
     }
 }
 

@@ -393,6 +393,7 @@ impl Session<'_> {
         };
         let forest = &source.ast.capture(capture).forest;
         super::builtins::flatten(forest, &source.text, toks);
+        state.settle_keywords(k, file, toks);
         let opaques = Opaques {
             source: Some(state.engine.macros.fragments.source()),
             refs: &state.files[file as usize].opaques,
@@ -587,6 +588,7 @@ impl Session<'_> {
             unreachable!("an invocation is a macro node");
         };
         super::builtins::flatten(&source.ast.capture(capture).forest, &source.text, &mut toks);
+        state.settle_keywords(k, file, &mut toks);
         let macros = &mut state.engine.macros;
         let start = macros.pieces.len() as u32;
         for part in parts {
@@ -644,6 +646,7 @@ impl Session<'_> {
         // The condition is the longest expression at the start (rustc's
         // `parse_assert_args`); a comma and a message may follow it.
         let (k, state) = self.parts();
+        state.settle_keywords(k, file, &mut toks);
         let source = &k.files[file as usize];
         let edition = k.edition_of(file);
         let parsed = match toks.first() {
@@ -743,6 +746,8 @@ impl Session<'_> {
         let capture = source.ast.capture(capture);
         super::builtins::flatten(&capture.forest, &source.text, &mut toks);
         let close = capture.span.hi - 1;
+        state.settle_keywords(k, file, &mut toks);
+        let source = &mut k.files[file as usize];
         let lo = toks.first().map_or(close, |tok| tok.span.lo);
         if p.pos != InvPos::Ty {
             self.toks = toks;

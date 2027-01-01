@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-keywords-of-macro-crates/early.rs": "73c689d94be30071d4024dd590f28460974093c64f8dc4013db660f6d0f4c837",
+    "spec/hosted-keywords-of-macro-crates/late.rs": "330db0db2dfc9f0ad9e62aa018ceb8f9da2f4385965da13045a452328763ed8f",
+    "spec/hosted-keywords-of-macro-crates/main.rs": "82c7a134f64fd5a81fabd5f05cebb1a693b5b461977740942bac946505ee504a",
+    "spec/hosted-keywords-of-macro-crates/middle.rs": "bf216a23ea22ba86eeee86c0e80fe864ad14250fc6c0f8c04fb1fc7f4e16cc8d"
+  },
+  "guests": [
+    {
+      "name": "early",
+      "edition": "2015",
+      "source": "spec/hosted-keywords-of-macro-crates/early.rs"
+    },
+    {
+      "name": "middle",
+      "edition": "2021",
+      "source": "spec/hosted-keywords-of-macro-crates/middle.rs"
+    },
+    {
+      "name": "late",
+      "edition": "2024",
+      "source": "spec/hosted-keywords-of-macro-crates/late.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2021",
+      "source": "spec/hosted-keywords-of-macro-crates/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "reserved",
+      "oracle": "expected path segment"
+    }
+  ],
+  "stdout": "[\"1: one\", \"2: two\"] [2, 4]\n[\"1: 7\"] [6]\n[10]\n5\n"
+}

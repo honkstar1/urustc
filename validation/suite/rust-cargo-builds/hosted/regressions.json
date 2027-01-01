@@ -1396,6 +1396,7 @@
     "pa27/tests/hosted-str-cell-tail.json",
     "pa41/tests/hosted-drop-and-derive-lints.json",
     "pa41/tests/hosted-forced-keywords.json",
+    "pa41/tests/hosted-keywords-of-macro-crates.json",
     "pa20/tests/hosted-quantified-assoc-lifetimes.json",
     "pa20/tests/hosted-repeated-associated-constants.json",
     "pa20/tests/hosted-composite-copy-fields.json",
