@@ -108,13 +108,15 @@ Both compilers run in parallel (reporting both total CPU time and wall-clock ela
 | Wasm SIMD128 | — | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm/report.md"><img width="120" height="24" alt="Wasm SIMD128 compile vs clang on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm/epyc-simd128-compile-clang.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm/report.md"><img width="120" height="24" alt="Wasm SIMD128 compile vs clang on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm/github-intel-simd128-compile-clang.svg"></a> | — | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm/report.md"><img width="120" height="24" alt="Wasm SIMD128 runtime vs clang on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm/epyc-simd128-runtime-clang.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm/report.md"><img width="120" height="24" alt="Wasm SIMD128 runtime vs clang on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm/github-intel-simd128-runtime-clang.svg"></a> |
 | Build WASI cppgm | — | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm-selfbuild/report.md"><img width="120" height="24" alt="Build WASI cppgm compile vs clang on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm-selfbuild/epyc-compile-clang.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm-selfbuild/report.md"><img width="120" height="24" alt="Build WASI cppgm compile vs clang on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm-selfbuild/github-intel-compile-clang.svg"></a> | — | <a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm-selfbuild/report.md"><img width="120" height="24" alt="Build WASI cppgm runtime vs clang on epyc" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm-selfbuild/epyc-runtime-clang.svg"></a><br><a href="https://github.com/urustc/urustc/blob/benchmark-badges/wasm-selfbuild/report.md"><img width="120" height="24" alt="Build WASI cppgm runtime vs clang on github-intel" src="https://raw.githubusercontent.com/urustc/urustc/benchmark-badges/wasm-selfbuild/github-intel-runtime-clang.svg"></a> |
 
+[doc/windows-performance.md](doc/windows-performance.md) compares `urc` with clang on a Windows machine, on the longest units of a large C++ code base.
+
 In compiler build rows, runtime measures the generated compiler rebuilding itself. LLVM, compiler-performance (PA36), Arm kernel, and Rust on Arm64 reports are in the [workflow artifacts](https://github.com/urustc/urustc/actions/workflows/benchmark-queue.yml).
 
 ## Caveats
 
-- Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64; Rust-only, no `urc` C/C++), and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
+- Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
 - `-C debuginfo` is currently accepted as a no-op (no Rust debug info is emitted yet); see [Known limits](doc/rust-integration.md#known-limits) for flag, proc-macro, and per-platform threading caveats.
-- C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library.
+- C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library. For 64-bit Windows, `urc` writes MSVC-compatible objects; that target is [experimental](doc/windows.md).
 - `urustc` is pre-release software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
 
 ## Documentation
@@ -123,6 +125,7 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 | --- | --- |
 | [doc/releases.md](doc/releases.md) | Prebuilt downloads, Rust/Cargo setup, cross-compilation, C/C++, and building from source |
 | [doc/incremental-builds.md](doc/incremental-builds.md) | Interface-based crate reuse with `cargo urc` and `--explain-reuse` |
+| [doc/windows.md](doc/windows.md) | Compiling C and C++ for Windows, the `clang-cl` mode and precompiled headers |
 | [doc/wasm.md](doc/wasm.md) | Building and running `urustc.wasm` and `urc.wasm` under WASI and browsers |
 | [assignments/](assignments/) | Exporting standalone component lessons and the 51-lesson [Rust course](assignments/rustgm.md) |
 | [assignments/feature-map.md](assignments/feature-map.md) | Full C, C++, LowIR, backend, and Rust feature and test directory map |
