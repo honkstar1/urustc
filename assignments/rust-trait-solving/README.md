@@ -292,6 +292,13 @@ The trait's own clauses count too. With `trait AsArray<D: 'static>`, the result
 Look for such projections inside function pointers and objects as well. The
 clause by itself implies nothing, and neither does a `T::Sql` that an equality
 makes a `String`.
+A signature implies what its types need, not what the implementation needs that
+decides a projection in them. With a field `P::State` and `impl<D: 'static> Param
+for Query<D>`, `fn f(set: Set<Query<&str>>)` is an error: nothing makes the
+elided lifetime `'static`. rustc accepted this once, and a widely used crate came
+to rely on it. rustc still implies the bound for
+[the `ParamSet` of a crate named `bevy_ecs`](../../validation/suite/rust-trait-solving/tests/spec/hosted-implied-bounds-of-parameter-sets/main.rs),
+by itself or behind references. Programs that use the crate need this exception.
 
 An implementation can require `S::Item: 'static`. Where it is
 [used](../../validation/suite/rust-trait-solving/tests/spec/hosted-projected-lifetime-conditions/main.rs),

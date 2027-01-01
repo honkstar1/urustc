@@ -1213,10 +1213,12 @@ impl Cx<'_> {
         // its subject (rustc elaborates `T: Type<'a>` with `trait Type<'a>:
         // 'static` to `T: 'static`).
         preds.extend(self.implied_outlives(owner));
+        let implied = self.implied_types(owner);
+        self.param_set_bounds(owner, &implied, &mut preds);
         for p in &preds {
             assumed_pairs(&self.out.types, p.subject, p.bound, &mut pairs);
         }
-        for t in self.implied_types(owner) {
+        for t in implied {
             // (`T: Tr<&'a &'b u8, Out = u8>` has the input `T::Out` imply
             // nothing.)
             let normal = self.normal_implied(owner, t);
@@ -1357,7 +1359,9 @@ impl Cx<'_> {
     pub(super) fn normal_implied_bounds(&mut self, def: u32, out: &mut Vec<Predicate>) {
         let mut pairs = Vec::new();
         let mut of_traits = Vec::new();
-        for t in self.implied_types(def) {
+        let implied = self.implied_types(def);
+        self.param_set_bounds(def, &implied, out);
+        for t in implied {
             if self.implies_of_projections(t) {
                 self.wf_pairs(t, 0, &mut pairs);
             }

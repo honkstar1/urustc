@@ -979,17 +979,31 @@ impl Cx<'_> {
                 _ => {}
             }
         }
-        if found.is_empty() || !self.out.traits.impl_of.contains_key(&self_def) {
+        if self.out.traits.impl_of.contains_key(&self_def) {
+            self.proof_outlives(self_def, &found, out);
+        }
+    }
+
+    /// Adds to `out` what the proofs of the trait applications `found`
+    /// (trait, lifetime and type arguments) under the assumptions of `owner`
+    /// require of its lifetimes and types.
+    pub(super) fn proof_outlives(
+        &mut self,
+        owner: u32,
+        found: &[(u32, super::ty::List, super::ty::List)],
+        out: &mut Vec<Predicate>,
+    ) {
+        if found.is_empty() {
             return;
         }
-        let env = self.assumptions(self_def);
-        let d = self.k.defs[self_def as usize];
+        let env = self.assumptions(owner);
+        let d = self.k.defs[owner as usize];
         let saved = (
             self.proofs.needs.replace(Vec::new()),
-            self.proofs.env.replace((self_def, env.clone())),
-            self.proofs.owner.replace(self_def),
+            self.proofs.env.replace((owner, env.clone())),
+            self.proofs.owner.replace(owner),
         );
-        for (trait_def, args, targs) in found {
+        for &(trait_def, args, targs) in found {
             let goal: Vec<TyId> = self.out.types.list(targs).to_vec();
             let regions: Vec<Region> = self
                 .out

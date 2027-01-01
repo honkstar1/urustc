@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-implied-bounds-of-parameter-sets/bevy_ecs.rs": "6d0efafd0684e3a5dbd689b3737619ade3a01199ae5661f1988692c3ddf237d2",
+    "spec/hosted-implied-bounds-of-parameter-sets/main.rs": "de958ac0e19a29be523ae201d992c0919b26066ea57d0f54f98856e6a0d58406"
+  },
+  "guests": [
+    {
+      "name": "bevy_ecs",
+      "edition": "2024",
+      "source": "spec/hosted-implied-bounds-of-parameter-sets/bevy_ecs.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-implied-bounds-of-parameter-sets/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "other_name",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "within_an_option",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "local_name",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "2\n20\nkept\n6\n1\n"
+}

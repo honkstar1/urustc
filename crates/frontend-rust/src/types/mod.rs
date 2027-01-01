@@ -236,6 +236,7 @@ mod opaquecall;
 pub mod opaqueneeds;
 mod overlap;
 mod paramenv;
+mod paramset;
 mod semantic;
 pub(crate) use semantic::Arg as ParamArg;
 mod semantic_decls;
