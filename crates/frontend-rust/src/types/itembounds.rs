@@ -191,23 +191,36 @@ impl Typed {
     /// Adds the bounds on projection `s` that the declarations of the
     /// associated types it projects from state inside their own (rustc's
     /// `item_non_self_bounds`): `<T::K<'x> as Iterator>::Item: Copy` of
-    /// `type K<'a>: Iterator<Item: Copy>`.
+    /// `type K<'a>: Iterator<Item: Copy>`; and those an opaque type at its
+    /// root states (`impl Iterator<Item: Copy>`).
     fn enclosing_bounds(&mut self, s: TyId, out: &mut Vec<TraitRef>) {
         let TyKind::Projection { def: bounded, .. } = self.types.kind(s) else {
             return;
         };
         // Few associated types' bounds speak of another's applications.
-        if !self.records.nested_bounds.contains_key(&bounded) {
-            return;
-        }
+        let nested = self.records.nested_bounds.contains_key(&bounded);
         let mut inner = s;
         while let TyKind::Projection { targs, .. } = self.types.kind(inner)
             && let Some(&parent) = self.types.list(targs).first()
-            && let TyKind::Projection {
-                def, args, targs, ..
-            } = self.types.kind(parent)
         {
             inner = parent;
+            if let TyKind::Opaque { .. } = self.types.kind(parent) {
+                for r in self.opaque_refs(parent) {
+                    let subject = self.types.list(r.targs)[0];
+                    if same_erased(&self.types, subject, s) && !out.contains(&r) {
+                        out.push(r);
+                    }
+                }
+            }
+            let TyKind::Projection {
+                def, args, targs, ..
+            } = self.types.kind(parent)
+            else {
+                return;
+            };
+            if !nested {
+                continue;
+            }
             let nested: Vec<TraitRef> = (self.traits.preds_of(def).iter())
                 .map(|p| p.tref)
                 .filter(|r| {
