@@ -82,6 +82,12 @@ impl Cx<'_> {
         let sourced: Vec<u32> = (0..self.out.traits.impls.len() as u32)
             .filter(|&at| !self.is_library_impl(at))
             .collect();
+        let traits = &mut *self.out.traits;
+        for &at in &sourced {
+            let tref = traits.impls[at as usize].tref;
+            let head = super::traits::head_key(&self.out.types, self.out.types.list(tref.targs)[0]);
+            traits.stated.entry((tref.def, head)).or_default().push(at);
+        }
         for at in 0..self.out.traits.impls.len() as u32 {
             match self.is_library_impl(at) {
                 true => self.index_library_impl(at),
@@ -90,6 +96,7 @@ impl Cx<'_> {
         }
         self.settle_headers()?;
         self.out.traits.all_indexed = true;
+        self.out.traits.stated = FxMap::default();
         self.note_copy_impls();
         self.check_late_signatures()?;
         for &at in &sourced {

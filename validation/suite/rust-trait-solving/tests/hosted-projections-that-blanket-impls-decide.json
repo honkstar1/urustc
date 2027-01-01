@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-projections-that-blanket-impls-decide/main.rs",
+  "source_sha256": "9772e1f026b6de7b5aa999280d9130974e3f909c590678d8931e3d4e4202075a",
+  "opponents": [
+    {
+      "cfg": "confused",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "[3, 8, 4]\n\"text\"\n"
+}

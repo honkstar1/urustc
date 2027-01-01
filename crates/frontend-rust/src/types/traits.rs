@@ -403,6 +403,9 @@ pub struct Traits {
     /// then does a missing candidate refute a nested where-clause
     /// ([`Typed::where_may_hold_under`]).
     pub all_indexed: bool,
+    /// Until then the source impls by trait and head of their `Self`
+    /// ([`Typed::awaits_impl`]).
+    pub stated: FxMap<(u32, Option<u64>), Vec<u32>>,
     /// How often recorded predicates or families were taken back: the other
     /// tables' lengths alone do not tell ([`super::paramenv::EnvCache`]).
     pub withdrawn: u32,
@@ -590,7 +593,7 @@ pub struct Traits {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Traits {
-    numbers: settled_arg decls library_impls all_indexed withdrawn langs source_langs source_defs of_def
+    numbers: settled_arg decls library_impls all_indexed stated withdrawn langs source_langs source_defs of_def
         of_self member_of member_named members_by_name impls impl_of impl_member const_named
         consts_by_name assoc_ty assoc_of assoc_named assoc_outlives assoc_where_outlives
         constraint_outlives self_outlives impl_assoc families by_trait by_head by_arg by_self

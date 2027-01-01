@@ -2875,6 +2875,17 @@ impl super::Typed {
         if out.contains(&NONE) {
             return None;
         }
+        // One whose clauses fail is no choice while an impl that is still to
+        // be indexed may be the goal's (`impl<T: Plain> Out for T` before
+        // `impl Out for B`).
+        if !self.traits.all_indexed && self.awaits_impl(owner, &goal) {
+            let self_def = self.traits.impls[candidate as usize].self_def;
+            if !self.sized_args_hold(self_def, &out)
+                || !self.candidate_applies(candidate, &out, nx.env)
+            {
+                return None;
+            }
+        }
         if self.unassumed && !self.where_closed(candidate, &out) {
             return None;
         }
@@ -2903,6 +2914,47 @@ impl super::Typed {
         let mut out = out;
         out.extend_from_slice(family.1);
         self.assoc_definition(candidate, def, &out, family.0)
+    }
+
+    /// Whether a source impl of `trait_def` that is still to be indexed may
+    /// match `goal`.
+    fn awaits_impl(&mut self, trait_def: u32, goal: &[TyId]) -> bool {
+        let Some(head) = super::traits::head_key(&self.types, goal[0]) else {
+            return false;
+        };
+        for head in [Some(head), None] {
+            let stated = self.traits.stated.get(&(trait_def, head));
+            for at in stated.cloned().unwrap_or_default() {
+                let indexed = self.traits.by_trait.get(&trait_def);
+                if indexed.is_some_and(|impls| impls.binary_search(&at).is_ok())
+                    || self.traits.negative.contains_key(&at)
+                    || self.traits.reserved.contains_key(&at)
+                {
+                    continue;
+                }
+                let imp = &self.traits.impls[at as usize];
+                let (self_def, targs) = (imp.self_def, imp.tref.targs);
+                let params: Vec<u32> = self.params_of(self_def).iter().map(|p| p.def).collect();
+                let header = self.types.list(targs).to_vec();
+                let (mut out, mut deferred) = (vec![NONE; params.len()], Vec::new());
+                let erased: Vec<TyId> = goal.iter().map(|&t| self.types.erase_regions(t)).collect();
+                if header.len() == goal.len()
+                    && header.iter().zip(&erased).all(|(&template, &actual)| {
+                        super::traits::match_deferring(
+                            &mut self.types,
+                            template,
+                            actual,
+                            &params,
+                            &mut out,
+                            &mut deferred,
+                        )
+                    })
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Whether the where-clauses of impl `imp` under its arguments `out` may
