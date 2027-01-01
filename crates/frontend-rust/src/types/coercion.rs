@@ -843,6 +843,15 @@ impl<'c, 'a> Body<'c, 'a> {
             {
                 self.projection_coercion(node, from, to, shallow_to)
             }
+            // A mutable reference whose type is still open is reborrowed as a
+            // known one is, once inference decides it: a closure that calls
+            // `take(slot)` for `slot: &mut Option<_>` borrows `*slot`.
+            (View::Reference(true, _, x), View::Reference(true, _, y))
+                if !known && self.referents_unify(x, y) =>
+            {
+                self.unify_parts(node, x, y)?;
+                self.open_reborrow(node, (from, to), true, (x, y, 1))
+            }
             // (A variable target is decided by what decided the source.)
             _ if self.inf.shallow(given) == from => self.unify_parts(node, given, to),
             _ => self.unify_parts(node, from, to),

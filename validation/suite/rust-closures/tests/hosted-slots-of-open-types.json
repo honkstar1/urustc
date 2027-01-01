@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-slots-of-open-types/main.rs",
+  "source_sha256": "3eba293d94fdce34e86f86241007fdc2b2c794383a11210499c04340e6c46ae2",
+  "opponents": [
+    {
+      "cfg": "moved",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "(4, Some(7))\n3 [0, 0, 7]\n"
+}

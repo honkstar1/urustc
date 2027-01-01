@@ -1766,6 +1766,7 @@
     "pa24/tests/hosted-projected-inputs-of-results.json",
     "pa24/tests/hosted-queued-callbacks-outlive.json",
     "pa24/tests/hosted-single-name-patterns.json",
+    "pa24/tests/hosted-slots-of-open-types.json",
     "pa24/tests/hosted-tables-calling-objects.json",
     "pa24/tests/hosted-types-that-implement-fn.json",
     "pa24/tests/hosted-updates-in-closures.json",
