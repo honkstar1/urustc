@@ -895,6 +895,18 @@ carries through a call, so load and store its halves one by one (`given`), and
 the copies then move the fields that are used. A constant can be cut wherever it
 is stored.
 
+An object whose alignment is four can also move by four bytes. In
+`852-an-object-behind-a-tag` (`tests/regression/o3`), `scatter` puts an object
+together and copies it into an option, behind a tag of four bytes. What was an
+eightbyte of the object now begins in the middle of one of the option's, so no
+field of eight bytes exists on both sides, though every half does. Give both
+slots a field for each half that such a copy moves, also where nothing but
+copies reads or writes it. Limit this to small objects (64 bytes are enough),
+since a large one is cheaper to move whole, and to objects that no call fills.
+What a call writes, and each copy of that, is best written where it goes
+(`827-wasm-result-staging-and-nrvo`). Two loads or stores that end up side by
+side can become one again.
+
 In `675-slot-sharing-cold-traps-and-wide-literals`, propagate `cold=yes`
 across wrappers of cold callees (`cold_wrapper`) without marking warm
 callers (`warm_caller`), merge duplicate cold `abort()` tail blocks

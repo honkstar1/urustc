@@ -12,6 +12,13 @@ struct Words {
     better: u128,
 }
 
+impl SlotFacts {
+    /// Whether nothing takes the slot apart.
+    fn stays_whole(&self) -> bool {
+        !self.candidate.get() || self.call_written && self.copied_out
+    }
+}
+
 impl Words {
     /// What is known of the words in `covered`, as of words that start at
     /// `to` instead of `from`.
@@ -104,6 +111,21 @@ fn words_cut(facts: &SlotFacts) -> u128 {
     })
 }
 
+/// How large an object is that is taken apart because of where it is copied.
+const SHIFTED_BYTES: u64 = 64;
+
+/// Whether `copy` moves a small object from the start of an eightbyte to the
+/// middle of one, or the other way. The eightbytes of one side are none on the
+/// other, but their halves are halves on both.
+fn shifts_words(copy: &SlotCopy) -> bool {
+    let (x, y) = (copy.from.offset, copy.to.offset);
+    copy.bytes <= SHIFTED_BYTES
+        && (x | y | copy.bytes as i64) % 4 == 0
+        && x >= 0
+        && y >= 0
+        && (x ^ y) % 8 != 0
+}
+
 /// How far into a slot loose words are looked for.
 const LOOSE_BYTES: i64 = 512;
 
@@ -181,7 +203,9 @@ fn agree_on_copy(copy: &SlotCopy, words: &mut [Words]) -> impl Iterator<Item = S
     let covered = words_between(at_x, at_x + copy.bytes);
     let there = words_between(at_y, at_y + copy.bytes);
     let (old_x, old_y) = (words[x.slot as usize], words[y.slot as usize]);
-    if at_x % 8 != at_y % 8 {
+    if shifts_words(copy) {
+        // All of them are taken apart already.
+    } else if at_x % 8 != at_y % 8 {
         // A half that is moved without the other half can be a field of its
         // own on both sides.
         let halves = at_x % 4 == 0 && at_y % 4 == 0;
@@ -211,20 +235,27 @@ impl<'a, 'ctx> AggregateSlots<'a, 'ctx> {
     /// option, travel in one register through calls. Kept as one value they
     /// are cut out of it for every use, and put back after every change; as
     /// two they are joined only where the word leaves.
-    pub(super) fn part_words(&mut self) -> Result<bool, BadAlloc> {
-        if !(self.analysis.facts.iter()).any(|facts| words_parted(facts) | words_cut(facts) != 0) {
-            return Ok(false);
+    ///
+    /// Gives the words of each slot that are in two halves now, and whether
+    /// anything moved a whole one before.
+    pub(super) fn part_words(&mut self) -> Result<(Vec<u128>, bool), BadAlloc> {
+        let none = (Vec::new(), false);
+        let shifted = self.words_shifted()?;
+        if shifted.is_empty()
+            && !(self.analysis.facts.iter())
+                .any(|facts| words_parted(facts) | words_cut(facts) != 0)
+        {
+            return Ok(none);
         }
         let slots = &self.function.body().slots;
         let mut words = Vec::new();
         vector::reserve(&mut words, slots.len())?;
-        for (facts, slot) in self.analysis.facts.iter().zip(slots) {
+        for (at, (facts, slot)) in self.analysis.facts.iter().zip(slots).enumerate() {
             // A slot that stays in memory agrees with any way to copy it.
-            let kept = !facts.candidate.get() || facts.call_written && facts.copied_out;
-            let word = if kept {
+            let word = if facts.stays_whole() {
                 Words::default()
             } else {
-                let cut = words_cut(facts);
+                let cut = words_cut(facts) | shifted.get(at).copied().unwrap_or(0);
                 Words {
                     parted: words_parted(facts) | cut,
                     refused: words_refused(facts, storage_bytes(slot.r#type)),
@@ -235,21 +266,60 @@ impl<'a, 'ctx> AggregateSlots<'a, 'ctx> {
         }
         self.find_better_words(&mut words)?;
         if words.iter().all(|word| word.better == 0) {
-            return Ok(false);
+            return Ok(none);
         }
         self.agree_on_words(&mut words)?;
         for word in &mut words {
             word.parted &= word.better & !word.refused;
         }
         if words.iter().all(|word| word.parted == 0) {
-            return Ok(false);
+            return Ok(none);
         }
         for (facts, word) in self.analysis.facts.iter_mut().zip(&words) {
             if word.parted != 0 {
                 distinct(&mut facts.fields);
             }
         }
-        self.move_halves(&words)
+        let moved = self.move_halves(&words)?;
+        let mut halved = Vec::new();
+        vector::reserve(&mut halved, words.len())?;
+        for word in &words {
+            vector::push(&mut halved, word.parted)?;
+        }
+        Ok((halved, moved))
+    }
+
+    /// The words of each slot that a copy moves to where they are none, if
+    /// there are any. What a call writes stays whole, and so does what is
+    /// copied from there: it is best written where it goes.
+    fn words_shifted(&self) -> Result<Vec<u128>, BadAlloc> {
+        let mut shifted = Vec::new();
+        let (facts, copies) = (&self.analysis.facts, &self.analysis.copies);
+        if !copies.iter().any(shifts_words) {
+            return Ok(shifted);
+        }
+        let mut whole = Vec::new();
+        vector::reserve(&mut whole, facts.len())?;
+        for facts in facts {
+            vector::push(&mut whole, facts.stays_whole() || facts.call_written)?;
+        }
+        for copy in copies.iter() {
+            whole[copy.to.slot as usize] |= whole[copy.from.slot as usize];
+        }
+        for copy in copies.iter().filter(|copy| shifts_words(copy)) {
+            let sides = [copy.from, copy.to];
+            if sides.iter().any(|side| whole[side.slot as usize]) {
+                continue;
+            }
+            if shifted.is_empty() {
+                vector::assign(&mut shifted, facts.len(), 0u128)?;
+            }
+            for side in sides {
+                let first = side.offset as u64;
+                shifted[side.slot as usize] |= words_between(first, first + copy.bytes);
+            }
+        }
+        Ok(shifted)
     }
 
     /// Moves the two eightbytes of an `i128` one by one where a copy begins or
@@ -435,10 +505,7 @@ impl<'a, 'ctx> AggregateSlots<'a, 'ctx> {
     /// The two sides of a copy have to hold the same fields.
     fn agree_on_words(&self, words: &mut [Words]) -> Result<(), BadAlloc> {
         let copies = &self.analysis.copies;
-        let kept = |slot: SlotId| {
-            let facts = &self.analysis.facts[slot as usize];
-            !facts.candidate.get() || facts.call_written && facts.copied_out
-        };
+        let kept = |slot: SlotId| self.analysis.facts[slot as usize].stays_whole();
         let mut of_slot = Vec::new();
         let mut work = Vec::new();
         for (at, copy) in copies.iter().enumerate() {

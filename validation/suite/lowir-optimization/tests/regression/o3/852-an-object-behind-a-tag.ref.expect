@@ -1,0 +1,6 @@
+# explicit-outcomes
+none(/addr|copyobj/) in @scatter
+count(/store /) == 5 in @scatter
+# The object stays where a volatile store writes a part of it.
+count(/store volatile f32/) == 1 in @volatile_end
+count(/copyobj 16x4/) == 1 in @volatile_end

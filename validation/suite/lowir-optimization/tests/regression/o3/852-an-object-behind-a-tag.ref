@@ -1,0 +1,99 @@
+function @scatter(%out : ptr, %from : ptr, %a : f32, %b : f32) -> void [linkage=c, binding=strong] {
+  block ^entry:
+    %t1 = load i64 %from
+    %t2 = index i8 [projection=field] %from, 8
+    %t3 = load u32 %t2
+    %up = cmp gt f32 %a, 0f
+    %t5 = select u32 %up, 1, 0
+    store u32 %t5, %out
+    %t6 = index i8 [projection=field] %out, 4
+    store i64 %t1, %t6
+    %t7 = index i8 [projection=field] %out, 12
+    store u32 %t3, %t7
+    %t8 = index i8 [projection=field] %out, 16
+    store f32 %a, %t8
+    %t9 = index i8 [projection=field] %out, 20
+    store f32 %b, %t9
+    return void
+}
+function @volatile_end(%out : ptr, %from : ptr, %a : f32) -> void [linkage=c, binding=strong] {
+  slot $ray : obj<20x4>
+
+  block ^entry:
+    %ray = addr $ray
+    copyobj 16x4 %from, %ray
+    %y = index i8 %ray, 16
+    store volatile f32 %a, %y
+    %t3 = load u32 %ray
+    %t4 = index i8 [projection=field] %ray, 4
+    %t5 = load v128 %t4
+    store u32 1, %out
+    %t6 = index i8 [projection=field] %out, 4
+    store u32 %t3, %t6
+    %t7 = index i8 [projection=field] %out, 8
+    store v128 %t5, %t7
+    return void
+}
+function @check(%o : ptr, %a : f32, %b : f32) -> i64 [binding=internal, no_inline=yes] {
+  block ^entry:
+    %t = load u32 %o
+    %p1 = index i8 %o, 4
+    %w = load u32 %p1
+    %p3 = index i8 %o, 12
+    %w3 = load u32 %p3
+    %p4 = index i8 %o, 16
+    %x = load f32 %p4
+    %p5 = index i8 %o, 20
+    %y = load f32 %p5
+    %c4 = cmp eq f32 %a, %x
+    %c5 = cmp eq f32 %b, %y
+    %t12 = cmp eq u32 %t, 1
+    %r0 = select i64 %t12, 1, 0
+    %t14 = cmp eq u32 %w, 41
+    %r1 = select i64 %t14, %r0, 0
+    %t16 = cmp eq u32 %w3, 43
+    %r3 = select i64 %t16, %r1, 0
+    %r4 = select i64 %c4, %r3, 0
+    %r5 = select i64 %c5, %r4, 0
+    return i64 %r5
+}
+function @main() -> i32 [role=entry, linkage=c, binding=strong] {
+  slot $out : obj<24x4>
+  slot $ray__1 : obj<20x4>
+
+  block ^entry:
+    %out = addr $out
+    store u32 1, %out
+    %t2 = index i8 [projection=field] %out, 4
+    store u32 41, %t2
+    %t3 = index i8 [projection=field] %out, 8
+    store u32 42, %t3
+    %t4 = index i8 [projection=field] %out, 12
+    store u32 43, %t4
+    %t5 = index i8 [projection=field] %out, 16
+    store f32 2.5f, %t5
+    %t6 = index i8 [projection=field] %out, 20
+    store f32 3.5f, %t6
+    %one = call i64 @check(%out, 2.5f, 3.5f)
+    store u32 0, %out
+    store f32 -1f, %t5
+    store f32 3.5f, %t6
+    %ray_8 = addr $ray__1
+    store u32 41, %ray_8
+    %t9 = index i8 [projection=field] %ray_8, 4
+    store u32 42, %t9
+    %t10 = index i8 [projection=field] %ray_8, 8
+    store u32 43, %t10
+    %t11 = index i8 [projection=field] %ray_8, 12
+    store f32 6.5f, %t11
+    %y_12 = index i8 %ray_8, 16
+    store volatile f32 4.5f, %y_12
+    %t13 = load i64 %t11
+    store u32 1, %out
+    store i64 %t13, %t5
+    %two = call i64 @check(%out, 6.5f, 4.5f)
+    %both = binary and i64 %one, %two
+    %bad = binary xor i64 %both, 1
+    %code = convert trunc i32 i64 %bad
+    return i32 %code
+}

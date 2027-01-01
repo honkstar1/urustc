@@ -83,6 +83,9 @@ struct SlotFacts {
     whole: u128,
     loose: u128,
     forced: u128,
+    /// The words whose two halves are fields of their own, also where nothing
+    /// but a copy moves them.
+    halved: u128,
 }
 impl SlotFacts {
     /// Whether only the fields that a loop carries are taken out of an object
@@ -122,6 +125,7 @@ impl Default for SlotFacts {
             whole: 0,
             loose: 0,
             forced: 0,
+            halved: 0,
         }
     }
 }
@@ -152,6 +156,12 @@ impl SlotFacts {
         self.whole = 0;
         self.loose = 0;
         self.forced = 0;
+        self.halved = 0;
+    }
+    /// The size of the piece at `gap` that only copies move.
+    fn filler_bytes(&self, gap: u64) -> u64 {
+        let halved = gap / 8 < u64::from(kMaxFields) && self.halved >> (gap / 8) & 1 != 0;
+        if halved { 4 } else { 8 }
     }
 }
 #[repr(C)]
@@ -1515,7 +1525,7 @@ impl SlotAnalysis {
                 while gap < f.offset {
                     let hint = self.hinted_filler(slot, gap, f.offset);
                     let mut bytes = if hint.is_void() {
-                        8
+                        self.facts[s].filler_bytes(gap)
                     } else {
                         storage_bytes(hint)
                     };
@@ -1557,7 +1567,7 @@ impl SlotAnalysis {
                     hint = Type::scalar(TypeKind::V128);
                 }
                 let mut bytes = if hint.is_void() {
-                    8
+                    self.facts[s].filler_bytes(gap)
                 } else {
                     storage_bytes(hint)
                 };
@@ -2728,10 +2738,16 @@ impl<'a, 'ctx> AggregateSlots<'a, 'ctx> {
             self.analysis
                 .analyze(self.function.context(), self.function.body())?;
         }
-        if self.function.context().level >= 2 && self.part_words()? {
-            rewritten = true;
-            self.analysis
-                .analyze(self.function.context(), self.function.body())?;
+        if self.function.context().level >= 2 {
+            let (halved, moved) = self.part_words()?;
+            if moved {
+                rewritten = true;
+                self.analysis
+                    .analyze(self.function.context(), self.function.body())?;
+            }
+            for (facts, halved) in self.analysis.facts.iter_mut().zip(halved) {
+                facts.halved = halved;
+            }
         }
         if self.function.context().level >= 3
             && super::target_model_h::is_linux64_or_wasm(self.function.context().program().target)
