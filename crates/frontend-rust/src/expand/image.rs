@@ -357,8 +357,8 @@ fn fixup_cross_metas(
     Ok(())
 }
 
-/// Clears edition-dependent keywords on transcribed tokens whose origin
-/// edition treats them as identifiers.
+/// Decides edition-dependent keywords among transcribed tokens by the
+/// edition of each token's origin ([`State::settle_keywords`]).
 fn unreserve_edition_keywords(
     k: &Crate,
     state: &State,
@@ -373,6 +373,7 @@ fn unreserve_edition_keywords(
             macros::Origin::Invocation => file,
         };
         let edition = state.edition_at(k, unit, orig_lo);
+        toks[tok_idx].settled = true;
         if toks[tok_idx].kw.is_some_and(|kw| !kw.reserved_in(edition)) {
             toks[tok_idx].kw = None;
         }
@@ -429,6 +430,7 @@ fn emit_opaque_piece(
         span: Span { lo, hi },
         kind: Some(TokenKind::Opaque),
         kw: None,
+        settled: false,
     });
     let opaques = site.opaques;
     let root = fragment_root(site, &found, meta_new);
@@ -662,6 +664,7 @@ impl Session<'_> {
                         span: Span { lo, hi },
                         kind: Some(TokenKind::Ident),
                         kw: Some(crate::lexer::Keyword::DollarCrate),
+                        settled: false,
                     });
                     origins.push(defined(Span { lo, hi }, span));
                 }
@@ -699,6 +702,7 @@ impl Session<'_> {
                         span: Span { lo, hi },
                         kind: Some(kind),
                         kw: None,
+                        settled: false,
                     });
                     origins.push(defined(Span { lo, hi }, span));
                 }

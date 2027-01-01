@@ -144,6 +144,7 @@ fn punct_tok(punct: Punct, lo: u32) -> Tok {
         span: Span { lo, hi: lo + 1 },
         kind: Some(TokenKind::Punct(punct)),
         kw: None,
+        settled: false,
     }
 }
 
@@ -386,6 +387,8 @@ impl Session<'_> {
         };
         let capture = source.ast.capture(capture);
         flatten(&capture.forest, &source.text, &mut toks);
+        let state = self.c.pa8.as_deref().expect("expansion state");
+        state.settle_keywords(&self.c.krate, file, &mut toks);
         let close = capture.span.hi - 1;
         let slot_lo = source.ast.node(p.node).span.lo;
         let args_first = self.c.krate.files[file as usize].ast.nodes().len() as u32;

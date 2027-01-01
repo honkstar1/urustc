@@ -16,7 +16,7 @@ use crate::edition::Edition;
 use crate::lexer::{Punct, keyword};
 use crate::lints::{Level, Lint};
 use crate::names::{Crate, NONE};
-use crate::syntax::{Fragment, NodeId};
+use crate::syntax::{Fragment, NodeId, Tok};
 use crate::tree::{Delim, ident_name};
 
 const TRAILING_SEMI: &str = "trailing semicolon in macro used in expression position";
@@ -109,6 +109,24 @@ impl State {
     /// The edition of position `offset` of unit `file`.
     pub fn edition_at(&self, k: &Crate, file: u32, offset: u32) -> Edition {
         self.edition_of_source(k, self.edition_source(file, offset))
+    }
+
+    /// Decides the keywords among tokens `toks` of unit `file` that are
+    /// identifiers in some edition by the edition of each token: `gen` of an
+    /// edition 2021 crate's derive names a variable in any crate, also in a
+    /// `vec![..]` it writes.
+    pub(super) fn settle_keywords(&self, k: &Crate, file: u32, toks: &mut [Tok]) {
+        for tok in toks {
+            let Some(kw) = tok.kw else {
+                continue;
+            };
+            if !kw.reserved_in(Edition::E2015) {
+                tok.settled = true;
+                if !kw.reserved_in(self.edition_at(k, file, tok.span.lo)) {
+                    tok.kw = None;
+                }
+            }
+        }
     }
 
     /// Whether the edition of the type that starts at `offset` of unit

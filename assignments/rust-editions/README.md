@@ -16,6 +16,12 @@ Retain the edition of the source and each relevant macro token.
 Apply edition-dependent rules to parsing, paths and preludes, fragment
 matching, captures, and temporary destruction scopes. Check mixed-edition
 macro and crate boundaries using the edition at the deciding location.
+Whether `gen`, `async` or `dyn` is a keyword is decided
+[by the crate that wrote the token](../../validation/suite/rust-editions/tests/spec/hosted-keywords-of-macro-crates/main.rs).
+A macro of an edition 2021 crate may declare a variable `gen` in an edition 2024
+crate, also in a `vec![..]` that it writes. Keep that decision with the token
+each time it is the input of another macro. What the caller passes in keeps the
+caller's edition.
 
 From 2021 on, a trait object needs `dyn`, also
 [as a generic argument](../../validation/suite/rust-editions/tests/spec/hosted-bare-objects-through-macros/main.rs)

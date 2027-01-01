@@ -1858,14 +1858,7 @@ impl Session<'_> {
             &self.c.krate,
             self.c.pa8.as_deref().expect("expansion state"),
         );
-        for tok in &mut self.toks {
-            if let Some(kw) = tok.kw
-                && !kw.reserved_in(crate::edition::Edition::E2015)
-                && !kw.reserved_in(state.edition_at(k, file, tok.span.lo))
-            {
-                tok.kw = None;
-            }
-        }
+        state.settle_keywords(k, file, &mut self.toks);
         for (lo, site) in dollars {
             self.state().dollar_sites.insert((file, lo), site);
         }
@@ -1950,6 +1943,7 @@ fn lex_derived(
                 },
                 kind: Some(TokenKind::Opaque),
                 kw: None,
+                settled: false,
             });
             ref_idx += 1;
             if op_lo < op_hi {
@@ -1988,6 +1982,7 @@ fn lex_derived(
                 },
                 kind: Some(TokenKind::Opaque),
                 kw: None,
+                settled: false,
             });
         }
         ref_idx += 1;

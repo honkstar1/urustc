@@ -831,18 +831,33 @@ impl Engine {
         std::mem::take(&mut self.compiler.or_patterns)
     }
 
-    /// Matches the invocation input `capture` (at offset `at`) against
-    /// definition `def` and transcribes the selected rule.
-    pub fn expand(
-        &mut self,
-        def: u32,
-        capture: &syntax::Capture,
-        at: u32,
-        edition: crate::edition::Edition,
-    ) -> Result<Expansion, SourceError> {
-        let macros = &mut self.macros;
-        self.input.build(macros, capture);
+    /// Reads the invocation input `capture` of a unit of `edition`; whether
+    /// it has tokens that are keywords in some editions only, which
+    /// [`Engine::settle_input`] decides.
+    pub fn read(&mut self, capture: &syntax::Capture, edition: crate::edition::Edition) -> bool {
+        self.input.build(&mut self.macros, capture);
         self.input.edition = edition;
+        !self.input.edition_keywords.is_empty()
+    }
+
+    /// The input's tokens that are keywords in some editions only, for
+    /// their own editions to decide.
+    pub fn edition_keywords(&self) -> Vec<syntax::Tok> {
+        let at = self.input.edition_keywords.iter();
+        at.map(|&at| self.input.toks[at as usize]).collect()
+    }
+
+    /// Takes `settled` for the tokens that [`Engine::edition_keywords`] gave.
+    pub fn settle_input(&mut self, settled: &[syntax::Tok]) {
+        for (&at, &tok) in self.input.edition_keywords.iter().zip(settled) {
+            self.input.toks[at as usize] = tok;
+        }
+    }
+
+    /// Matches the invocation input read last (at offset `at`) against
+    /// definition `def` and transcribes the selected rule.
+    pub fn expand(&mut self, def: u32, at: u32) -> Result<Expansion, SourceError> {
+        let macros = &mut self.macros;
         let captures_start = macros.captures.len() as u32;
         let (rule, parser_calls) = self.matcher.match_rules(macros, &self.input, def, at)?;
         let pieces_start = macros.pieces.len() as u32;
