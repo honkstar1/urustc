@@ -248,15 +248,28 @@ impl Cx<'_> {
         }
         // An imported trait's are its recorded supertrait predicates'
         // (`written-associated-result`: `T::Item` of `T: base::Fused` for
-        // `trait Fused: Read`).
+        // `trait Fused: Read`). They hold the bounds its bound list puts on
+        // associated types too (`trait Store: Read<Key: Clone>`), which say
+        // nothing of `Self`.
         let traits = &self.out.traits;
+        let own = self.params_of(def).first().map(|p| p.term);
         let recorded = traits.supers.get(&def).copied();
         let found: std::sync::Arc<[u32]> = match (recorded, self.k.imported.contains(def)) {
-            (Some((a, b)), true) => (a..b).map(|p| traits.preds[p as usize].tref.def).collect(),
+            (Some((a, b)), true) => (a..b)
+                .map(|p| traits.preds[p as usize].tref)
+                .filter(|tref| self.out.types.list(tref.targs).first() == own.as_ref())
+                .map(|tref| tref.def)
+                .collect(),
             // One not stated yet: as its metadata names them.
             (None, true) => match self.k.imported.decl(def) {
-                Some((c, crate::metadata::Decl::Trait { supers, .. })) => supers
+                Some((c, crate::metadata::Decl::Trait { supers, params, .. })) => supers
                     .iter()
+                    .filter(|p| {
+                        let subject = p.targs.first().map(|&t| {
+                            self.k.imported.artifact(c).type_record(t)
+                        });
+                        matches!((subject, params.first()), (Some(Ok(crate::metadata::TypeRecord::Param { ordinal, .. })), Some(own)) if ordinal == own.ordinal)
+                    })
                     .map(|p| self.k.imported.def_in(c, p.krate, p.ordinal))
                     .collect(),
                 _ => std::sync::Arc::from([]),

@@ -1537,6 +1537,7 @@
     "pa27/tests/hosted-transparent-dst-and-transmute.json",
     "pa29/tests/hosted-imported-constants-that-drop.json",
     "pa29/tests/hosted-imported-projected-fields.json",
+    "pa29/tests/hosted-library-bounds-on-supertrait-items.json",
     "pa29/tests/hosted-library-closures-over-constants.json",
     "pa29/tests/hosted-library-lifetime-bounds.json",
     "pa29/tests/hosted-library-opaque-pointers.json",
