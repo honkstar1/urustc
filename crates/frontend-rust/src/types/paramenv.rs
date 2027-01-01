@@ -15,7 +15,7 @@ use std::hash::{BuildHasher, BuildHasherDefault};
 /// Generation counters guarding [`EnvCache`]: any structural change to trait
 /// predicates, impls or members invalidates cached environments.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-struct EnvEpoch {
+pub(super) struct EnvEpoch {
     withdrawn: u32,
     all_indexed: bool,
     preds: usize,
@@ -254,7 +254,7 @@ impl Decisions {
 }
 
 impl Cx<'_> {
-    fn env_epoch(&self) -> EnvEpoch {
+    pub(super) fn env_epoch(&self) -> EnvEpoch {
         let tr = &self.out.traits;
         EnvEpoch {
             withdrawn: tr.withdrawn,

@@ -238,13 +238,11 @@ impl Body<'_, '_> {
     /// hold and whose storage holds projections: the drop check reads what
     /// `Peekable<Map<I, F>>` destroys where the body's own type parameters
     /// leave it without a record, and the lifetimes in the items of a
-    /// `Peekable<Lines<'a>>` ([`super::Typed::settled_fields`]).
-    pub(super) fn settle_drops(&mut self) {
-        let written = self.cx.out.node_types[self.file as usize].clone();
+    /// `Peekable<Lines<'a>>` ([`super::Typed::settled_fields`]). `values`
+    /// and `locals` are the types to look into ([`Body::held_types`]).
+    pub(super) fn settle_drops(&mut self, (values, locals): (&[TyId], &[TyId])) {
         let types = &self.cx.out.types;
-        let mut values: Vec<TyId> = (self.nodes.iter())
-            .filter_map(|&(node, _)| written.get(node as usize).copied())
-            .filter(|&ty| ty != NONE)
+        let values: Vec<TyId> = (values.iter().copied())
             .filter(|&ty| {
                 let kind = types.kind(ty);
                 matches!(
@@ -252,14 +250,8 @@ impl Body<'_, '_> {
                     TyKind::Adt { .. } | TyKind::Tuple(_) | TyKind::Array { .. }
                 )
             })
+            .chain(locals.iter().copied())
             .collect();
-        values.sort_unstable();
-        values.dedup();
-        let mut locals: Vec<(u32, T)> = self.locals.iter().map(|(&def, &t)| (def, t)).collect();
-        locals.sort_unstable_by_key(|&(def, _)| def);
-        for (_, t) in locals {
-            values.extend(self.resolve(t));
-        }
         let mut held: Vec<TyId> = Vec::new();
         for ty in values {
             if self.holds_projected(ty) {

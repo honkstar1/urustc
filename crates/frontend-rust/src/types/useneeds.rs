@@ -1339,8 +1339,10 @@ impl Body<'_, '_> {
             self.unpaid_needs();
         }
         if self.cx.out.marks_values {
-            self.settle_drops();
-            self.settle_clauses(&consts);
+            let (mut held, locals) = self.held_types();
+            self.settle_drops((&held, &locals));
+            held.extend(locals);
+            self.settle_clauses(held, &consts);
         }
         self.cx.out.marks_values = false;
         self.cx.out.use_callables.clear();

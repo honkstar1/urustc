@@ -1697,7 +1697,52 @@ impl Cx<'_> {
             binders: 0,
             levels: 0,
         };
-        self.with_records(|out| out.normalize_at(ty, nx, &mut Work::new(), 0))
+        self.normalize_noting(ty, nx, env)
+    }
+
+    /// Runs `check`, whose uses are all under the assumptions `env` of one
+    /// owner, with what it finds in normal form kept between them: of N
+    /// projections each nested in the next one, each proof went down the
+    /// whole chain, asking every assumption about each level (diesel's
+    /// implementations for tuples of up to 128 types have such chains and
+    /// 1800 assumptions).
+    pub(super) fn keeping_rigid<R>(
+        &mut self,
+        env: &[TraitRef],
+        check: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        // (The views list what a normalization interns.)
+        let keep = env.len() >= MANY_ASSUMED && !self.semantics && !self.types_view;
+        let rigid = keep.then(|| Rigid {
+            env: (env.as_ptr() as usize, env.len()),
+            epoch: self.env_epoch(),
+            floor: self.out.types.len() as TyId,
+            known: FxSet::default(),
+        });
+        let outer = std::mem::replace(&mut self.proofs.rigid, rigid);
+        let out = check(self);
+        self.proofs.rigid = outer;
+        out
+    }
+
+    /// Normalizes `ty` under `env`, with the rigid types the check under way
+    /// keeps if `env` is the one it is about.
+    fn normalize_noting(&mut self, ty: TyId, nx: Norm<'_>, env: &[TraitRef]) -> TyId {
+        let mut work = Work::new();
+        let at = (env.as_ptr() as usize, env.len());
+        if self.proofs.rigid.as_ref().is_some_and(|r| r.env == at) {
+            work.rigid = self.proofs.rigid.take();
+            let epoch = self.env_epoch();
+            if let Some(r) = work.rigid.as_mut().filter(|r| r.epoch != epoch) {
+                r.known.clear();
+                r.epoch = epoch;
+            }
+        }
+        let normal = self.with_records(|out| out.normalize_at(ty, nx, &mut work, 0));
+        if work.rigid.is_some() {
+            self.proofs.rigid = work.rigid;
+        }
+        normal
     }
 
     /// [`Self::normalize_assuming`] keeping the regions of the goals in
@@ -1723,7 +1768,7 @@ impl Cx<'_> {
         // returning `Part<'_>`.
         let outer = self.out.closure_outputs;
         self.out.closure_outputs |= self.proofs.needs.is_some() || self.out.marks_values;
-        let normal = self.with_records(|out| out.normalize_at(ty, nx, &mut Work::new(), 0));
+        let normal = self.normalize_noting(ty, nx, env);
         self.out.closure_outputs = outer;
         normal
     }
@@ -1849,6 +1894,8 @@ struct Work {
     budget: u32,
     /// By type, and whether its value keeps the goal's regions.
     memo: crate::names::FxMap<(TyId, bool, u32), TyId>,
+    /// What the check under way knows to be in normal form.
+    rigid: Option<Rigid>,
 }
 
 impl Work {
@@ -1856,9 +1903,28 @@ impl Work {
         Work {
             budget: 100_000,
             memo: crate::names::FxMap::default(),
+            rigid: None,
         }
     }
 }
+
+/// The types in normal form under one owner's assumptions, kept from one of
+/// its uses to the next ([`Cx::keeping_rigid`]).
+#[derive(Clone)]
+pub struct Rigid {
+    /// The assumptions, which the check holds: where they are and how many.
+    env: (usize, usize),
+    /// The traits and implementations known when `known` was found.
+    epoch: super::paramenv::EnvEpoch,
+    /// Only types below it are kept: those that the check interns may roll
+    /// back.
+    floor: TyId,
+    /// By type, the normalization's flags and the binders it is under.
+    known: FxSet<(TyId, u8, u32)>,
+}
+
+/// From how many assumptions on [`Cx::keeping_rigid`] keeps anything.
+const MANY_ASSUMED: usize = 48;
 
 /// What a canonical normalization knows: the impl whose own application
 /// selects itself, and the assumptions in scope when they are known.
@@ -2318,6 +2384,10 @@ impl super::Typed {
         if let Some(&done) = w.memo.get(&key) {
             return done;
         }
+        let noted = (ty, self.normal_flags(nx), key.2);
+        if w.rigid.as_ref().is_some_and(|r| r.known.contains(&noted)) {
+            return ty;
+        }
         if w.budget == 0 {
             self.normalize_overflow = true;
             return ty;
@@ -2327,9 +2397,29 @@ impl super::Typed {
         let out = self.normalize_kind(ty, nx, w, depth);
         if !self.normalize_overflow {
             w.memo.insert(key, out);
+            if let Some(r) = w.rigid.as_mut().filter(|r| out == ty && ty < r.floor) {
+                r.known.insert(noted);
+            }
         }
         self.normalize_overflow |= before;
         out
+    }
+
+    /// What a normalization's outcome depends on besides the type and the
+    /// assumptions ([`Rigid`]).
+    fn normal_flags(&self, nx: Norm<'_>) -> u8 {
+        [
+            nx.regions,
+            nx.bound,
+            self.semantic_values,
+            self.fresh_quiet,
+            self.open_candidates,
+            self.unassumed,
+            self.closure_outputs,
+            self.concrete_outputs,
+        ]
+        .into_iter()
+        .fold(0, |bits, flag| bits << 1 | u8::from(flag))
     }
 
     /// One step of [`Self::normalize_at`] on `ty`'s outer kind.

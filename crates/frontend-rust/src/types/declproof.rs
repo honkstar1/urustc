@@ -183,6 +183,9 @@ pub struct DeclProofs {
     /// formed, `raw-environment-premise`), consumed by the proof's first
     /// step.
     pub exact_families: bool,
+    /// What is in normal form under the assumptions that the uses being
+    /// checked share ([`Cx::keeping_rigid`]).
+    pub rigid: Option<super::assoc::Rigid>,
     /// The assumptions of the owner being checked, interned in its
     /// check's scratch extent.
     pub env: Option<(u32, Vec<TraitRef>)>,
@@ -259,7 +262,7 @@ census!(DeclProofs {
     dropped: provisional auto_proved auto_top object_proved work;
     guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of stack cycles step
         alias_proved alias_env alias_top needs site use_site annotation slot_statics slot_written slots_whole
-        exact_families env field_outlives const_types const_lifetimes alias_self self_outlives
+        exact_families env field_outlives rigid const_types const_lifetimes alias_self self_outlives
         trait_constraints implies_constraints bounds_self asked_opaque unknown
         existentials owner closed_goal condition method_predicates probing assumed_free
         quantified_failure;
@@ -1459,7 +1462,16 @@ impl Cx<'_> {
         let mut key: Option<TyId> = None;
         let mut first: Option<(usize, TraitRef)> = None;
         for (at, &a) in env.iter().enumerate() {
-            if a.def != def || self.out.types.list(a.targs).len() != goal.len() {
+            if a.def != def {
+                continue;
+            }
+            // Types without lifetimes erase to themselves: most clauses are
+            // about others (an implementation for a tuple states one of each
+            // of its types) and need no key.
+            let types = &self.out.types;
+            let items = types.list(a.targs);
+            let apart = |(&x, &y)| x != y && !types.has_regions(x) && !types.has_regions(y);
+            if items.len() != goal.len() || items.iter().zip(goal).any(apart) {
                 continue;
             }
             let key = *key.get_or_insert_with(|| {
@@ -1585,6 +1597,20 @@ impl Cx<'_> {
         // projected members quadratic).
         let outer = self.out.types.mark();
         let env = self.assumptions(self_def);
+        let checked = self.keeping_rigid(&env, |cx| cx.header_uses_hold(at, self_def, uses, &env));
+        self.out.types.rollback(outer);
+        checked
+    }
+
+    /// Checks the projection uses `uses` of trait impl `at` under its
+    /// assumptions `env` ([`Cx::check_header_projections`]).
+    fn header_uses_hold(
+        &mut self,
+        at: u32,
+        self_def: u32,
+        uses: Vec<TraitUse>,
+        env: &[TraitRef],
+    ) -> TResult<()> {
         for u in uses {
             debug_assert_eq!(u.owner, self_def);
             let indexed = self.impls_settled(at, u.nominal.def)
@@ -1597,7 +1623,7 @@ impl Cx<'_> {
             let outside = std::mem::replace(&mut self.proofs.needs, regions.then(Vec::new));
             let site = self.impl_projection_site(at, &u);
             let site = std::mem::replace(&mut self.proofs.site, site);
-            let mut held = self.projection_use_holds(self_def, &env, u.file, node, &u.nominal);
+            let mut held = self.projection_use_holds(self_def, env, u.file, node, &u.nominal);
             self.proofs.site = site;
             self.proofs.env = None;
             let needs = std::mem::replace(&mut self.proofs.needs, outside).unwrap_or_default();
@@ -1608,7 +1634,6 @@ impl Cx<'_> {
             match (held, indexed) {
                 (Ok(true), _) => {}
                 (Ok(false), true) => {
-                    self.out.types.rollback(outer);
                     return Err(self.error(
                         u.file,
                         NodeId::from_index(u.nominal.projection),
@@ -1616,13 +1641,9 @@ impl Cx<'_> {
                     ));
                 }
                 (Ok(false), false) => self.proofs.queue.push(u),
-                (Err(e), _) => {
-                    self.out.types.rollback(outer);
-                    return Err(e);
-                }
+                (Err(e), _) => return Err(e),
             }
         }
-        self.out.types.rollback(outer);
         Ok(())
     }
 
