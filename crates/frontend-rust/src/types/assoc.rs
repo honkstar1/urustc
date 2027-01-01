@@ -3351,7 +3351,13 @@ impl super::Typed {
                     Some(output) => self.normalize_at(output, nx, w, depth),
                     None => normal,
                 };
-                if self.types.has_projections(normal) && !self.types.has_params(normal) {
+                // One whose opaque `Self` does not say what it is, is its
+                // own normal form (`R` of `impl<R, I: Walk<Rest = R>>
+                // Iterator for Not<I>` at an `impl Walk<Entry = u8>`).
+                if self.types.has_projections(normal)
+                    && !self.types.has_params(normal)
+                    && !self.rigid_projections(normal, &[])
+                {
                     continue;
                 }
                 let normal = self.types.erase_regions(normal);

@@ -234,45 +234,12 @@ impl Body<'_, '_> {
             if overflow || projects_closure(&self.cx.out.types, t) {
                 return None;
             }
-            if self.cx.out.types.has_projections(t) && !self.rigid_projections(t, env) {
+            if self.cx.out.types.has_projections(t) && !self.cx.out.rigid_projections(t, env) {
                 return None;
             }
             goal.push(T::canon(t));
         }
         Some(goal)
-    }
-
-    /// Whether every projection reachable in `ty` is a rigid projection
-    /// whose trait application is assumed in `env` (or by an opaque's
-    /// bounds): each distinct `TyId` is visited once.
-    fn rigid_projections(&mut self, ty: TyId, env: &[TraitRef]) -> bool {
-        let mut seen: FxMap<TyId, ()> = FxMap::default();
-        let mut stack = vec![ty];
-        while let Some(t) = stack.pop() {
-            let types = &self.cx.out.types;
-            if !types.has_projections(t) || seen.insert(t, ()).is_some() {
-                continue;
-            }
-            if let TyKind::Projection { owner, targs, .. } = types.kind(t) {
-                let items = types.list(targs);
-                let assumed = env.iter().any(|a| {
-                    a.def == owner && {
-                        let given = types.list(a.targs);
-                        given.len() == items.len()
-                            && given
-                                .iter()
-                                .zip(items)
-                                .all(|(&x, &y)| super::assoc::same_erased(types, x, y))
-                    }
-                });
-                let first = items.first().copied();
-                if !assumed && !first.is_some_and(|s| self.cx.out.opaque_bounds_name(s, owner)) {
-                    return false;
-                }
-            }
-            self.cx.out.types.parts(t, &mut stack);
-        }
-        true
     }
 
     /// Re-evaluates condition `def` over `goal` after settling the pending
