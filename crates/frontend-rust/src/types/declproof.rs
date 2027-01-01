@@ -2937,7 +2937,7 @@ impl Cx<'_> {
             if self.out.types.erase_regions(a) != self.out.types.erase_regions(b)
                 || !super::eqshape::same_binders(&self.out.types, b, a)
             {
-                return false;
+                return self.same_revealed(a, b);
             }
             let site = self.proofs.site;
             if self.proofs.use_site {
@@ -2951,8 +2951,23 @@ impl Cx<'_> {
         let b = self.normalize_assuming(value, env);
         // (A body may record an aggregate it built without its lifetimes:
         // an async block's result.)
-        super::assoc::same_erased(&self.out.types, a, b)
-            && self.equality_binders_hold((proj, value), b, env)
+        match super::assoc::same_erased(&self.out.types, a, b) {
+            true => self.equality_binders_hold((proj, value), b, env),
+            false => self.same_revealed(a, b),
+        }
+    }
+
+    /// Whether types `a` and `b` are one once hidden types are final: a
+    /// closure's signature shows them (`move |x| wait(x)` returns `async
+    /// fn wait`'s body) and a goal may not (`F: Fn(I) -> R` at `R = <the
+    /// opaque result of wait>`).
+    fn same_revealed(&mut self, a: TyId, b: TyId) -> bool {
+        let types = &self.out.types;
+        if !self.out.opaques.revealing || !(types.has_opaques(a) || types.has_opaques(b)) {
+            return false;
+        }
+        let (a, b) = (self.out.reveal(a), self.out.reveal(b));
+        self.out.types.erase_regions(a) == self.out.types.erase_regions(b)
     }
 
     /// Whether each header projection `aside` set apart from an impl's

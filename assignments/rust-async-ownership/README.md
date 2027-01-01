@@ -50,6 +50,13 @@ of another calling convention or a pointer to one. The call's future is the
 function's result, and the trait's `Output` is that future's. Resolve both
 in a crate that names no other callable trait.
 
+A closure `|n| twice(n)` returns the future of `async fn twice`. Once all bodies
+are checked, its type can be written in two ways: as the opaque result of
+`twice` or as the body that it hides.
+[`F: Fn(u32) -> R` holds with either](../../validation/suite/rust-async-ownership/tests/spec/hosted-services-from-async-functions/main.rs).
+When you prove such a bound at that time, for `R: Send` for example, replace the
+opaque types on both sides before you compare.
+
 An [async block](../../validation/suite/rust-async-ownership/tests/spec/hosted-block-poll/main.rs) can borrow a local
 through several polls, mutate one field while the caller uses a sibling,
 or take ownership of a value that it consumes. Choose the capture for each
