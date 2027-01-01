@@ -22,6 +22,8 @@ pub enum VexLayout {
     Shift,
     Fma4,
     CompareMask,
+    /// A mask result of two vectors, without an immediate.
+    TestMask,
     BroadcastGpr,
     /// Memory holds 64 bits of a 128-bit register, else all of a wider one.
     Duplicate,
@@ -34,6 +36,16 @@ pub enum VexLayout {
     InsertInteger,
     /// A lane to a general register, which ModRM.reg names.
     Lane,
+    /// As many bits as the result has, divided by the form's group.
+    Truncate,
+    /// Elements next to each other, in memory aligned as one of them.
+    Compress,
+    Expand,
+    /// A mask of each element's class, which the immediate names.
+    ClassMask,
+    /// A mask's bits in the elements, and back.
+    FromMask,
+    ToMask,
     MaskedMove,
 }
 
@@ -538,15 +550,15 @@ pub fn evex_variants() -> &'static [EvexVariant] {
         EvexVariant!(b"vpsubusb", 0, 7, 8, 3),
         EvexVariant!(b"vpsubusw", 0, 7, 16, 3),
         EvexVariant!(b"vpacksswb", 0, 7, 8, 3),
-        EvexVariant!(b"vpackssdw", 0, 7, 16, 3),
+        EvexVariant!(b"vpackssdw", 0, 7, 32, 7),
         EvexVariant!(b"vpackuswb", 0, 7, 8, 3),
         EvexVariant!(b"vpunpcklbw", 0, 7, 16, 3),
         EvexVariant!(b"vpunpcklwd", 0, 7, 8, 3),
-        EvexVariant!(b"vpunpckldq", 0, 7, 8, 3),
+        EvexVariant!(b"vpunpckldq", 0, 7, 32, 7),
         EvexVariant!(b"vpunpcklqdq", 1, 7, 64, 7),
         EvexVariant!(b"vpunpckhbw", 0, 7, 16, 3),
         EvexVariant!(b"vpunpckhwd", 0, 7, 8, 3),
-        EvexVariant!(b"vpunpckhdq", 0, 7, 8, 3),
+        EvexVariant!(b"vpunpckhdq", 0, 7, 32, 7),
         EvexVariant!(b"vpunpckhqdq", 1, 7, 64, 7),
         EvexVariant!(b"vpmullw", 0, 7, 16, 3),
         EvexVariant!(b"vpmulhw", 0, 7, 16, 3),
@@ -564,7 +576,7 @@ pub fn evex_variants() -> &'static [EvexVariant] {
         EvexVariant!(b"vpmaddubsw", 0, 7, 16, 3),
         EvexVariant!(b"vpmulhrsw", 0, 7, 16, 3),
         EvexVariant!(b"vpmuldq", 1, 7, 64, 7),
-        EvexVariant!(b"vpackusdw", 0, 7, 16, 3),
+        EvexVariant!(b"vpackusdw", 0, 7, 32, 7),
         EvexVariant!(b"vpminsb", 0, 7, 8, 3),
         EvexVariant!(b"vpminsd", 0, 7, 32, 7),
         EvexVariant!(b"vpminuw", 0, 7, 16, 3),
@@ -587,13 +599,13 @@ pub fn evex_variants() -> &'static [EvexVariant] {
         EvexVariant!(b"vbroadcastss", 0, 7, 32, 3),
         EvexVariant!(b"vbroadcastsd", 1, 6, 64, 3),
         EvexVariant!(b"vpsllw", 0, 7, 16, 3),
-        EvexVariant!(b"vpslld", 0, 7, 32, 3),
-        EvexVariant!(b"vpsllq", 1, 7, 64, 3),
+        EvexVariant!(b"vpslld", 0, 7, 32, 7),
+        EvexVariant!(b"vpsllq", 1, 7, 64, 7),
         EvexVariant!(b"vpsrlw", 0, 7, 16, 3),
-        EvexVariant!(b"vpsrld", 0, 7, 32, 3),
-        EvexVariant!(b"vpsrlq", 1, 7, 64, 3),
+        EvexVariant!(b"vpsrld", 0, 7, 32, 7),
+        EvexVariant!(b"vpsrlq", 1, 7, 64, 7),
         EvexVariant!(b"vpsraw", 0, 7, 16, 3),
-        EvexVariant!(b"vpsrad", 0, 7, 32, 3),
+        EvexVariant!(b"vpsrad", 0, 7, 32, 7),
         EvexVariant!(b"vpslldq", 0, 7, 16, 0),
         EvexVariant!(b"vpsrldq", 0, 7, 16, 0),
         EvexVariant!(b"vpbroadcastb", 0, 7, 8, 3),
@@ -601,6 +613,71 @@ pub fn evex_variants() -> &'static [EvexVariant] {
         EvexVariant!(b"vpbroadcastd", 0, 7, 32, 3),
         EvexVariant!(b"vpbroadcastq", 1, 7, 64, 3),
         EvexVariant!(b"vmovntdqa", 0, 7, 32, 0),
+        EvexVariant!(b"vcvtdq2ps", 0, 7, 32, 7),
+        EvexVariant!(b"vcvtps2dq", 0, 7, 32, 7),
+        EvexVariant!(b"vcvttps2dq", 0, 7, 32, 7),
+        EvexVariant!(b"vcvtps2pd", 0, 7, 32, 7),
+        EvexVariant!(b"vcvtdq2pd", 0, 7, 32, 7),
+        EvexVariant!(b"vcvtpd2ps", 1, 7, 64, 7),
+        EvexVariant!(b"vcvtpd2dq", 1, 7, 64, 7),
+        EvexVariant!(b"vcvttpd2dq", 1, 7, 64, 7),
+        EvexVariant!(b"vcvtph2ps", 0, 7, 16, 3),
+        EvexVariant!(b"vcvtps2ph", 0, 7, 16, 3),
+        EvexVariant!(b"vmovsldup", 0, 7, 32, 3),
+        EvexVariant!(b"vmovshdup", 0, 7, 32, 3),
+        EvexVariant!(b"vmovddup", 1, 7, 64, 3),
+        EvexVariant!(b"vpmovsxbw", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovsxbd", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovsxbq", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovsxwd", 0, 7, 16, 3),
+        EvexVariant!(b"vpmovsxwq", 0, 7, 16, 3),
+        EvexVariant!(b"vpmovsxdq", 0, 7, 32, 3),
+        EvexVariant!(b"vpmovzxbw", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovzxbd", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovzxbq", 0, 7, 8, 3),
+        EvexVariant!(b"vpmovzxwd", 0, 7, 16, 3),
+        EvexVariant!(b"vpmovzxwq", 0, 7, 16, 3),
+        EvexVariant!(b"vpmovzxdq", 0, 7, 32, 3),
+        EvexVariant!(b"vucomiss", 0, 1, 32, 0),
+        EvexVariant!(b"vcomiss", 0, 1, 32, 0),
+        EvexVariant!(b"vucomisd", 1, 1, 64, 0),
+        EvexVariant!(b"vcomisd", 1, 1, 64, 0),
+        EvexVariant!(b"vcvtss2sd", 0, 1, 32, 3),
+        EvexVariant!(b"vcvtsd2ss", 1, 1, 64, 3),
+        EvexVariant!(b"vaesenc", 0, 7, 8, 0),
+        EvexVariant!(b"vaesdec", 0, 7, 8, 0),
+        EvexVariant!(b"vaesenclast", 0, 7, 8, 0),
+        EvexVariant!(b"vaesdeclast", 0, 7, 8, 0),
+        EvexVariant!(b"vgf2p8mulb", 0, 7, 8, 3),
+        EvexVariant!(b"vgf2p8affineqb", 1, 7, 64, 7),
+        EvexVariant!(b"vgf2p8affineinvqb", 1, 7, 64, 7),
+        EvexVariant!(b"vpermps", 0, 6, 32, 7),
+        EvexVariant!(b"vpermd", 0, 6, 32, 7),
+        EvexVariant!(b"vpermq", 1, 6, 64, 7),
+        EvexVariant!(b"vpermpd", 1, 6, 64, 7),
+        EvexVariant!(b"vpermilps", 0, 7, 32, 7),
+        EvexVariant!(b"vpermilpd", 1, 7, 64, 7),
+        EvexVariant!(b"vpsllvd", 0, 7, 32, 7),
+        EvexVariant!(b"vpsrlvd", 0, 7, 32, 7),
+        EvexVariant!(b"vpsravd", 0, 7, 32, 7),
+        EvexVariant!(b"vpsllvq", 1, 7, 64, 7),
+        EvexVariant!(b"vpsrlvq", 1, 7, 64, 7),
+        EvexVariant!(b"vmovhps", 0, 1, 32, 0),
+        EvexVariant!(b"vmovlps", 0, 1, 32, 0),
+        EvexVariant!(b"vmovhlps", 0, 1, 32, 0),
+        EvexVariant!(b"vmovlhps", 0, 1, 32, 0),
+        EvexVariant!(b"vmovhpd", 1, 1, 64, 0),
+        EvexVariant!(b"vmovlpd", 1, 1, 64, 0),
+        EvexVariant!(b"vinsertps", 0, 1, 32, 0),
+        EvexVariant!(b"vextractps", 0, 1, 32, 0),
+        EvexVariant!(b"vpextrb", 0, 1, 8, 0),
+        EvexVariant!(b"vpinsrb", 0, 1, 8, 0),
+        EvexVariant!(b"vpextrw", 0, 1, 16, 0),
+        EvexVariant!(b"vpinsrw", 0, 1, 16, 0),
+        EvexVariant!(b"vpextrd", 0, 1, 32, 0),
+        EvexVariant!(b"vpinsrd", 0, 1, 32, 0),
+        EvexVariant!(b"vpextrq", 1, 1, 64, 0),
+        EvexVariant!(b"vpinsrq", 1, 1, 64, 0),
     ];
     kEvexVariants
 }
@@ -649,6 +726,13 @@ pub fn evex_forms() -> &'static [EvexForm] {
             element_bits: 16,
             flags: 7,
         },
+    ];
+    kEvexForms
+}
+
+/// Inserts and extracts of lanes, and the conversions to bf16.
+pub fn evex_lane_forms() -> &'static [EvexForm] {
+    static kEvexForms: &[EvexForm] = &[
         EvexForm {
             form: VexForm!(b"vinsertf32x4", L::Insert, 0x18, 3, 1, 0, 6, 128, 0, 0),
             element_bits: 32,
@@ -744,6 +828,13 @@ pub fn evex_forms() -> &'static [EvexForm] {
             element_bits: 32,
             flags: 7,
         },
+    ];
+    kEvexForms
+}
+
+/// Moves, logic and rotations by element, and more lanes.
+pub fn evex_element_forms() -> &'static [EvexForm] {
+    static kEvexForms: &[EvexForm] = &[
         EvexForm {
             form: VexForm!(b"vmovdqa32", L::Move, 0x6f, 1, 1, 0, 7, 0, 0, 0),
             element_bits: 32,

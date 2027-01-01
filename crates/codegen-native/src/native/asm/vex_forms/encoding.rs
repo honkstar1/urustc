@@ -66,7 +66,46 @@ fn emit(
     Ok(())
 }
 
-fn scalar_move(out: &mut Assembler, inst: &Instruction) -> Result<(), Error> {
+/// A vector register's number, or where a general register or memory is.
+fn place(operand: &Operand, inst: &Instruction) -> Result<RM, Error> {
+    match operand.kind == OperandKind::Register && operand.reg.bank == RegisterBank::Vector {
+        true => Ok(RM::r(operand.reg.number)),
+        false => rm(operand, inst),
+    }
+}
+
+/// An instruction of a scalar that is not in a table: its form, without its
+/// name, and its operands.
+type Scalar = (VexForm<'static>, VectorEncodingPlan);
+
+fn scalar([opcode, pp, w]: [u8; 3], memory_bits: u32, operands: (RM, u32, RM)) -> Scalar {
+    let form = VexForm {
+        mnemonic: b"",
+        layout: L::Move,
+        opcode,
+        map: 1,
+        pp,
+        w,
+        lengths: 0,
+        memory_bits: 0,
+        immediate_opcode: 0,
+        group: 0,
+    };
+    let (reg, source, other) = operands;
+    let plan = VectorEncodingPlan {
+        bits: 128,
+        memory_bits,
+        reg: u32::from(reg.reg),
+        source,
+        other,
+        opcode,
+        control: 0,
+        has_immediate: false,
+    };
+    (form, plan)
+}
+
+fn scalar_move(inst: &Instruction) -> Result<Scalar, Error> {
     let bits = if inst.mnemonic.as_bytes() == b"vmovd" {
         32
     } else {
@@ -82,19 +121,19 @@ fn scalar_move(out: &mut Assembler, inst: &Instruction) -> Result<(), Error> {
     let src = &inst.operands[1];
     let load = dst.kind == OperandKind::Register && dst.reg.bank == RegisterBank::Vector;
     let reg = if load { dst } else { src };
-    let scalar = if load { src } else { dst };
-    let integer = scalar.kind == OperandKind::Register && scalar.reg.bank == RegisterBank::Gpr;
-    let memory = scalar.kind == OperandKind::Memory;
-    let vector = scalar.kind == OperandKind::Register
-        && scalar.reg.bank == RegisterBank::Vector
-        && scalar.bits == 128;
+    let other = if load { src } else { dst };
+    let integer = other.kind == OperandKind::Register && other.reg.bank == RegisterBank::Gpr;
+    let memory = other.kind == OperandKind::Memory;
+    let vector = other.kind == OperandKind::Register
+        && other.reg.bank == RegisterBank::Vector
+        && other.bits == 128;
     if reg.kind != OperandKind::Register
         || reg.reg.bank != RegisterBank::Vector
         || reg.bits != 128
         || !(if integer {
-            scalar.bits == bits
+            other.bits == bits
         } else if memory {
-            scalar.bits == 0 || scalar.bits == bits
+            other.bits == 0 || other.bits == bits
         } else {
             bits == 64 && vector
         })
@@ -109,34 +148,38 @@ fn scalar_move(out: &mut Assembler, inst: &Instruction) -> Result<(), Error> {
     } else {
         0x7e
     };
-    let mut form = VexForm {
-        mnemonic: b"",
-        layout: L::Move,
+    let mut encoding = [
         opcode,
-        map: 1,
-        pp: if qword_vector && load { 2 } else { 1 },
-        w: u8::from(bits == 64 && integer),
-        lengths: 0,
-        memory_bits: 0,
-        immediate_opcode: 0,
-        group: 0,
-    };
-    let mut scalar = rm(scalar, inst)?;
-    let mut reg = physical(&reg.reg, inst)?;
-    if vector && reg & 8 == 0 && scalar.reg & 8 != 0 {
+        if qword_vector && load { 2 } else { 1 },
+        u8::from(bits == 64 && integer),
+    ];
+    let (mut reg, mut other) = (place(reg, inst)?, place(other, inst)?);
+    if vector && reg.reg < 8 && matches!(other.reg, 8..16) {
         // The store has the shorter prefix.
-        std::mem::swap(&mut scalar.reg, &mut reg);
-        (form.opcode, form.pp) = (0xd6, 1);
+        std::mem::swap(&mut other.reg, &mut reg.reg);
+        encoding = [0xd6, 1, 0];
     }
-    emit(
-        out,
-        (&form, 128),
-        u32::from(reg),
-        0,
-        &scalar,
-        form.opcode,
-        (false, 0),
-    )
+    Ok(scalar(encoding, u32::from(bits), (reg, 0, other)))
+}
+
+/// The form and operands of `inst`, if it moves a scalar, or converts one from
+/// or to an integer, for a prefix of `version`: VEX or EVEX.
+pub fn scalar_form(inst: &Instruction, version: Prefix) -> Result<Option<Scalar>, Error> {
+    if !matches!(inst.mnemonic.as_bytes(), b"vmovd" | b"vmovq") {
+        return convert_integer(inst, version);
+    }
+    let (mut form, plan) = scalar_move(inst)?;
+    if version == Prefix::Evex && inst.mnemonic.as_bytes() == b"vmovq" {
+        form.w = 1;
+    }
+    Ok(Some((form, plan)))
+}
+
+/// What an instruction begins with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Prefix {
+    Vex,
+    Evex,
 }
 
 fn rotate_immediate(out: &mut Assembler, inst: &Instruction, suffix: u16) -> Result<(), Error> {
@@ -182,23 +225,29 @@ fn rotate_immediate(out: &mut Assembler, inst: &Instruction, suffix: u16) -> Res
 
 /// `vcvtsi2ss`, `vcvttsd2si` and their kind. The width of the integer, which
 /// a suffix or a register tells, is a bit of the prefix.
-fn convert_integer(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
+fn convert_integer(inst: &Instruction, version: Prefix) -> Result<Option<Scalar>, Error> {
     let name = inst.mnemonic.as_bytes();
     let (stem, suffix) = match name {
         [stem @ .., b'l'] => (stem, 32),
         [stem @ .., b'q'] => (stem, 64),
         _ => (name, 0),
     };
-    let (opcode, pp, scalar) = match stem {
+    let (opcode, pp, scalar_bits) = match stem {
         b"vcvtsi2ss" => (0x2a, 2, 0),
         b"vcvtsi2sd" => (0x2a, 3, 0),
         b"vcvtss2si" => (0x2d, 2, 32),
         b"vcvttss2si" => (0x2c, 2, 32),
         b"vcvtsd2si" => (0x2d, 3, 64),
         b"vcvttsd2si" => (0x2c, 3, 64),
-        _ => return Ok(false),
+        b"vcvtusi2ss" => (0x7b, 2, 0),
+        b"vcvtusi2sd" => (0x7b, 3, 0),
+        b"vcvtss2usi" => (0x79, 2, 32),
+        b"vcvttss2usi" => (0x78, 2, 32),
+        b"vcvtsd2usi" => (0x79, 3, 64),
+        b"vcvttsd2usi" => (0x78, 3, 64),
+        _ => return Ok(None),
     };
-    let from_integer = scalar == 0;
+    let from_integer = scalar_bits == 0;
     if inst.prefix != 0 || inst.operands.len() != if from_integer { 3 } else { 2 } {
         return fail(inst, b"incorrect operands for a VEX conversion");
     }
@@ -219,39 +268,25 @@ fn convert_integer(out: &mut Assembler, inst: &Instruction) -> Result<bool, Erro
     let valid = if from_integer {
         vector(dst) && vector(&inst.operands[1]) && (register || memory(bits))
     } else {
-        register && (vector(src) || memory(scalar))
+        register && (vector(src) || memory(scalar_bits))
     };
     if !valid || !matches!(bits, 32 | 64) {
         return fail(inst, b"invalid operands for a VEX conversion");
     }
-    let form = VexForm {
-        mnemonic: b"",
-        layout: L::Move,
-        opcode,
-        map: 1,
-        pp,
-        w: u8::from(bits == 64),
-        lengths: 0,
-        memory_bits: 0,
-        immediate_opcode: 0,
-        group: 0,
-    };
+    // Only AVX-512 converts unsigned integers.
+    if version == Prefix::Vex && opcode >= 0x78 {
+        return Ok(None);
+    }
     let source = match from_integer {
-        true => physical(&inst.operands[1].reg, inst)?,
+        true => u32::from(inst.operands[1].reg.number),
         false => 0,
     };
-    let reg = physical(&dst.reg, inst)?;
-    let other = rm(src, inst)?;
-    emit(
-        out,
-        (&form, 128),
-        u32::from(reg),
-        u32::from(source),
-        &other,
-        opcode,
-        (false, 0),
-    )?;
-    Ok(true)
+    let memory_bits = if from_integer { bits } else { scalar_bits };
+    Ok(Some(scalar(
+        [opcode, pp, u8::from(bits == 64)],
+        u32::from(memory_bits),
+        (place(dst, inst)?, source, place(src, inst)?),
+    )))
 }
 
 /// Whether `form` is the one that `inst` means, of two with its name.
@@ -445,8 +480,8 @@ fn load_halves(out: &mut Assembler, reg: &Register, memory: &RM) -> Result<(), E
 
 pub fn encode_vex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
     let mnemonic = inst.mnemonic.as_bytes();
-    if matches!(mnemonic, b"vmovd" | b"vmovq") {
-        scalar_move(out, inst)?;
+    if let Some((form, plan)) = scalar_form(inst, Prefix::Vex)? {
+        encode_vex_plan(out, &form, &plan)?;
         return Ok(true);
     }
     if mnemonic == b"vzeroupper" || mnemonic == b"vzeroall" {
@@ -460,9 +495,6 @@ pub fn encode_vex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
             0xfc
         })?;
         out.byte(0x77)?;
-        return Ok(true);
-    }
-    if convert_integer(out, inst)? {
         return Ok(true);
     }
     let mut forms = vex_forms();

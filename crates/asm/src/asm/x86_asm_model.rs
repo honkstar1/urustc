@@ -1,9 +1,13 @@
 #[path = "x86_vex_model.rs"]
 mod vex;
 pub use vex::{
-    EvexForm, EvexVariant, MaskMoveForm, VexForm, VexLayout, evex_forms, evex_variants,
-    mask_move_forms, vex_fma_forms, vex_forms,
+    EvexForm, EvexVariant, MaskMoveForm, VexForm, VexLayout, evex_element_forms, evex_forms,
+    evex_lane_forms, evex_variants, mask_move_forms, vex_fma_forms, vex_forms,
 };
+
+#[path = "x86_evex_model.rs"]
+mod evex;
+pub use evex::{MaskForm, MaskOperands, mask_forms, wide_evex_forms};
 
 #[derive(Clone, Copy)]
 pub struct Branch {
