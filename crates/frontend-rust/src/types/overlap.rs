@@ -332,9 +332,94 @@ impl Cx<'_> {
     pub(super) fn where_disjoint(&mut self, impls: [u32; 2], subst: &FxMap<u32, TyId>) -> bool {
         let work = Cell::new(REFUTE_WORK);
         let depth = Depth { at: 0, work: &work };
-        impls
-            .into_iter()
-            .any(|self_def| self.preds_refuted(self_def, subst, depth))
+        if (impls.iter()).any(|&self_def| self.preds_refuted(self_def, subst, depth)) {
+            return true;
+        }
+        // What one clause leaves to a single impl fixes what the others ask,
+        // of both impls.
+        let goals: Vec<TraitRef> = (impls.iter())
+            .flat_map(|&def| self.out.traits.preds_of(def))
+            .map(|p| p.tref)
+            .filter(|p| !self.out.traits.is_equality(p.def))
+            .collect();
+        let mut known = subst.clone();
+        let mut unknowns = 0..MOST_UNKNOWNS;
+        for _ in 0..MOST_ROUNDS {
+            let Some(bound) = self.goals_bind(&goals, &known, &mut unknowns, depth) else {
+                return false;
+            };
+            known = bound;
+            if (impls.iter()).any(|&self_def| self.preds_refuted(self_def, &known, depth)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `subst` with what those of `goals` fix that a single impl may meet:
+    /// its header is the goal's application then (`&[G]: Coords` beside the
+    /// one `impl<T> Coords for &[Coord<T>]` makes `G` a `Coord` of some type,
+    /// numbered by `unknowns`). `None` if they fix nothing.
+    fn goals_bind(
+        &mut self,
+        goals: &[TraitRef],
+        subst: &FxMap<u32, TyId>,
+        unknowns: &mut std::ops::Range<u32>,
+        depth: Depth<'_>,
+    ) -> Option<FxMap<u32, TyId>> {
+        let mut bound = subst.clone();
+        for p in goals {
+            let mut goal: Vec<TyId> = self.out.types.list(p.targs).to_vec();
+            self.close_projections(&mut goal, &bound);
+            let traits = &self.out.traits;
+            // The language implements some traits itself.
+            if traits.lang_of(p.def).is_some()
+                || traits.is_auto(p.def)
+                || traits.deny_explicit.contains_key(&p.def)
+                || super::quantified::ref_has_local(&self.out.types, p)
+                || !self.goal_known(p.def, &goal, &bound)
+                || self.object_supplies((p.def, p.args), &goal, &bound)
+            {
+                continue;
+            }
+            let mut matching = self.matching_impls(p.def, &goal, &bound);
+            if matching.len() > 1 {
+                matching.retain(|(c, binds)| self.may_apply(*c, binds.clone(), &bound, depth));
+            }
+            let &[(at, Some(_))] = &matching[..] else {
+                continue;
+            };
+            let imp = &self.out.traits.impls[at as usize];
+            let (self_def, header) = (imp.self_def, imp.tref.targs);
+            let count = self.params_of(self_def).len();
+            let own: Vec<TyId> = (unknowns.by_ref().take(count))
+                .map(|n| {
+                    self.out
+                        .types
+                        .param(UNKNOWN + FEWER_UNKNOWNS + n, NONE, true)
+                })
+                .collect();
+            if own.len() < count {
+                return None;
+            }
+            let own = Subst {
+                regions: None,
+                types: &own,
+            };
+            let header = self.out.types.list(header).to_vec();
+            let mut next = bound.clone();
+            let met = header.into_iter().zip(&goal).all(|(h, &g)| {
+                let h = self.out.types.subst(h, own);
+                let open = |t: TyId| self.out.types.has_projections(t);
+                open(h) || open(g) || self.unify_templates(h, g, &mut next, &|_| true)
+            });
+            if met {
+                bound = next;
+            }
+        }
+        // (An impl's own unknowns say nothing of the clauses.)
+        let fixed = |d: &u32| *d < UNKNOWN && !subst.contains_key(d);
+        bound.keys().any(fixed).then_some(bound)
     }
 
     /// Whether a where-clause of item `self_def` cannot hold under
@@ -1088,9 +1173,14 @@ impl OpenPairs {
 /// headers are numbered from here, above every definition.
 const UNKNOWN: u32 = u32::MAX - 1024;
 
+/// How many of them one comparison of headers may have; those after them are
+/// what the headers' clauses leave open ([`Cx::where_disjoint`]).
+const FEWER_UNKNOWNS: u32 = 512;
+const MOST_UNKNOWNS: u32 = 500;
+
 /// Whether parameter `def` is such an unknown.
 pub(super) fn is_unknown(def: u32) -> bool {
-    (UNKNOWN..UNKNOWN + 512).contains(&def)
+    (UNKNOWN..UNKNOWN + FEWER_UNKNOWNS).contains(&def)
 }
 
 /// How many times over one comparison of headers with unknowns reads what
