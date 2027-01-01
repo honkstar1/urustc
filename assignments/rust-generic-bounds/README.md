@@ -47,7 +47,12 @@ is an error too.
 A quantified equality determines a callee parameter the same way when its
 result does not name the binder's lifetimes: `F: for<'a> Apply<&'a T, Out = X>`
 infers `X` from the normal form of `<F as Apply<&'a T>>::Out` for a fresh `'a`,
-and the call still proves the clause for every lifetime. A caller premise whose
+and the call still proves the clause for every lifetime. If the value names the
+bound lifetime, a parameter can still be
+[the rest of it](../../validation/suite/rust-generic-bounds/tests/spec/hosted-rest-of-a-quantified-equality/main.rs):
+`Out = Part<'a, R>` gives `R`, with the lifetimes that it has there. Two errors are
+easy to make: an `R` that is `'static`, and one that no longer keeps its borrow
+alive. A caller premise whose
 result names the bound lifetime, as `Out = &'a u8`, supplies no single `X` and
 rejects (`tests/spec/binders/equality-arguments/`). A result borrowing
 [an outer lifetime](../../validation/suite/rust-generic-bounds/tests/spec/binders/equality-arguments/outer-result.rs)

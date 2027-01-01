@@ -3398,8 +3398,11 @@ impl Cx<'_> {
                         }
                     }
                 };
-                // No parameter names a lifetime of the clause's own binder.
-                if own.is_some_and(|own| slot_count(&self.out.types, normal) > own) {
+                // No parameter names a lifetime of the clause's own binder:
+                // only the rest of its value may (`I: for<'s> Lend<'s, Out =
+                // Ref<'s, R>>`).
+                let own = own.filter(|&own| slot_count(&self.out.types, normal) > own);
+                if own.is_some() && index.is_some() {
                     continue;
                 }
                 if let (None, TyKind::Projection { def, targs, .. }) =
@@ -3421,7 +3424,18 @@ impl Cx<'_> {
                     None => {
                         let types = &mut self.out.types;
                         let matched = match &mut keep {
-                            Some(slots) => bind_kept(types, params, (value, normal), out, slots),
+                            Some(slots) => {
+                                let given = own.map(|own| (own, out.to_vec(), slots.to_vec()));
+                                let matched = bind_kept(types, params, (value, normal), out, slots);
+                                if let Some((own, parts, regions)) = given
+                                    && types.slots_given(out, slots.iter().copied().flatten()) > own
+                                {
+                                    out.copy_from_slice(&parts);
+                                    slots.copy_from_slice(&regions);
+                                    continue;
+                                }
+                                matched
+                            }
                             None => {
                                 let mut bound = out.to_vec();
                                 let matched =
