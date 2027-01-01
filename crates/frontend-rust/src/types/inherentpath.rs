@@ -32,7 +32,7 @@ impl Body<'_, '_> {
             return Ok(());
         };
         let types = &self.cx.out.types;
-        match types.has_params(template) || types.has_regions(template) {
+        match types.has_params(template) || types.names_free_region(template, 0) {
             true => Err(self.error(node, GENERIC_SELF)),
             false => Ok(()),
         }

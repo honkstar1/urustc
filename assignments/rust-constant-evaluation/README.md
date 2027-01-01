@@ -386,7 +386,9 @@ which then replaces the trait's default. The count is checked under the bounds
 of its function, but what a bound only promises has no value yet.
 [Other anonymous constants](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-generic-self-in-lengths/main.rs)
 may not name a generic `Self` at all: the lengths of array types, const
-arguments and discriminants.
+arguments and discriminants. Generic means over the impl's parameters, its
+lifetimes included. [`impl Text<'static>` and `impl Stored for fn(&u8)`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-concrete-self-in-lengths/main.rs)
+have none, so `[u8; Self::SIZE]` is allowed there.
 
 [A length can name its own type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-of-own-type/main.rs):
 `links: [u8; size_of::<&Node>()]` in `Node` needs no layout of `Node`, and
