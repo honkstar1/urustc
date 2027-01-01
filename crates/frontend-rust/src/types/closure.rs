@@ -22,10 +22,10 @@ use super::callee::CallForm;
 use super::diverges::Diverges;
 use super::extent::census;
 use super::infer::{CLOSURE, Shape, T, VarKind, View};
-use super::quantified::{
+use super::slots::{
     MODE_ALLOW_PENDING, finalize_qdepth, map_region_list_cow, record_slot, rewrite_slot_ty,
 };
-pub use super::quantified::{SlotArena, SlotNode, SlotPolicy};
+pub use super::slots::{SlotArena, SlotNode, SlotPolicy};
 use super::solve::Outcome;
 use super::traits::{Lang, TraitRef};
 use super::ty::{Binders, ClosureShape, List, Region, TyId, TyKind, Types};
@@ -1397,7 +1397,7 @@ impl Body<'_, '_> {
                 }
                 canonical_region(r, d)
             };
-            let mapped = super::declproof::map_outer::<true, true>(
+            let mapped = super::erased::map_outer::<true, true>(
                 &mut self.cx.out.types,
                 ty,
                 depth,
@@ -1621,7 +1621,7 @@ impl Body<'_, '_> {
         };
         let mut below = |t: T| match self.resolve(t) {
             Some(c) if has_local(&self.cx.out.types, c) => {
-                T::canon(super::declproof::map_outer::<true, true>(
+                T::canon(super::erased::map_outer::<true, true>(
                     &mut self.cx.out.types,
                     c,
                     0,
@@ -1658,7 +1658,7 @@ impl Body<'_, '_> {
         let mut memo = FxMap::default();
         let mapped: Vec<T> = (items.into_iter())
             .map(|t| {
-                T::canon(super::declproof::map_outer::<true, true>(
+                T::canon(super::erased::map_outer::<true, true>(
                     &mut self.cx.out.types,
                     t,
                     0,

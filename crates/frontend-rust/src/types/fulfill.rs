@@ -499,8 +499,8 @@ impl Cx<'_> {
                 let mut memo = FxMap::default();
                 let erased: Vec<TyId> = (targs.iter())
                     .map(|&t| match self.proofs.use_site {
-                        true => super::declproof::erase_deep(types, t, &mut memo),
-                        false => super::declproof::erase_outer(types, t, 0, &mut memo),
+                        true => super::erased::erase_deep(types, t, &mut memo),
+                        false => super::erased::erase_outer(types, t, 0, &mut memo),
                     })
                     .collect();
                 types.intern_list(&erased)

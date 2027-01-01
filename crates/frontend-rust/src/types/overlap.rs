@@ -1320,7 +1320,7 @@ fn unify_header_slices(
             && matches!(ka, TyKind::Projection { .. } | TyKind::Opaque { .. })
             && matches!(kb, TyKind::Projection { .. } | TyKind::Opaque { .. })
         {
-            match super::assoc::same_erased_bounded(
+            match super::erased::same_erased_bounded(
                 types,
                 a,
                 b,
@@ -1468,7 +1468,7 @@ fn occurs_tagged(
                     if ty == nty {
                         Ok(true)
                     } else {
-                        super::assoc::same_erased_bounded(
+                        super::erased::same_erased_bounded(
                             types,
                             ty,
                             nty,
@@ -1509,7 +1509,7 @@ fn occurs_tagged(
                 if let Atom::Alias(nside, nty) = needle
                     && side == nside
                     && (ty == nty
-                        || super::assoc::same_erased_bounded(
+                        || super::erased::same_erased_bounded(
                             types,
                             ty,
                             nty,
@@ -1676,7 +1676,7 @@ fn same_head(types: &Types, a: TyId, b: TyId) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::{HeaderMatch, RESOLVE_HOPS, UNIFY_WORK, unify_header_slices};
-    use crate::types::assoc::same_erased;
+    use crate::types::erased::same_erased;
     use crate::types::ty::{List, Region, TyId, TyKind, Types, U8, USIZE};
 
     #[test]

@@ -1266,7 +1266,7 @@ impl Body<'_, '_> {
         // canonical form), then the openings and arguments for them.
         if templates
             .iter()
-            .any(|&t| super::declproof::escapes(types, t, super::quantified::QDEPTH))
+            .any(|&t| super::erased::escapes(types, t, super::quantified::QDEPTH))
         {
             return None;
         }
@@ -1278,8 +1278,7 @@ impl Body<'_, '_> {
         let out = templates
             .into_iter()
             .map(|t| {
-                let c =
-                    super::declproof::map_outer::<true, true>(types, t, 0, &canonical, &mut memo);
+                let c = super::erased::map_outer::<true, true>(types, t, 0, &canonical, &mut memo);
                 types.subst(
                     c,
                     super::ty::Subst {

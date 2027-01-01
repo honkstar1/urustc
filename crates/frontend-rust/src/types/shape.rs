@@ -272,8 +272,8 @@ impl Body<'_, '_> {
             let l = types.list(r.targs);
             r.def == def
                 && l.len() == 2
-                && super::assoc::same_erased(types, l[0], a)
-                && super::assoc::same_erased(types, l[1], b)
+                && super::erased::same_erased(types, l[0], a)
+                && super::erased::same_erased(types, l[1], b)
         })
     }
 

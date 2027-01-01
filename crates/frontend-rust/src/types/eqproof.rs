@@ -234,12 +234,12 @@ impl Body<'_, '_> {
             types: &closed,
         };
         let mut memo = FxMap::default();
-        let v = super::declproof::map_outer::<true, true>(types, value, 0, &open, &mut memo);
+        let v = super::erased::map_outer::<true, true>(types, value, 0, &open, &mut memo);
         let v = types.subst(v, s);
         let goal_items: Vec<TyId> = inputs
             .iter()
             .map(|&t| {
-                let t = super::declproof::map_outer::<true, true>(types, t, 0, &open, &mut memo);
+                let t = super::erased::map_outer::<true, true>(types, t, 0, &open, &mut memo);
                 types.subst(t, s)
             })
             .collect();
@@ -283,7 +283,7 @@ impl Body<'_, '_> {
         let inputs: Vec<TyId> = inputs
             .iter()
             .map(|&t| {
-                let t = super::declproof::map_outer::<true, true>(types, t, 0, &bound, &mut memo);
+                let t = super::erased::map_outer::<true, true>(types, t, 0, &bound, &mut memo);
                 types.subst(t, s)
             })
             .collect();

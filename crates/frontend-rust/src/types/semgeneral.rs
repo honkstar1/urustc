@@ -170,7 +170,7 @@ impl Body<'_, '_> {
         if (reference && argument.receiver || callable)
             && from
                 .as_canon()
-                .is_some_and(|t| super::declproof::escapes(&self.cx.out.types, t, 1))
+                .is_some_and(|t| super::erased::escapes(&self.cx.out.types, t, 1))
         {
             self.ensure_aliases(node);
         }

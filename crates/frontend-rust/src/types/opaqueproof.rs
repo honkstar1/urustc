@@ -157,7 +157,7 @@ impl super::Cx<'_> {
         let owner = self.assoc_of_trait(p.def);
         let subject = self.canonical_projection(p.def, owner, raws, &inputs);
         let value = self.out.types.subst(value, s);
-        let value = super::declproof::map_outer::<true, true>(
+        let value = super::erased::map_outer::<true, true>(
             &mut self.out.types,
             value,
             0,
@@ -288,14 +288,14 @@ impl super::Cx<'_> {
                 _ => r,
             };
             let mut memo = FxMap::default();
-            let at = super::declproof::map_outer::<true, true>(
+            let at = super::erased::map_outer::<true, true>(
                 &mut self.out.types,
                 subject,
                 0,
                 &map,
                 &mut memo,
             );
-            let v = super::declproof::map_outer::<true, true>(
+            let v = super::erased::map_outer::<true, true>(
                 &mut self.out.types,
                 value,
                 0,
@@ -557,7 +557,7 @@ impl Body<'_, '_> {
                     .into_iter()
                     .map(|t| match t == app {
                         true => hidden,
-                        false => super::declproof::map_outer::<true, true>(
+                        false => super::erased::map_outer::<true, true>(
                             &mut self.cx.out.types,
                             t,
                             0,
@@ -792,7 +792,7 @@ impl Body<'_, '_> {
         let items: Vec<TyId> = types.list(r.targs).to_vec();
         let targs: Vec<TyId> = items
             .iter()
-            .map(|&t| super::declproof::map_outer::<true, true>(types, t, 0, &outer, &mut memo))
+            .map(|&t| super::erased::map_outer::<true, true>(types, t, 0, &outer, &mut memo))
             .collect();
         if args == raw && targs == items {
             return;
@@ -828,7 +828,7 @@ impl Body<'_, '_> {
             .into_iter()
             .map(|t| match t == app {
                 true => hidden,
-                false => super::declproof::map_outer::<true, true>(
+                false => super::erased::map_outer::<true, true>(
                     &mut self.cx.out.types,
                     t,
                     0,
@@ -949,7 +949,7 @@ impl Body<'_, '_> {
             .iter()
             .map(|&t| match t == app {
                 true => hidden,
-                false => super::declproof::map_outer::<true, true>(types, t, 0, &open, &mut memo),
+                false => super::erased::map_outer::<true, true>(types, t, 0, &open, &mut memo),
             })
             .collect();
         let args: Vec<u32> = types
@@ -965,7 +965,7 @@ impl Body<'_, '_> {
             args,
             targs,
         });
-        let v = super::declproof::map_outer::<true, true>(types, value, 0, &open, &mut memo);
+        let v = super::erased::map_outer::<true, true>(types, value, 0, &open, &mut memo);
         types.static_regions(projection);
         types.static_regions(v);
         let pairs = self
@@ -1011,7 +1011,7 @@ impl Body<'_, '_> {
             .iter()
             .map(|&t| match t == app {
                 true => hidden,
-                false => super::declproof::map_outer::<true, true>(types, t, 0, map, &mut memo),
+                false => super::erased::map_outer::<true, true>(types, t, 0, map, &mut memo),
             })
             .collect();
         let raws: Vec<u32> = types
@@ -1026,7 +1026,7 @@ impl Body<'_, '_> {
             args: raws,
             targs: rows,
         });
-        let value = super::declproof::map_outer::<true, true>(types, value, 0, map, &mut memo);
+        let value = super::erased::map_outer::<true, true>(types, value, 0, map, &mut memo);
         (subject, value)
     }
 
@@ -1124,9 +1124,7 @@ impl Body<'_, '_> {
                 let mut memo = FxMap::default();
                 let inputs: Vec<TyId> = inputs
                     .iter()
-                    .map(|&t| {
-                        super::declproof::map_outer::<true, true>(types, t, 0, &open, &mut memo)
-                    })
+                    .map(|&t| super::erased::map_outer::<true, true>(types, t, 0, &open, &mut memo))
                     .collect();
                 let args: Vec<u32> = types
                     .list(part.args)
@@ -1140,7 +1138,7 @@ impl Body<'_, '_> {
                     args,
                     targs,
                 });
-                super::declproof::map_outer::<true, true>(types, value, 0, &open, &mut memo);
+                super::erased::map_outer::<true, true>(types, value, 0, &open, &mut memo);
             }
         }
         let raws: Vec<u32> = self.cx.out.types.list(part.args).to_vec();

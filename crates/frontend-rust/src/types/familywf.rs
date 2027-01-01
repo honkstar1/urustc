@@ -197,7 +197,7 @@ impl Body<'_, '_> {
                 && let TyKind::Projection { def, .. } = types.kind(c)
             {
                 if self.cx.out.traits.families.contains_key(&def)
-                    && super::declproof::escapes_deep(types, c, 1)
+                    && super::erased::escapes_deep(types, c, 1)
                     && matches!(types.kind(b), TyKind::Projection { .. })
                 {
                     found.push(b);

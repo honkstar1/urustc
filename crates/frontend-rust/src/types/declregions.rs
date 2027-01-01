@@ -452,7 +452,7 @@ impl Cx<'_> {
                     let b = match depth {
                         0 => b,
                         _ if !self.out.types.has_regions(b) => b,
-                        _ => super::declproof::shift_out(&mut self.out.types, b, depth),
+                        _ => super::erased::shift_out(&mut self.out.types, b, depth),
                     };
                     let slot = &mut types[index as usize];
                     if *slot == NONE {

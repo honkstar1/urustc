@@ -201,7 +201,7 @@ impl Body<'_, '_> {
         let named: Vec<(TyId, TyId)> = (env.iter())
             .filter(|r| traits.is_equality(r.def) && of_output(r.def))
             .filter_map(|r| match *types.list(r.targs) {
-                [on, inputs, value] if super::assoc::same_erased(types, on, subject) => {
+                [on, inputs, value] if super::erased::same_erased(types, on, subject) => {
                     Some((inputs, value))
                 }
                 _ => None,

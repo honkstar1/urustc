@@ -580,7 +580,7 @@ impl Cx<'_> {
                 || !x
                     .iter()
                     .zip(y)
-                    .all(|(&p, &q)| super::assoc::same_erased(&self.out.types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(&self.out.types, p, q))
             {
                 continue;
             }
@@ -603,7 +603,7 @@ impl Cx<'_> {
             let mut memo = crate::names::FxMap::default();
             let mut mapped: Vec<TyId> = Vec::with_capacity(items.len());
             for &t in &items[..n] {
-                mapped.push(super::declproof::map_outer::<true, true>(
+                mapped.push(super::erased::map_outer::<true, true>(
                     &mut self.out.types,
                     t,
                     0,
@@ -628,7 +628,7 @@ impl Cx<'_> {
                 args,
                 targs: list,
             });
-            let value = super::declproof::map_outer::<true, true>(
+            let value = super::erased::map_outer::<true, true>(
                 &mut self.out.types,
                 items[n],
                 0,
@@ -694,7 +694,7 @@ impl Cx<'_> {
                 && x.len() == n + 1
                 && x.iter()
                     .zip(types.list(targs))
-                    .all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(types, p, q))
         };
         if !env.iter().any(deciding) {
             return false;
@@ -707,7 +707,7 @@ impl Cx<'_> {
                     && types
                         .list(a.targs)
                         .first()
-                        .is_some_and(|&x| super::assoc::same_erased(types, x, s))
+                        .is_some_and(|&x| super::erased::same_erased(types, x, s))
             })
             .copied()
             .collect();
@@ -754,7 +754,7 @@ impl Cx<'_> {
             x.len() == y.len() + 1
                 && x.iter()
                     .zip(y)
-                    .all(|(&p, &q)| super::assoc::same_erased(&self.out.types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(&self.out.types, p, q))
         })
     }
 

@@ -9,12 +9,13 @@
 //! (`specialization/result-copy` against `result-outlives`).
 
 use super::Cx;
+use super::Subject;
 use super::assoc_view::ResultKind;
+use super::erased;
 use super::infer::T;
 use super::semantic::Bound;
 use super::traits::TraitRef;
 use super::ty::{Region, Subst, TyId, TyKind};
-use super::{Subject, declproof};
 use crate::names::DefKind;
 use crate::names::FxMap;
 use crate::syntax::NodeId;
@@ -535,10 +536,10 @@ impl Cx<'_> {
                         .list(t.targs)
                         .iter()
                         .skip(1)
-                        .any(|&a| declproof::escapes(types, a, 1))
+                        .any(|&a| erased::escapes(types, a, 1))
             }
             ContractBound::Equal(v) => {
-                declproof::escapes(types, v, 1)
+                erased::escapes(types, v, 1)
                     || matches!(types.kind(subject), TyKind::Projection { args, .. } if types.list(args).iter().any(|&raw| depth0(Region::from_raw(raw))))
             }
         }
@@ -699,7 +700,7 @@ impl super::body::Body<'_, '_> {
                     },
                 ),
             };
-            if declproof::escapes(&self.cx.out.types, subject, 1) {
+            if erased::escapes(&self.cx.out.types, subject, 1) {
                 continue;
             }
             let t = match proved.iter().find(|&&(s, _)| s == subject) {
@@ -877,11 +878,11 @@ impl Cx<'_> {
             }) || types
                 .list(r.targs)
                 .iter()
-                .any(|&t| declproof::escapes(types, t, 1))
+                .any(|&t| erased::escapes(types, t, 1))
         }) || self.out.records.fn_bounds.get(&def).is_some_and(|bounds| {
             bounds
                 .iter()
-                .any(|&(t, _)| declproof::escapes_deep(types, t, 1))
+                .any(|&(t, _)| erased::escapes_deep(types, t, 1))
         })
     }
 

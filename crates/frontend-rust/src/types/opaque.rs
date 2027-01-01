@@ -369,7 +369,7 @@ impl Typed {
                             && given
                                 .iter()
                                 .zip(items)
-                                .all(|(&x, &y)| super::assoc::same_erased(types, x, y))
+                                .all(|(&x, &y)| super::erased::same_erased(types, x, y))
                     }
                 });
                 let first = items.first().copied();

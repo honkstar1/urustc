@@ -3,7 +3,7 @@
 //! no lifetime of its own (`for<'x>`) has two answers here, whose choice no
 //! rule decides. A quantified clause's goal is not judged so.
 
-use super::declproof::{erase_deep, match_erased};
+use super::erased::{erase_deep, match_erased};
 use super::traits::{Lang, TraitPred, TraitRef};
 use super::ty::{List, Region, TyId, TyKind};
 use super::{Cx, TResult};

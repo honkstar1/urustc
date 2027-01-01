@@ -628,7 +628,7 @@ impl Cx<'_> {
             0 => subject,
             _ => {
                 let mut memo = crate::names::FxMap::default();
-                super::declproof::map_outer::<true, true>(types, subject, 0, &moved, &mut memo)
+                super::erased::map_outer::<true, true>(types, subject, 0, &moved, &mut memo)
             }
         };
         let bound = match moved(p.bound, 0).as_bound() {

@@ -645,7 +645,7 @@ impl super::Typed {
                         (depth > 0
                             && (types.has_projections(l) || types.has_projections(r))
                             && !self.rigid_apart(l, r, env))
-                            || super::assoc::same_erased(types, l, r)
+                            || super::erased::same_erased(types, l, r)
                     })
             })
         {
@@ -782,7 +782,7 @@ impl super::Typed {
         }
         let same = |x: &[TyId], y: &[TyId]| {
             x.len() == y.len()
-                && (x.iter().zip(y)).all(|(&x, &y)| super::assoc::same_erased(types, x, y))
+                && (x.iter().zip(y)).all(|(&x, &y)| super::erased::same_erased(types, x, y))
         };
         let mut at = l;
         while let TyKind::Projection {
@@ -952,7 +952,7 @@ impl super::Typed {
             let outer = std::mem::replace(&mut self.normalize_overflow, false);
             let normal = self.normalize(t);
             let overflow = std::mem::replace(&mut self.normalize_overflow, outer);
-            if overflow || !super::assoc::same_erased(&self.types, normal, actual) {
+            if overflow || !super::erased::same_erased(&self.types, normal, actual) {
                 return false;
             }
         }
@@ -1310,7 +1310,7 @@ impl super::Typed {
                             && got
                                 .iter()
                                 .zip(&need)
-                                .all(|(&a, &b)| super::assoc::same_erased(types, a, b))
+                                .all(|(&a, &b)| super::erased::same_erased(types, a, b))
                     }
                 })
             };

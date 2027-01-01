@@ -239,7 +239,7 @@ impl Cx<'_> {
     /// Whether `ty` is the method's `Self` type `own`, up to its
     /// lifetimes.
     fn is_own(&self, ty: TyId, own: TyId) -> bool {
-        ty == own || super::assoc::same_erased(&self.out.types, ty, own)
+        ty == own || super::erased::same_erased(&self.out.types, ty, own)
     }
 
     /// The one impl of `trait_def` that `goal` meets, its where-clauses on
@@ -602,7 +602,7 @@ impl Bound<'_> {
             {
                 let at = self.params.iter().position(|&p| p == def).expect("a param");
                 let known = std::mem::replace(&mut self.terms[at], goal);
-                known == NONE || known == goal || super::assoc::same_erased(types, known, goal)
+                known == NONE || known == goal || super::erased::same_erased(types, known, goal)
             }
             (
                 TyKind::Adt {
@@ -638,7 +638,7 @@ impl Bound<'_> {
             }
             (TyKind::Tuple(x), TyKind::Tuple(y)) => self.lists(types, x, y),
             (TyKind::Slice(a), TyKind::Slice(b)) => self.matches(types, a, b),
-            _ => header == goal || super::assoc::same_erased(types, header, goal),
+            _ => header == goal || super::erased::same_erased(types, header, goal),
         }
     }
 }

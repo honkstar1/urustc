@@ -20,8 +20,8 @@
 //! checked once every trait is ([`Cx::check_objects`]); an object lowered
 //! later (a body's) is checked at once.
 
-use super::declproof::map_outer;
 use super::elab::{Lower, Mode};
+use super::erased::map_outer;
 use super::extent::census;
 use super::infer::T;
 use super::quantified::own_regions;
@@ -1231,7 +1231,7 @@ impl Cx<'_> {
                         s.def == owner
                             && inputs.len() <= targs.len()
                             && (inputs.iter().zip(targs))
-                                .all(|(&a, &b)| super::assoc::same_erased(types, a, b))
+                                .all(|(&a, &b)| super::erased::same_erased(types, a, b))
                     });
                     if !stated {
                         stack.extend_from_slice(targs);

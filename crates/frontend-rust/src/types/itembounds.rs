@@ -11,8 +11,8 @@
 use super::extent::census;
 use std::sync::Arc;
 
-use super::assoc::same_erased;
 use super::body::Body;
+use super::erased::same_erased;
 use super::infer::T;
 use super::solve::Outcome;
 use super::traits::TraitRef;

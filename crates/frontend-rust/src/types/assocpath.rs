@@ -691,7 +691,7 @@ impl Cx<'_> {
         if !binders.is_none() && !closed {
             return Err(self.error(file, node, HIGHER_RANKED_SHORTHAND));
         }
-        Ok(T::canon(super::declproof::shift_out_whole(
+        Ok(T::canon(super::erased::shift_out_whole(
             &mut self.out.types,
             result,
         )))

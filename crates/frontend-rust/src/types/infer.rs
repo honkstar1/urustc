@@ -14,6 +14,7 @@ mod decision;
 mod flags;
 mod projection;
 
+use super::binders::{binders_differ, signature_binders_differ};
 use super::ty::{Binders, List, Region, TyId, TyKind, Types};
 use crate::names::{FxMap, NONE};
 use crate::short::Short;
@@ -271,158 +272,6 @@ fn given_region(r: Region, regions: &[Region], depth: u32) -> Region {
         Some((d, index)) => Region::bound(d + depth, index),
         None => given.unwrap_or(Region::STATIC),
     }
-}
-
-/// How canonical `a` and `b` disagree on a function pointer binder: its
-/// count (distinct types) or which positions its regions bind (an
-/// invalid region identity); regions bound outside the types are not
-/// compared, other structure is unification's.
-pub fn binders_differ(types: &Types, a: TyId, b: TyId) -> Option<Mismatch> {
-    binder_walk(types, a, b, true)
-}
-
-/// [`binders_differ`] for the arguments of the rigid projections `a` and
-/// `b` (equal up to regions) place side by side: where those must be
-/// equal types (an impl method's signature against its trait's).
-pub(super) fn projection_binders_differ(types: &Types, a: TyId, b: TyId) -> Option<Mismatch> {
-    binder_walk(types, a, b, false)
-}
-
-/// [`binders_differ`] for the signatures of two callable objects, whose
-/// own binders are the objects' and relate by subtyping (the region
-/// checker's).
-fn signature_binders_differ(types: &Types, a: TyId, b: TyId) -> Option<Mismatch> {
-    let parts = |t: TyId| match types.kind(t) {
-        TyKind::Function { params, result, .. } => Some((types.list(params), result)),
-        _ => None,
-    };
-    let (Some((p, r)), Some((q, s))) = (parts(a), parts(b)) else {
-        return binders_differ(types, a, b);
-    };
-    if p.len() != q.len() {
-        return Some(Mismatch::Types);
-    }
-    let pairs = p.iter().copied().zip(q.iter().copied());
-    (pairs.chain([(r, s)])).find_map(|(x, y)| binders_differ(types, x, y))
-}
-
-/// The binder disagreement of `a` and `b`, compared everywhere when
-/// `strict`, else only inside rigid projections' type arguments (whose
-/// own binders alone are compared: the enclosing signature's lifetimes
-/// are the region check's).
-fn binder_walk(types: &Types, a: TyId, b: TyId, strict: bool) -> Option<Mismatch> {
-    // `(a, b, depth, base)`: `base` the depth comparison starts at.
-    let mut stack = vec![(a, b, 0u32, strict.then_some(0u32))];
-    while let Some((a, b, depth, base)) = stack.pop() {
-        if a == b {
-            continue;
-        }
-        let inner = |r: Region| match base {
-            Some(base) => r.as_bound().filter(|&(d, _)| d < depth - base),
-            None => None,
-        };
-        // (A struct expression's type lists no lifetimes, which are the
-        // region check's to find: no binder inside the types has them.)
-        let regions = |x: List, y: List| {
-            let (x, y) = (types.list(x), types.list(y));
-            let bound = |list: &[u32], at: usize| {
-                let region = list.get(at).map(|&raw| Region::from_raw(raw));
-                region.and_then(inner)
-            };
-            base.is_some() && (0..x.len().max(y.len())).any(|at| bound(x, at) != bound(y, at))
-        };
-        let mut children = |x: List, y: List, depth: u32, base: Option<u32>| {
-            stack.extend(
-                types
-                    .list(x)
-                    .iter()
-                    .zip(types.list(y))
-                    .map(|(&p, &q)| (p, q, depth, base)),
-            );
-        };
-        match (types.kind(a), types.kind(b)) {
-            (
-                TyKind::Function {
-                    binders: m,
-                    params: p,
-                    result: r,
-                    ..
-                },
-                TyKind::Function {
-                    binders: n,
-                    params: q,
-                    result: s,
-                    ..
-                },
-            ) => {
-                if base.is_some() && (m != n || types.list(p).len() != types.list(q).len()) {
-                    return Some(Mismatch::Types);
-                }
-                children(p, q, depth + 1, base);
-                stack.push((r, s, depth + 1, base));
-            }
-            (
-                TyKind::Reference {
-                    region: r,
-                    referent: x,
-                    ..
-                },
-                TyKind::Reference {
-                    region: s,
-                    referent: y,
-                    ..
-                },
-            ) => {
-                if inner(r) != inner(s) {
-                    return Some(Mismatch::Binders);
-                }
-                stack.push((x, y, depth, base));
-            }
-            (
-                TyKind::Projection {
-                    args: r, targs: x, ..
-                },
-                TyKind::Projection {
-                    args: s, targs: y, ..
-                },
-            ) => {
-                if regions(r, s) {
-                    return Some(Mismatch::Binders);
-                }
-                children(x, y, depth, Some(base.unwrap_or(depth)));
-            }
-            (
-                TyKind::Adt {
-                    args: r, targs: x, ..
-                },
-                TyKind::Adt {
-                    args: s, targs: y, ..
-                },
-            )
-            | (
-                TyKind::Opaque {
-                    args: r, targs: x, ..
-                },
-                TyKind::Opaque {
-                    args: s, targs: y, ..
-                },
-            ) => {
-                if regions(r, s) {
-                    return Some(Mismatch::Binders);
-                }
-                children(x, y, depth, base);
-            }
-            (TyKind::Tuple(x), TyKind::Tuple(y)) => children(x, y, depth, base),
-            (TyKind::Array { elem: x, .. }, TyKind::Array { elem: y, .. })
-            | (TyKind::ArrayN { elem: x, .. }, TyKind::ArrayN { elem: y, .. })
-            | (TyKind::Slice(x), TyKind::Slice(y))
-            | (TyKind::Pointer { pointee: x, .. }, TyKind::Pointer { pointee: y, .. }) => {
-                stack.push((x, y, depth, base))
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// An associated equality's normal form, and the impl that gives it.
@@ -3206,7 +3055,7 @@ impl Infer {
                     match self.vars[root as usize].value {
                         Some(value)
                             if value.as_canon().is_some_and(|v| {
-                                v != ty && super::assoc::same_erased(types, v, ty)
+                                v != ty && super::erased::same_erased(types, v, ty)
                             }) =>
                         {
                             self.vars[root as usize].value = Some(T::canon(ty));

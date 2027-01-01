@@ -241,6 +241,8 @@ mod paramenv;
 mod paramset;
 mod semantic;
 pub(crate) use semantic::Arg as ParamArg;
+mod binders;
+mod erased;
 mod semantic_decls;
 mod semantic_text;
 mod shape;
@@ -248,6 +250,7 @@ mod sharedproof;
 mod sigprobe;
 mod simdabi;
 mod siteproof;
+mod slots;
 mod solve;
 mod storagefields;
 mod text;
@@ -299,9 +302,9 @@ pub use declregions::{
 pub use features::runs_destructors;
 pub use method::NO_METHOD;
 
+pub use binders::binders_differ;
 pub use clausenorm::ClauseNorm;
 pub use fieldnorm::{FieldNorm, SettledFields};
-pub use infer::binders_differ;
 pub use pattern_text::write_patterns;
 pub use refcast::cast_operand;
 pub use semantic_text::{SemanticLevel, write_semantics};

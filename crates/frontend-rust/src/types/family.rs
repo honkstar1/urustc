@@ -1065,7 +1065,7 @@ impl super::body::Body<'_, '_> {
         let items: Vec<TyId> = self.cx.out.types.list(targs).to_vec();
         let types = &self.cx.out.types;
         let same = def == p.def
-            && (parent.iter().zip(&items)).all(|(&x, &y)| super::assoc::same_erased(types, x, y));
+            && (parent.iter().zip(&items)).all(|(&x, &y)| super::erased::same_erased(types, x, y));
         if !same {
             return match self.assumed_parent(p.owner, &parent) {
                 true => Err(self.equality_mismatch(p)),
@@ -1106,7 +1106,7 @@ impl super::body::Body<'_, '_> {
         let mut parent = Vec::with_capacity(nt);
         for (&s, &t) in p.targs[..nt].iter().zip(&q.targs) {
             match (self.complete(s), self.complete(t)) {
-                (Some(s), Some(t)) if super::assoc::same_erased(&self.cx.out.types, s, t) => {
+                (Some(s), Some(t)) if super::erased::same_erased(&self.cx.out.types, s, t) => {
                     parent.push(s);
                 }
                 _ => return Ok(()),
@@ -1200,7 +1200,7 @@ impl super::body::Body<'_, '_> {
             let x = types.list(a.targs);
             a.def == owner
                 && x.len() == parent.len()
-                && (x.iter().zip(parent)).all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                && (x.iter().zip(parent)).all(|(&p, &q)| super::erased::same_erased(types, p, q))
         })
     }
 

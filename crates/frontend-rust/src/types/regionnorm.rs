@@ -485,7 +485,7 @@ impl Typed {
                 && x[..n]
                     .iter()
                     .zip(&goal)
-                    .all(|(&p, &q)| super::assoc::same_erased(&self.types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(&self.types, p, q))
                 && !all.contains(e)
             {
                 all.push(*e);
@@ -527,7 +527,7 @@ impl Typed {
         let inputs: Vec<TyId> = inputs
             .iter()
             .map(|&t| {
-                super::declproof::map_outer::<true, true>(&mut self.types, t, 0, &open, &mut memo)
+                super::erased::map_outer::<true, true>(&mut self.types, t, 0, &open, &mut memo)
             })
             .collect();
         let args: Vec<u32> = self
@@ -550,7 +550,7 @@ impl Typed {
             args,
             targs,
         });
-        super::declproof::map_outer::<true, true>(&mut self.types, value, 0, &open, &mut memo);
+        super::erased::map_outer::<true, true>(&mut self.types, value, 0, &open, &mut memo);
     }
 
     /// [`Typed::fresh_assumption`] for an empty binder (`for<> T: A<'x,

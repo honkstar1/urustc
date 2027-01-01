@@ -3263,7 +3263,7 @@ pub fn match_deferring(
     let mut pairs = Short::<_, 16>::of(&[(template, ty)], (template, ty));
     while let Some((a, b)) = pairs.pop() {
         if !types.has_params(a) {
-            if super::assoc::same_erased(types, a, b) {
+            if super::erased::same_erased(types, a, b) {
                 continue;
             }
             return false;
@@ -3280,7 +3280,7 @@ pub fn match_deferring(
                 // collect's instance).
                 if *slot == NONE {
                     *slot = b;
-                } else if *slot != b && !super::assoc::same_erased(types, *slot, b) {
+                } else if *slot != b && !super::erased::same_erased(types, *slot, b) {
                     return false;
                 }
             }
@@ -3417,7 +3417,7 @@ pub fn match_deferring(
             }
             (TyKind::Projection { .. }, _) => deferred.push((a, b)),
             _ => {
-                if !super::assoc::same_erased(types, a, b) {
+                if !super::erased::same_erased(types, a, b) {
                     return false;
                 }
             }

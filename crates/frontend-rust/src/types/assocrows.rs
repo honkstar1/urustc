@@ -187,7 +187,7 @@ impl Cx<'_> {
             let mut free = Vec::new();
             super::sigprobe::free_regions_of(tys, found, &mut free);
             if free.iter().all(|&r| r == Region::STATIC)
-                && super::assoc::same_erased(tys, found, *slot)
+                && super::erased::same_erased(tys, found, *slot)
             {
                 *slot = found;
             }

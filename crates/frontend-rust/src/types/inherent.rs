@@ -740,7 +740,7 @@ impl Cx<'_> {
         // Compared without interning the erased forms (the reference's
         // `'static` aggregates are not types of the view,
         // `equivalent-receiver-lifetimes`).
-        if targs != own_targs && !super::assoc::same_erased(&self.out.types, t, template) {
+        if targs != own_targs && !super::erased::same_erased(&self.out.types, t, template) {
             let types = &self.out.types;
             // The assumptions and implementations that decide a projection
             // are not elaborated yet.
@@ -796,7 +796,7 @@ impl Cx<'_> {
             let env = self.assumptions(method);
             let t = self.normalize_assuming(t, &env);
             let own = self.normalize_assuming(template, &env);
-            if !super::assoc::same_erased(&self.out.types, t, own) {
+            if !super::erased::same_erased(&self.out.types, t, own) {
                 let file = self.item_of(method).0;
                 let message = match self.proves_receivers() {
                     true => super::receiver::CHAIN,

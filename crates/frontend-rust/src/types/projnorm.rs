@@ -5,8 +5,10 @@
 //! inference leaves unsettled. Declaration-level normalization is
 //! [`super::assoc`]'s.
 
-use super::assoc::{AMBIGUOUS_EQUALITY, OVERFLOW, same_erased};
+use super::assoc::{AMBIGUOUS_EQUALITY, OVERFLOW};
+
 use super::body::{Body, PFact};
+use super::erased::same_erased;
 use super::infer::{Projection, T, VarKind, View};
 use super::traits::TraitRef;
 use super::ty::{Region, Subst, TyId, TyKind};

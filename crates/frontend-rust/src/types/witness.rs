@@ -38,7 +38,7 @@ const FIRST: u32 = 1 << 15;
 /// Type `ty` as a suspension holds it, with its regions but those that
 /// binders inside it bind erased.
 pub fn suspended(types: &mut Types, ty: TyId) -> TyId {
-    super::declproof::erase_deep(types, ty, &mut FxMap::default())
+    super::erased::erase_deep(types, ty, &mut FxMap::default())
 }
 
 /// A `'static` that a function's signature writes, in a type to label.
