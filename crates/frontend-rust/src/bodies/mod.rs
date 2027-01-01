@@ -600,6 +600,11 @@ pub struct Bodies {
     /// with its pattern's minimum length where the index alone promises
     /// less: only the loan check asks.
     pub leading: Vec<(u32, u32)>,
+    /// The locals in which the paths of a construct leave the value that a
+    /// statement discards, ascending: nothing reads them (in rustc's MIR
+    /// each path writes its value there at once), so what they hold is not
+    /// in use. Only the loan check asks.
+    pub unread: Vec<u32>,
     pub bodies: Vec<BodyRecord>,
     /// How many of them, from the first on, are functions by definition,
     /// each with its closures behind it.
@@ -636,6 +641,7 @@ pub struct Marks {
     view_binds: usize,
     placed: usize,
     leading: usize,
+    unread: usize,
     bodies: usize,
     locals: usize,
     values: usize,
@@ -664,6 +670,7 @@ impl Marks {
             view_binds: b.view_binds.len(),
             placed: b.placed.len(),
             leading: b.leading.len(),
+            unread: b.unread.len(),
             bodies: b.bodies.len(),
             locals: b.locals.len(),
             values: b.values.len(),
@@ -690,6 +697,7 @@ impl Marks {
         b.view_binds.truncate(self.view_binds);
         b.placed.truncate(self.placed);
         b.leading.truncate(self.leading);
+        b.unread.truncate(self.unread);
         b.bodies.truncate(self.bodies);
         b.locals.truncate(self.locals);
         b.values.truncate(self.values);

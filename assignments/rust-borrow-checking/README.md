@@ -178,6 +178,13 @@ although nothing reads it: in `let _ = { let n = 3; &n };`, as the value of
 a `match` whose arm is a wildcard, or as a cast to `Box<dyn Display + '_>`
 that the statement discards.
 
+If a statement is only a `match` or an `if`, as in `match x { .. };`, then
+[nothing takes its value](../../validation/suite/rust-borrow-checking/tests/spec/hosted-discarded-branch-values/main.rs)
+either. A branch that ends with `insert(&mut entity(world, 1), 2)` may return a
+reference to that temporary. Do not count the write into the common result as a
+use of it. A branch whose value is coerced first does read it, and so does any
+`let`, even `let _`.
+
 A shared-reference expectation can request a reborrow of the source place,
 for example when a call introduces a fresh expected lifetime or a local
 annotation leaves its pointee unresolved. Prove the fresh borrow's lifetime

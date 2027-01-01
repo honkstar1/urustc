@@ -18,7 +18,7 @@
 use super::build::{Builder, Frame, Task};
 use super::extended::Floors;
 use super::{Place, Rvalue, Term};
-use crate::names::NONE;
+use crate::names::{NONE, node_key, walk};
 use crate::syntax::{BinOp, Kind, NodeId, UnOp};
 use crate::types::Fact;
 use crate::types::ty::{self, TyKind};
@@ -417,6 +417,62 @@ impl Builder<'_> {
             self.unit(node)
         } else {
             self.value(self.ty(node), Rvalue::Read(Place::Local(merge)), node)
+        }
+    }
+
+    /// Notes the joins whose values end up in nothing but the discarded one
+    /// of statement expression `expr`: its own, and those its branches and
+    /// tails hand on as they are. A branch that is coerced is read for that
+    /// (`match t { Some(t) => entity(c).insert(t), None => panic!() };`
+    /// does not read the reference into the temporary of its first arm,
+    /// `if b { entity(c).insert(t) } else { entity(c).remove() };` that of
+    /// its second). A value with a destructor is in use when it is dropped.
+    pub(super) fn note_discarded(&mut self, expr: NodeId) {
+        let ast = self.ast;
+        let joins = |node| match ast.node(node).kind {
+            Kind::Group(inner) => Some(inner),
+            Kind::Attributed { .. } => {
+                walk::active(ast, self.configured, node).filter(|&owned| owned != node)
+            }
+            Kind::Block { tail, .. } | Kind::Expansion { tail, .. } => tail,
+            Kind::Label { body, .. } => Some(body),
+            _ => None,
+        };
+        let mut pending = vec![expr];
+        while let Some(mut node) = pending.pop() {
+            loop {
+                if node != expr && self.is_adjusted(node) {
+                    break;
+                }
+                match ast.node(node).kind {
+                    Kind::If {
+                        then,
+                        els: Some(els),
+                        ..
+                    } => pending.extend([then, els]),
+                    Kind::Match { arms, .. } => {
+                        for &arm in ast.list(arms) {
+                            if let Some(arm) =
+                                walk::active(ast, self.configured, NodeId::from_index(arm))
+                                && let Kind::Arm { body, .. } = ast.node(arm).kind
+                            {
+                                pending.push(body);
+                            }
+                        }
+                    }
+                    Kind::Loop(_) => {}
+                    _ => match joins(node) {
+                        Some(inner) => {
+                            self.discarded.insert(node_key(self.file, node.index()));
+                            node = inner;
+                            continue;
+                        }
+                        None => break,
+                    },
+                }
+                self.discarded.insert(node_key(self.file, node.index()));
+                break;
+            }
         }
     }
 
