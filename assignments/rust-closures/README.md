@@ -201,7 +201,9 @@ LowIR instances.
   between copying a value, moving it and merely mentioning a place.
 - Preserve disjoint field captures and the source rules for shared-reference
   truncation, wildcard/rest patterns and discriminant reads. Indexing and
-  subslicing capture the containing array or slice. Unused places do not gain
+  subslicing capture the containing array or slice. What the index uses is
+  captured too, also [in the place of a callee](../../validation/suite/rust-closures/tests/spec/hosted-captures-in-called-places/main.rs),
+  as `job.at` in `(steps[job.at].run)(x)`. Unused places do not gain
   reads, moves or loans merely because they occur in a pattern.
   [`if let` and `while let`](../../validation/suite/rust-closures/tests/spec/hosted-if-let-captures/main.rs)
   follow the rules of `match` and `let`: only the parts that the pattern

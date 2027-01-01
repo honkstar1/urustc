@@ -2124,6 +2124,7 @@ impl Walk<'_, '_> {
             self.consume(callee);
             return;
         };
+        self.index_operands(callee);
         // An aggregate callee's overloaded `Deref` steps borrow it, as
         // a receiver's.
         if let Some((derefs, borrow)) = self.step_borrow(call) {
