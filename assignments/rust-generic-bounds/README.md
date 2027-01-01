@@ -527,6 +527,15 @@ them, as `U` in `impl<U, F: FnOnce() -> U> Source for Made<F>`. Bind it
 [from the clause](../../validation/suite/rust-generic-bounds/tests/spec/hosted-trait-results-under-clauses/main.rs)
 before you use the result.
 
+The result also names lifetimes of the implementation's method. Match them with
+those of the trait's method
+[by their places in the two lists](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-of-trait-method-results/main.rs),
+early ones with early ones and late ones with late ones. In
+`texts<'shelf, 'keys, K: 'keys>`, the bound makes `'keys` early although
+`'shelf` is declared first. If the two trade places, the result borrows the keys
+[in place of the shelf](../../validation/suite/rust-generic-bounds/tests/spec/hosted-trait-results-keep-the-receiver/main.rs), and safe
+code can read a text after the end of its shelf.
+
 An opaque type has the auto traits of its hidden type, under
 [the lifetimes that a use gives](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-of-hidden-types/main.rs).
 With `unsafe impl Send for Pinned<'static>`, a result that hides a `Pinned<'text>`

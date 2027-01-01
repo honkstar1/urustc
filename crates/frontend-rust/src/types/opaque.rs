@@ -230,8 +230,11 @@ pub struct Implementation {
     pub template: TyId,
     /// The impl's lifetime count.
     pub parent_regions: u32,
-    /// The trait method's lifetime slots in the template's coordinates.
+    /// The trait method's lifetime slots as the semantic view numbers the
+    /// impl method's lifetimes, early ones first.
     pub regions: Vec<Region>,
+    /// Those slots as the template names them ([`Cx::slots_in_impl`]).
+    pub slots: Vec<Region>,
 }
 
 /// A hidden type's free regions `'static`, the lifetimes its own function

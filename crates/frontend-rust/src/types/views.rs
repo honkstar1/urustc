@@ -1182,6 +1182,37 @@ impl Cx<'_> {
         map
     }
 
+    /// Trait method `declared`'s lifetime slots as impl method `own`'s
+    /// signature names its lifetimes, each by its position: the trait's by
+    /// the impl's arguments of `tref`, its own early ones by the impl
+    /// method's and its late ones by the impl method's, each in order.
+    /// ([`Self::view_region_map`] counts the impl method's early ones first,
+    /// as the semantic view prints them.)
+    pub(super) fn slots_in_impl(&self, declared: u32, own: u32, tref: TraitRef) -> Vec<Region> {
+        let outer = self.out.outer_lifetimes(declared) as usize;
+        let impl_args = self.out.types.list(tref.args);
+        let (theirs, mine) = (self.out.own_early(declared), self.out.own_early(own));
+        let first = self.out.outer_lifetimes(own);
+        let mut late = (first..self.out.generics_of(own).0.len() as u32)
+            .filter(|at| !self.out.generics_of(own).0[*at as usize].early);
+        let unconstrained = self.unconstrained_late.get(&declared).copied().unwrap_or(0);
+        (0..self.out.generics_of(declared).0.len())
+            .map(|i| {
+                if i < outer {
+                    return (impl_args.get(i)).map_or(Region::STATIC, |&raw| Region::from_raw(raw));
+                }
+                if let Some(k) = theirs.iter().position(|&at| at as usize == i) {
+                    return (mine.get(k)).map_or(Region::STATIC, |&at| Region::bound(0, at));
+                }
+                let at = late.next();
+                match i < 64 && unconstrained & (1 << i) != 0 {
+                    true => Region::STATIC,
+                    false => at.map_or(Region::STATIC, |at| Region::bound(0, at)),
+                }
+            })
+            .collect()
+    }
+
     /// The impl method `own`'s signature `mine` with its late-bound
     /// lifetimes liberated as fresh regions, over trait method
     /// `declared`'s own type and const parameters.
