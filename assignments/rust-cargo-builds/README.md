@@ -275,9 +275,10 @@ because Cargo and build scripts parse them.
   a procedural macro gives the span of its call site is
   [the macro's own](../../validation/suite/rust-cargo-builds/tests/direct/macro_items_user.rs).
   One that it returns with the span from its input is still the caller's. An
-  item belongs to the macro when either its first or its last token does. As
-  in rustc, some lints are reported in any code, such as `unused_must_use`,
-  `deprecated`, `missing_docs` and `unreachable_code`.
+  item or an operation belongs to the macro when either its first or its last
+  token does: `Part::first()` is the macro's call even if `Part` is the name
+  that it was given. As in rustc, some lints are reported in any code, such as
+  `unused_must_use`, `deprecated`, `missing_docs` and `unreachable_code`.
 - **Checked options.** With `--check-cfg`, `unexpected_cfgs` warns about an
   option that nothing declares. Its level is the one
   [around the attribute](../../validation/suite/rust-cargo-builds/tests/diagnostics/options_around/main.rs),

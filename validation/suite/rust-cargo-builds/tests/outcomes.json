@@ -7285,7 +7285,7 @@
         "macro_items_user.rs"
       ],
       "format": "human",
-      "position": "macro_items_user.rs:19:9",
+      "position": "macro_items_user.rs:20:9",
       "steps": [
         {
           "args": [
@@ -7300,6 +7300,37 @@
             "--edition=2024",
             "--cfg",
             "own_item",
+            "macro_items_user.rs",
+            "--extern",
+            "macro_items=libmacro_items.so"
+          ],
+          "status": 1
+        }
+      ]
+    },
+    {
+      "name": "macro-item-lints-own-call",
+      "base": "direct",
+      "files": [
+        "macro_items.rs",
+        "macro_items_user.rs"
+      ],
+      "format": "human",
+      "position": "macro_items_user.rs:30:21",
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=proc-macro",
+            "macro_items.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "--cfg",
+            "own_call",
             "macro_items_user.rs",
             "--extern",
             "macro_items=libmacro_items.so"
