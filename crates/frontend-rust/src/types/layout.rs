@@ -255,6 +255,8 @@ pub struct Frame {
 pub struct Saved {
     /// Its type, or [`NONE`] for an address.
     pub ty: TyId,
+    /// Whether that address is a wide one: an unsized value's.
+    pub wide: bool,
     /// The others needed while it is, whose storage it may not share.
     pub conflicts: Vec<u32>,
 }
@@ -1119,7 +1121,10 @@ impl Group {
             let start = flags + u64::from(frame.flags);
             self.end = start;
             let of = |s: &Saved| match s.ty {
-                NONE => (types.platform.word(), types.platform.word() as u32),
+                NONE => {
+                    let word = types.platform.word();
+                    (word << u32::from(s.wide), word as u32)
+                }
                 t => {
                     let l = out.layouts[t as usize];
                     let size = match out.compact {

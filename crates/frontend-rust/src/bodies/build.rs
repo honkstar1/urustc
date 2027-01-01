@@ -1565,7 +1565,7 @@ impl<'a> Builder<'a> {
 
     /// Whether destroying a value of type `ty` runs code.
     pub fn needs_drop(&self, ty: TyId) -> bool {
-        self.drops && self.typed.layouts.get(ty).needs_drop()
+        self.drops && self.typed.owns_value(ty)
     }
 
     /// Whether local `local` owns a value its storage end destroys.

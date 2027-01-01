@@ -564,7 +564,7 @@ impl Planner<'_, '_> {
     }
 
     fn needs_drop(&self, ty: TyId) -> bool {
-        ty != NONE && self.typed.layouts.get(ty).needs_drop()
+        ty != NONE && self.typed.owns_value(ty)
     }
 
     fn plan_body(&mut self) -> LResult<BodyPlan> {
@@ -1397,7 +1397,7 @@ impl Planner<'_, '_> {
     fn decide_drop(&mut self, at: u32, place: Place, state: &[u64]) -> LResult<()> {
         // An instance's copy keeps its template's destructions of
         // parameter-typed places that its arguments make trivial.
-        if !self.typed.layouts.get(self.place_ty(place)).needs_drop() {
+        if !self.typed.owns_value(self.place_ty(place)) {
             return Ok(());
         }
         let (path, exact) = self.path_of(place).unwrap_or((NONE, false));
