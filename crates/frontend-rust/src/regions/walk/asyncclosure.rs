@@ -181,28 +181,30 @@ impl Walk<'_, '_> {
         }
     }
 
-    /// Gives each future of an async closure's call that type arguments
-    /// `targs` of the use at `node` hold their regions there, for a use's
-    /// signature whose `types` type checking names without them
-    /// ([`rty::RTypes::closure_args`]): two calls' futures are two types
-    /// of one closure, so nothing else does. Returns the futures, whose
-    /// regions end with the use.
-    pub(super) fn enter_futures(&mut self, node: NodeId, targs: List, types: &[TyId]) -> Vec<u32> {
-        let mut unnamed = false;
+    /// Gives each closure and generated body that type arguments `targs` of
+    /// the use at `node` name their regions there, for a use's signature
+    /// whose `types` type checking names without them
+    /// ([`rty::RTypes::closure_args`]): `F: 'static` of `fn spawn<F:
+    /// Future + 'static>(f: F) -> Handle<F::Output>` is of its argument,
+    /// whose value comes after the use. Two calls' futures of an async
+    /// closure are two types of one, so nothing else does. Returns those
+    /// whose regions end with the use.
+    pub(super) fn enter_closures(&mut self, node: NodeId, targs: List, types: &[TyId]) -> Vec<u32> {
+        let mut unnamed: Vec<u32> = Vec::new();
         for &ty in types {
-            let futures = &self.rx.rt.futures;
             rty::visit_closures(&self.rx.typed.types, ty, &|_| false, &mut |id, args| {
-                unnamed |= args == List::EMPTY && futures.contains_key(&id);
+                if args == List::EMPTY && !unnamed.contains(&id) {
+                    unnamed.push(id);
+                }
             });
         }
-        if !unnamed {
+        if unnamed.is_empty() {
             return Vec::new();
         }
-        let shapes = &self.rx.typed.types.closures;
         let mut held: Vec<(u32, List)> = Vec::new();
         for &targ in self.rx.rt.list(targs) {
             rty::visit_closures(&self.rx.rt.t, targ, &|_| false, &mut |id, args| {
-                if shapes[id as usize].is_call_future() && !held.contains(&(id, args)) {
+                if args != List::EMPTY && unnamed.contains(&id) && !held.contains(&(id, args)) {
                     held.push((id, args));
                 }
             });

@@ -120,10 +120,11 @@ impl Walk<'_, '_> {
             _ => None,
         };
         let values = (self.rx).value_regions(named, node.index(), &mut |r, _| item(r));
-        // A closure has its value's environment regions (names it without
-        // them; `Filter<I, {closure}>`'s `next` is `Option<u32>`, not a
-        // projection holding the closure's loans), else fresh ones.
-        let futures = self.enter_futures(node, targs, named);
+        // A closure has its value's environment regions (type checking
+        // names it without them; `Filter<I, {closure}>`'s `next` is
+        // `Option<u32>`, not a projection holding the closure's loans), or
+        // before its value the type argument's.
+        let entered = self.enter_closures(node, targs, named);
         let rx = &mut *self.rx;
         let g = &mut rx.g;
         let mut map = |r: Region, depth: u32| match (r.as_var(), r.as_bound()) {
@@ -149,8 +150,8 @@ impl Walk<'_, '_> {
             .collect();
         rx.rt.fill = filled;
         rx.rt.fill_adts = fill_adts;
-        for future in futures {
-            rx.rt.closure_args.remove(&future);
+        for closure in entered {
+            rx.rt.closure_args.remove(&closure);
         }
         Some(types)
     }

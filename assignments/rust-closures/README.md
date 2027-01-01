@@ -969,6 +969,13 @@ LowIR instances.
   When you give the type of a closure lifetimes of its own, keep each in its
   place: a captured [`&dyn Print<&'text str>`](../../validation/suite/rust-closures/tests/spec/hosted-closures-that-capture-objects/main.rs)
   names one for the object's bound and another for its argument.
+  `impl Trait + 'b` and for a closure that another one captures.
+  Ask it of [the closure at the call](../../validation/suite/rust-closures/tests/spec/hosted-queued-callbacks-outlive/main.rs),
+  also if the signature names a projection, as in
+  `fn push<F: FnOnce() -> u32 + 'static>(job: F) -> Handle<F::Output>`. If
+  you keep closure types without lifetimes in normalized signatures, give them
+  those of the type argument. With fresh ones, safe code can store a closure
+  that borrows a local and call it when the local is gone.
   A [scoped callback](../../validation/suite/rust-closures/tests/spec/scoped-callables/) can receive
   `&'scope Scope<'scope, 'env>` for any `'scope` that `'env` outlives.
   If the callback uses a generic value or produces a generic result
