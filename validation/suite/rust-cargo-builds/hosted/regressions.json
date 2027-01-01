@@ -1692,6 +1692,7 @@
     "pa21/tests/hosted-auto-traits-of-hidden-members.json",
     "pa21/tests/hosted-auto-traits-of-opaque-results.json",
     "pa21/tests/hosted-binders-in-constraints.json",
+    "pa21/tests/hosted-blanket-impls-of-opaque-types.json",
     "pa21/tests/hosted-clauses-below-binders.json",
     "pa21/tests/hosted-clauses-for-no-type.json",
     "pa21/tests/hosted-clauses-of-tuple-structs.json",
