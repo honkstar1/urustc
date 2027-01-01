@@ -139,6 +139,11 @@ pub struct Section {
     pub retain: bool,
     /// ELF link-order target in the object section table. Zero means none.
     pub link_order: u32,
+    /// The section whose COMDAT decides whether COFF linkers keep this one.
+    /// Zero means none.
+    pub associated: u32,
+    /// Of the sections of a COMDAT, COFF linkers keep the largest, not any.
+    pub largest: bool,
 }
 impl Default for Section {
     fn default() -> Self {
@@ -156,6 +161,8 @@ impl Default for Section {
             named: false,
             retain: false,
             link_order: 0,
+            associated: 0,
+            largest: false,
         }
     }
 }

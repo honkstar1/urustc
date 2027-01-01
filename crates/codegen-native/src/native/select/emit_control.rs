@@ -9,6 +9,7 @@ use super::lowir_model_h::{BranchPrediction, swapped};
 use super::lowir_types_h::{ComparePredicate, Opcode, TypeKind, ValueKind};
 use super::mir_h::*;
 use super::selector_facts_h::*;
+use super::target_model_h::is_msvc;
 use crate::compat::indexed::IndexSpace;
 use crate::compat::node::Must as _;
 
@@ -509,7 +510,14 @@ impl<'q> Selecting<'q> {
             && self.state_.eh_model_ == EhModel::Host
             && self.signature().boundary.arity != super::ir_symbol_model_h::CAM_VARIADIC
             && self.output().aligned_base == 0
-            && !self.state_.frame_addressed_;
+            && !self.state_.frame_addressed_
+            && !(is_msvc(self.program().target)
+                && self.body().instructions.iter().any(|i| {
+                    matches!(
+                        i.op,
+                        Opcode::StackAlloc | Opcode::StackSave | Opcode::StackRestore
+                    )
+                }));
         if self.state_.level_ >= 1 {
             crate::compat::cpp_try!(self.for_each_inst(|this, id, _| -> Result<(), Error> {
                 let inst = &this.body().instructions[id as usize];

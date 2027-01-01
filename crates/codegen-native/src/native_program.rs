@@ -6,9 +6,10 @@ use crate::compat::{
 };
 use crate::*;
 use codegen_error::{Error, ErrorKind};
+use coff_object_writer_cpp::{CoffLinker, encode_coff_object};
 use lowir_instruction_h::kNoId;
 use lowir_program_h::Program;
-use target_model_h::{is_aarch64, is_darwin, is_wasm, is_windows};
+use target_model_h::{is_aarch64, is_darwin, is_msvc, is_wasm, is_windows};
 
 /// Sections that a linker, or what writes an archive, can leave out one by one.
 #[derive(Clone, Copy, Default)]
@@ -25,6 +26,7 @@ impl SectionOptions {
                 target_h::Target::Linux
                     | target_h::Target::AArch64Linux
                     | target_h::Target::Windows
+                    | target_h::Target::WindowsMsvc
             )
     }
 }
@@ -344,7 +346,12 @@ fn emit_with_members(
         return Ok(Some(message));
     }
     if is_windows(target) {
-        if !super::coff_object_writer_cpp::encode_coff_object(&result, output, &mut message)? {
+        let linker = if is_msvc(target) {
+            CoffLinker::Microsoft
+        } else {
+            CoffLinker::Gnu
+        };
+        if !encode_coff_object(&result, linker, output, &mut message)? {
             return Ok(Some(message));
         }
     } else if is_darwin(target) {

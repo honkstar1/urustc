@@ -394,6 +394,7 @@ impl FunctionEmitter {
             terminal_: 0,
             dynamic_stack_: false,
             omit_fp_: false,
+            frame_reg_: false,
             v128_int_domain_: false,
             calls_out_: false,
             flags_run_: FlagsRun::default(),
@@ -504,7 +505,12 @@ impl<'q> Emitting<'q> {
                 }
                 if op.reg == kFrame {
                     return Ok(if self.omit_fp_ {
-                        RM::m(RSP, self.rsp_disp(op.disp), op.index, op.scale)
+                        RM::m(
+                            self.fixed_base(),
+                            self.rsp_disp(op.disp),
+                            op.index,
+                            op.scale,
+                        )
                     } else {
                         RM::m(RBP, op.disp, op.index, op.scale)
                     });
@@ -531,10 +537,14 @@ impl<'q> Emitting<'q> {
     }
     pub(crate) fn frame_rm(&self, disp: i32) -> RM {
         if self.omit_fp_ {
-            RM::m(RSP, self.rsp_disp(disp), kNoReg, 1)
+            RM::m(self.fixed_base(), self.rsp_disp(disp), kNoReg, 1)
         } else {
             RM::m(RBP, disp, kNoReg, 1)
         }
+    }
+    /// The register that the fixed part of the frame is addressed from.
+    fn fixed_base(&self) -> Reg {
+        if self.frame_reg_ { RBP } else { RSP }
     }
     pub(crate) fn rsp_disp(&self, disp: i32) -> i32 {
         disp + self.frame_top_ - 16 + self.rsp_shift_ - if disp <= 0 { self.save_shift_ } else { 0 }
@@ -1279,20 +1289,40 @@ fn call_area(function: &Function) -> u32 {
     }
     (most as u32).next_multiple_of(16)
 }
+/// The bit of an `Asm`'s `sub` that says its text has unwinding calls.
+pub(crate) const kAsmCalls: u8 = 8;
 /// `xmm6` to `xmm15`, which a function of Windows' convention preserves.
 pub(crate) const kWin64PreservedVectors: u32 = !0 << XMM6;
 
+/// Whether `function` may run code of a convention that preserves fewer
+/// registers than Windows' does. Elsewhere than on Windows, every function
+/// that calls out may.
+pub(crate) fn calls_other_convention(function: &Function, target: Target) -> bool {
+    if !is_windows(target) {
+        return calls_out(function, target);
+    }
+    function.calls_other_convention
+        || function.insts.iter().any(|inst| match inst.opcode() {
+            Op::EhCatch | Op::Resume | Op::Throw => true,
+            // An unwinding call of inline assembly's; other code that it
+            // runs names what it changes among its clobbers.
+            Op::Asm => inst.sub & kAsmCalls != 0,
+            _ => false,
+        })
+}
+
 /// The registers among `xmm6` to `xmm15` that `function` writes and has to
 /// save, since its caller's convention is Windows': all of them if it calls
-/// a function, which may be one of the platform's convention.
+/// code of another convention.
 pub(crate) fn preserved_vectors(function: &Function, target: Target) -> u32 {
     if function.vector_saves == 0 {
         return 0;
     }
-    if calls_out(function, target) {
+    if calls_other_convention(function, target) {
         return kWin64PreservedVectors;
     }
     let mut used = 0;
+    let (mut blocks, mut passed) = (false, 0);
     for inst in &function.insts {
         for op in &inst.ops[..usize::from(inst.nops).min(3)] {
             if op.kind == OperandKind::Reg && op.reg < 32 {
@@ -1302,12 +1332,46 @@ pub(crate) fn preserved_vectors(function: &Function, target: Target) -> u32 {
         if inst.opcode() == Op::Asm {
             used |= inst.aux2;
         }
-        // The emitter's own two registers serve all but the plainest.
-        if !general_instruction(inst) {
+        // The emitter's own two registers serve all but the plainest, and
+        // calls.
+        let call = matches!(inst.opcode(), Op::Call | Op::TailJump | Op::IndirectJump);
+        if call {
+            passed |= inst.aux;
+            continue;
+        }
+        blocks |= matches!(inst.opcode(), Op::CopyBytes | Op::ZeroBytes);
+        if !leaves_scratch_vectors(inst) {
             used |= 1 << XMM14 | 1 << XMM15;
         }
     }
+    // A block is copied through one of xmm2 to xmm5 that nothing names
+    // (`bulk_register`), and through xmm15 when there is none.
+    let low = 0xf << XMM2;
+    if blocks && (!function.assembly.is_null() || (used | passed) & low == low) {
+        used |= 1 << XMM15;
+    }
     used & kWin64PreservedVectors
+}
+
+/// Whether `inst` is emitted without the emitter's two vector registers, besides
+/// those that use none at all.
+fn leaves_scratch_vectors(inst: &Inst) -> bool {
+    let scalar = matches!(inst.r#type, TypeKind::F32 | TypeKind::F64);
+    let [d, a, b] = [&inst.ops[0], &inst.ops[1], &inst.ops[2]];
+    match inst.opcode() {
+        // `float_move` and `wide_move` go straight or through a general register.
+        Op::FMov => true,
+        // `float_arith` needs a third only to subtract from or divide into
+        // its right operand's register.
+        Op::FAdd | Op::FMul => scalar,
+        Op::FSub | Op::FDiv => {
+            let destination = |op: &Operand| op.kind == OperandKind::Reg && op.reg == d.reg;
+            scalar && (destination(a) || !destination(b))
+        }
+        // The caller accounts for blocks; pads and their choice use general ones.
+        Op::CopyBytes | Op::ZeroBytes | Op::Landing | Op::EhSelect => true,
+        _ => general_instruction(inst),
+    }
 }
 
 /// Whether `inst` uses nothing but general registers and memory.
@@ -1329,6 +1393,24 @@ fn general_instruction(inst: &Inst) -> bool {
             | Op::Imul
             | Op::Neg
             | Op::Not
+            | Op::Adc
+            | Op::Sbb
+            | Op::Bswap
+            | Op::Bsf
+            | Op::Bsr
+            | Op::Popcnt
+            | Op::Cqo
+            | Op::Idiv
+            | Op::Div
+            | Op::MulWide
+            | Op::ImulWide
+            | Op::LockXadd
+            | Op::LockAdd
+            | Op::Xchg
+            | Op::LockCmpxchg
+            | Op::Mfence
+            | Op::Trap
+            | Op::Asm
             | Op::Shl
             | Op::Shr
             | Op::Sar
@@ -1648,14 +1730,19 @@ impl<'q> Emitting<'q> {
     /// frame.
     fn begin_frame(&mut self, function: &Function, target: Target) {
         self.windows_ = is_windows(target);
-        self.outgoing_ = if self.windows_ {
+        self.frame_reg_ = function.frame_register;
+        self.outgoing_ = if self.frame_reg_ {
+            // The home area also holds a register while the stack grows.
+            call_area(function).max(kWin64HomeBytes.next_multiple_of(16))
+        } else if self.windows_ {
             call_area(function)
         } else {
             0
         };
         self.vector_saves_ = preserved_vectors(function, target);
-        self.calls_out_ = function.omit_frame_pointer
-            && (calls_out(function, target) || self.windows_ && self.vector_saves_ != 0);
+        self.calls_out_ = self.frame_reg_
+            || function.omit_frame_pointer
+                && (calls_out(function, target) || self.windows_ && self.vector_saves_ != 0);
     }
 
     pub fn emit(&mut self, function: &Function) -> Result<(), Error> {

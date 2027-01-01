@@ -5,6 +5,9 @@ use crate::compat::{BadAlloc, vector};
 const PUSH_NONVOL: u8 = 0;
 const ALLOC_LARGE: u8 = 1;
 const ALLOC_SMALL: u8 = 2;
+const SET_FPREG: u8 = 3;
+/// `rbp`, the register of a frame whose size varies.
+const FRAME_REGISTER: u8 = 5;
 const SAVE_XMM128: u8 = 8;
 const SAVE_XMM128_FAR: u8 = 9;
 
@@ -31,6 +34,12 @@ pub fn encode_unwind_info(
             Err(_) => code(save.end, SAVE_XMM128_FAR, reg, &halves(offset))?,
         }
     }
+    // The frame register holds the stack pointer of the whole fixed frame,
+    // so its offset is zero.
+    let framed = facts.frame_register_end;
+    if framed != 0 {
+        code(framed, SET_FPREG, 0, &[])?;
+    }
     let (reserve, at) = (facts.reserve, facts.reserve_end);
     match reserve {
         0 => {}
@@ -44,7 +53,9 @@ pub fn encode_unwind_info(
         code(save.end, PUSH_NONVOL, save.reg, &[])?;
     }
     let ends = [&facts.vectors, &facts.saves].map(|saves| saves.last().map_or(0, |save| save.end));
-    let prologue = if reserve == 0 { ends[1] } else { at }.max(ends[0]);
+    let prologue = if reserve == 0 { ends[1] } else { at }
+        .max(framed)
+        .max(ends[0]);
     const VERSION: u8 = 1;
     const HANDLES_EXCEPTIONS_AND_UNWINDS: u8 = 3 << 3;
     let flags = if handler {
@@ -54,7 +65,12 @@ pub fn encode_unwind_info(
     };
     vector::insert_copy(
         out,
-        &[VERSION | flags, prologue as u8, codes.len() as u8, 0],
+        &[
+            VERSION | flags,
+            prologue as u8,
+            codes.len() as u8,
+            if framed != 0 { FRAME_REGISTER } else { 0 },
+        ],
     )?;
     vector::insert_copy(out, codes.as_flattened())?;
     if codes.len() % 2 == 1 {
@@ -96,6 +112,22 @@ mod tests {
         (facts.reserve, facts.reserve_end) = (48, 5);
         let codes = [10, 0x68, 2, 0, 5, 0x52, 1, 0x30];
         assert_eq!(encoded(facts, false), [&[1, 10, 4, 0][..], &codes].concat());
+    }
+
+    #[test]
+    fn a_frame_register_is_set_after_the_allocation() {
+        // push rbp (1); sub rsp, 48 (5); mov rbp, rsp (8)
+        let mut facts = UnwindFacts::default();
+        facts.saves.push(Save {
+            end: 1,
+            reg: 5,
+            offset: -8,
+        });
+        (facts.reserve, facts.reserve_end) = (48, 5);
+        facts.frame_register_end = 8;
+        let codes = [8, 3, 5, 0x52, 1, 0x50];
+        let expected = [&[1, 8, 3, 5][..], &codes, &[0, 0]].concat();
+        assert_eq!(encoded(facts, false), expected);
     }
 
     #[test]

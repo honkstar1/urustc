@@ -61,6 +61,7 @@ impl<'q> Emitting<'q> {
             self.unwind_.frame_end = 0;
             self.unwind_.probes = Default::default();
             self.unwind_.reserve_end = 0;
+            self.unwind_.frame_register_end = 0;
         } else if function.shrink_wrapped && !self.unwind_.cold_entry {
             self.unwind_.saves.clear();
             self.unwind_.vectors.clear();
@@ -117,7 +118,8 @@ impl<'q> Emitting<'q> {
         self.dynamic_stack_ = dynamic_stack;
         self.v128_int_domain_ = function.o3_layout && has_int_vec && !has_fp_vec;
         self.omit_fp_ =
-            function.omit_frame_pointer && !self.dynamic_stack_ && self.eh_model_ == EhModel::Host;
+            function.omit_frame_pointer && !self.dynamic_stack_ && self.eh_model_ == EhModel::Host
+                || self.frame_reg_;
         self.unwind_.frameless = self.omit_fp_;
         self.current_ = 0;
         if !self.relax_pass_ {
@@ -332,6 +334,10 @@ impl<'q> Emitting<'q> {
                 if self.eh_model_ == EhModel::Host && self.code_options_.unwind_tables {
                     let size = self.asm_.size().wrapping_sub(self.base_ as u32);
                     self.unwind_.size = size;
+                    if !function.eh.cxx_states.is_empty() {
+                        let slots = function.eh.cxx_slots.iter();
+                        self.unwind_.cxx_slots = slots.map(|&slot| self.rsp_disp(slot)).collect();
+                    }
                     let base = self.emitter_.base_;
                     let labels = blks.slice(&self.emitter_.labels_);
                     for landing in &function.eh.landings {
@@ -716,6 +722,10 @@ impl<'q> Emitting<'q> {
                 self.unwind_.probes = at.probes;
                 self.unwind_.reserve_end = at.reserve_end;
             }
+            if self.frame_reg_ {
+                self.asm_.mov_rr(RBP, RSP)?;
+                self.unwind_.frame_register_end = self.asm_.size().wrapping_sub(base);
+            }
         }
         if function.aligned_base != 0 {
             let last = function.aligned_disp + function.aligned_base as i32 - 1;
@@ -824,14 +834,18 @@ impl<'q> Emitting<'q> {
         };
         self.leave_call()?;
         self.move_preserved_vectors(function, false)?;
-        if function.preserve_mask != 0 && self.dynamic_stack_ {
+        if function.preserve_mask != 0 && self.dynamic_stack_ && !self.frame_reg_ {
             let pad = self.i386_call_padding() as i32;
             crate::compat::cpp_try!(
                 self.asm_
                     .lea(RSP, &RM::m(RBP, function.preserve_offset - pad, kNoReg, 1),)
             );
         }
-        if self.omit_fp_ && self.unwind_.reserve != 0 {
+        if self.frame_reg_ {
+            // One of the two forms in which Windows knows an epilogue.
+            let reserve = self.unwind_.reserve as i32;
+            self.asm_.lea(RSP, &RM::m(RBP, reserve, kNoReg, 1))?;
+        } else if self.omit_fp_ && self.unwind_.reserve != 0 {
             let reserve = self.unwind_.reserve as i64;
             crate::compat::cpp_try!(self.asm_.alu_ri(0, &RM::r(RSP), reserve, 8));
         }
@@ -1680,7 +1694,36 @@ impl<'q> Emitting<'q> {
         Ok(())
     }
 
+    /// Grows a frame of 64-bit Windows. The area for the arguments of calls
+    /// stays at the bottom, below the block.
+    fn probed_stack_alloc(&mut self, a: &Operand, b: &Operand) -> Result<(), Error> {
+        let home = RM::m(RSP, 0, kNoReg, 1);
+        if a.reg != RAX {
+            self.asm_.mov_store(&home, RAX, 8)?;
+        }
+        if b.kind == OperandKind::Imm {
+            self.asm_.mov_ri(RAX, b.imm.wrapping_add(15) & !15i64)?;
+        } else {
+            self.asm_.mov_rr(RAX, b.reg)?;
+            self.asm_.alu_ri(0, &RM::r(RAX), 15, 8)?;
+            self.asm_.alu_ri(4, &RM::r(RAX), -16, 8)?;
+        }
+        let probe = self.runtime().stack_probe;
+        self.asm_.call_symbol(probe)?;
+        self.asm_.alu_rr(5, RSP, &RM::r(RAX), 8)?;
+        if a.reg != RAX {
+            let kept = RM::m(RSP, 0, RAX, 1);
+            self.asm_.mov_load(RAX, &kept, 8, false)?;
+        }
+        let block = RM::m(RSP, self.outgoing_ as i32, kNoReg, 1);
+        self.asm_.lea(a.reg, &block)?;
+        Ok(())
+    }
+
     fn emit_stack_alloc(&mut self, inst: &Inst, a: &Operand, b: &Operand) -> Result<(), Error> {
+        if self.frame_reg_ {
+            return self.probed_stack_alloc(a, b);
+        }
         if b.kind == OperandKind::Imm {
             crate::compat::cpp_try!(self.asm_.alu_ri(
                 5,

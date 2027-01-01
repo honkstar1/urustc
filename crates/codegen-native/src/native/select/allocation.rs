@@ -2,6 +2,7 @@ use super::analysis_cpp::{resolve_temp, visit_resolved_operands};
 use super::backend_error_h::BackendError;
 use super::call_abi_cpp::{value_align, value_bytes};
 use super::call_abi_h::arg_gpr_slot;
+use super::emitter_cpp::calls_other_convention;
 use super::frame_layout_h::FrameObject;
 use super::frame_sharing::share_frame_slots;
 use super::function_selector_h::Selecting;
@@ -11,7 +12,7 @@ use super::lowir_program_h::{own_name_slot, own_name_temp};
 use super::lowir_types_h::{Opcode, Type, TypeKind, ValueKind};
 use super::mir_h::*;
 use super::selector_facts_h::*;
-use super::target_model_h::is_windows;
+use super::target_model_h::{is_msvc, is_windows};
 use crate::compat::byte_string::ByteString;
 use crate::compat::indexed::{DenseSlice, IndexSpace, ValidIdx};
 use crate::compat::node::Must as _;
@@ -47,6 +48,11 @@ const kAreaFrameAccessCap: u32 = 64;
 /// How many results in a row are asked for the registers they cannot have.
 const kTakenOver: u32 = 4;
 
+/// Whether the instruction sets the stack pointer itself.
+pub fn moves_stack(opcode: Op) -> bool {
+    matches!(opcode, Op::StackAlloc | Op::StackSave | Op::StackRestore)
+}
+
 /// Whether the stack pointer of `f` moves only for the arguments of calls, and
 /// addresses from it serve. On `windows` it does not even do that.
 pub fn fixed_stack(f: &Function, windows: bool) -> bool {
@@ -54,9 +60,7 @@ pub fn fixed_stack(f: &Function, windows: bool) -> bool {
     let mut accesses = 0u32;
     for inst in &f.insts {
         let opcode = inst.opcode();
-        if opcode == Op::StackAlloc
-            || opcode == Op::StackSave
-            || opcode == Op::StackRestore
+        if moves_stack(opcode)
             || ((opcode == Op::VaStart || opcode == Op::VaArg) && !windows)
             || (opcode == Op::Convert
                 && !windows
@@ -927,6 +931,31 @@ impl<'q> Selecting<'q> {
         used & self.state_.callee_saved_gprs_
     }
 
+    /// Those of `rdi` and `rsi`, which Windows' convention preserves, that the
+    /// function may change. Elsewhere than on Windows, both.
+    fn win64_frame_saves(&self) -> u32 {
+        let both = (1 << RDI) | (1 << RSI);
+        let (out, target) = (self.output(), self.program().target);
+        if !is_windows(target) || calls_other_convention(out, target) {
+            return both;
+        }
+        let mut used = 0u32;
+        for inst in &out.insts {
+            for op in &inst.ops[..usize::from(inst.nops).min(3)] {
+                if op.is_reg() && op.reg < 16 {
+                    used |= 1u32 << op.reg;
+                }
+            }
+            match inst.opcode() {
+                Op::CopyBytes => used |= both,
+                Op::ZeroBytes => used |= 1 << RDI,
+                Op::Asm => used |= inst.aux2,
+                _ => {}
+            }
+        }
+        used & both
+    }
+
     pub fn finish_frame(&mut self) -> Result<(), Error> {
         {
             if self.state_.i386_ {
@@ -935,9 +964,23 @@ impl<'q> Selecting<'q> {
             self.state_.used_callee_saved_ |= reserved_gprs(self.output());
             if self.state_.entry_layout_.win64 {
                 // (A caller of Windows' convention relies on these too.)
-                self.state_.used_callee_saved_ |= (1 << RDI) | (1 << RSI);
+                self.state_.used_callee_saved_ |= self.win64_frame_saves();
                 self.out().vector_saves = self.frame_alloc(kWin64VectorSaves, 16)?;
             }
+            // Microsoft's convention for a frame whose size varies: `rbp`
+            // holds the fixed part of it.
+            let framed = is_msvc(self.program().target)
+                && self.output().insts.iter().any(|i| moves_stack(i.opcode()));
+            if framed {
+                if self.state_.used_callee_saved_ & (1 << RBP) != 0 {
+                    return Err(BackendError::from_cstr(
+                        c"unsupported on 64-bit Windows: `rbp` in a frame whose size varies",
+                    )?
+                    .into());
+                }
+                self.state_.used_callee_saved_ |= 1 << RBP;
+            }
+            self.out().frame_register = framed;
             let count = self.state_.used_callee_saved_.count_ones();
             if self.state_.needs_scratch_area_ {
                 self.out().scratch_offset =
@@ -968,7 +1011,7 @@ impl<'q> Selecting<'q> {
             if windows
                 && (self.state_.eh_model_ != EhModel::Host
                     || self.out().eh_records_pushed
-                    || !fixed)
+                    || !fixed && !framed)
             {
                 return Err(BackendError::from_cstr(
                     c"unsupported on 64-bit Windows: a frame whose size varies",
@@ -984,7 +1027,9 @@ impl<'q> Selecting<'q> {
                         && !self.state_.frame_addressed_
                         && self.out().aligned_base == 0)
                 && fixed;
-            if self.state_.used_callee_saved_ & (1 << RBP) != 0 && !self.output().omit_frame_pointer
+            if self.state_.used_callee_saved_ & (1 << RBP) != 0
+                && !self.output().omit_frame_pointer
+                && !framed
             {
                 let program = self.program();
                 let name =

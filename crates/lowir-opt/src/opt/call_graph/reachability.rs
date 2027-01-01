@@ -243,11 +243,17 @@ pub fn build_call_graph(
             observed[index_of[s as usize] as usize] = 1;
         }
     };
+    // Microsoft's tables name the frame of a function with unwind states, so
+    // its convention stays, though it is dropped if nothing calls it.
+    let tables = super::target_model_h::is_msvc(program.target);
     for f in 0..n {
         let facts = &program.symbols[graph.functions[f as usize] as usize]
             .metadata
             .facts;
-        if facts.role != SR_NONE || facts.flags & (SF_OBJECT_ROOT.0 | SF_REPLACEABLE.0) != 0 {
+        if facts.role != SR_NONE
+            || facts.flags & (SF_OBJECT_ROOT.0 | SF_REPLACEABLE.0) != 0
+            || (tables && facts.no_optimize)
+        {
             graph.observed[f as usize] = 1;
         }
     }

@@ -42,6 +42,8 @@ pub struct CallLayout {
     pub sret: bool,
     /// By C's convention on 64-bit Windows.
     pub win64: bool,
+    /// The parameter that holds a result's address which is returned in RAX.
+    pub result_param: Option<u16>,
     pub args: Vec<ArgLayout>,
     pub parts: Vec<ArgPart>,
     pub stack_bytes: u32,
@@ -58,6 +60,7 @@ impl Default for CallLayout {
         Self {
             sret: false,
             win64: false,
+            result_param: None,
             args: Vec::new(),
             parts: Vec::new(),
             stack_bytes: 0,

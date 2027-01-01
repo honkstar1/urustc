@@ -1164,7 +1164,7 @@ impl<'a> InlineWaveRunner<'a> {
         let into = self.graph_.functions[self.caller_ as usize];
         avx2(callee)
             && (r#loop && !avx2(into)
-                || super::vector_halves_cpp::holds_wide_vectors(self.program_, callee))
+                || super::vector_halves_cpp::stays_as_is(self.program_, callee))
     }
     fn compatible(&self, caller: &FunctionBody, call: &Instruction, callee: SymbolId) -> bool {
         let function =

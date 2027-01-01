@@ -530,6 +530,13 @@ impl<'q> Selecting<'q> {
                     continue;
                 }
                 let ty = parameters[first + p].r#type;
+                if ty.kind() == TypeKind::I128
+                    && self.state_.entry_layout_.win64
+                    && self.wide_by_address()
+                {
+                    crate::compat::cpp_try!(self.load_wide_parameter(p as u32));
+                    continue;
+                }
                 if arg.part_count == 0 && arg.cls == ArgClass::None {
                     crate::compat::cpp_try!(self.home_of(p as u32));
                     continue;
@@ -681,7 +688,12 @@ impl<'q> Selecting<'q> {
                     } else {
                         0
                     },
-                    r#type: if arg.part_count > 1 || parameters[first + p].r#type.is_object() {
+                    r#type: if arg.part_count > 1
+                        || parameters[first + p].r#type.is_object()
+                        || self.state_.entry_layout_.win64
+                            && parameters[first + p].r#type.kind() == TypeKind::I128
+                            && is_msvc(self.program().target)
+                    {
                         part_type(&part)
                     } else {
                         parameters[first + p].r#type.kind()
@@ -694,6 +706,17 @@ impl<'q> Selecting<'q> {
         if self.state_.entry_layout_.sret {
             self.state_.sret_home_ = crate::compat::cpp_try!(self.frame_alloc(8, 8));
             let address = Operand::make_reg(self.state_.entry_layout_.result_address());
+            crate::compat::cpp_try!(self.emit2(
+                Op::Store,
+                TypeKind::Ptr,
+                Operand::make_frame(self.state_.sret_home_),
+                address,
+            ));
+        }
+        if let Some(at) = self.state_.entry_layout_.result_param {
+            self.state_.sret_home_ = crate::compat::cpp_try!(self.frame_alloc(8, 8));
+            let first = self.state_.entry_layout_.args[at as usize].first_part;
+            let address = Operand::make_reg(self.state_.entry_layout_.parts[first as usize].reg);
             crate::compat::cpp_try!(self.emit2(
                 Op::Store,
                 TypeKind::Ptr,

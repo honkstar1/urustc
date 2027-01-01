@@ -22,6 +22,16 @@ impl ObjectCompiler<'_> {
                 )?
                 .into());
             }
+            // Such a table belongs to C++ exceptions, whose runtime for this
+            // target is not the one these objects would call.
+            if entry.lsda_count != 0 && target_model_h::is_msvc(p.target) {
+                return Err(BackendError::from_cstr(
+                    c"unsupported for x86_64-pc-windows-msvc: C++ exception handling \
+                      (throw, catch, noexcept and destructors during unwinding); \
+                      compile with -fno-exceptions",
+                )?
+                .into());
+            }
             let comdat =
                 range.symbol < self.program_symbols_ && self.comdat_definition(p, range.symbol);
             let (functions, frames) = match shared.filter(|_| !comdat) {
@@ -68,6 +78,16 @@ impl ObjectCompiler<'_> {
             let table = &(&self.lsda_pool_)[first..first + entry.lsda_count as usize];
             vector::insert_copy(&mut section.bytes, table)?;
             section.size = section.bytes.len() as u64;
+            if entry.cxx != 0 {
+                let place = windows_cxx_tables::Place {
+                    frame: entry.cxx - 1,
+                    range,
+                    comdat,
+                    functions,
+                    frames,
+                };
+                self.place_cxx_tables(out, place)?;
+            }
             if entry.lsda_count != 0 {
                 let personality = self.cell(self.personality_)?;
                 let relocation = UnwindRelocation {

@@ -110,6 +110,8 @@ pub struct UnwindFacts {
     pub reserve: u32,
     pub probes: unwind_facts::Probes,
     pub reserve_end: u32,
+    /// Where the prologue has set the frame register, or zero. Windows only.
+    pub frame_register_end: u32,
     pub saves: Vec<unwind_facts::Save>,
     /// The saved vector registers, each with its distance from the stack
     /// pointer. Only Windows' tables have them.
@@ -123,10 +125,13 @@ pub struct UnwindFacts {
     pub size: u32,
     pub calls: Vec<unwind_facts::CallSite>,
     pub pads: Vec<u32>,
+    /// `EhTables::cxx_slots` from the stack pointer after the prologue.
+    pub cxx_slots: Vec<i32>,
 }
 impl Drop for UnwindFacts {
     fn drop(&mut self) {
         // C++ implicit destruction visits the vector members in reverse order.
+        drop(std::mem::take(&mut self.cxx_slots));
         drop(std::mem::take(&mut self.pads));
         drop(std::mem::take(&mut self.calls));
         drop(std::mem::take(&mut self.adjusts));
@@ -257,9 +262,12 @@ pub struct FunctionEmitter {
     pub(crate) red_zone_: bool,    // true
     pub(crate) code_options_: X86CodeOptions,
     pub(crate) unwind_: UnwindFacts,
-    pub(crate) terminal_: u32,         // 0
-    pub(crate) dynamic_stack_: bool,   // false
-    pub(crate) omit_fp_: bool,         // false
+    pub(crate) terminal_: u32,       // 0
+    pub(crate) dynamic_stack_: bool, // false
+    pub(crate) omit_fp_: bool,       // false
+    /// The fixed frame is addressed from `rbp`, as the stack pointer moves
+    /// (64-bit Windows).
+    pub(crate) frame_reg_: bool,
     pub(crate) v128_int_domain_: bool, // false
     pub(crate) calls_out_: bool,       // false
     pub(crate) flags_run_: FlagsRun,

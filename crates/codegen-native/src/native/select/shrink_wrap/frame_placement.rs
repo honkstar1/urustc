@@ -295,7 +295,7 @@ pub fn use_unsaved_registers(f: &mut Function) -> Result<bool, BadAlloc> {
         || !f.omit_frame_pointer
         || f.variadic
         || f.eh_records_pushed
-        || f.preserve_mask & kCallerSavedGprs != 0
+        || f.restores_caller_registers()
         || f.stack_size != (8 * saved).next_multiple_of(16)
         || !f.insts.iter().all(frameless_inst)
     {
@@ -590,7 +590,7 @@ fn can_shrink_wrap(f: &Function, n: u32) -> bool {
     !(!f.omit_frame_pointer
         || f.variadic
         || f.eh_records_pushed
-        || (f.preserve_mask & kCallerSavedGprs) != 0
+        || f.restores_caller_registers()
         || n < 2
         || (f.preserve_mask == 0 && f.stack_size == 0 && !needs_call_alignment(f)))
 }

@@ -713,7 +713,7 @@ fn closes_range(f: &Function, block: &Block, index: u32, kept: u32, addressed: b
 }
 
 fn form_tail_jumps(f: &mut Function) -> u32 {
-    if f.variadic || f.eh_records_pushed || (f.preserve_mask & kCallerSavedGprs) != 0 {
+    if f.variadic || f.eh_records_pushed || f.restores_caller_registers() {
         return 0;
     }
     // A function whose frame holds over-aligned objects keeps their base in
@@ -1029,7 +1029,7 @@ impl<'q> Selecting<'q> {
         let saves_past_one = f.preserve_mask & f.preserve_mask.wrapping_sub(1);
         let short_returns = f.omit_frame_pointer
             && !f.cold
-            && f.preserve_mask & kCallerSavedGprs == 0
+            && !f.restores_caller_registers()
             && saves_past_one & saves_past_one.wrapping_sub(1) == 0;
         for b in 0..blocks {
             let block = f.blocks[b as usize];

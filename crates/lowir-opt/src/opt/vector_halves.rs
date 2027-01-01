@@ -1325,17 +1325,18 @@ impl<'a, 'ctx> VectorHalves<'a, 'ctx> {
     }
 }
 
-/// Whether the function has vectors of 32 bytes already. No other pass knows
-/// them, so such a function stays as it is.
-pub(super) fn holds_wide_vectors(program: &Program, symbol: SymbolId) -> bool {
+/// Whether the function stays as it is: it is marked so, or has vectors of 32
+/// bytes already, which no other pass knows.
+pub(super) fn stays_as_is(program: &Program, symbol: SymbolId) -> bool {
     let symbol = &program.symbols[symbol as usize];
     let wide = |temp: &Temp| temp.r#type.kind() == TypeKind::V256;
-    symbol.metadata.facts.avx2
-        && symbol.kind == SymbolKind::FunctionDefinition
-        && program.functions[symbol.detail as usize]
-            .body
-            .get()
-            .is_some_and(|body| body.temps.iter().any(wide))
+    symbol.metadata.facts.no_optimize
+        || symbol.metadata.facts.avx2
+            && symbol.kind == SymbolKind::FunctionDefinition
+            && program.functions[symbol.detail as usize]
+                .body
+                .get()
+                .is_some_and(|body| body.temps.iter().any(wide))
 }
 
 /// Computes vectors of 32 bytes in one register where the halves of them meet.

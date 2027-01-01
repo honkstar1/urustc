@@ -6,7 +6,7 @@ use super::function_selector_h::Selecting;
 use super::host_builtins_h::kHostBuiltins;
 use super::lowir_program_h::{FunctionBody, Parameter, Program, Signature, SymbolKind};
 use super::lowir_types_h::TypeKind;
-use super::target_model_h::is_windows;
+use super::target_model_h::{is_msvc, is_windows};
 use crate::compat::indexed::{DenseSlice, DenseSliceMut, IndexSpace};
 use crate::compat::node::Must as _;
 use crate::compat::vector;
@@ -118,7 +118,8 @@ fn classify_arguments(
         .zip(tables.classes[..tables.types.len()].iter_mut())
         .enumerate()
     {
-        *cls = if ty.is_object() || ty.kind() == TypeKind::I128 {
+        // The first argument may be the marked address of a result.
+        *cls = if a == 0 || ty.is_object() || ty.kind() == TypeKind::I128 {
             argument_facts(program, body, inst, a as u32, sig)
         } else {
             0
@@ -146,6 +147,7 @@ fn classify_arguments(
             sig.map_or(0, |sig| sig.parameter_count),
             result,
             result_classes(sig),
+            is_msvc(program.target),
             layout,
         )
     } else {
@@ -384,6 +386,7 @@ impl<'q> Selecting<'q> {
                 sig.parameter_count,
                 sig.result,
                 result_classes(Some(sig)),
+                is_msvc(self.program().target),
                 &mut self.state_.entry_layout_,
             )
         } else {
@@ -462,6 +465,11 @@ impl<'q> Selecting<'q> {
                 .enumerate()
             {
                 let v = self.resolve(raw_arg);
+                let masks = (&mut *arg_mask, &mut *narrow_mask);
+                if win64 && crate::compat::cpp_try!(self.stage_wide(v, ty, arg, parts_slice, masks))
+                {
+                    continue;
+                }
                 if ty.kind() == TypeKind::I128
                     && crate::compat::cpp_try!(self.stage_wide_parts_with_parts(
                         v,
@@ -496,64 +504,7 @@ impl<'q> Selecting<'q> {
                     && raw_arg.kind == ValueKind::Temp
                     && !body.temps[raw_arg.index as usize].r#type.is_pointer()
                 {
-                    let passed = &body.temps[raw_arg.index as usize];
-                    let scalar = passed.r#type;
-                    let bytes = (crate::compat::cpp_try!(value_bytes(scalar)) as u64 + 7) & !7u64;
-                    let scalar_align = crate::compat::cpp_try!(value_align(scalar));
-                    let align = if scalar_align < 8 { 8 } else { scalar_align };
-                    let storage = Operand::make_frame(crate::compat::cpp_try!(
-                        self.frame_alloc(if bytes == 0 { 8 } else { bytes }, align)
-                    ));
-                    crate::compat::cpp_try!(self.add_binding(
-                        BindingKind::Temp,
-                        passed.name,
-                        storage.disp,
-                        scalar,
-                    ));
-                    let from = if v.kind == ValueKind::Temp {
-                        crate::compat::cpp_try!(self.temp_location_default(v.index))
-                    } else {
-                        crate::compat::cpp_try!(self.rm_operand(v, scalar, kNoReg))
-                    };
-                    if scalar.is_object() {
-                        let mir = crate::compat::cpp_try!(self.emit2(
-                            Op::CopyBytes,
-                            TypeKind::Void,
-                            storage,
-                            from,
-                        ));
-                        mir.aux = crate::compat::cpp_try!(value_bytes(scalar));
-                        mir.aux2 = crate::compat::cpp_try!(value_align(scalar));
-                    } else if scalar.kind() == TypeKind::F80 {
-                        crate::compat::cpp_try!(
-                            self.emit2(Op::FMov, TypeKind::F80, storage, from,)
-                        );
-                    } else if scalar.kind() == TypeKind::I128 {
-                        crate::compat::cpp_try!(self.emit2(
-                            Op::Wide,
-                            TypeKind::I128,
-                            storage,
-                            from,
-                        ))
-                        .sub = WideOp::Move.0;
-                    } else {
-                        let mut store = Move {
-                            dst: storage,
-                            src: from,
-                            r#type: move_type(scalar),
-                            ..Move::default()
-                        };
-                        if from.kind == OperandKind::Mem && v.kind == ValueKind::Temp {
-                            let vt = body.temps[v.index as usize].r#type;
-                            if crate::compat::cpp_try!(value_bytes(vt))
-                                < crate::compat::cpp_try!(value_bytes(scalar))
-                            {
-                                store.src_type = move_type(vt);
-                            }
-                        }
-                        crate::compat::cpp_try!(self.emit_move(store));
-                    }
-                    src = storage;
+                    src = crate::compat::cpp_try!(self.stage_temporary_copy(v, raw_arg.index));
                     address = true;
                 } else if v.kind == ValueKind::Temp {
                     let vt = self.state_.temps_[v.index as usize];
@@ -665,6 +616,60 @@ impl<'q> Selecting<'q> {
         stage_res
     }
 
+    // A scalar temporary passed by address is first copied to the frame.
+    fn stage_temporary_copy(&mut self, v: Value, temp: u32) -> Result<Operand, EmitError> {
+        let body = self.body();
+        let passed = &body.temps[temp as usize];
+        let scalar = passed.r#type;
+        let bytes = (crate::compat::cpp_try!(value_bytes(scalar)) as u64 + 7) & !7u64;
+        let scalar_align = crate::compat::cpp_try!(value_align(scalar));
+        let align = if scalar_align < 8 { 8 } else { scalar_align };
+        let storage = Operand::make_frame(crate::compat::cpp_try!(
+            self.frame_alloc(if bytes == 0 { 8 } else { bytes }, align)
+        ));
+        crate::compat::cpp_try!(self.add_binding(
+            BindingKind::Temp,
+            passed.name,
+            storage.disp,
+            scalar,
+        ));
+        let from = if v.kind == ValueKind::Temp {
+            crate::compat::cpp_try!(self.temp_location_default(v.index))
+        } else {
+            crate::compat::cpp_try!(self.rm_operand(v, scalar, kNoReg))
+        };
+        if scalar.is_object() {
+            let mir =
+                crate::compat::cpp_try!(self.emit2(Op::CopyBytes, TypeKind::Void, storage, from,));
+            mir.aux = crate::compat::cpp_try!(value_bytes(scalar));
+            mir.aux2 = crate::compat::cpp_try!(value_align(scalar));
+        } else if scalar.kind() == TypeKind::F80 {
+            crate::compat::cpp_try!(self.emit2(Op::FMov, TypeKind::F80, storage, from,));
+        } else if scalar.kind() == TypeKind::I128 {
+            crate::compat::cpp_try!(self.emit2(Op::Wide, TypeKind::I128, storage, from,)).sub =
+                WideOp::Move.0;
+        } else {
+            let mut store = Move {
+                dst: storage,
+                src: from,
+                r#type: move_type(scalar),
+                ..Move::default()
+            };
+            if from.kind == OperandKind::Mem && v.kind == ValueKind::Temp {
+                let vt = body.temps[v.index as usize].r#type;
+                if crate::compat::cpp_try!(value_bytes(vt))
+                    < crate::compat::cpp_try!(value_bytes(scalar))
+                {
+                    store.src_type = move_type(vt);
+                }
+            }
+            crate::compat::cpp_try!(self.emit_move(store));
+        }
+        Ok(storage)
+    }
+
+    // (Inlined in the loop over the arguments of every call.)
+    #[inline(always)]
     fn stage_register_argument(
         &mut self,
         arg: super::call_abi_h::ArgLayout,
@@ -862,6 +867,9 @@ impl<'q> Selecting<'q> {
             crate::compat::cpp_try!(self.emit(Op::Trap, TypeKind::Void));
             return Ok(());
         }
+        if inst.ops[0].kind == ValueKind::Symbol && self.emit_cxx_eh_call(inst) {
+            return Ok(());
+        }
         let Some(sig) = self.program().call_signature(inst) else {
             return Err(crate::compat::cpp_try!(InternalError::from_cstr(
                 c"indirect call without a signature",
@@ -891,6 +899,31 @@ impl<'q> Selecting<'q> {
             sig,
             param_slice,
         })
+    }
+
+    /// The global holding the address `callee` calls through, and the offset
+    /// of the address in it; `kNoId` if there is none.
+    fn call_cell(&self, callee: Value) -> (u32, i32) {
+        if callee.kind == ValueKind::Symbol
+            && super::lowir_program_h::is_global_kind(
+                (&self.program().symbols)[callee.index as usize].kind,
+            )
+        {
+            return (callee.index, 0);
+        }
+        if callee.kind == ValueKind::Temp {
+            let addr = self.state_.temps_[callee.index as usize].addr;
+            if addr != kNoId {
+                let expr = self.state_.addrs_[addr as usize];
+                if expr.kind == AddrKind::Symbol
+                    && expr.index == kNoId
+                    && address_names_call_cell(self.program(), expr.base)
+                {
+                    return (expr.base, expr.disp as i32);
+                }
+            }
+        }
+        (kNoId, 0)
     }
 
     pub(super) fn emit_prepared_call(
@@ -961,27 +994,7 @@ impl<'q> Selecting<'q> {
         ));
         let variadic = sig.boundary.arity == CAM_VARIADIC;
         let callee = self.resolve(inst.ops[0]);
-        let mut cell = kNoId;
-        let mut cell_offset = 0i32;
-        if callee.kind == ValueKind::Symbol
-            && super::lowir_program_h::is_global_kind(
-                (&self.program().symbols)[callee.index as usize].kind,
-            )
-        {
-            cell = callee.index;
-        } else if callee.kind == ValueKind::Temp {
-            let addr = self.state_.temps_[callee.index as usize].addr;
-            if addr != kNoId {
-                let expr = self.state_.addrs_[addr as usize];
-                if expr.kind == AddrKind::Symbol
-                    && expr.index == kNoId
-                    && address_names_call_cell(self.program(), expr.base)
-                {
-                    cell = expr.base;
-                    cell_offset = expr.disp as i32;
-                }
-            }
-        }
+        let (cell, cell_offset) = self.call_cell(callee);
         let mut target =
             crate::compat::cpp_try!(self.prepare_call_target(callee, cell, cell_offset, late_mask));
         let scratch_target = target.uses_reg(self.state_.emit_scratch_);
@@ -1066,6 +1079,9 @@ impl<'q> Selecting<'q> {
             && defined_elsewhere(program, callee)
         {
             target.access = SymbolAccess::Got;
+        }
+        if !self.state_.call_layouts_.at_mut(layout_index).win64 {
+            self.out().calls_other_convention = true;
         }
         let call_index = self.output().insts.len();
         let call = crate::compat::cpp_try!(self.emit1(
@@ -1364,8 +1380,7 @@ impl<'q> Selecting<'q> {
         let ty = inst.r#type;
         let kind = ty.kind();
         if ty.is_void() {
-            crate::compat::cpp_try!(self.emit(Op::Ret, TypeKind::Void));
-            return Ok(());
+            return self.emit_void_return();
         }
         let v = self.resolve(inst.ops[0]);
         let body = self.body();
@@ -1434,6 +1449,9 @@ impl<'q> Selecting<'q> {
             }
             crate::compat::cpp_try!(self.emit(Op::Ret, TypeKind::Void));
             return Ok(());
+        }
+        if kind == TypeKind::I128 && self.wide_by_address() {
+            return self.return_wide_in_xmm0(v);
         }
         if kind == TypeKind::I128 && crate::compat::cpp_try!(self.return_wide_parts(v)) {
             return Ok(());
@@ -2148,7 +2166,25 @@ impl<'q> Selecting<'q> {
         }
     }
 
+    /// Returns without a value, or with the address of the object that the
+    /// caller gave room for where the convention asks for it.
+    fn emit_void_return(&mut self) -> Result<(), EmitError> {
+        if self.state_.entry_layout_.result_param.is_some() {
+            let home = Operand::make_frame(self.state_.sret_home_);
+            let rax = Operand::make_reg(RAX);
+            crate::compat::cpp_try!(self.emit2(Op::Load, TypeKind::Ptr, rax, home));
+            crate::compat::cpp_try!(self.emit1(Op::Ret, TypeKind::Ptr, rax));
+        } else {
+            crate::compat::cpp_try!(self.emit(Op::Ret, TypeKind::Void));
+        }
+        Ok(())
+    }
+
     pub fn find_incoming_words(&mut self) -> Result<(), EmitError> {
+        // The words of a wide value arrive in RAX:RDX or a register pair.
+        if self.wide_by_address() {
+            return Ok(());
+        }
         {
             let body = self.body();
             let share = self.state_.level_ == 1
@@ -2650,5 +2686,7 @@ impl<'q> Selecting<'q> {
     }
 }
 
+#[path = "emit_calls/microsoft_wide.rs"]
+mod microsoft_wide;
 #[path = "emit_calls/parameters.rs"]
 mod parameters;

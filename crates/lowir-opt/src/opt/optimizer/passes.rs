@@ -24,7 +24,7 @@ use super::target_model_h::{Target, is_linux64, is_linux64_or_wasm, is_wasm};
 use super::test_merging_cpp::{
     JOIN_BRANCH_TESTS, JOIN_BRANCH_TESTS_O3, MERGE_VALUE_TESTS, MERGE_VALUE_TESTS_O3,
 };
-use super::vector_halves_cpp::holds_wide_vectors;
+use super::vector_halves_cpp::stays_as_is;
 use super::vector_literals_cpp::LOAD_VECTOR_LITERALS;
 use crate::compat::threads::Threads;
 use crate::compat::{BadAlloc, vector};
@@ -739,7 +739,7 @@ fn simplify_function(
     return_table_names: &mut u32,
     unrolled: &mut Vec<u32>,
 ) -> Result<(), StringError> {
-    if holds_wide_vectors(program, symbol) {
+    if stays_as_is(program, symbol) {
         return Ok(());
     }
     let level = options.level;
@@ -1561,8 +1561,7 @@ fn finish_function(
             .expect("finish_function: a definition's body")
             .code_labels
             .is_empty();
-        if addressed && (options.level < 3 || options.minimize_size)
-            || holds_wide_vectors(program, symbol)
+        if addressed && (options.level < 3 || options.minimize_size) || stays_as_is(program, symbol)
         {
             return Ok(());
         }
@@ -2904,7 +2903,7 @@ fn finish_program_optimization(
                     && program
                         .body_of(symbol)
                         .is_some_and(|body| body.code_labels.is_empty())
-                    && !holds_wide_vectors(program, symbol)
+                    && !stays_as_is(program, symbol)
             })
             .collect();
         let mut nounwind = Vec::new();

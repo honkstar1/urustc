@@ -3,8 +3,8 @@ use crate::call_abi_h::{ArgClass, ArgLayout, ArgPart, CallLayout};
 use crate::compat::BadAlloc;
 use crate::compat::vector;
 use crate::ir_symbol_model_h::{
-    EB_INTEGER, EB_NONE, EB_SSE, EB_SSEUP, OC_COMPLEX_X87, OC_MEMORY, OC_X87, eightbyte_class,
-    object_vector_bytes,
+    EB_INTEGER, EB_NONE, EB_SSE, EB_SSEUP, OC_COMPLEX_X87, OC_MEMORY, OC_RESULT_ADDRESS,
+    OC_RESULT_AFTER_THIS, OC_X87, eightbyte_class, object_vector_bytes,
 };
 use crate::lowir_object_classes_h::sysv_object_result_in_memory;
 use crate::lowir_types_h::{Type, TypeKind, data_alignment};
@@ -439,17 +439,37 @@ pub(crate) const kWin64Gprs: [Reg; 4] = [RCX, RDX, R8, R9];
 /// its position: each of the first four has the general or the vector
 /// register of that number, a further one the eight bytes of the stack that
 /// follow those of its predecessor. The address of a result in memory is the
-/// first argument. A variadic float is in both registers.
+/// first argument. A variadic float is in both registers. With
+/// `wide_by_address` (the MSVC targets), an `__int128` argument is the address
+/// of a copy and an `__int128` result comes in XMM0.
 pub fn classify_win64_call(
     params: &[Type],
     classes: &[u8],
     named: u32,
     result: Type,
     result_classes: u8,
+    wide_by_address: bool,
     layout: &mut CallLayout,
 ) -> Result<(), Error> {
     classify_call(&[], None, 0, 0, result, result_classes, layout)?;
     layout.win64 = true;
+    if wide_by_address && result.kind() == TypeKind::I128 {
+        layout.result = ArgClass::Mixed;
+        layout.results.clear();
+        layout.results.push(ArgPart {
+            reg: XMM0,
+            stack: 0,
+            offset: 0,
+            size: 16,
+        });
+    }
+    // The hidden result is the first parameter, before `this` in the list but
+    // after it in the registers when the class says so.
+    let marked = params.iter().zip(classes).next().filter(|(ty, class)| {
+        !ty.is_object() && matches!(**class, OC_RESULT_ADDRESS | OC_RESULT_AFTER_THIS)
+    });
+    layout.result_param = marked.map(|_| 0);
+    let after_this = params.len() > 1 && marked.is_some_and(|(_, &c)| c == OC_RESULT_AFTER_THIS);
     let vector =
         |classes: u8| object_vector_bytes(classes) != 0 || eightbyte_class(classes, 0) == EB_SSE;
     if result.is_object() && !vector(result_classes) && !matches!(result.bytes(), 1 | 2 | 4 | 8) {
@@ -460,8 +480,17 @@ pub fn classify_win64_call(
     let mut stack = kWin64HomeBytes;
     let first = u32::from(layout.sret);
     for (i, (&ty, &class)) in params.iter().zip(classes).enumerate() {
-        let at = i + first as usize;
-        let bytes = value_bytes(ty)?;
+        let at = match i {
+            0 | 1 if after_this => 1 - i,
+            _ => i + first as usize,
+        };
+        // An unnamed `__int128` is listed as a 16-byte object.
+        let wide = ty.kind() == TypeKind::I128
+            || i as u32 >= named && ty.is_object() && ty.bytes() == 16 && !vector(class);
+        let bytes = match wide && wide_by_address {
+            true => 8,
+            false => value_bytes(ty)?,
+        };
         let float = match ty.is_object() {
             true => vector(class),
             false => ty.is_float(),

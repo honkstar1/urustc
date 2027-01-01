@@ -38,7 +38,7 @@ use super::registers_h::*;
 use super::runtime_h::*;
 use super::selector_h::Selector;
 use super::target_h::Target;
-use super::target_model_h::{self, is_windows};
+use super::target_model_h::{self, is_msvc, is_windows};
 use super::windows_unwind_cpp::encode_unwind_info;
 use crate::compat::{
     BadAlloc, byte_string::ByteString, host_metrics, nullable_owned::NullableOwned, owned::Owned,
@@ -95,6 +95,8 @@ struct UnwindEntry {
     lsda_count: u32,
     types_first: u32,
     types_count: u32,
+    /// One more than the number of its frame for Microsoft's C++ runtime.
+    cxx: u32,
 }
 #[derive(Clone, Copy)]
 struct UnwindRelocation {
@@ -150,6 +152,8 @@ pub(super) struct ObjectCompiler<'a> {
     shared_entry_: MaybeUninit<JumpThunk>,
     shared_aliases_: Vec<EquivalentEntry>,
     pruned_: Vec<u8>,
+    /// By symbol; empty if every constant gets a place.
+    unused_data_: Vec<u8>,
     code_labels_: Vec<(u32, u32)>,
     runtime_names_: Vec<&'static CStr>,
     program_symbols_: u32,
@@ -177,8 +181,11 @@ pub(super) struct ObjectCompiler<'a> {
     cells_: Vec<Cell>,
     cell_index_: FlatMap<u32, u32, WordHash32>,
     unwind_relocations_: Vec<UnwindRelocation>,
+    cxx_: windows_cxx_tables::CxxTables,
     section_symbols_: Slot<Vec<u32>>,
     group_members_: Vec<(u32, u32)>,
+    /// The variables that further sections belong to, with those sections.
+    associated_: Vec<(u32, u32)>,
     host_builtins_: [(u32, u32); kHostBuiltinCount],
     personality_: u32,
     text_: std::cell::Cell<u32>,
@@ -249,6 +256,7 @@ impl<'a> ObjectCompiler<'a> {
             shared_entry_: MaybeUninit::uninit(),
             shared_aliases_: Vec::new(),
             pruned_: Vec::new(),
+            unused_data_: Vec::new(),
             code_labels_: Vec::new(),
             runtime_names_: Vec::new(),
             program_symbols_: 0,
@@ -279,8 +287,10 @@ impl<'a> ObjectCompiler<'a> {
             cells_: Vec::new(),
             cell_index_: FlatMap::new(),
             unwind_relocations_: Vec::new(),
+            cxx_: Default::default(),
             section_symbols_: Slot::new(Vec::new()),
             group_members_: Vec::new(),
+            associated_: Vec::new(),
             host_builtins_: [(0, 0); kHostBuiltinCount],
             personality_: 0,
             text_: std::cell::Cell::new(0),
@@ -516,9 +526,13 @@ impl<'a> ObjectCompiler<'a> {
         }
         if is_windows(image.target) {
             self.runtime_.tls_index = image.add_symbol()?;
-            vector::push(&mut self.runtime_names_, c"_tls_index")?;
+            vector::push(
+                &mut self.runtime_names_,
+                crate::target_model_h::windows_runtime::TLS_INDEX,
+            )?;
             self.runtime_.stack_probe = image.add_symbol()?;
-            vector::push(&mut self.runtime_names_, c"___chkstk_ms")?;
+            let probe = crate::target_model_h::windows_runtime::stack_probe(image.target);
+            vector::push(&mut self.runtime_names_, probe)?;
         }
         Ok(())
     }
@@ -954,15 +968,29 @@ impl<'a> ObjectCompiler<'a> {
             let facts = self.emitter_.unwind();
             entry.code_bytes = facts.size;
             let before = self.lsda_pool_.len();
-            let lsda = crate::compat::cpp_try!(encode_lsda(
-                &facts.calls,
-                &facts.pads,
-                &self.mir_.eh.tables,
-                &mut self.lsda_pool_,
-                &mut self.type_fields_,
-                &mut self.lsda_scratch_,
-            ));
-            if windows {
+            let cxx = self.mir_.eh.cxx;
+            if cxx {
+                if r.cold_fragment || r.cold_partner != kNoId {
+                    return Err(BackendError::from_cstr(
+                        c"unsupported for x86_64-pc-windows-msvc: C++ exception handling \
+                          in a function whose code is in two parts",
+                    )?
+                    .into());
+                }
+                entry.cxx = self.cxx_.note(facts, &self.mir_.eh)?;
+            }
+            let lsda = !cxx
+                && crate::compat::cpp_try!(encode_lsda(
+                    &facts.calls,
+                    &facts.pads,
+                    &self.mir_.eh.tables,
+                    &mut self.lsda_pool_,
+                    &mut self.type_fields_,
+                    &mut self.lsda_scratch_,
+                ));
+            if entry.cxx != 0 {
+                encode_unwind_info(facts, true, &mut self.cfi_pool_)?;
+            } else if windows {
                 encode_unwind_info(facts, lsda, &mut self.cfi_pool_)?;
             } else {
                 encode_frame_instructions(facts, lsda, &mut self.cfi_pool_)?;
@@ -1105,200 +1133,66 @@ impl<'a> ObjectCompiler<'a> {
         }
         Ok(())
     }
-    fn local_function(&self, p: &Program, image_symbol: u32) -> bool {
-        let s = &p.symbols[image_symbol as usize];
-        if (s.metadata.facts.role != SR_NONE
-            && s.metadata.facts.role != SR_CPU_QUERY
-            && s.metadata.facts.role != SR_XSTATE_QUERY)
-            || (s.metadata.facts.flags & SF_OBJECT_ROOT.0) != 0
-        {
-            return false;
-        }
-        s.metadata.facts.binding == SBM_INTERNAL
-            || (s.kind == SymbolKind::FunctionDeclaration
-                && find_assembly_function(p, image_symbol).is_null())
-    }
-    fn prune_functions(&mut self, p: &Program) -> Result<(), Error> {
-        self.program_symbols_ = p.symbols.len() as u32;
-        let program_symbols = self.program_symbols_;
-        let slot_of = |image_symbol: u32| -> usize {
-            if image_symbol < Image::kLocalSymbols {
-                image_symbol as usize
+    /// The ranges to place, in order. Windows lists a stack without debug
+    /// information by the nearest public symbol before an address, so what was
+    /// outlined of a function is placed after it, wherever it was compiled.
+    fn text_order(&self, p: &Program) -> Result<Vec<usize>, BadAlloc> {
+        const NONE: usize = usize::MAX;
+        let ranges = &self.ranges_;
+        let mut order = Vec::new();
+        let mut parts = Vec::new();
+        for (r, range) in ranges.iter().enumerate() {
+            if range.dropped {
+                continue;
+            }
+            if target_model_h::is_msvc(self.image_.target)
+                && let Some(owner) = outlined_from(p, range.symbol)
+            {
+                vector::push(&mut parts, (owner, r))?;
             } else {
-                program_symbols.wrapping_add(image_symbol.wrapping_sub(Image::kLocalSymbols))
-                    as usize
+                vector::push(&mut order, r)?;
             }
-        };
-        let image = &self.image_;
-        let fixups = (*image).code_fixups();
-        let mut range_of = Vec::new();
-        crate::compat::cpp_try!(vector::resize(
-            &mut range_of,
-            program_symbols.wrapping_add((*image).local_count()) as usize,
-            kNoId,
-        ));
-        let mut first_fixup = Vec::new();
-        crate::compat::cpp_try!(vector::resize(
-            &mut first_fixup,
-            self.ranges_.len() + 1,
-            0u32,
-        ));
-        let mut f = 0;
-        let mut r = 0u32;
-        while (r as usize) < self.ranges_.len() {
-            let range = &mut (&mut self.ranges_)[r as usize];
-            range_of[slot_of(range.symbol)] = r;
-            while f < fixups.len() && (fixups[f].offset as u64) < range.start {
-                f += 1;
-            }
-            first_fixup[r as usize] = f as u32;
-            range.dropped = true;
-            r = r.wrapping_add(1);
         }
-        first_fixup[self.ranges_.len()] = fixups.len() as u32;
-        for &(label, owner) in &self.code_labels_ {
-            range_of[slot_of(label)] = range_of[slot_of(owner)];
+        if parts.is_empty() {
+            return Ok(order);
         }
-        let mut work = Vec::new();
-        // The ranges are a parameter, not a capture, so the scans below can
-        // read them between reaches.
-        let reach = |ranges: &mut Vec<CodeRange>,
-                     image_symbol: u32,
-                     work: &mut Vec<u32>|
-         -> Result<(), BadAlloc> {
-            let idx = slot_of(image_symbol);
-            if idx >= range_of.len() || range_of[idx] == kNoId {
-                return Ok(());
-            }
-            let r = range_of[idx];
-            let partner = {
-                let range = &mut ranges[r as usize];
-                if !range.dropped {
-                    return Ok(());
+        // The parts of a function in a list, the first one made in front.
+        let mut first = Vec::new();
+        crate::compat::cpp_try!(vector::assign(&mut first, p.symbols.len(), NONE));
+        let mut next = Vec::new();
+        crate::compat::cpp_try!(vector::assign(&mut next, ranges.len(), NONE));
+        for &(owner, r) in parts.iter().rev() {
+            next[r] = std::mem::replace(&mut first[owner], r);
+        }
+        let mut placed = Vec::new();
+        let mut open = Vec::new();
+        for r in order {
+            vector::push(&mut open, r)?;
+            while let Some(r) = open.pop() {
+                vector::push(&mut placed, r)?;
+                if next[r] != NONE {
+                    vector::push(&mut open, next[r])?;
                 }
-                range.dropped = false;
-                range.cold_partner
-            };
-            crate::compat::cpp_try!(vector::push(work, r));
-            if partner != kNoId && ranges[partner as usize].dropped {
-                ranges[partner as usize].dropped = false;
-                crate::compat::cpp_try!(vector::push(work, partner));
-            }
-            Ok(())
-        };
-        let assembly = p.assembly.get();
-        let opaque_assembly = assembly
-            .is_some_and(|module| !module.globals.is_empty() || !module.functions.is_empty());
-        for r in 0..self.ranges_.len() {
-            let range = (&self.ranges_)[r];
-            if range.symbol >= Image::kLocalSymbols {
-                continue;
-            }
-            if !self.local_function(p, range.symbol)
-                || (opaque_assembly && p.literal_assembly_root(range.symbol))
-            {
-                crate::compat::cpp_try!(reach(&mut self.ranges_, range.symbol, &mut work));
-            }
-        }
-        if let Some(assembly) = assembly {
-            let mut reach_symbols = |operands: &[Value]| -> Result<(), BadAlloc> {
-                for operand in operands {
-                    if operand.kind == ValueKind::Symbol {
-                        reach(&mut self.ranges_, operand.index, &mut work)?;
-                    }
-                }
-                Ok(())
-            };
-            for global in &assembly.globals {
-                crate::compat::cpp_try!(reach_symbols(&global.arguments));
-            }
-            for function in &assembly.functions {
-                let body = function.body.get().expect("live assembly function body");
-                crate::compat::cpp_try!(reach_symbols(&body.operands));
-            }
-            for module in &self.inline_modules_ {
-                for &input in &module.site.module.as_deref().unwrap().inputs[1..] {
-                    crate::compat::cpp_try!(reach(&mut self.ranges_, input, &mut work));
+                // A part can have parts of its own, which come before the
+                // next part of its owner.
+                if let Some(part) = first.get_mut(ranges[r].symbol as usize)
+                    && *part != NONE
+                {
+                    vector::push(&mut open, std::mem::replace(part, NONE))?;
                 }
             }
         }
-        let mut i = 0;
-        while i < p.order.len() {
-            let symbol = &p.symbols[p.order[i] as usize];
-            if symbol.kind != SymbolKind::GlobalDefinition {
-                i += 1;
-                continue;
-            }
-            let global = &p.globals[symbol.detail as usize];
-            if global.init == GlobalInit::Address {
-                crate::compat::cpp_try!(reach(&mut self.ranges_, global.address, &mut work));
-            } else if global.init == GlobalInit::Data {
-                for k in 0..global.item_count {
-                    let item = &p.data_items[global.first_item.wrapping_add(k) as usize];
-                    if item.has_address() {
-                        crate::compat::cpp_try!(reach(&mut self.ranges_, item.address, &mut work));
-                    }
-                }
-            }
-            i += 1;
-        }
-        let mut local_target = false;
-        for alias in &p.aliases {
-            local_target = local_target || {
-                let r = range_of[alias.target as usize];
-                r != kNoId && (&self.ranges_)[r as usize].dropped
-            };
-        }
-        if local_target {
-            let mut declared = Vec::new();
-            crate::compat::cpp_try!(vector::resize(
-                &mut declared,
-                p.names().size() as usize,
-                0u8
-            ));
-            for (s, symbol) in p.symbols.iter().enumerate() {
-                if symbol.kind == SymbolKind::FunctionDeclaration {
-                    declared[self.object_name(p, s as u32) as usize] = 1;
-                }
-            }
-            for alias in &p.aliases {
-                if declared[alias.object as usize] != 0 {
-                    crate::compat::cpp_try!(reach(&mut self.ranges_, alias.target, &mut work));
-                }
+        // Those whose function is not in this object.
+        for &(owner, _) in &parts {
+            let mut r = std::mem::replace(&mut first[owner], NONE);
+            while r != NONE {
+                vector::push(&mut placed, r)?;
+                r = next[r];
             }
         }
-        while let Some(r) = work.pop() {
-            let mut k = first_fixup[r as usize];
-            while k < first_fixup[r.wrapping_add(1) as usize]
-                && (fixups[k as usize].offset as u64) < (&self.ranges_)[r as usize].end
-            {
-                crate::compat::cpp_try!(reach(
-                    &mut self.ranges_,
-                    fixups[k as usize].target,
-                    &mut work
-                ));
-                k = k.wrapping_add(1);
-            }
-        }
-        for range in &self.ranges_ {
-            if !range.dropped {
-                continue;
-            }
-            #[cfg(not(feature = "telemetry-off"))]
-            {
-                self.stats_.pruned_functions = self.stats_.pruned_functions.wrapping_add(1);
-            }
-            #[cfg(feature = "telemetry-off")]
-            {
-                self.stats_.pruned_functions.add_value(1);
-            }
-            if (range.symbol as usize) < p.symbols.len() {
-                crate::compat::cpp_try!(vector::resize(&mut self.pruned_, p.symbols.len(), 0,));
-                (&mut self.pruned_)[range.symbol as usize] = 1;
-            }
-        }
-        Ok(())
+        Ok(placed)
     }
+
     fn place_text(&mut self, p: &Program, out: &mut ObjectFile) -> Result<(), Error> {
         self.program_symbols_ = p.symbols.len() as u32;
         crate::compat::cpp_try!(vector::assign(
@@ -1307,11 +1201,7 @@ impl<'a> ObjectCompiler<'a> {
                 .wrapping_add(self.image_.local_count()) as usize,
             Placement::default(),
         ));
-        let mut text_string = 0;
-        for r in 0..self.ranges_.len() {
-            if (&self.ranges_)[r].dropped {
-                continue;
-            }
+        for r in self.text_order(p)? {
             let symbol = (&self.ranges_)[r].symbol;
             let comdat = (symbol as usize) < p.symbols.len() && self.comdat_definition(p, symbol);
             let program = p;
@@ -1404,23 +1294,22 @@ impl<'a> ObjectCompiler<'a> {
             // compiler free for the slot lookup below.
             let range = *range;
             let strings = &self.assembly_strings_;
-            while text_string < strings.len() && u64::from(strings[text_string].offset) < range.end
+            let first = strings.partition_point(|span| u64::from(span.offset) < range.start);
+            for span in strings[first..]
+                .iter()
+                .take_while(|span| u64::from(span.offset) < range.end)
             {
-                let span = strings[text_string];
-                text_string += 1;
-                if u64::from(span.offset) >= range.start {
-                    crate::compat::cpp_try!(vector::push(
-                        &mut out.assembly_strings,
-                        object::AssemblyString {
-                            section: range.section,
-                            offset: range
-                                .base
-                                .wrapping_add(u64::from(span.offset))
-                                .wrapping_sub(range.start),
-                            size: span.size,
-                        },
-                    ));
-                }
+                crate::compat::cpp_try!(vector::push(
+                    &mut out.assembly_strings,
+                    object::AssemblyString {
+                        section: range.section,
+                        offset: range
+                            .base
+                            .wrapping_add(u64::from(span.offset))
+                            .wrapping_sub(range.start),
+                        size: span.size,
+                    },
+                ));
             }
             let slot = self.slot(range.symbol);
             (&mut self.placement_)[slot as usize] = Placement {
@@ -1553,7 +1442,9 @@ impl<'a> ObjectCompiler<'a> {
         while i < p.order.len() {
             let s = p.order[i];
             let symbol = &p.symbols[s as usize];
-            if symbol.kind != SymbolKind::GlobalDefinition {
+            if symbol.kind != SymbolKind::GlobalDefinition
+                || self.unused_data_.get(s as usize) == Some(&1)
+            {
                 i += 1;
                 continue;
             }
@@ -1603,7 +1494,15 @@ impl<'a> ObjectCompiler<'a> {
                 shared_names[k]
             };
             let index;
-            if symbol.metadata.section != 0 {
+            if symbol.metadata.tls_for != kNoId {
+                // A section of its own, which shares the fate of the COMDAT of
+                // the variable it belongs to.
+                let name = symbol.metadata.section;
+                let spelled = out.add_string(p.spelling_cstr(name).to_bytes())?;
+                index = out.add_section(spelled, kind, 1)?;
+                out.sections[index as usize].named = true;
+                vector::push(&mut self.associated_, (symbol.metadata.tls_for, index))?;
+            } else if symbol.metadata.section != 0 {
                 let name = symbol.metadata.section;
                 let zero = global_is_zero(p, global)?;
                 index =
@@ -1645,11 +1544,15 @@ impl<'a> ObjectCompiler<'a> {
             }
             let offset = align_up(section.size, align as u64);
             section.size = offset.wrapping_add(size);
+            let prefix = global.prefix_bytes(p);
+            // A linker takes the larger of Microsoft's vftables with a locator
+            // before them and without one.
+            section.largest |= prefix != 0;
             let slot = self.slot(s);
             (&mut self.placement_)[slot as usize] = Placement {
                 section: index,
-                offset,
-                size,
+                offset: offset + prefix,
+                size: size - prefix,
             };
             if kind == SectionKind::Bss || kind == SectionKind::TlsBss {
                 i += 1;
@@ -1670,7 +1573,11 @@ impl<'a> ObjectCompiler<'a> {
                     PendingRelocation {
                         section: index,
                         offset: offset.wrapping_add(address.offset),
-                        r#type: pointer_relocation,
+                        r#type: if address.image_relative {
+                            object::R_COFF_ADDR32NB
+                        } else {
+                            pointer_relocation
+                        },
                         target: address.target,
                         addend: address.addend,
                     },
@@ -1696,15 +1603,15 @@ impl<'a> ObjectCompiler<'a> {
                 continue;
             }
             let init = role == SR_INIT;
-            let index = crate::compat::cpp_try!((*out).add_section_name(
-                if init { c".init_array" } else { c".fini_array" },
-                if init {
-                    SectionKind::InitArray
-                } else {
-                    SectionKind::FiniArray
-                },
-                8,
-            ));
+            // Microsoft's runtime calls the pointers of `.CRT$XCU`.
+            let (name, kind) = if init && target_model_h::is_msvc(self.image_.target) {
+                (c".CRT$XCU", SectionKind::Rodata)
+            } else if init {
+                (c".init_array", SectionKind::InitArray)
+            } else {
+                (c".fini_array", SectionKind::FiniArray)
+            };
+            let index = crate::compat::cpp_try!((*out).add_section_name(name, kind, 8));
             crate::compat::cpp_try!(vector::assign(
                 &mut (&mut out.sections)[index as usize].bytes,
                 8,
@@ -2233,6 +2140,11 @@ impl<'a> ObjectCompiler<'a> {
         }
         Ok(())
     }
+    fn pruned(&self, symbol: u32) -> bool {
+        self.pruned_
+            .get(symbol as usize)
+            .is_some_and(|&pruned| pruned != 0)
+    }
     fn add_aliases(&mut self, p: &Program, out: &mut ObjectFile) -> Result<(), Error> {
         let mut declarations = Vec::new();
         if !p.aliases.is_empty() {
@@ -2244,7 +2156,7 @@ impl<'a> ObjectCompiler<'a> {
                 0u32,
             ));
             for alias in &p.aliases {
-                names[alias.object as usize] = 1;
+                names[alias.object as usize] = u8::from(!self.pruned(alias.target));
             }
             for &id in &p.order {
                 let kind = p.symbols[id as usize].kind;
@@ -2261,9 +2173,7 @@ impl<'a> ObjectCompiler<'a> {
             }
         }
         for alias in &p.aliases {
-            if alias.target as usize >= self.pruned_.len()
-                || (&self.pruned_)[alias.target as usize] == 0
-            {
+            if !self.pruned(alias.target) {
                 let target = crate::compat::cpp_try!(self.object_symbol(p, out, alias.target));
                 crate::compat::cpp_try!(self.define_alias(
                     p,
@@ -2494,90 +2404,8 @@ impl<'a> ObjectCompiler<'a> {
                 relocation,
             ));
         }
-        Ok(())
-    }
-    fn add_groups(&mut self, p: &Program, out: &mut ObjectFile) -> Result<(), Error> {
-        let section_count = out.sections.len();
-        let mut exports = Vec::<Vec<u32>>::new();
-        crate::compat::cpp_try!(vector::resize_default(&mut exports, section_count));
-        let mut grouped = Vec::new();
-        crate::compat::cpp_try!(vector::resize(&mut grouped, section_count, 0u8));
-        for &symbol in &self.grouped_ {
-            let section = (&self.placement_)[self.slot(symbol) as usize].section;
-            grouped[section as usize] = 1;
-        }
-        for (k, symbol) in out.symbols.iter().enumerate() {
-            if (symbol.section as usize) < grouped.len()
-                && grouped[symbol.section as usize] != 0
-                && symbol.binding != Binding::Local
-            {
-                crate::compat::cpp_try!(vector::push(
-                    &mut exports[symbol.section as usize],
-                    k as u32,
-                ));
-            }
-        }
-        for i in 0..self.grouped_.len() {
-            let symbol = (&self.grouped_)[i];
-            let mut group = object::Group {
-                signature: crate::compat::cpp_try!(self.object_symbol(p, out, symbol)),
-                plain: false,
-                sections: Vec::new(),
-            };
-            let section = (&self.placement_)[self.slot(symbol) as usize].section;
-            let names = &mut exports[section as usize];
-            if self.image_.target == Target::Linux && names.len() > 1 {
-                crate::compat::sort::sort(names, |a, b| {
-                    out.symbol_name_cstr(a) < out.symbol_name_cstr(b)
-                });
-                let mut key =
-                    crate::compat::cpp_try!(ByteString::from_bytes(b"__cppgm_comdat_exports."));
-                for &name in names.iter() {
-                    let text = out.symbol_name_cstr(name).to_bytes();
-                    let length = crate::compat::cpp_try!(crate::compat::decimal::unsigned(
-                        text.len() as u64,
-                    ));
-                    crate::compat::cpp_try!(key.append(length.as_bytes()));
-                    crate::compat::cpp_try!(key.push_back(b':'));
-                    crate::compat::cpp_try!(key.append(text));
-                }
-                let mut signature = (&out.symbols)[group.signature as usize];
-                signature.name = crate::compat::cpp_try!((*out).add_string_string(&key));
-                signature.size = 0;
-                signature.binding = Binding::Local;
-                signature.r#type = SymbolType::None;
-                group.signature = crate::compat::cpp_try!((*out).add_symbol(&signature));
-            }
-            crate::compat::cpp_try!(vector::push(&mut group.sections, section));
-            (&mut out.sections)[section as usize].group = out.groups.len() as u32;
-            crate::compat::cpp_try!(vector::push(&mut out.groups, group));
-        }
-        let mut g = 0;
-        for member in &self.group_members_ {
-            while g < self.grouped_.len() && (&self.grouped_)[g] != member.0 {
-                g += 1;
-            }
-            if g == self.grouped_.len() {
-                return Err(crate::compat::cpp_try!(InternalError::from_cstr(
-                    c"an LSDA of a function without its group",
-                    InternalError::kNoLocation,
-                ))
-                .into());
-            }
-            crate::compat::cpp_try!(vector::push(&mut (&mut out.groups)[g].sections, member.1,));
-            (&mut out.sections)[member.1 as usize].group = g as u32;
-        }
-        for c in &self.cells_ {
-            if c.shared {
-                let mut group = object::Group {
-                    signature: c.symbol,
-                    plain: false,
-                    sections: Vec::new(),
-                };
-                crate::compat::cpp_try!(vector::push(&mut group.sections, c.section));
-                (&mut out.sections)[c.section as usize].group = out.groups.len() as u32;
-                crate::compat::cpp_try!(vector::push(&mut out.groups, group,));
-            }
+        if is_msvc(p.target) {
+            crate::compat::cpp_try!(self.import_relocations(p, out));
         }
         Ok(())
     }
@@ -2602,7 +2430,7 @@ impl<'a> ObjectCompiler<'a> {
         out.architecture = target_model_h::describe(self.image_.target).architecture;
         out.assembly_text = self.assembly_text_;
         crate::compat::cpp_try!(self.emit_remaining(program));
-        crate::compat::cpp_try!(self.prune_functions(program));
+        self.prune(program)?;
         if self.image_.target == Target::MacOS && self.eh_model_ == EhModel::Host {
             let mut needed = false;
             for fixup in self.image_.code_fixups() {
@@ -2632,6 +2460,7 @@ impl<'a> ObjectCompiler<'a> {
                 crate::compat::cpp_try!(self.record_unwind(last_range, false, Some(&facts),));
             }
         }
+        crate::compat::cpp_try!(place_linker_options(program, out));
         crate::compat::cpp_try!(self.place_text(program, out));
         crate::compat::cpp_try!(self.place_globals(program, out));
         crate::compat::cpp_try!(self.place_constants(out));
@@ -2641,6 +2470,10 @@ impl<'a> ObjectCompiler<'a> {
         crate::compat::cpp_try!(self.add_relocations(program, out));
         crate::compat::cpp_try!(self.add_unwind_relocations(program, out));
         crate::compat::cpp_try!(self.add_groups(program, out));
+        if is_msvc(program.target) {
+            crate::compat::cpp_try!(windows_seh_runtime::add_seh_runtime(out));
+            self.finish_cxx_tables(program, out)?;
+        }
         crate::compat::cpp_try!(self.place_debug(program, out));
         let program: &Program = program;
         if let Some(module) = program.assembly.get() {
@@ -2701,6 +2534,7 @@ impl Drop for ObjectCompiler<'_> {
         // C++ implicit destruction visits resource fields in reverse order.
         drop(std::mem::take(&mut self.named_sections_));
         drop(std::mem::take(&mut self.group_members_));
+        drop(std::mem::take(&mut self.associated_));
         drop(std::mem::take(self.section_symbols_.get_mut()));
         drop(std::mem::take(&mut self.unwind_relocations_));
         drop(std::mem::replace(&mut self.cell_index_, FlatMap::new()));
@@ -2723,6 +2557,7 @@ impl Drop for ObjectCompiler<'_> {
         drop(std::mem::take(&mut self.runtime_names_));
         drop(std::mem::take(&mut self.code_labels_));
         drop(std::mem::take(&mut self.pruned_));
+        drop(std::mem::take(&mut self.unused_data_));
         drop(std::mem::take(&mut self.shared_aliases_));
         drop(std::mem::replace(
             &mut self.equivalent_targets_,
@@ -2774,6 +2609,20 @@ impl<'a> ObjectBuilder<'a> {
     pub fn finish(&mut self, program: &mut Program, out: &mut ObjectFile) -> Result<(), Error> {
         self.compiler_.get_mut().finish(program, out)
     }
+}
+/// The section of a COFF object that states options for the linker. It is the
+/// first one, as in Microsoft's objects: some tools know an object by that.
+fn place_linker_options(p: &Program, out: &mut ObjectFile) -> Result<(), Error> {
+    if p.linker_options.is_empty() {
+        return Ok(());
+    }
+    let name = out.add_string(b".drectve")?;
+    let index = out.add_section(name, SectionKind::MetadataStrings, 1)?;
+    let section = &mut out.sections[index as usize];
+    section.size = p.linker_options.len() as u64;
+    crate::compat::cpp_try!(extend_data(&mut section.bytes, section.size));
+    section.bytes.copy_from_slice(&p.linker_options);
+    Ok(())
 }
 fn literal_offset(body: &FunctionBody, v: Value, out: &mut i64) -> bool {
     if !v.is(ValueKind::Integer) {
@@ -3022,12 +2871,41 @@ pub fn compile_program(
     )
 }
 
+#[path = "compilation/comdat_groups.rs"]
+mod comdat_groups;
+#[path = "compilation/imports.rs"]
+mod imports;
+#[path = "compilation/pruning.rs"]
+mod pruning;
 #[path = "compilation/selection.rs"]
 mod selection;
+#[path = "compilation/windows_cxx_tables.rs"]
+mod windows_cxx_tables;
+#[path = "compilation/windows_seh_runtime.rs"]
+mod windows_seh_runtime;
 #[path = "compilation/windows_unwind.rs"]
 mod windows_unwind;
 use selection::Selection;
 
+/// The function that the lowering outlined `symbol` from, whose number is in
+/// the name: `__urc_eh$12$0`.
+fn outlined_from(p: &Program, symbol: u32) -> Option<usize> {
+    let outlined = p.symbols.get(symbol as usize)?;
+    if outlined.metadata.facts.binding != SBM_INTERNAL {
+        return None;
+    }
+    let name = p.spelling_bytes(outlined.name);
+    let name = name
+        .strip_prefix(b"__urc_eh$")
+        .or_else(|| name.strip_prefix(b"__urc_seh$"))?;
+    let digits = name.split(|&byte| byte == b'$').next()?;
+    let owner: usize = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    (owner < p.symbols.len()).then_some(owner)
+}
+
+#[cfg(test)]
+#[path = "compilation/placement_tests.rs"]
+mod placement_tests;
 #[cfg(test)]
 #[path = "compilation/scaling_tests.rs"]
 mod scaling_tests;

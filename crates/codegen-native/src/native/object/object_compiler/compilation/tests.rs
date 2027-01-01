@@ -2359,7 +2359,7 @@ fn check_elf_link_order(out: &ObjectFile) {
     }
 }
 
-fn frame_pair_program(source: &str) -> Program {
+pub(super) fn frame_pair_program(source: &str) -> Program {
     let mut program = Program::new().unwrap();
     let mut error = ByteString::new();
     let text = ByteString::from_bytes(source.as_bytes()).unwrap();

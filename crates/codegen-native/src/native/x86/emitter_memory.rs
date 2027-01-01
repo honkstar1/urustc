@@ -1535,6 +1535,11 @@ impl<'q> Emitting<'q> {
                 Ok(())
             }
             Op::Landing => {
+                // Microsoft's runtime hands a pad nothing: its actions are
+                // functions, and it goes on after a handler with no registers.
+                if self.function().eh.cxx {
+                    return Ok(());
+                }
                 let to = crate::compat::cpp_try!(self.rm(&inst.ops[0]));
                 crate::compat::cpp_try!(self.asm_.mov_store(&to, RAX, 8));
                 let to = crate::compat::cpp_try!(self.rm(&inst.ops[1]));

@@ -142,6 +142,12 @@ pub struct Function {
     /// Where a function called by Windows' convention keeps its caller's
     /// `xmm6` to `xmm15`, or 0.
     pub vector_saves: i32,
+    /// Some call is not by Windows' convention: its callee may change `rdi`,
+    /// `rsi` and `xmm6` to `xmm15`.
+    pub calls_other_convention: bool,
+    /// The stack pointer moves in the body, so `rbp` holds the fixed part of
+    /// the frame, as Microsoft's unwinder reads it.
+    pub frame_register: bool,
     pub preserve_mask: u32,
     pub preserve_offset: i32,
     pub bindings: Vec<FrameBinding>,
@@ -198,6 +204,8 @@ impl Default for Function {
             scratch_bytes: 0,
             scratch_offset: 0,
             vector_saves: 0,
+            calls_other_convention: false,
+            frame_register: false,
             preserve_mask: 0,
             preserve_offset: 0,
             bindings: Vec::new(),
@@ -232,6 +240,13 @@ impl Default for Function {
     }
 }
 impl Function {
+    /// Whether the epilogue gives the caller registers of its own back, which
+    /// the passes that form frameless paths and rename registers do not allow
+    /// for: a function that a caller of Windows' convention calls.
+    pub fn restores_caller_registers(&self) -> bool {
+        self.preserve_mask & crate::registers_h::kCallerSavedGprs != 0 || self.vector_saves != 0
+    }
+
     pub fn clear(&mut self) {
         self.symbol = kNoId;
         self.params.clear();
@@ -242,6 +257,8 @@ impl Function {
         self.stack_size = self.scratch_bytes;
         self.scratch_offset = 0;
         self.vector_saves = 0;
+        self.calls_other_convention = false;
+        self.frame_register = false;
         self.preserve_mask = 0;
         self.preserve_offset = 0;
         self.bindings.clear();

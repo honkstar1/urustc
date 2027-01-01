@@ -1122,7 +1122,7 @@ pub fn drop_dead_gpr_writes(function: &mut Function) -> u32 {
         || function.eh_records_pushed
         || !function.code_labels.is_empty()
         || function.blocks.is_empty()
-        || (function.preserve_mask & kCallerSavedGprs) != 0
+        || function.restores_caller_registers()
     {
         return 0;
     }

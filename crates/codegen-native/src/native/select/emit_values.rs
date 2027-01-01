@@ -2901,6 +2901,8 @@ impl<'q> Selecting<'q> {
                         result,
                         list
                     ));
+                } else if inst.r#type.kind() == TypeKind::I128 && self.wide_by_address() {
+                    crate::compat::cpp_try!(self.emit_wide_va_arg(inst, list));
                 } else if self.state_.temps_[inst.result as usize].cls == VClass::Memory {
                     let classes = self.argument_facts(id, 0, None);
                     let bytes = crate::compat::cpp_try!(value_bytes(inst.r#type));

@@ -186,6 +186,9 @@ fn tracked_frame_objects_at_width<const WORD_BYTES: u32>(
     if f.eh.slot < 0 {
         untrack(f.eh.slot, &mut tracked);
     }
+    for &slot in f.eh.cxx_slots.iter().filter(|&&slot| slot < 0) {
+        untrack(slot, &mut tracked);
+    }
     for inst in &f.insts {
         let mut k = 0usize;
         while k < inst.nops as usize && inst.opcode() != Op::Nop {
@@ -521,6 +524,9 @@ fn scan_frame<const WORD_BYTES: u32>(
     }
     if f.eh.slot < 0 {
         leave(f.eh.slot, &mut scan.whole);
+    }
+    for &slot in f.eh.cxx_slots.iter().filter(|&&slot| slot < 0) {
+        leave(slot, &mut scan.whole);
     }
     for local in &f.debug_slots {
         if local.offset < 0 {
@@ -1319,6 +1325,9 @@ fn order_frame_at_width<const WORD_BYTES: u32>(
     }
     if f.eh.slot < 0 {
         relocate(&mut f.eh.slot);
+    }
+    for slot in f.eh.cxx_slots.iter_mut().filter(|slot| **slot < 0) {
+        relocate(slot);
     }
     if saved != 0 {
         f.preserve_offset = (size as i32).wrapping_neg();

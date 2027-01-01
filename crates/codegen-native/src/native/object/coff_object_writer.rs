@@ -2,6 +2,7 @@
 use super::object_file_h::*;
 use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::decimal;
+use crate::compat::stdio;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 
@@ -36,6 +37,7 @@ const EXTERNAL: u8 = 2;
 const STATIC: u8 = 3;
 const WEAK_EXTERNAL: u8 = 105;
 const FUNCTION: u16 = 0x20;
+const SELECT_LARGEST: u8 = 6;
 /// The type `void`, which linkers do not read. It marks what no library
 /// shows, since the format has no visibilities.
 const HIDDEN: u16 = 1;
@@ -44,6 +46,7 @@ const RETAINED: u16 = 2;
 
 /// Any one of the sections with this symbol serves.
 const SELECT_ANY: u8 = 2;
+const SELECT_ASSOCIATIVE: u8 = 5;
 /// Nobody looks in a library for the symbol, or the symbol is an alias.
 const SEARCH_NOLIBRARY: u32 = 1;
 const SEARCH_ALIAS: u32 = 3;
@@ -195,8 +198,19 @@ fn by_cell(kind: RelocationType) -> bool {
     )
 }
 
+/// The family of linkers that an object is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CoffLinker {
+    /// Takes one of each group's sections by the name of each section, which
+    /// must therefore have the group's.
+    Gnu,
+    /// Goes by the group's symbol alone.
+    Microsoft,
+}
+
 struct Writer<'o> {
     object: &'o ObjectFile,
+    linker: CoffLinker,
     sections: Vec<CoffSection>,
     /// The cells with the addresses of symbols that may be in another image,
     /// by the symbols' names: as GCC has them, which a linker can fill when
@@ -271,8 +285,15 @@ impl<'o> Writer<'o> {
                 own.flags |= COMDAT;
                 own.leader = Some(group.signature);
                 if !self.object.sections[section as usize].named {
-                    own.name =
-                        [own.name.split(|&byte| byte == b'$').next().unwrap(), name].join(&b'$');
+                    let kind = own.name.split(|&byte| byte == b'$').next().unwrap();
+                    own.name = if self.linker == CoffLinker::Gnu {
+                        [kind, name].join(&b'$')
+                    } else if kind == b".tls" {
+                        // Between the first and the last of the C library's.
+                        b".tls$".to_vec()
+                    } else {
+                        kind.to_vec()
+                    };
                 }
             }
         }
@@ -360,6 +381,18 @@ impl<'o> Writer<'o> {
             if section.flags & COMDAT != 0 {
                 more[14] = SELECT_ANY;
             }
+            // The sections of the cells have no counterpart in the object.
+            let given = self.object.sections.get(at + 1);
+            if given.is_some_and(|section| section.largest) {
+                more[14] = SELECT_LARGEST;
+            }
+            let associated = given.map_or(0, |section| section.associated);
+            if associated != 0 {
+                let leader = associated.to_le_bytes();
+                more[12..14].copy_from_slice(&leader[..2]);
+                more[14] = SELECT_ASSOCIATIVE;
+                more[16..18].copy_from_slice(&leader[2..]);
+            }
             let number = at as i32 + 1;
             own.push(out.add(&section.name, (0, number, 0), STATIC, Some(more)));
         }
@@ -374,15 +407,25 @@ impl<'o> Writer<'o> {
         let mut leads = vec![false; self.object.symbols.len()];
         for leader in leaders {
             if !std::mem::replace(&mut leads[leader as usize], true) {
-                numbers[leader as usize] = self.symbol(out, leader, true)?;
+                numbers[leader as usize] = self.symbol(out, leader, true, &numbers)?;
             }
         }
         for at in 1..self.object.symbols.len() as u32 {
             let symbol = &self.object.symbols[at as usize];
+            let local = symbol.binding == Binding::Local;
+            // A relocation goes by the section, and so does everything else
+            // that looks for a constant of this file alone.
+            let constant = self.linker == CoffLinker::Microsoft
+                && symbol.r#type == SymbolType::Object
+                && self
+                    .object
+                    .sections
+                    .get(symbol.section as usize)
+                    .is_some_and(|section| section.kind == SectionKind::Rodata);
             let skipped = matches!(symbol.r#type, SymbolType::Section | SymbolType::File)
-                || symbol.binding == Binding::Local && self.string(symbol.name).is_empty();
+                || local && (constant || self.string(symbol.name).is_empty());
             if !skipped && !leads[at as usize] {
-                numbers[at as usize] = self.symbol(out, at, false)?;
+                numbers[at as usize] = self.symbol(out, at, false, &numbers)?;
             }
         }
         Ok(Numbers {
@@ -392,7 +435,13 @@ impl<'o> Writer<'o> {
         })
     }
 
-    fn symbol(&self, out: &mut Symbols, at: u32, leader: bool) -> Result<u32, Refused> {
+    fn symbol(
+        &self,
+        out: &mut Symbols,
+        at: u32,
+        leader: bool,
+        numbers: &[u32],
+    ) -> Result<u32, Refused> {
         let symbol = &self.object.symbols[at as usize];
         let name = self.string(symbol.name);
         let mut kind = match symbol.r#type {
@@ -428,7 +477,19 @@ impl<'o> Writer<'o> {
             return Ok(out.add(name, (value, section, kind), class, None));
         }
         // A weak symbol stands for another one, unless the name is defined.
-        // The other one's name has to differ from all others.
+        // At the start of a group it is the symbol that names the group.
+        let lead = (self.linker == CoffLinker::Microsoft && section > 0)
+            .then(|| self.sections[Self::place(symbol.section)].leader)
+            .flatten()
+            .map(|lead| (lead as usize, &self.object.symbols[lead as usize]))
+            .filter(|(_, lead)| (lead.section, lead.value) == (symbol.section, symbol.value));
+        if let Some((lead, _)) = lead {
+            let mut more = [0; 18];
+            more[..4].copy_from_slice(&numbers[lead].to_le_bytes());
+            more[4..8].copy_from_slice(&SEARCH_ALIAS.to_le_bytes());
+            return Ok(out.add(name, (0, 0, kind), WEAK_EXTERNAL, Some(more)));
+        }
+        // Otherwise the other one's name has to differ from all others.
         let other = [b".weak.", name, b".default"].concat();
         let (place, search) = match section {
             0 => ((0, ABSOLUTE, 0), SEARCH_NOLIBRARY),
@@ -560,15 +621,41 @@ fn far_name(at: u32) -> Result<[u8; 8], Refused> {
     Ok(name)
 }
 
+/// Writes `object` for `linker` to the file `path`, or says in `error` why it
+/// is not there.
+pub fn write_coff_object(
+    object: &ObjectFile,
+    linker: CoffLinker,
+    path: &ByteString,
+    error: &mut ByteString,
+) -> Result<bool, StringError> {
+    let mut image = Vec::new();
+    if !encode_coff_object(object, linker, &mut image, error)? {
+        return Ok(false);
+    }
+    let written =
+        stdio::Stream::open_terminated(path.as_bytes_with_nul(), c"wb").is_some_and(|mut file| {
+            let written = file.write(&image) == image.len();
+            // The stream is closed even after a short write.
+            file.close() == 0 && written
+        });
+    if !written {
+        error.move_assign(ByteString::concat(b"cannot write ", path.as_bytes())?);
+    }
+    Ok(written)
+}
+
 /// Writes `object` to `bytes`, or says in `error` why Windows' format cannot
 /// have it.
 pub fn encode_coff_object(
     object: &ObjectFile,
+    linker: CoffLinker,
     bytes: &mut Vec<u8>,
     error: &mut ByteString,
 ) -> Result<bool, StringError> {
     let writer = Writer {
         object,
+        linker,
         sections: Vec::with_capacity(object.sections.len()),
         cells: BTreeMap::new(),
     };

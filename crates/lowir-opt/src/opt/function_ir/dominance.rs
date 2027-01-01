@@ -2,7 +2,6 @@ use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::function_ir_h::*;
 use super::ir_symbol_model_h::*;
 use super::loops_h::LoopForest;
-use super::lowir_assembly_h::assembly_may_unwind;
 use super::lowir_builder_cpp::make_instruction;
 use super::lowir_instruction_h::*;
 use super::lowir_literals_h::float_literal;
@@ -32,16 +31,7 @@ pub fn call_may_write_memory(program: &Program, call: &Instruction) -> bool {
     }
 }
 pub fn may_unwind(program: &Program, inst: &Instruction) -> bool {
-    if inst.op == Opcode::Throw || inst.op == Opcode::Resume {
-        return true;
-    }
-    if inst.op != Opcode::Call {
-        return assembly_may_unwind(program, inst);
-    }
-    match program.call_signature(inst) {
-        None => true,
-        Some(boundary) => boundary.boundary.unwind != CUM_NO,
-    }
+    program.may_unwind(inst)
 }
 pub fn escaped_slots(body: &FunctionBody, any_index: bool) -> Result<Vec<u8>, BadAlloc> {
     if body.slots.is_empty() {
@@ -2353,7 +2343,7 @@ pub fn read_readonly_address(
     if g.init != GlobalInit::Data {
         return Ok(false);
     }
-    let want = offset as u64;
+    let want = (offset as u64).wrapping_add(g.prefix_bytes(program));
     let mut at = 0u64;
     let mut i = seek_data_item(program, g, want, &mut at)?;
     while i < g.item_count && at <= want {
@@ -2448,6 +2438,7 @@ pub fn read_readonly_scalar(
     if g.init != GlobalInit::Data || size == 0 || size > 16 {
         return Ok(false);
     }
+    let want = want.wrapping_add(g.prefix_bytes(program));
     let mut bytes_of = [0u8; 16];
     let mut covered = 0u32;
     let mut at = 0u64;

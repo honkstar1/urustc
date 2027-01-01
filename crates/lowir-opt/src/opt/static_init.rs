@@ -125,6 +125,10 @@ impl<'a> StaticInit<'a> {
         if literal_constant(self.body(), v, &mut k.c) {
             k.kind = KnownKind::Literal;
         } else if v.is(ValueKind::Symbol) {
+            // The loader gives another image's address at run time.
+            if self.program.symbols[v.index as usize].metadata.facts.dll == DLL_IMPORT {
+                return k;
+            }
             k.kind = KnownKind::Address;
             k.symbol = v.index;
             k.offset = 0;

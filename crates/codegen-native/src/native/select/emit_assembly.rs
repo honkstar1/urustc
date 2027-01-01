@@ -6,6 +6,7 @@ use super::{
     },
     assembly_transfers_cpp::wide_assembly,
     backend_error_h::BackendError,
+    emitter_cpp::kAsmCalls,
     function_selector_h::{FunctionSelector, Selecting},
     lowir_assembly_h::AssemblyOperand,
     lowir_instruction_h::{Instruction, Value, kNoId},
@@ -319,7 +320,8 @@ impl<'q> Selecting<'q> {
                 u8::from(definition.state_read & AS_CONDITION_FLAGS != 0)
                     | (u8::from(calls || definition.state_write & AS_CONDITION_FLAGS != 0) << 1)
                     | (u8::from(calls || definition.properties & (AP_STACK | AP_RED_ZONE) != 0)
-                        << 2);
+                        << 2)
+                    | if calls { kAsmCalls } else { 0 };
             self.state_.written_ |= plan.writes;
             self.state_.used_callee_saved_ |= plan.writes & self.state_.callee_saved_gprs_;
             Ok(())
