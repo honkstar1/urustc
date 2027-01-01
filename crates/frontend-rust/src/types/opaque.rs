@@ -177,13 +177,16 @@ pub struct Opaques {
     /// Whether the hidden types are final ([`Typed::finish_hidden`]): the
     /// concrete phases, which follow, know no opaque type.
     pub(super) revealing: bool,
+    /// Whether the concrete phases settle the associated types that a
+    /// where-clause kept as written ([`Typed::settle_assumed`]).
+    settling: bool,
 }
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Opaques {
     numbers: decls at owned constraints;
     guarded: body_results implementations implemented regional published revealed concealing
-        exported revealing;
+        exported revealing settling;
 });
 
 impl Opaques {
@@ -607,7 +610,7 @@ impl Typed {
         let mut changed = false;
         for at in 0..self.adts.fields.len() {
             let ty = self.adts.fields[at].ty;
-            if ty != NONE && self.types.has_opaques(ty) {
+            if ty != NONE && self.reveals(ty) {
                 self.adts.fields[at].ty = self.reveal(ty);
                 changed = true;
             }
@@ -648,7 +651,7 @@ impl Typed {
 
     fn reveal_list(&mut self, list: super::ty::List) -> super::ty::List {
         let items: Vec<TyId> = self.types.list(list).to_vec();
-        if !items.iter().any(|&t| self.types.has_opaques(t)) {
+        if !items.iter().any(|&t| self.reveals(t)) {
             return list;
         }
         let items: Vec<TyId> = items.into_iter().map(|t| self.reveal(t)).collect();
@@ -769,10 +772,34 @@ impl Typed {
         }
     }
 
+    /// Has the concrete phases settle what this crate's where-clauses about
+    /// types without type parameters kept as written: `<&'a u8 as A>::Out` in
+    /// a body that assumes `&'a u8: A`, which no instance of it would
+    /// decide, as it has none. Whether it has such clauses.
+    pub fn settle_assumed(&mut self, k: &crate::names::Crate) -> bool {
+        let (traits, types) = (&self.traits, &self.types);
+        let keeps = |p: &super::traits::TraitPred| {
+            let types_named = types.list(p.tref.targs);
+            !traits.is_equality(p.tref.def)
+                && !types_named.iter().any(|&t| types.has_params(t))
+                && !types.is_global(p.tref.args, p.tref.targs)
+        };
+        let mut own = traits.predicated().filter(|&def| !k.imported.contains(def));
+        self.opaques.settling = own.any(|def| traits.preds_of(def).iter().any(keeps));
+        self.opaques.settling
+    }
+
+    /// Whether [`Self::reveal`] gives another type for `ty`.
+    fn reveals(&self, ty: TyId) -> bool {
+        let types = &self.types;
+        types.has_opaques(ty)
+            || self.opaques.settling && types.has_projections(ty) && !types.has_params(ty)
+    }
+
     /// `ty` with each opaque application its hidden type (the concrete
     /// phases' reveal), memoized per type.
     pub fn reveal(&mut self, ty: TyId) -> TyId {
-        if !self.types.has_opaques(ty) {
+        if !self.reveals(ty) {
             return ty;
         }
         if let Some(&done) = self.revealed.get(&ty) {

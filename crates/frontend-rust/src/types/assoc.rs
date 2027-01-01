@@ -2851,7 +2851,8 @@ impl super::Typed {
                 if nx.regions {
                     let own_term = &mut |_: &mut Self, _| None;
                     let matched = (&terms[..], Some(nx.binders), family);
-                    return self.region_definition(own, def, args, &goal, matched, own_term);
+                    let normal = (own_term as super::regionnorm::Normal<'_>, &[][..]);
+                    return self.region_definition(own, def, args, &goal, matched, normal);
                 }
                 terms.extend_from_slice(family.1);
                 return self.assoc_definition(own, def, &terms, family.0);
@@ -3012,7 +3013,7 @@ impl super::Typed {
                 args,
                 &goal,
                 (&out, None, family),
-                &mut normal,
+                (&mut normal, nx.env.unwrap_or(&[])),
             );
         }
         let mut out = out;
@@ -3376,10 +3377,12 @@ impl super::Typed {
                 };
                 // One whose opaque `Self` does not say what it is, is its
                 // own normal form (`R` of `impl<R, I: Walk<Rest = R>>
-                // Iterator for Not<I>` at an `impl Walk<Entry = u8>`).
+                // Iterator for Not<I>` at an `impl Walk<Entry = u8>`), and
+                // so is one that an assumption keeps (`<&'a u8 as A>::Out`
+                // where `&'a u8: A`).
                 if self.types.has_projections(normal)
                     && !self.types.has_params(normal)
-                    && !self.rigid_projections(normal, &[])
+                    && !self.rigid_projections(normal, nx.env.unwrap_or(&[]))
                 {
                     continue;
                 }

@@ -20,6 +20,9 @@ use super::ty::{List, Region, Subst, TyId, TyKind, Types};
 use crate::names::NONE;
 use crate::short::Short;
 
+/// A projection's normal form at its use, regions kept; `None` on overflow.
+pub(super) type Normal<'a> = &'a mut dyn FnMut(&mut Typed, TyId) -> Option<TyId>;
+
 /// One impl's bindings: its type parameters (definitions and values) and
 /// its lifetimes.
 struct Bind<'p> {
@@ -765,7 +768,7 @@ impl Typed {
         args: List,
         goal: &[TyId],
         (matched, own, family): Selected<'_>,
-        normal: &mut dyn FnMut(&mut Self, TyId) -> Option<TyId>,
+        (normal, env): (Normal<'_>, &[super::traits::TraitRef]),
     ) -> Option<TyId> {
         // A specializing impl's omitted type is its nearest defining
         // ancestor's, as [`Typed::assoc_definition`]'s (core's
@@ -780,7 +783,8 @@ impl Typed {
             let erased: Vec<TyId> = goal.iter().map(|&t| self.types.erase_regions(t)).collect();
             let (anc, out) =
                 self.inherited_impl(imp, def, super::specialize::Item::Assoc, &erased)?;
-            return self.region_definition(anc, def, args, goal, (&out, None, family), normal);
+            let inherited = (&out[..], None, family);
+            return self.region_definition(anc, def, args, goal, inherited, (normal, env));
         }
         let (self_def, tref) = {
             let i = &self.traits.impls[imp as usize];
@@ -825,7 +829,7 @@ impl Typed {
             }
         }
         if bind.types.contains(&NONE) || bind.regions.contains(&None) {
-            self.kept_equalities(self_def, &mut bind, normal);
+            self.kept_equalities(self_def, &mut bind, (normal, env));
         }
         if bind.types.contains(&NONE) {
             let into = (&mut bind.types[..], &bind.regions[..]);
@@ -890,7 +894,8 @@ impl Typed {
     /// Binds the parameters and lifetimes of impl `self_def` that its
     /// header leaves open in `bind` ([`Typed::region_definition`]) and an
     /// associated equality's value names, to what its projection's normal
-    /// form has there (`normal`, regions kept; `None` on overflow), once
+    /// form has there (`normal`, regions kept; `None` on overflow; `env` may
+    /// leave it as written), once
     /// the equality's inputs are bound: `T` of
     /// `impl<T, I: SplitIter<Item = T>> Iterator for GenericSplitN<I>` at
     /// `GenericSplitN<Split<'2, U, P>>` is `&'2 [U]` (core's `SplitN`),
@@ -900,7 +905,7 @@ impl Typed {
         &mut self,
         self_def: u32,
         bind: &mut Bind<'_>,
-        normal: &mut dyn FnMut(&mut Self, TyId) -> Option<TyId>,
+        (normal, env): (Normal<'_>, &[super::traits::TraitRef]),
     ) {
         let traits = &self.traits;
         let mut pending: Vec<super::traits::TraitRef> = (traits.preds_of(self_def).iter())
@@ -911,7 +916,7 @@ impl Typed {
         let eqs = bind.eqs.take();
         loop {
             let before = pending.len();
-            pending.retain(|p| !self.kept_equality(*p, bind, normal));
+            pending.retain(|p| !self.kept_equality(*p, bind, (normal, env)));
             if pending.len() == before || pending.is_empty() {
                 break;
             }
@@ -925,7 +930,7 @@ impl Typed {
         &mut self,
         p: super::traits::TraitRef,
         bind: &mut Bind<'_>,
-        normal: &mut dyn FnMut(&mut Self, TyId) -> Option<TyId>,
+        (normal, env): (Normal<'_>, &[super::traits::TraitRef]),
     ) -> bool {
         let items = Short::<TyId, 8>::of(self.types.list(p.targs), NONE);
         let Some((&value, inputs)) = items.split_last() else {
@@ -989,7 +994,7 @@ impl Typed {
         }
         let open = self.types.has_projections(found)
             && !self.types.has_params(found)
-            && !self.rigid_projections(found, &[]);
+            && !self.rigid_projections(found, env);
         if open {
             return true;
         }

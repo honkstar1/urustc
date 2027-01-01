@@ -313,7 +313,6 @@ that borrows an array satisfies it if its items borrow nothing. If the items are
 the use is an error. The normal form can be a projection of a
 parameter. If `Counted<B>` defines `Data = B::Data`, a call that requires
 `<Counted<B> as Body>::Data: 'static` is valid where `B::Data: 'static` is known.
-the use is an error.
 A struct requires it by a clause or by a field such as `&'a mut Vec<I::Item>`.
 Do the same for [every such type in a body](../../validation/suite/rust-trait-solving/tests/spec/hosted-struct-clauses-on-results/main.rs),
 that of an expression, a pattern or the owner of a constant: for the bytes of a
@@ -499,6 +498,13 @@ under `P::IntoIter: Iterator<Item = Token>` the items are `Token`, not `P::Item`
 and nothing says that these are equal.
 Equalities that [a trait states](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-decided-by-traits/main.rs)
 about its supertrait or its members decide a bound's projections as well.
+So `trait Config: Same<Self::Call, Is: Describe>`, where `Same<T>` states `Is =
+T`, lets each user of `Config`
+[assume `Self::Call: Describe`](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-on-supertrait-results/main.rs).
+Assume the trait's own application while you decide what its clauses say. In
+[`trait Value: Means<Self::Plain, Is: Scale>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertraits-state-implied-bounds/main.rs)
+`Self::Plain` is a type of its own, not what `impl<T: RealField> Value for T`
+defines.
 With `trait Step: Next<To = Self::After>`, a bound `type Size: Next<To: Clone>`
 [holds by both names](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-on-results-with-two-names/main.rs)
 of the result: `<S::Size as Step>::After` is `Clone` if `S::Size` is a `Step`.
@@ -508,18 +514,11 @@ you know of `T`, then `T::from(x)` takes a `u8`. A clause [without
 parameters](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-about-known-types/main.rs)
 such as `u64: From<bool>` decides nothing. It holds anyway, and `u64::from(x)`
 may use any implementation.
-So `trait Config: Same<Self::Call, Is: Describe>`, where `Same<T>` states `Is =
-T`, lets each user of `Config`
-[assume `Self::Call: Describe`](../../validation/suite/rust-trait-solving/tests/spec/hosted-bounds-on-supertrait-results/main.rs).
 
 The supertraits also decide what a path leaves open. `Self::add(..)` in an impl of
 `trait Batch<M>: Mutate<M>` doesn't name `M`. If the clauses there have
 [one `Self: Mutate<M>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-arguments-by-supertraits/main.rs),
 it is that one.
-Assume the trait's own application while you decide what its clauses say. In
-[`trait Value: Means<Self::Plain, Is: Scale>`](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertraits-state-implied-bounds/main.rs)
-`Self::Plain` is a type of its own, not what `impl<T: RealField> Value for T`
-defines.
 
 The receiver can also be an array, tuple or reference. For example,
 if `impl<T: Element> Element for [T; 2]` defines `Word = T::Word`, a
@@ -1152,6 +1151,10 @@ Source>::Item)` is another type than that of the value given to `F`.
 `where Short: Format<Name<'static>>` says nothing that the implementations do not
 say, and hides none of them: a call for `Name<'a>` and the value of an associated
 type come from the implementation.
+If [lifetimes are the function's only parameters](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-on-borrowed-fields/main.rs),
+no instance of it gives the type parameters a value. So replace such a type by what
+the implementation says after the borrow check, before you lay out the body's
+types.
 
 In [the projected implementation](../../validation/suite/rust-trait-solving/tests/spec/assoc-bounds/projected-supertrait-valid.rs),
 the trait argument determines the owner of the projection. Check that
