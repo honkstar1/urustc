@@ -56,6 +56,12 @@ are checked, its type can be written in two ways: as the opaque result of
 [`F: Fn(u32) -> R` holds with either](../../validation/suite/rust-async-ownership/tests/spec/hosted-services-from-async-functions/main.rs).
 When you prove such a bound at that time, for `R: Send` for example, replace the
 opaque types on both sides before you compare.
+An `async fn` can implement a method that returns
+[`impl Load<Value = impl Reader + 'static>`](../../validation/suite/rust-async-ownership/tests/spec/hosted-values-of-borrowing-futures/main.rs).
+Its future borrows the arguments, and the value need not. Resolve `Value`
+through the implementation that makes every future a `Load`, which may stand
+further down, and ask `'static` of the type it gives. A projection on the
+future would hold everything that the future borrows.
 
 An [async block](../../validation/suite/rust-async-ownership/tests/spec/hosted-block-poll/main.rs) can borrow a local
 through several polls, mutate one field while the caller uses a sibling,

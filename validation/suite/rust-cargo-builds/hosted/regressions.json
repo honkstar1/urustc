@@ -1266,6 +1266,7 @@
     "pa44/tests/hosted-results-of-borrowing-tasks.json",
     "pa44/tests/hosted-services-from-async-functions.json",
     "pa44/tests/hosted-spawned-futures-outlive.json",
+    "pa44/tests/hosted-values-of-borrowing-futures.json",
     "pa6/tests/hosted-crate-before-globs.json",
     "pa6/tests/hosted-crate-or-glob-reject.json",
     "pa6/tests/hosted-crates-named-core-and-std.json",
