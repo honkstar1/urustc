@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-projected-inputs-of-results/main.rs",
+  "source_sha256": "452f92a74067e4f1664d73ff0cf6d43ae945b1a77eb2ca34418e03513f5db618",
+  "opponents": [
+    {
+      "cfg": "unknown_key",
+      "oracle": "body types require a provable associated-result equality"
+    },
+    {
+      "cfg": "other_key",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "50 0\n8 80\n300\nSome(3) None\n"
+}

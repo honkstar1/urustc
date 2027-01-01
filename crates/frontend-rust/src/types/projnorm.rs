@@ -298,6 +298,17 @@ impl Body<'_, '_> {
         depth >= self.cx.out.types.recursion_limit
     }
 
+    /// Interns the application of `p` to `targs`.
+    fn intern_application(&mut self, p: &Projection, targs: &[TyId]) {
+        let targs = self.cx.out.types.intern_list(targs);
+        self.cx.out.types.intern(TyKind::Projection {
+            def: p.def,
+            owner: p.owner,
+            args: p.args,
+            targs,
+        });
+    }
+
     /// [`Body::settle_projection`] of any projection.
     pub(super) fn settle_one(&mut self, at: u32, watch: bool) -> TResult<bool> {
         let p = match self.inf.projections.get(at as usize) {
@@ -407,13 +418,7 @@ impl Body<'_, '_> {
             let items: Option<Vec<TyId>> = p.targs.iter().map(|&t| self.complete(t)).collect();
             if let Some(items) = items {
                 self.subject_equalities(items.first());
-                let targs = self.cx.out.types.intern_list(&items);
-                self.cx.out.types.intern(TyKind::Projection {
-                    def: p.def,
-                    owner: p.owner,
-                    args: p.args,
-                    targs,
-                });
+                self.intern_application(&p, &items);
             }
         }
         let open_subject = p.equality
@@ -449,13 +454,7 @@ impl Body<'_, '_> {
                 let items: Option<Vec<TyId>> = p.targs.iter().map(|&t| self.complete(t)).collect();
                 match items {
                     Some(items) => {
-                        let targs = self.cx.out.types.intern_list(&items);
-                        self.cx.out.types.intern(TyKind::Projection {
-                            def: p.def,
-                            owner: p.owner,
-                            args: p.args,
-                            targs,
-                        });
+                        self.intern_application(&p, &items);
                         // (Its normal form follows it.)
                         let _ = self.complete(t);
                     }
@@ -1519,8 +1518,17 @@ impl Body<'_, '_> {
     /// `p`'s arguments, else the rigid projection when one of its bounds
     /// of the trait does. `None` when they decide nothing.
     fn opaque_self_normal(&mut self, p: &Projection, c: TyId, nt: usize) -> Option<Option<T>> {
-        let refs = self.cx.out.opaque_refs(c);
-        let given = self.deciding_bound(p, &refs, nt)?;
+        let mut refs = self.cx.out.opaque_refs(c);
+        let mut given = self.deciding_bound(p, &refs, nt);
+        if !matches!(given, Some(Some(_))) {
+            let env = self.env();
+            if let Some(normal) = self.normal_bounds(p, &refs, &env)
+                && let Some(decided) = self.deciding_bound(p, &normal, nt)
+            {
+                (given, refs) = (Some(decided), normal);
+            }
+        }
+        let given = given?;
         // The semantic view interns the projection before the value
         // its bounds give (`return-regions/receiver-item`: `<opaque<'3>
         // as Get>::Item`, then `&'3 u8`).
@@ -1531,6 +1539,34 @@ impl Body<'_, '_> {
             Some(k) => self.opaque_equality_value(p, c, &refs, k),
             None => self.rigid_projection(p),
         })
+    }
+
+    /// The bounds `refs` of `p`'s `Self` with the arguments of `p`'s trait
+    /// normalized under `env`, if one names a projection there: `impl
+    /// Fn(D::Key)` of a `D` the caller gives is an `Fn(u8)`.
+    pub(super) fn normal_bounds(
+        &mut self,
+        p: &Projection,
+        refs: &[TraitRef],
+        env: &[TraitRef],
+    ) -> Option<Vec<TraitRef>> {
+        let mut normal: Option<Vec<TraitRef>> = None;
+        for (k, r) in refs.iter().enumerate() {
+            let types = &self.cx.out.types;
+            let n = types.list(r.targs).len() - usize::from(r.def == p.def);
+            if (r.def != p.def && r.def != p.owner)
+                || !(types.list(r.targs)[1..n].iter()).any(|&t| types.has_projections(t))
+            {
+                continue;
+            }
+            let mut items = types.list(r.targs).to_vec();
+            for t in &mut items[1..n] {
+                *t = self.cx.normalize_keeping(*t, env);
+            }
+            let items = self.cx.out.types.intern_list(&items);
+            normal.get_or_insert_with(|| refs.to_vec())[k].targs = items;
+        }
+        normal
     }
 
     /// [`Body::opaque_self_normal`] of a projection `c` whose item bounds
@@ -1547,22 +1583,7 @@ impl Body<'_, '_> {
         let refs = self.cx.out.application_bounds(c);
         let mut given = self.deciding_bound(p, &refs, nt);
         if !matches!(given, Some(Some(_))) {
-            let mut normal: Option<Vec<TraitRef>> = None;
-            for (k, r) in refs.iter().enumerate() {
-                let types = &self.cx.out.types;
-                let n = types.list(r.targs).len() - usize::from(r.def == p.def);
-                if (r.def != p.def && r.def != p.owner)
-                    || !(types.list(r.targs)[1..n].iter()).any(|&t| types.has_projections(t))
-                {
-                    continue;
-                }
-                let mut items = types.list(r.targs).to_vec();
-                for t in &mut items[1..n] {
-                    *t = self.cx.normalize_keeping(*t, env);
-                }
-                let items = self.cx.out.types.intern_list(&items);
-                normal.get_or_insert_with(|| refs.to_vec())[k].targs = items;
-            }
+            let normal = self.normal_bounds(p, &refs, env);
             if let Some(normal) = normal {
                 given = self.deciding_bound(p, &normal, nt).or(given);
             }

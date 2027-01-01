@@ -1733,6 +1733,7 @@
     "pa24/tests/hosted-methods-joined-at-one-lifetime.json",
     "pa24/tests/hosted-parenthesized-patterns.json",
     "pa24/tests/hosted-picked-parts-of-inputs.json",
+    "pa24/tests/hosted-projected-inputs-of-results.json",
     "pa24/tests/hosted-single-name-patterns.json",
     "pa24/tests/hosted-tables-calling-objects.json",
     "pa24/tests/hosted-types-that-implement-fn.json",

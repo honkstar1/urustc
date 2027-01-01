@@ -686,6 +686,9 @@ LowIR instances.
   [coerce to](../../validation/suite/rust-closures/tests/spec/hosted-expected-results-of-callables/main.rs),
   as it does for a function: `let (same, tag): (&Coin, u8) = tagged(1)(&coin);`
   may pass a `&&Coin`.
+  Normalize that signature with the type arguments of the caller: for
+  [`fn finder<D: Document>() -> impl Fn(D::Key) -> usize`](../../validation/suite/rust-closures/tests/spec/hosted-projected-inputs-of-results/main.rs),
+  whoever gives `D` decides what `D::Key` is, and the call takes that type.
   A [captured parser](../../validation/suite/rust-closures/tests/spec/captured-opaque-receivers/process.rs)
   can also get its error type from the method result inside a closure.
   Use the receiver's public equality and check the method's full bounds.
