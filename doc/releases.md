@@ -104,7 +104,7 @@ bin/urc -O3 hello.cpp -o hello
 
 ### Embedding the LowIR C library
 
-The archives ship `include/lowir_interface.h` along with static (`lib/liburc_c_api.a`) and shared (`liburc_c_api.so` / `.dylib`) libraries at **ABI 8** (backward-compatible with ABI 2–8; check `cppgm_lowir_abi_version()` at runtime if using ABI 7 x86-64 FMA or ABI 8 AArch64 `f16` / rounding ops). Link with `-Llib -lurc_c_api` and `'-Wl,-rpath,$ORIGIN/lib'` (Linux) or `-Wl,-rpath,@loader_path/lib` (macOS).
+The archives ship `include/lowir_interface.h` along with static (`lib/liburc_c_api.a`) and shared (`liburc_c_api.so` / `.dylib`) libraries at **ABI 8** (backward-compatible with ABI 2–8; symbols retain the `cppgm_lowir_*` prefix for ABI compatibility—check `cppgm_lowir_abi_version()` at runtime if using ABI 7 x86-64 FMA or ABI 8 AArch64 `f16` / rounding ops). Link with `-Llib -lurc_c_api` and `'-Wl,-rpath,$ORIGIN/lib'` (Linux) or `-Wl,-rpath,@loader_path/lib` (macOS).
 
 On Linux x86-64 and AArch64, split functions and globals into separate sections so `ld`/`lld` can dead-strip unused code with `-Wl,--gc-sections`:
 

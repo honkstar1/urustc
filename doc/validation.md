@@ -31,7 +31,7 @@ Install the host dependencies listed in [Tests](../.github/workflows/tests.yml) 
 perl validation/suite/scripts/install_wasm_tools.pl --prefix "$PWD/target/wasm-tools"
 export PATH="$PWD/target/wasm-tools/bin:$PATH"
 
-make validation                                                 # full 35-feature C/C++ strict suite
+make validation                                                 # 35 core C/C++ compliance features (PA1–PA35)
 make validation BIN_DIR=target/release FEATURES="template-deduction lowir"
 python3 tools/validation.py --bin-dir target/release --feature c-frontend --feature compiler-performance
 ```
