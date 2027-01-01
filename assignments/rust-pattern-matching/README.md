@@ -152,6 +152,11 @@ A name can be both a variant and an associated constant of the enum's traits.
 In `Self::MAX`, [the variant comes first](../../validation/suite/rust-pattern-matching/tests/spec/hosted-variants-beside-trait-constants/main.rs),
 also through a type alias. Decide this before you decide whether the pattern
 looks through a reference: the type of the constant has no part in it.
+After an associated type, as in `T::Color::Red` or `<T>::Color::GRASS`,
+[only that type tells](../../validation/suite/rust-pattern-matching/tests/spec/hosted-variants-of-associated-enums/main.rs)
+which of the two a name is, also if another type has a constant of that name.
+Type the path before its pattern, at the ends of a range and as the target of an
+assignment too.
 
 A pattern that is one name binds a value unless the name is in scope as a
 constant or a constructor. If the value is of an enum with a fieldless variant

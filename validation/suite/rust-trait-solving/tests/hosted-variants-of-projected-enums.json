@@ -21,7 +21,7 @@
     },
     {
       "cfg": "unknown",
-      "oracle": "aggregate path requires a resolved constructor"
+      "oracle": "pattern requires a resolved constructor"
     }
   ],
   "stdout": "Ada 36\n1101 1020 1002\nfalse true\n"

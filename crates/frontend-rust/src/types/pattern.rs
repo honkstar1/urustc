@@ -665,7 +665,8 @@ impl Body<'_, '_> {
     /// `AdjustMode::Pass`.)
     fn reference_constant(&mut self, pat: NodeId) -> bool {
         let named = self.cx.reference(self.file, pat, Ns::Value);
-        let associated = named.is_none() && self.assoc_path(pat);
+        // (What a member of an associated type is only its type tells.)
+        let associated = named.is_none() && !self.names_projected(pat) && self.assoc_path(pat);
         let all = self.cx.k.hosted;
         let reference = |def: u32| {
             self.cx.k.defs[def as usize].kind == DefKind::Const
@@ -770,10 +771,14 @@ impl Body<'_, '_> {
         // peels by its selected type: typed first, a reference constant
         // matches a reference input itself
         // (`projected-initializer-patterns`).
-        if derefs
-            && self.typed_path.is_none_or(|(typed, _)| typed != pat)
-            && self.projected_constant(pat)
-        {
+        let untyped = self.typed_path.is_none_or(|(typed, _)| typed != pat);
+        // Only its type tells whether a member of an associated type is a
+        // variant, which peels, or a constant, which does not.
+        if derefs && untyped && self.names_projected(pat) {
+            let t = self.typed_or_path(pat)?;
+            derefs = self.path_variant(pat).is_some();
+            self.typed_path = Some((pat, t));
+        } else if derefs && untyped && self.projected_constant(pat) {
             let t = self.path(pat)?;
             self.normalize_projections()?;
             if let Some(ty) = self.inf.resolve(t, &mut self.cx.out.types)
@@ -782,11 +787,6 @@ impl Body<'_, '_> {
                 derefs = false;
             }
             self.typed_path = Some((pat, t));
-        }
-        // A variant of an associated type peels, a constant of it matches a
-        // reference itself.
-        if derefs && self.projects_member(pat) {
-            derefs = self.names_projected_unit(pat)?;
         }
         // An input that is a pending projection normalizes first, as rustc
         // resolves a scrutinee structurally before peeling its references
@@ -821,12 +821,6 @@ impl Body<'_, '_> {
         self.record(pat, input);
         let ast = self.ast;
         let kind = match ast.node(pat).kind {
-            // An associated type's variant, `<T as Tr>::Item::V`.
-            Kind::Qualified { .. } if self.names_projected_unit(pat)? => {
-                let (def, t) = self.typed_unit(pat)?;
-                self.unify(pat, input, t)?;
-                self.path_pattern(pat, def, None, input)?
-            }
             // A projected constant typed before its peel (above), whose
             // typing resolved its path.
             _ if self.typed_path.is_some_and(|(typed, _)| typed == pat) => {
@@ -863,7 +857,9 @@ impl Body<'_, '_> {
                     None => return Err(self.error(pat, NOT_CONSTRUCTOR)),
                 },
             },
-            Kind::Qualified { .. } if self.assoc_path(pat) => self.assoc_pattern(pat, input)?,
+            Kind::Qualified { .. } if self.names_projected(pat) || self.assoc_path(pat) => {
+                self.assoc_pattern(pat, input)?
+            }
             Kind::Qualified { .. } => {
                 let def = self.qualified_def(pat, pat, input, Ns::Value)?;
                 self.path_pattern(pat, def, None, input)?
@@ -1194,7 +1190,7 @@ impl Body<'_, '_> {
                 if match self.cx.reference(self.file, inner, Ns::Value) {
                     // (A trait's constant, `A::C`, as in a pattern.)
                     Some(def) => self.cx.out.traits.member_of.contains_key(&def),
-                    None => self.assoc_path(inner),
+                    None => self.names_projected(inner) || self.assoc_path(inner),
                 } =>
             {
                 let (id, _) = self.assoc_value(inner, input)?;
@@ -1481,47 +1477,6 @@ impl Body<'_, '_> {
         Ok(Some(def))
     }
 
-    /// Whether pattern `pat`, a path through an associated type of a trait
-    /// (`<T as Tr>::Item::V`), names a variant of the enum that it is. The
-    /// path is typed as a value's, which [`Self::assoc_pattern`] takes over
-    /// for a constant.
-    fn names_projected_unit(&mut self, pat: NodeId) -> TResult<bool> {
-        if !self.projects_member(pat) {
-            return Ok(false);
-        }
-        if self.typed_path.is_none_or(|(typed, _)| typed != pat) {
-            let t = self.path(pat)?;
-            self.typed_path = Some((pat, t));
-        }
-        let key = super::ref_key(self.file, pat.index(), Ns::Value);
-        let def = self.cx.refs.get(&key).copied();
-        Ok(def.is_some_and(|def| self.variant_of_def(def).is_some()))
-    }
-
-    /// The variant that [`Self::names_projected_unit`] found, and its type.
-    fn typed_unit(&mut self, pat: NodeId) -> TResult<(u32, T)> {
-        let key = super::ref_key(self.file, pat.index(), Ns::Value);
-        match (self.cx.refs.get(&key).copied(), self.typed_path.take()) {
-            (Some(def), Some((_, t))) => Ok((def, t)),
-            _ => Err(self.error(pat, NOT_CONSTRUCTOR)),
-        }
-    }
-
-    /// Whether value path `node` names a member of an associated type that it
-    /// qualifies by its trait: `<T as Tr>::Item::V`.
-    fn projects_member(&self, node: NodeId) -> bool {
-        let Kind::Qualified {
-            trait_path: Some(_),
-            rest,
-            ..
-        } = self.ast.node(node).kind
-        else {
-            return false;
-        };
-        matches!(self.ast.node(rest).kind, Kind::Path { segments, .. }
-            if self.ast.list(segments).len() == 2)
-    }
-
     /// The variant a value path names, if it is a constructor.
     pub(super) fn variant_of_def(&self, def: u32) -> Option<u32> {
         match self.cx.k.defs[def as usize].kind {
@@ -1529,6 +1484,38 @@ impl Body<'_, '_> {
                 self.cx.out.records.variant_of.get(&def).copied()
             }
             _ => None,
+        }
+    }
+
+    /// Whether value path `node` names a member of an associated type
+    /// (`<T as Trait>::Kind::Unit`, `<Self>::Kind::Unit`, `Self::Kind::Unit`),
+    /// not one of the type or trait that it writes.
+    fn names_projected(&self, node: NodeId) -> bool {
+        match self.ast.node(node).kind {
+            Kind::Qualified {
+                ty,
+                trait_path,
+                rest,
+            } => {
+                // (`<Side>::Inner::Left` of a type without one is no such path.)
+                let open = || {
+                    let def = self.cx.reference(self.file, ty, Ns::Type)?;
+                    Some(self.cx.k.defs[def as usize].kind)
+                };
+                matches!(self.ast.node(rest).kind,
+                    Kind::Path { segments, .. } if self.ast.list(segments).len() > 1)
+                    && (trait_path.is_some()
+                        || matches!(open(), Some(DefKind::Generic | DefKind::SelfType)))
+            }
+            Kind::Path { segments, .. } if self.ast.list(segments).len() > 2 => {
+                let key = node_key(self.file, node.index());
+                let base = self.cx.drops.associated.get(&key);
+                base.is_some_and(|&def| {
+                    let kind = self.cx.k.defs[def as usize].kind;
+                    matches!(kind, DefKind::Generic | DefKind::SelfType)
+                })
+            }
+            _ => false,
         }
     }
 
@@ -1637,6 +1624,15 @@ impl Body<'_, '_> {
     /// its use selected and evaluated after typing like a named
     /// constant's (a pseudo constant past the definitions).
     fn assoc_pattern(&mut self, pat: NodeId, input: T) -> TResult<PKind> {
+        if self.names_projected(pat) {
+            // (An associated constant has the variant's name.)
+            let t = self.typed_or_path(pat)?;
+            if let Some(def) = self.path_variant(pat) {
+                self.unify(pat, input, t)?;
+                return self.path_pattern(pat, def, None, input);
+            }
+            self.typed_path = Some((pat, t));
+        }
         let (id, ty) = self.assoc_value(pat, input)?;
         if let Some(ty) = ty {
             self.constant_structural(pat, ty)?;
@@ -1651,14 +1647,31 @@ impl Body<'_, '_> {
         Ok(self.push_range(pat, input, end, end, false))
     }
 
+    /// The type of value path `node`, which may be known already.
+    fn typed_or_path(&mut self, node: NodeId) -> TResult<T> {
+        match self.typed_path.take() {
+            Some((typed, t)) if typed == node => Ok(t),
+            _ => self.path(node).map_err(|error| {
+                match error.message == super::aggr::NO_CONSTRUCTOR {
+                    true => self.error(node, NOT_CONSTRUCTOR),
+                    false => error,
+                }
+            }),
+        }
+    }
+
+    /// The variant that value path `node`, typed before, turned out to name.
+    fn path_variant(&self, node: NodeId) -> Option<u32> {
+        let key = super::ref_key(self.file, node.index(), Ns::Value);
+        let def = self.cx.refs.get(&key).copied();
+        def.filter(|&def| self.variant_of_def(def).is_some())
+    }
+
     /// Types associated constant path `node` against `input`: its pseudo
     /// constant and closed type, `None` for a number whose type the body
     /// has yet to decide.
     fn assoc_value(&mut self, node: NodeId, input: T) -> TResult<(u32, Option<TyId>)> {
-        let t = match self.typed_path.take() {
-            Some((typed, t)) if typed == node => t,
-            _ => self.path(node)?,
-        };
+        let t = self.typed_or_path(node)?;
         let key = crate::names::node_key(self.file, node.index());
         let def = match self
             .cx
@@ -2416,6 +2429,13 @@ impl Body<'_, '_> {
     /// The variant pattern `pat`'s type-relative path `path`, `<E>::Name`,
     /// names in namespace `ns`, `E` the pattern's input.
     fn qualified_def(&mut self, pat: NodeId, path: NodeId, input: T, ns: Ns) -> TResult<u32> {
+        // A unit variant of an associated type is a value (a record or tuple
+        // pattern takes no such path: rustc's E0658).
+        if ns == Ns::Value && pat == path && self.names_projected(path) {
+            let t = self.typed_or_path(path)?;
+            self.unify(pat, input, t)?;
+            return (self.path_variant(path)).ok_or_else(|| self.error(pat, NOT_CONSTRUCTOR));
+        }
         let Kind::Qualified {
             ty,
             trait_path: None,
