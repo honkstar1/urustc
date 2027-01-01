@@ -255,6 +255,7 @@ impl Cx<'_> {
             );
         }
         let regions = self.view_region_map(declared, own, tref);
+        let slots = self.slots_in_impl(declared, own, tref);
         let mut quantified = Vec::new();
         for (id, part) in found {
             if self.out.opaques.implementation(self_def, id).is_some() {
@@ -268,6 +269,7 @@ impl Cx<'_> {
                 template: part,
                 parent_regions,
                 regions: regions.clone(),
+                slots: slots.clone(),
             });
             quantified.push((id, ty));
         }
@@ -571,7 +573,7 @@ impl Cx<'_> {
             let i = &self.out.traits.impls[at as usize];
             (i.self_def, i.lifetimes)
         };
-        let map = self.view_region_map(declared, own, tref);
+        let map = self.slots_in_impl(declared, own, tref);
         for id in ids {
             let types = &self.out.types;
             let Some(m) = self.out.opaques.implementation(self_def, id) else {
@@ -629,13 +631,13 @@ impl Cx<'_> {
     ) -> bool {
         use super::ty::Region;
         let generics = self.out.generics_of(own).0;
-        let early = generics.iter().filter(|p| p.early).count() as u32;
+        let early = |j: &u32| generics.get(*j as usize).is_none_or(|p| p.early);
         let (Some((theirs, _, _)), Some((mine, _, _))) =
             (self.signature_parts(declared), self.signature_parts(own))
         else {
             return false;
         };
-        if js.iter().any(|&j| j < early) || theirs.len() != mine.len() {
+        if js.iter().any(early) || theirs.len() != mine.len() {
             return false;
         }
         let (map, _) = self.contract_map(declared, own, tref);
@@ -940,15 +942,14 @@ impl Cx<'_> {
             .0
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.early)
-            .map(|(i, _)| Some(Region::bound(0, i as u32)))
+            .map(|(i, p)| p.early.then(|| Region::bound(0, i as u32)))
             .collect();
         let mut out = Vec::new();
         for id in ids {
             let Some(m) = self.out.opaques.implementation(self_def, id) else {
                 continue;
             };
-            let (template, slots) = (m.template, m.regions.clone());
+            let (template, slots) = (m.template, m.slots.clone());
             let mut regions = early.clone();
             for (i, slot) in slots.iter().enumerate() {
                 if let Some((0, j)) = slot.as_bound() {
@@ -1184,7 +1185,7 @@ impl Cx<'_> {
         let (imp, matched) = self.out.select_concrete(trait_def, &items[..parent])?;
         let self_def = self.out.traits.impls[imp as usize].self_def;
         let m = self.out.opaques.implementation(self_def, id)?;
-        let (template, slots) = (m.template, m.regions.clone());
+        let (template, slots) = (m.template, m.slots.clone());
         let TyKind::Opaque { args: places, .. } = self.out.types.kind(declared) else {
             return None;
         };
