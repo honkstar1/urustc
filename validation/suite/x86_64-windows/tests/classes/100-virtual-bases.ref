@@ -1,0 +1,21 @@
+16 40 40 72
+A B 
+b f=22 at=24
+use_b 22 20 2 24
+A C 
+g=4 a=1
+~C ~A ~B ~A 
+A B C D 
+d f=29 at=56
+use_b 29 20 2 32
+g=1004 a=20 c=3
+null 1
+~D ~C ~B ~A 
+A B C D 
+A(copy) 
+copy 120 2 3 4
+assigned 7 16
+A B 22 ~B ~A 
+A B C D A B C D 
+~D ~C ~B ~A ~D ~C ~B ~A 
+~D ~C ~B ~A ~D ~C ~B ~A 

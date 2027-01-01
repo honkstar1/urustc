@@ -1,0 +1,3 @@
+/nologo /wd4819 -bogus /DVALUE#7
+/D"TEXT=\"a b\"" /I "tests/driver"
+@tests/driver/100-cl-response-file.nested.rsp

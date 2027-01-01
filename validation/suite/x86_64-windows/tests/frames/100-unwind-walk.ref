@@ -1,0 +1,43 @@
+walk: pressure | registers 0
+pressure 24598
+walk: floats | registers 0
+floats 16
+walk: page | registers 0
+page 60
+walk: huge | registers 0
+huge 64
+walk: grows | registers 0
+grows 104
+walk: array | registers 0
+walk: array | registers 0
+walk: array | registers 0
+array 30
+walk: aligned | registers 0
+aligned 23
+walk: both | registers 0
+both 284
+late 1
+walk: late | registers 0
+late 663
+walk: pressure | registers 0
+tail 290305
+walk: variadic | registers 0
+variadic 30
+walk: grows nested | registers 0
+walk: huge nested | registers 0
+walk: floats nested | registers 0
+walk: aligned nested | registers 0
+walk: variadic nested | registers 0
+walk: nested | registers 0
+nested 719
+faults caught 1 kept 7
+faults_dynamic caught 1 kept 16
+faults_itself caught 1 kept 151
+walk: grows nested | registers 0
+walk: huge nested | registers 0
+walk: floats nested | registers 0
+walk: aligned nested | registers 0
+walk: variadic nested | registers 0
+walk: nested | registers 0
+nested 1490
+walks 25 bad 0

@@ -1,0 +1,143 @@
+~Text 2
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+0: 501028
+caught 1
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+1: 101028
+caught 2
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+2: 201028
+~Text 2
+caught 3
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+3: 301028
+~Text 2
+outer 4
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+4: 510428
+~Text 2
+outer 5
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+5: 510528
+~Text 2
+outer 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+6: 510628
+~Text 2
+inner 7
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+7: 500728
+~Text 2
+inner 8
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+8: 500828
+~Text 2
+inner 9
+~Text 6
+outer 9
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+9: 510928
+~Text 2
+~Text 9
+inner 10
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+10: 501028
+~Text 2
+~Text 9
+~Text 6
+outer 11
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+~Outer
+11: 511128
+~Text 2
+~Text 9
+~Text 6
+~Outer
+temporaries 12
+~Outer
+12: 501012
+~Text 2
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+temporaries 13
+~Outer
+13: 501013
+~Text 2
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 13
+temporaries 14
+~Outer
+14: 501014
+~Text 2
+~Text 9
+~Text 6
+~Outer
+~Wide 12
+~Wide 14
+~Wide 13
+temporaries 15
+~Outer
+15: 501015

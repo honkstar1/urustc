@@ -1,0 +1,53 @@
+0: 4
+1: 2
+~S 50
+~S 41
+2: 91
+3: 101110
+~S 61
+~S 60
+~S 61
+~S 63
+innermost 2
+~S 62
+~S 60
+run S 2
+~S 2
+4: -2
+~S 71
+~S 70
+~S 71
+~S 70
+~S 71
+~S 2
+~S 70
+5: 312
+swallowed in ~D 1
+swallowed in ~D 1
+swallowed in ~D 2
+~S 2
+swallowed in ~D 1
+6: 89
+~S 91
+~S 90
+~S 91
+~S 90
+7: 70000
+~S 95
+8: 2
+run S 2
+~S 2
+9: -2
+run other
+10: -4
+run S 2
+~S 2
+11: -2
+run N 6
+12: -3
+run other
+13: -4
+run str five
+14: -5
+run ptr 1
+15: -6

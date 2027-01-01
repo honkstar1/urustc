@@ -1,0 +1,145 @@
+~G 0
+caught 0 = 0
+~G 1
+relay 1
+~G 901
+caught 1 = 11
+E 22
+~G 2
+relay 2
+~G 902
+copy 1022
+~E 1022
+~E 22
+caught 2 = 1022
+~G 3
+relay 3
+~G 903
+caught 3 = 533
+~G 4
+relay 4
+~G 904
+caught 4 = 44
+~G 5
+relay 5
+~G 905
+caught 5 = 11
+~G 6
+relay 6
+~G 906
+caught 6 = -1
+~G 0
+~G 200
+~G 100
+nested 0 = 0
+~G 1
+~G 201
+E 12
+~G 301
+~G 101
+~G 1
+~E 12
+nested 1 = 46
+E 22
+~G 2
+~G 202
+~G 102
+~G 1
+~E 22
+nested 2 = 77
+~G 3
+~G 203
+~G 103
+nested 3 = 33
+~G 0
+~G 500
+~G 400
+~G 0
+~G 501
+~G 401
+~G 0
+~G 502
+~G 402
+~G 0
+~G 503
+~G 403
+~G 0
+~G 504
+~G 404
+~G 0
+~G 505
+~G 405
+loop 0 = 66
+~G 1
+~G 500
+~G 400
+~G 1
+~G 501
+~G 401
+~G 1
+~G 502
+~G 402
+~G 1
+~G 503
+~G 403
+loop 1 = 50
+E 22
+copy 1022
+~G 2
+~G 500
+~G 600
+~E 1022
+~E 22
+~G 400
+E 22
+copy 1022
+~G 2
+~G 501
+~G 601
+~E 1022
+~E 22
+~G 401
+E 22
+copy 1022
+~G 2
+~G 502
+E 22
+~G 2
+~E 22
+~G 602
+~E 1022
+~E 22
+~G 402
+E 22
+copy 1022
+~G 2
+~G 503
+~G 700
+~G 603
+~E 1022
+~E 22
+~G 403
+loop 2 = 32
+~G 1
+none = 3
+~G 0
+holder 0
+~G 1
+~G 801
+ctor saw 11
+~G 800
+out of ctor 11
+~G 0
+~G 850
+~G 1
+~G 850
+whole 1 11
+~G 0
+~G 860
+E 22
+copy 1022
+~G 2
+~E 1022
+~E 22
+~G 860
+value 0 1031

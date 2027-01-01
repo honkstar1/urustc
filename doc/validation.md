@@ -46,6 +46,8 @@ make test-lowir-library-nobuild
 make -C pa38 test
 ```
 
+`make validation FEATURES="x86_64-windows"` checks the Windows target. It compiles and refuses without further setup, and links and runs when the variables in [its README](../validation/suite/x86_64-windows/README.md#run-the-checks) name a linker.
+
 ### CI coverage
 
 The test-count badges at the top of [README.md](../README.md) break down each published CI category separately (Rust manifests, Rust hosted & cross-target checks, C++ strict compliance, C / AArch64 / i386 suites, and workspace unit & doc tests)—click any badge for its per-suite report. Across workflows, [Tests](../.github/workflows/tests.yml) runs:

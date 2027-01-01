@@ -1,0 +1,23 @@
+  struct A whole=0 A=0 B=-999 C=-999 D=-999 T1=-999 T2=-999 H=-999 HB=-999
+  1 0 0
+  struct B whole=0 A=0 B=0 C=16 D=-999 T1=-999 T2=-999 H=-999 HB=-999
+  0 1 0
+  struct D whole=0 A=0 B=0 C=16 D=0 T1=-999 T2=-999 H=-999 HB=-999
+  0 0 1
+  struct Hidden whole=0 A=0 B=-999 C=-999 D=-999 T1=-999 T2=-999 H=-999 HB=-999
+  0 0 0
+  struct Both whole=0 A=0 B=-999 C=32 D=-999 T1=0 T2=16 H=-999 HB=-999
+  0 0 0
+  struct Holder<struct B> whole=0 A=0 B=0 C=16 D=-999 T1=-999 T2=-999 H=-999 HB=0
+  0 0 0
+  struct `anonymous namespace'::Local whole=0 A=0 B=-999 C=-999 D=-999 T1=-999 T2=-999 H=-999 HB=-999
+  0 0 0
+  struct Both whole=-16 A=0 B=-999 C=16 D=-999 T1=-16 T2=0 H=-999 HB=-999
+  0 0 0
+  struct C whole=0 A=-999 B=-999 C=0 D=-999 T1=-999 T2=-999 H=-999 HB=-999
+  struct D whole=-16 A=-16 B=-16 C=0 D=-16 T1=-999 T2=-999 H=-999 HB=-999
+  struct Hidden whole=-16 A=-999 B=-999 C=0 D=-999 T1=-999 T2=-999 H=-16 HB=-999
+  struct Both whole=-32 A=-999 B=-999 C=0 D=-999 T1=-32 T2=-16 H=-999 HB=-999
+1 1
+B struct D
+struct B 2 4

@@ -69,3 +69,19 @@ With ordinary Cargo linking, Rust 1.99.1 produced smaller CPU gains on syntax an
 ## Validation
 
 Both the tuned benchmark and the pinned Cargo binary matched the previous Rust compiler over 12,533 inputs in four modes. All 50,132 comparisons per build passed with no timeouts. These check exit status, diagnostics with timing and resource fields normalized, AST, semantics, O0 LowIR and object bytes. Each build also matched C++ on all 41 regression cases, the 15 performance workloads and 437 work counters. No frontend, optimizer, target code, tests or reference outputs changed.
+
+## Options for Microsoft sources
+
+These are options of the built compiler and need no special build.
+`-fms-extensions` and `-fms-compatibility` select Microsoft mode, and
+`--target=x86_64-pc-windows-msvc -c` writes an object for that target, and
+`-fsyntax-only` checks a source for it. [Trying C++23](cpp23.md#microsoft-sources) lists what
+they accept.
+
+## A profile-guided urc for Windows
+
+`tools/pgo/build.sh TRAINING OUT` builds `urc` with fat LTO and a profile of the
+sources that the `TRAINING` command compiles. In one measurement on large C++
+units with many headers, it used 10% less CPU time than the default release
+profile, and fat LTO alone 1% to 3% less. The objects were the same. The script
+says what it needs.

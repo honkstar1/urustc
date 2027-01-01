@@ -1,0 +1,23 @@
+uNull 0 0 -1
+uZero 0 0 -1
+zeroed 0 0 -1 0
+0: d -1 f -1 held h 2 2
+d 0 0 -1
+truths 16
+ 00: 2 2
+ 01: 1 1
+ 02: 1 1
+1: d 7 f 14 held h 2 2
+d 8 0 0
+truths 35
+ 10: 1 1
+ 11: 2 2
+ 12: 1 1
+2: d 11 f 21 held h 2 2
+d 12 0 0
+truths 35
+ 20: 1 1
+ 21: 1 1
+ 22: 2 2
+null 2
+global 0 0

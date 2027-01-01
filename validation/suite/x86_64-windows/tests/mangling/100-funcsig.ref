@@ -1,0 +1,30 @@
+const char *__cdecl name(void) [T = int]
+const char *__cdecl name(void) [T = n::C]
+const char *__cdecl name(void) [T = n::A<n::C, 3>]
+const char *__cdecl name(void) [T = const wchar_t *]
+const char *__cdecl name(void) [T = unsigned long long]
+const char *__cdecl name(void) [T = n::E]
+const char *__cdecl name(void) [T = Local]
+const char *__cdecl name(void) [T = int (*)(char)]
+const char *__cdecl name(void) [T = int n::S::*]
+const char *pretty() [T = n::C]
+auto __cdecl deduced(void) [T = n::S]
+const char *__cdecl many(T, R...) [T = char, N = 3, E = n::a, B = true, R = <long, short>]
+static const char *__cdecl n::S::f(void) [T = int &&]
+const char *__cdecl n::S::m(int) const [T = n::C[2]]
+static const char *__cdecl n::S::s(void)
+static const char *__cdecl n::A<int, -1>::g(void) [T = int, N = -1]
+const char *__cdecl n::A<char, 1>::h(T *, int) [T = char, N = 1]
+const char *__cdecl plain(const char *const *, int (&)[3], unsigned long long, wchar_t, void (*)(int), ...)
+const char *__cdecl any(...)
+const char *__cdecl special(T) [T = int]
+const char *__cdecl special(char)
+__cdecl V::V(void)
+virtual const char *__cdecl V::v(V *) const volatile
+const char *__cdecl abbreviated(auto, const auto &) [first:auto = int, second:auto = long]
+void __cdecl callee_print(void)
+callee_print
+callee_print
+auto __cdecl callee_print()::(lambda)::operator()(void) const
+auto __cdecl callee_print()::(lambda)::operator()(auto) const [x:auto = int]
+auto __cdecl callee_print()::(lambda)::operator()(int, auto *, auto) const [y:auto = int, z:auto = char]

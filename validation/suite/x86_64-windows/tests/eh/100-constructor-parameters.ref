@@ -1,0 +1,48 @@
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+0: live 0
+~P1 ~P2 caught 1 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+1: live 0
+~E ~E ~E ~N0 ~P1 ~P2 caught 2 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+2: live 0
+~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 3 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+3: live 0
+~N2 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 4 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+4: live 0
+~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 5 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+5: live 0
+~N2 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 6 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+6: live 0
+~N2 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 7 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+7: live 0
+~N2 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 8 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+8: live 0
+~N2 ~N3 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 9 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+9: live 0
+~N2 ~N3 ~N1 ~E ~E ~E ~N0 ~P1 ~P2 caught 10 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+10: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 caught 11 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+11: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~N4 ~P3 caught 12 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+12: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 caught 13 | ~P4 ~P7 ~P5 ~P6 caught 13 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+13: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~N5 ~P4 caught 14 | ~P4 ~N5 ~P7 ~P5 ~P6 caught 14 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+14: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~N5 ~P5 ~P6 caught 15 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+15: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 handler 16 with 8 9 ~P8 ~P9 caught 16 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+16: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~N0 handler 17 with 8 9 ~P8 ~P9 caught 17 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+17: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~N6 ~N0 handler 18 with 8 9 ~P8 ~P9 caught 18 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~P11 built ~N9 ~N8 ~N7 | ~P11 
+18: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 caught 19 | ~P10 ~P11 caught 19 | ~P11 
+19: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~N7 ~P10 caught 20 | ~P10 ~P12 ~N7 ~P11 caught 20 | ~P11 
+20: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~N8 ~N7 ~P10 caught 21 | ~P10 ~N8 ~P12 ~N7 ~P11 caught 21 | ~P11 
+21: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~N8 ~N7 ~P11 caught 22 | ~P11 
+22: live 0
+~N2 ~N3 ~P1 ~P2 built ~N1 ~E ~E ~E ~N0 | ~P1 ~P2 ~P3 built ~N4 | ~P3 ~P4 built ~N5 | ~P4 ~P7 ~P5 ~P6 built ~N5 | ~P5 ~P6 ~P8 ~P9 built ~N6 ~N0 | ~P8 ~P9 ~P10 built ~N8 ~N7 | ~P10 ~P12 ~N9 ~N8 ~N7 ~P11 caught 23 | ~P11 
+23: live 0

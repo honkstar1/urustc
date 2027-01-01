@@ -1,0 +1,1 @@
+{"flags": ["--driver-mode=cl", "@tests/driver/100-cl-response-file.rsp"], "run": false}

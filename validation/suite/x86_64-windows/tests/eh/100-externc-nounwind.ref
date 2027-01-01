@@ -1,0 +1,41 @@
+c_plain 0
+c_attribute 0
+attribute 0
+quiet 0
+pointee 0
+c_plain 0
+~2
+~1
+c_plain 1
+c_attribute 1
+attribute 1
+quiet 1
+pointee 1
+~12
+~11
+caught 1
+c_plain 2
+c_attribute 2
+attribute 2
+quiet 2
+pointee 2
+~22
+~21
+caught 2
+c_plain 3
+c_attribute 3
+attribute 3
+quiet 3
+pointee 3
+~32
+~31
+caught 3
+c_plain 4
+c_attribute 4
+attribute 4
+quiet 4
+pointee 4
+~42
+~41
+caught 4
+live 0

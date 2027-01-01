@@ -1,0 +1,59 @@
+Copied 5
+Copied 2
+two 1 2
+~Reg 1
+~Copied 2
+-
+copy 105
+two 3 105
+~Reg 3
+~Copied 105
+-
+early 4
+~Reg 4
+~Large 1
+late 7 8 9
+~Reg 6
+~Large 7
+pod 10 20 1 2 3 30
+Copied 9
+many 1 2 3 4 8 9
+~Reg 8
+~Copied 9
+-
+Copied 2
+~Reg 1
+~Copied 2
+take 12
+Copied 12
+lambda 11 12
+~Reg 11
+~Copied 12
+-
+~Reg 13
+Copied 14
+member 13 14 15
+~Copied 14
+~Reg 15
+static 16
+~Reg 16
+copy 105
+member 13 105 17
+~Copied 105
+~Reg 17
+closure 18 19
+~Reg 18
+~Large 19
+Copied 21
+conv 20 21
+~Reg 20
+~Copied 21
+Copied 23
+copy 123
+two 22 123
+~Reg 22
+~Copied 123
+~Reg 22
+~Copied 23
+end
+~Copied 5

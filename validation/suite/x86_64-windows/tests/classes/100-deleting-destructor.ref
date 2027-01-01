@@ -1,0 +1,116 @@
+a0
+~A 1
+free
+a0 there
+~A 1
+free
+a1
+~C
+~Member 7
+~B 2
+~A 1
+free
+a1 there
+~C
+~Member 7
+~B 2
+~A 1
+free
+a2
+~C
+~Member 8
+~B 2
+~A 1
+free
+a2 there
+~C
+~Member 8
+~B 2
+~A 1
+free
+a3
+new 16
+~A 1
+delete 16
+a3 there
+new 16
+~A 1
+delete 16
+a4
+new 32
+~Derived
+~A 1
+delete 32
+a4 there
+new 32
+~Derived
+~A 1
+delete 32
+a5
+~Last
+~A 1
+free
+a5 there
+~Last
+~A 1
+free
+b0
+~B 2
+free
+b0 there
+~B 2
+free
+b1
+~C
+~Member 7
+~B 2
+~A 1
+free
+b1 there
+~C
+~Member 7
+~B 2
+~A 1
+free
+b2
+~Member 7
+~B 2
+free
+b2 there
+~Member 7
+~B 2
+free
+new[] 40
+~A 1
+~A 1
+delete[] 40
+new[] 56
+~A 1
+~A 1
+~A 1
+delete[] 56
+new[] 8
+delete[] 8
+~C
+~Member 7
+~B 2
+~A 1
+~C
+~Member 7
+~B 2
+~A 1
+free[]
+~Last
+~A 1
+free
+~Plain
+~Member 7
+free
+new 32
+~Derived
+~A 1
+delete 32
+~C
+~Member 7
+~B 2
+~A 1

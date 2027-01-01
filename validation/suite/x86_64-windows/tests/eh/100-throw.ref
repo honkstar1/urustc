@@ -1,0 +1,68 @@
+~Noisy 0
+~Noisy 100
+int 42
+take 0 = 42
+~Noisy 1
+~Noisy 101
+A& 5
+~A 5
+take 1 = 5
+~Noisy 2
+~Noisy 102
+A& 8
+~A 8
+take 2 = 8
+~Noisy 3
+~Noisy 103
+B* 8
+take 3 = 8
+~Noisy 4
+~Noisy 104
+str text
+take 4 = 116
+~Noisy 5
+~Noisy 105
+other
+take 5 = -1
+~Noisy 6
+~Noisy 106
+take 6 = 0
+~Noisy 0
+~Noisy 200
+outer
+local 0 = 7
+~Noisy 1
+~Noisy 200
+A 105
+~A 105
+~A 5
+~Noisy 1
+~Noisy 201
+A 105
+~A 105
+again 5
+~A 5
+~Noisy 1
+~Noisy 202
+A 105
+~A 105
+~A 5
+local 1 = 1
+~Noisy 2
+~Noisy 200
+A 108
+~A 108
+~A 8
+~Noisy 2
+~Noisy 201
+A 108
+~A 108
+again 8
+~A 8
+~Noisy 2
+~Noisy 202
+A 108
+~A 108
+~A 8
+local 2 = 1
+~A 7

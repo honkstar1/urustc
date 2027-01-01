@@ -67,6 +67,7 @@ A **feature** owns a test suite under `validation/suite/<feature>/`. A **lesson*
 | [wasm32](../validation/suite/wasm32/) | [PA37](https://github.com/vishvananda/cppgm-assignments/blob/a897a8c3a7d34b006b2f93066173e4d03b663820/pa37/README.md) | WebAssembly objects, modules, ABI and execution |
 | [aarch64](../validation/suite/aarch64/) | [PA39](https://github.com/vishvananda/cppgm-assignments/blob/a897a8c3a7d34b006b2f93066173e4d03b663820/pa39/README.md) | Linux and Apple Silicon code generation, ABI and linking |
 | [i386-linux](../validation/suite/i386-linux/) | [PA40](https://github.com/vishvananda/cppgm-assignments/blob/a897a8c3a7d34b006b2f93066173e4d03b663820/pa40/README.md) | Experimental 32-bit x86 Linux backend |
+| [x86_64-windows](../validation/suite/x86_64-windows/) | urustc | Experimental x86-64 Windows (MSVC) target: ABI, classes, mangling, linkage and SEH |
 
 ### ABI, toolchain and hosted C++
 

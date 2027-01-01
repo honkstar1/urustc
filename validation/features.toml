@@ -38,6 +38,7 @@ x86-64 = { cppgm = 24, coverage = "LowIR to native x86-64 programs" }
 wasm32 = { cppgm = 37, coverage = "WebAssembly objects, modules, ABI and execution" }
 aarch64 = { cppgm = 39, coverage = "Linux and Apple Silicon code generation, ABI and linking" }
 i386-linux = { cppgm = 40, coverage = "Experimental 32-bit x86 Linux backend" }
+x86_64-windows = { coverage = "Experimental x86-64 Windows (MSVC) target: ABI, classes, mangling, linkage and SEH" }
 
 ["ABI, toolchain and hosted C++"]
 itanium-mangling = { cppgm = 9, coverage = "ABI facts to C++ symbol names" }

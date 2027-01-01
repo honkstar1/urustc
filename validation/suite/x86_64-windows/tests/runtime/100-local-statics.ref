@@ -1,0 +1,13 @@
+callee priority 150
+make caller global
+make callee first
+make callee second
+values 110 15
+make callee local
+make caller local
+end of main
+destroy caller local
+destroy callee local
+destroy callee second
+destroy callee first
+destroy caller global

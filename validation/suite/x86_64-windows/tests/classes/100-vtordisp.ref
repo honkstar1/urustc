@@ -1,0 +1,16 @@
+Left() 22001
+Right() 1031
+Both() 22031
+Last() 54031
+made 54031
+~Last() 54031
+~Both() 22031
+~Right() 1031
+~Left() 22001
+Left() 22001
+left 22001
+~Left() 22001
+Right() 1031
+right 1031
+~Right() 1031
+sizes 40 40 64 72

@@ -1,0 +1,45 @@
+  struct V whole=0 V=0 L=-999 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+  V 0 0
+  struct L whole=-24 V=0 L=-24 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+ from L  struct L whole=0 V=24 L=0 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+  V 0 0
+  struct Join whole=-56 V=0 L=-56 R=-32 J=-56 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+ from L  struct Join whole=0 V=56 L=0 R=24 J=0 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+ from R  struct Join whole=-24 V=32 L=-24 R=0 J=-24 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+  Join 1 0
+  struct More whole=-64 V=0 L=-64 R=-40 J=-64 M=-64 D=-999 B=-999 H=-999 T=-999 N=-999
+ from L  struct More whole=0 V=64 L=0 R=24 J=0 M=0 D=-999 B=-999 H=-999 T=-999 N=-999
+ from R  struct More whole=-24 V=40 L=-24 R=0 J=-24 M=-24 D=-999 B=-999 H=-999 T=-999 N=-999
+  Join 0 0
+  struct Disp whole=-32 V=0 L=-999 R=-999 J=-999 M=-999 D=-32 B=-999 H=-999 T=-999 N=-999
+  Disp 0 1
+  struct Below whole=-40 V=0 L=-999 R=-999 J=-999 M=-999 D=-40 B=-40 H=-999 T=-999 N=-999
+  Disp 0 0
+  struct Hidden whole=-24 V=0 L=-24 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+ from L  struct Hidden whole=0 V=24 L=0 R=-999 J=-999 M=-999 D=-999 B=-999 H=0 T=-999 N=-999
+  V 0 0
+  struct Twice whole=-48 V=0 L=-32 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-48 N=-48
+ from L  struct Twice whole=-16 V=32 L=0 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-16 N=-16
+  V 0 0
+  struct `anonymous namespace'::Local whole=-8 V=0 L=-999 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-999 N=-999
+  V 0 0
+  struct Twice whole=0 V=0 L=16 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=0 N=0
+ from L  struct Twice whole=-16 V=32 L=0 R=-999 J=-999 M=-999 D=-999 B=-999 H=-999 T=-16 N=-16
+  V 0 0
+  whole=0 P=0 Q=-999 S=-999 QS=-999 struct P
+ from Q  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+ from S  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+  whole=-16 P=0 Q=-16 S=-999 QS=-999 struct Q
+ from Q  whole=0 P=16 Q=0 S=-999 QS=-999 struct Q
+ from S  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+  whole=-16 P=0 Q=-999 S=-16 QS=-999 struct S
+ from Q  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+ from S  whole=0 P=16 Q=-999 S=0 QS=-999 struct S
+  whole=-40 P=0 Q=-40 S=-24 QS=-40 struct QS
+ from Q  whole=0 P=40 Q=0 S=16 QS=0 struct QS
+ from S  whole=-16 P=24 Q=-16 S=0 QS=-16 struct QS
+  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+ from Q  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+ from S  whole=-999 P=-999 Q=-999 S=-999 QS=-999
+struct QS 8 40
+struct More 3 5

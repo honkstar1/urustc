@@ -1,0 +1,77 @@
+B 1: +V! caught 1
+B 2: +V +W! -V caught 2
+B 3: +V +W +M! -W -V caught 3
+B 4: +V +W +M +A body! -M -W -V caught 4
+B 5: +V +W +M +A body +M! -A -M -W -V caught 5
+B 6: +V +W +M +A body +M +N! -M -A -M -W -V caught 6
+B 7: +V +W +M +A body +M +N +B body! -N -M -A -M -W -V caught 7
+B 8: +V +W +M +A body +M +N +B body | -B -N -M -A -M -W -V
+B 9: +V +W +M +A body +M +N +B body | -B -N -M -A -M -W -V
+D 1: +V! caught 1
+D 2: +V +W! -V caught 2
+D 3: +V +W +M! -W -V caught 3
+D 4: +V +W +M +A body! -M -W -V caught 4
+D 5: +V +W +M +A body +M! -A -M -W -V caught 5
+D 6: +V +W +M +A body +M +N! -M -A -M -W -V caught 6
+D 7: +V +W +M +A body +M +N +B body! -N -M -A -M -W -V caught 7
+D 8: +V +W +M +A body +M +N +B body +Later! -B -N -M -A -M -W -V caught 8
+D 9: +V +W +M +A body +M +N +B body +Later +N! -Later -B -N -M -A -M -W -V caught 9
+D 10: +V +W +M +A body +M +N +B body +Later +N +D body! -N -Later -B -N -M -A -M -W -V caught 10
+D 11: +V +W +M +A body +M +N +B body +Later +N +D body | -D -N -Later -B -N -M -A -M -W -V
+D 12: +V +W +M +A body +M +N +B body +Later +N +D body | -D -N -Later -B -N -M -A -M -W -V
+D 13: +V +W +M +A body +M +N +B body +Later +N +D body | -D -N -Later -B -N -M -A -M -W -V
+C 1: +V! caught 1
+C 2: +V +W! -V caught 2
+C 3: +V +W +M! -W -V caught 3
+C 4: +V +W +M | -M -W -V
+E 1: +V! caught 1
+E 2: +V +W! -V caught 2
+E 3: +V +W +M! -W -V caught 3
+E 4: +V +W +M +Later! -M -W -V caught 4
+E 5: +V +W +M +Later +N! -Later -M -W -V caught 5
+E 6: +V +W +M +Later +N | -N -Later -M -W -V
+copy C 1: +V +W +M | +V copy! -M -W -V caught 1
+copy C 2: +V +W +M | +V copy +W copy! -V -M -W -V caught 2
+copy C 3: +V +W +M | +V copy +W copy +M copy! -W -V -M -W -V caught 3
+copy C 4: +V +W +M | +V copy +W copy +M copy | +V copy! -M -W -V -M -W -V caught 4
+copy C 5: +V +W +M | +V copy +W copy +M copy | +V copy +W copy! -V -M -W -V -M -W -V caught 5
+copy C 6: +V +W +M | +V copy +W copy +M copy | +V copy +W copy +M copy! -W -V -M -W -V -M -W -V caught 6
+copy C 7: +V +W +M | +V copy +W copy +M copy | +V copy +W copy +M copy | -M -W -V -M -W -V -M -W -V
+copy E 1: +V +W +M +Later +N | +V copy! -N -Later -M -W -V caught 1
+copy E 2: +V +W +M +Later +N | +V copy +W copy! -V -N -Later -M -W -V caught 2
+copy E 3: +V +W +M +Later +N | +V copy +W copy +M copy! -W -V -N -Later -M -W -V caught 3
+copy E 4: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy! -M -W -V -N -Later -M -W -V caught 4
+copy E 5: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy! -Later -M -W -V -N -Later -M -W -V caught 5
+copy E 6: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy! -N -Later -M -W -V -N -Later -M -W -V caught 6
+copy E 7: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy +W copy! -V -N -Later -M -W -V -N -Later -M -W -V caught 7
+copy E 8: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy +W copy +M copy! -W -V -N -Later -M -W -V -N -Later -M -W -V caught 8
+copy E 9: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy +W copy +M copy +Later copy! -M -W -V -N -Later -M -W -V -N -Later -M -W -V caught 9
+copy E 10: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy +W copy +M copy +Later copy +N copy! -Later -M -W -V -N -Later -M -W -V -N -Later -M -W -V caught 10
+copy E 11: +V +W +M +Later +N | +V copy +W copy +M copy +Later copy +N copy | +V copy +W copy +M copy +Later copy +N copy | -N -Later -M -W -V -N -Later -M -W -V -N -Later -M -W -V
+G 1: +V! caught 1
+G 2: +V +M! -V caught 2
+G 3: +V +M +G target! -M -V caught 3
+G 4: +V +M +G target +G delegating! -G -M -V caught 4
+G 5: +V +M +G target +G delegating | -G -M -V
+H 1: +V! caught 1
+H 2: +V +M! -V caught 2
+H 3: +V +M +G target! -M -V caught 3
+H 5: +V +M +G target +G delegating +Later! -G -M -V caught 5
+H 6: +V +M +G target +G delegating +Later +H body! -Later -G -M -V caught 6
+H 7: +V +M +G target +G delegating +Later +H body | -H -Later -G -M -V
+T 1: +V! [T caught 1] caught 1
+T 2: +V +W! -V [T caught 2] caught 2
+T 3: +V +W +M! -W -V [T caught 3] caught 3
+T 4: +V +W +M +T body! -M -W -V [T caught 4] caught 4
+T 5: +V +W +M +T body | -T -M -W -V
+I 1: +V! caught 1
+I 2: +V +M! -V caught 2
+I 3: +V +M +I body! -M -V caught 3
+I 4: +V +M +I body | -I -M -V
+J 1: +V! caught 1
+J 2: +V +W! -V caught 2
+J 3: +V +W +M! -W -V caught 3
+J 4: +V +W +M +I body! -M -W -V caught 4
+J 5: +V +W +M +I body +N! -I -M -W -V caught 5
+J 6: +V +W +M +I body +N +J body! -N -I -M -W -V caught 6
+J 7: +V +W +M +I body +N +J body | -J -N -I -M -W -V

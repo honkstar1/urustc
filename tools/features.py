@@ -24,7 +24,7 @@ def names(groups):
     origins = set()
     for section in groups.values():
         for name, info in section.items():
-            if (not re.fullmatch('[a-z][a-z0-9]*(-[a-z0-9]+)*', name)
+            if (not re.fullmatch('[a-z][a-z0-9]*([-_][a-z0-9]+)*', name)
                     or re.fullmatch('pa[0-9]+', name) or name in result):
                 raise ValueError(f'Invalid or duplicate feature {name}')
             if 'cppgm' in info and 'rustgm' in info:

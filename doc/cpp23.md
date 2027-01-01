@@ -35,6 +35,11 @@ urc -std=c++23 -O3 counter.cc -o counter
 * `auto(x)` and `auto{x}` deduce a value type and evaluate the expression once.
 * Explicit object parameters work in named members and recursive generic
   lambdas. Use the named receiver to access members.
+* `if consteval`, static call and subscript operators and subscript operators
+  with any number of parameters work.
+* `size_t` literal suffixes and delimited escapes are read. A range-based
+  `for` can declare an object first, and `typename` can be omitted where only a
+  type can appear.
 * C++23 reports `__cplusplus=202302L`, `__cpp_concepts=202002L`,
   `__cpp_auto_cast=202110L` and `__cpp_explicit_this_parameter=202110L`.
   The host headers supply library feature macros. The deduction guide macro
@@ -55,6 +60,35 @@ a static `constexpr` member whose initializer is valid only for the
 specializations that use it; a pointer to a data member such as `&Record::value`
 works as a `template<auto>` argument; and a defaulted `operator<=>` in a class
 template can supply equality even when no ordering operation is used first.
+
+Further frontend fixes cover template argument deduction and partial ordering,
+member lookup and hiding, substitution failures, generic lambdas, aggregate and
+designated initialization, defaulted comparisons, constant evaluation and
+friend templates. Each has a `cxx23` case under
+[hosted extensions](../validation/suite/hosted-extensions/tests).
+
+## Microsoft sources
+
+`-fms-extensions -fms-compatibility` accept these Microsoft rules in addition
+to the standard ones:
+
+* The single-underscore keywords `_declspec`, `_cdecl`, `_stdcall`, `_inline`,
+  `_forceinline` and `_int8` to `_int64`. `__try`, `__except`, `__finally` and
+  `__leave` are read with one underscore or two.
+* `__if_exists` and `__if_not_exists` at namespace and class scope, not in
+  function bodies.
+* An unscoped enumeration declared without an underlying type is an `int`, and
+  a function converts to `void*`.
+* A member template-id of a dependent object does not need `template`.
+* An unknown escape such as `"\{"` stands for the character, and `__LINE__` in a
+  macro invocation over several lines follows the Microsoft numbering.
+
+`--target=x86_64-pc-windows-msvc` has the Microsoft type layout and predefined
+macros, `__uuidof`, `[[msvc::no_unique_address]]` and wide-string builtins over
+a two-byte `wchar_t`. With `-c` it writes objects with Microsoft's names,
+calling convention, vftables and unwind data, which link with those of other
+compilers. [The Windows target](windows.md) describes the objects, the clang-cl
+driver mode, precompiled headers and what is missing.
 
 ## Hosted checks and limits
 

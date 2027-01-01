@@ -1,0 +1,18 @@
+always inlined 111
+return address 1
+caught c0000005 step 1
+11
+2
+inner c0000005 seen 1 kept 6
+0
+outer c0000005 seen 1
+1
+how 0 trace 116111
+how 1 trace 2
+how 2 trace 5002
+how 3 trace 5222
+how 4 trace 5111
+how 5 trace 5002
+how 6 trace 7002
+value y 104
+8

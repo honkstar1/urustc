@@ -1,0 +1,127 @@
+new 20
+D 0
+D 1
+D 2
+at 8 count 3
+~D 2
+~D 1
+~D 0
+delete 0 size 20
+new 16
+D 3
+D 4
+at 8
+~D 4
+~D 3
+delete 0 size 16
+new 16
+D 5
+D 6
+at 8 count 2
+~D 6
+~D 5
+delete 0 size 16
+new 8
+at 8 count 0
+delete 0 size 8
+new 32
+at 0
+delete 0
+new 24
+at 0
+delete 0
+new 20
+at 0
+two 0 4
+delete 0
+new 4
+two 0 4
+delete 0
+new 16
+at 8
+one 0
+delete 0
+new 12
+one 0
+delete 0
+new 16
+at 8 count 2
+sized 0 16
+delete 0
+new 20
+sized 0 20
+delete 0
+N 1
+N 1
+overflow 1 1
+new 0
+at 0
+delete 0
+new 0
+at 0
+delete 0
+new 3
+at 0
+delete 0
+new 40
+at 8 count 2
+~V 8
+~V 7
+delete 0 size 40
+new 40
+~V 10
+~V 9
+delete 0 size 40
+new 24
+~V 11
+delete 0 size 24
+new 8
+at 8
+delete 0 size 8
+new 8
+delete 0 size 8
+new 72
+at 8 count 2
+~W
+~V 13
+~W
+~V 12
+delete 0 size 72
+new 40
+~W
+~V 14
+delete 0 size 40
+new1 32
+~W
+~V 15
+delete1 0 size 32
+new1 32
+~W
+~V 16
+delete1 0 size 32
+anew 128 32
+at 32 count 3
+~O 19
+~O 18
+~O 17
+adelete 0 size 128 32
+anew 96 32
+~O 21
+~O 20
+adelete 0 size 96 32
+anew 64 32
+at 0
+adelete 0 32
+anew 64 32
+adelete 0 32
+anew 96 32
+at 32 count 2
+~OV 23
+~OV 22
+adelete 0 size 96 32
+anew 64 32
+~OV 24
+adelete 0 size 64 32
+anew 32 32
+at 32
+adelete 0 size 32 32

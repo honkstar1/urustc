@@ -1,0 +1,10 @@
+member c0000005 field 11 out 11 big 1
+11
+passed on 15 15
+3 6 7
+finally 0 0
+finally 1 10
+finally 2 20
+finally 3 30
+out of recursion c0000005
+1068

@@ -1,0 +1,12 @@
+int | .H same=1 other=0 before=0 hash=1
+char const * __ptr64 | .PEBD same=1 other=0 before=0 hash=1
+struct S | .?AUS@@ same=1 other=0 before=0 hash=1
+enum E | .?AW4E@@ same=1 other=0 before=0 hash=1
+struct n::Box<struct S,3> | .?AU?$Box@US@@$02@n@@ same=1 other=0 before=0 hash=1
+int [4] | .$$BY03H same=1 other=0 before=0 hash=1
+void (__cdecl*)(int) | .P6AXH@Z same=1 other=0 before=0 hash=1
+double | .N same=1 other=0 before=0 hash=1
+int S::* __ptr64 | .PEQS@@H same=1 other=0 before=0 hash=1
+void (__cdecl S::*)(int)const __ptr64 | .P8S@@EBAXH@Z same=1 other=0 before=0 hash=1
+struct `main'::`2'::Local 0
+1

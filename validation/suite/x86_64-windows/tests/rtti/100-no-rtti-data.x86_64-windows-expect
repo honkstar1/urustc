@@ -1,0 +1,1 @@
+{"flags": ["-frtti", "-fno-rtti-data"], "peer_flags": ["-Xclang", "-fno-rtti-data"]}

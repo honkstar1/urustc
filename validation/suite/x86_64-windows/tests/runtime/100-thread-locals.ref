@@ -1,0 +1,12 @@
+thread 1: 168221154 168221154
+  here 4 5 1 16 30
+  same address 1, other from main 1
+made 9 gone 5
+thread 2: 189332165 189332165
+  here 5 6 2 18 30
+  same address 1, other from main 1
+made 14 gone 10
+thread 7: 294887220 294887220
+  here 10 11 7 28 30
+  same address 1, other from main 1
+main made 15

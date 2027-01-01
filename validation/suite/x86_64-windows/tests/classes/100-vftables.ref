@@ -1,0 +1,78 @@
+A::f 1
+A::g(int) 1
+A::g(double) 1
+A::g(char) 1
+C::h 1 2 3
+B::k 2
+C::m 1 2 3
+C::self 3
+B::k 2
+C::m 1 2 3
+C::n(int) 3
+C::n(double) 3
+C::z 3
+C::self 3
+C::z 3
+A::f 1
+A::g(int) 1
+D::g(double) 4
+A::g(char) 1
+C::h 1 2 3
+D::k 2 3 4
+D::m 2 4
+C::m 1 2 3
+D::self 4
+D::k 2 3 4
+D::m 2 4
+C::m 1 2 3
+D::k 2 3 4
+D::self 4
+C::n(int) 3
+D::self 4
+C::z 3
+D::k 2 3 4
+A::f 1
+A::g(int) 1
+D::g(double) 4
+A::g(char) 1
+C::h 1 2 3
+Local::k 4
+D::m 2 4
+C::m 1 2 3
+D::self 4
+Local::k 4
+Local::z 3
+Local::z 3
+I 42
+A::f 1
+A::g(int) 1
+A::g(double) 1
+A::g(char) 1
+C::h 1 2 3
+B::k 2
+C::m 1 2 3
+C::self 3
+B::k 2
+A::f 1
+A::g(int) 1
+D::g(double) 4
+A::g(char) 1
+C::h 1 2 3
+D::k 2 3 4
+D::m 2 4
+C::m 1 2 3
+D::self 4
+D::k 2 3 4
+Other::where
+Base() sees Base
+Leaf() sees Leaf
+Leaf::where Leaf
+use sees Leaf
+~Leaf sees Leaf
+~Base sees Base
+Other::where
+Base() sees Base
+Leaf() sees Leaf
+Leaf::where Leaf
+~Leaf sees Leaf
+~Base sees Base
