@@ -8,6 +8,7 @@
     "pa4/tests/hosted-idle-braces.json",
     "pa4/tests/hosted-idle-parentheses.json",
     "pa7/tests/hosted-abi-fragments.json",
+    "pa7/tests/hosted-blocks-after-where-clauses.json",
     "pa7/tests/hosted-doubled-tables.json",
     "pa7/tests/hosted-else-after-fragments.json",
     "pa9/tests/hosted-branches-meet-expectation.json",
