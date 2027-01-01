@@ -478,16 +478,17 @@ fn comment(text: &str, inner: bool, body: Span) -> (Span, TokenKind) {
 }
 
 /// The [`Forward`]s of the transcription `recorder` noted, by the `$x`s
-/// of unit `def_file` with `context` from invocation unit `file`; a
-/// `$t` of another crate moves no span.
+/// of unit `def_file` with `context` from invocation unit `file`, and the
+/// spans its `$x`s captured ([`FileInfo::captured`]); a `$t` of another
+/// crate moves no span.
 fn forwards(
     (k, state): (&Crate, &State),
     recorder: procedural::fragments::Recorder<'_>,
     table: &mut FxMap<[u32; 4], [u32; 4]>,
     (file, def_file, context, krate_now): (u32, u32, u32, u32),
-) -> Vec<Forward> {
+) -> (Vec<Forward>, Vec<(u32, procedural::fragments::SpanAt)>) {
     if recorder.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let unit = physical(&state.files, def_file, 0).0;
     let imported = state.imported_unit(unit).is_some() || k.crate_of_file(unit) != krate_now;
@@ -536,6 +537,7 @@ impl Session<'_> {
         let (info, def_opaques) = split_file_opaques(&mut state.files, file, def_file);
         let opaques = &info.opaques;
         let mut cross_metas: Vec<usize> = Vec::new();
+        let mut parsed = false;
         let mut edition_kws: Vec<(usize, macros::Origin, u32)> = Vec::new();
         let mut noted_dollar = false;
         let origins = &mut Origins {
@@ -584,9 +586,7 @@ impl Session<'_> {
                         (def_file, context),
                         false,
                     ) {
-                        if on {
-                            recorder.var(span, var.site);
-                        }
+                        recorder.var(span, var.site, Some(lo));
                         metavars.push(var);
                     }
                     image.push(' ');
@@ -621,6 +621,7 @@ impl Session<'_> {
                     origins.push(origin);
                 }
                 Piece::Opaque(capture) => {
+                    parsed = true;
                     let id = expansion.captures.0 + capture;
                     let site = MetaSite {
                         ast: &k.files[file as usize].ast,
@@ -650,7 +651,7 @@ impl Session<'_> {
                         true,
                     ) {
                         if on && let Spelling::Source(a, b) = found.spelling {
-                            recorder.var(Span { lo: a, hi: b }, var.site);
+                            recorder.var(Span { lo: a, hi: b }, var.site, None);
                         }
                         metavars.push(var);
                     }
@@ -708,8 +709,8 @@ impl Session<'_> {
                 }
             }
         }
-        let found = if recorder.is_empty() {
-            Vec::new()
+        let (found, captured) = if recorder.is_empty() {
+            Default::default()
         } else {
             forwards(
                 (k, state),
@@ -725,6 +726,9 @@ impl Session<'_> {
             (&cross_metas, &edition_kws),
             (&found, &mut toks, &mut refs, &meta_new),
         );
+        let (_, state) = self.parts();
+        state.files[file as usize].captured.extend(captured);
+        state.engine.forget(&expansion, parsed);
         self.metavar_spans = table;
         self.toks = toks;
         self.image = image;

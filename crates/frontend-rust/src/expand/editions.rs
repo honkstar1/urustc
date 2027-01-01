@@ -34,24 +34,33 @@ pub enum Source {
 impl State {
     /// Where the edition of position `offset` of unit `file` comes from.
     pub fn edition_source(&self, unit: u32, offset: u32) -> Source {
-        let (mut file, mut at) = (unit, offset);
+        let mut at = (unit, offset);
         loop {
-            let info = &self.files[file as usize];
-            if at < info.src_len {
-                return Source::Unit(unit);
+            match self.edition_step(unit, at) {
+                Ok(source) => return source,
+                Err(copied) => at = copied,
             }
-            if let Some(edition) = info.made_edition(at) {
-                return Source::Macro(edition);
-            }
-            let Some(origin) = find_origin(info, at) else {
-                return Source::Unit(unit);
-            };
-            if origin.context != INHERIT {
-                return self.context_edition(unit, origin.context);
-            }
-            let within = (at - origin.lo).min(origin.src_hi - origin.src_lo);
-            (file, at) = (origin.file, origin.src_lo + within);
         }
+    }
+
+    /// Where the edition of `offset` of unit `file` comes from, for a
+    /// position of `unit`, or the position that it was copied from.
+    fn edition_step(&self, unit: u32, (file, offset): (u32, u32)) -> Result<Source, (u32, u32)> {
+        let info = &self.files[file as usize];
+        if offset < info.src_len {
+            return Ok(Source::Unit(unit));
+        }
+        if let Some(edition) = info.made_edition(offset) {
+            return Ok(Source::Macro(edition));
+        }
+        let Some(origin) = find_origin(info, offset) else {
+            return Ok(Source::Unit(unit));
+        };
+        if origin.context != INHERIT {
+            return Ok(self.context_edition(unit, origin.context));
+        }
+        let within = (offset - origin.lo).min(origin.src_hi - origin.src_lo);
+        Err((origin.file, origin.src_lo + within))
     }
 
     /// Whether a procedural macro spelled the token at `offset` of unit
@@ -164,15 +173,33 @@ impl State {
             }
             let info = &self.files[file];
             let mut found = Vec::new();
-            for var in vars {
+            // Where those so far are from: most copy an earlier one.
+            let mut sources: Vec<Option<Source>> = Vec::with_capacity(vars.len());
+            for (i, var) in vars.iter().enumerate() {
+                sources.push(None);
                 let at = info.opaques.partition_point(|r| r.lo < var.lo);
                 let kind = info.opaques.get(at).filter(|r| r.lo == var.lo);
                 if var.fragment && !kind.is_some_and(|r| r.fragment == Fragment::Path) {
                     continue;
                 }
+                let unit = file as u32;
+                let mut at = (unit, var.lo);
+                let own = loop {
+                    match self.edition_step(unit, at) {
+                        Ok(source) => break source,
+                        Err(copied) => at = copied,
+                    }
+                    if at.0 == unit
+                        && let Ok(known) = vars[..i].binary_search_by_key(&at.1, |v| v.lo)
+                        && let Some(source) = sources[known]
+                    {
+                        break source;
+                    }
+                };
+                sources[i] = Some(own);
                 let source = self.context_edition(var.unit, var.context);
                 let edition = self.edition_of_source(k, source).at_least_2021();
-                if edition != self.edition_at(k, file as u32, var.lo).at_least_2021() {
+                if edition != self.edition_of_source(k, own).at_least_2021() {
                     found.push((var.lo, edition));
                 }
             }
