@@ -47,7 +47,11 @@ impl Walk<'_, '_> {
             true => self.path_self(def, full, targs),
             false => None,
         };
-        if let (Some(user), Some(actual)) = (user, actual) {
+        if let (Some(mut user), Some(actual)) = (user, actual) {
+            if let Kind::Path { segments, .. } = self.ast.node(node).kind {
+                let segments = self.ast.list(segments);
+                user = self.family_arguments(&segments[..segments.len() - 1], user, actual);
+            }
             let user = self.rx.rt.fill(user, actual);
             match self.rx.k.defs[def as usize].kind {
                 DefKind::Const => self.constant_self((node, site), def, actual, user),
@@ -117,6 +121,75 @@ impl Walk<'_, '_> {
         Some(match self.rx.k.defs[def as usize].kind {
             DefKind::Const => user,
             _ => self.alias_universals(user),
+        })
+    }
+
+    /// `user`, the associated type that the path `segments` name by a
+    /// parameter's bounds, with the arguments of its own that a segment does
+    /// not write: those of `actual`, the type of the use (`S::P::new()` of
+    /// `type P<'f, U>` infers both).
+    fn family_arguments(&mut self, segments: &[u32], user: RTy, actual: RTy) -> RTy {
+        let rt = &self.rx.rt;
+        let (
+            Some((&segment, before)),
+            TyKind::Projection {
+                def,
+                owner,
+                args,
+                targs,
+            },
+            TyKind::Projection {
+                def: same,
+                args: given_args,
+                targs: given,
+                ..
+            },
+        ) = (segments.split_last(), rt.kind(user), rt.kind(actual))
+        else {
+            return user;
+        };
+        if def != same || before.is_empty() {
+            return user;
+        }
+        let (mut regions, mut types) = (rt.list(args).to_vec(), rt.list(targs).to_vec());
+        let (given_args, given) = (rt.list(given_args).to_vec(), rt.list(given).to_vec());
+        if regions.len() != given_args.len() || types.len() != given.len() {
+            return user;
+        }
+        let (own_regions, own_types) = self.rx.typed.types.family_counts(def);
+        let (first, second) = (regions.len() - own_regions, types.len() - own_types);
+        if let (Some(subject), Some(&actual)) = (types.first_mut(), given.first()) {
+            *subject = self.family_arguments(before, *subject, actual);
+        }
+        match self.ast.node(NodeId::from_index(segment)).kind {
+            Kind::Applied { args, .. } => {
+                let text = &self.rx.k.files[self.file as usize].text;
+                let written = self.ast.list(args).iter();
+                let written: Vec<NodeId> = written
+                    .map(|&raw| NodeId::from_index(raw))
+                    .filter(|&arg| !text[self.ast.node(arg).span.range()].starts_with('\''))
+                    .collect();
+                for at in 0..own_types {
+                    types[second + at] = match written.get(at) {
+                        Some(&arg) if self.names_region(arg) => {
+                            self.written_type(arg, given[second + at])
+                        }
+                        _ => given[second + at],
+                    };
+                }
+            }
+            _ => {
+                regions[first..].copy_from_slice(&given_args[first..]);
+                types[second..].copy_from_slice(&given[second..]);
+            }
+        }
+        let args = self.rx.rt.t.intern_list(&regions);
+        let targs = self.rx.rt.t.intern_list(&types);
+        self.rx.rt.t.intern(TyKind::Projection {
+            def,
+            owner,
+            args,
+            targs,
         })
     }
 

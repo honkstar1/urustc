@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-paths-infer-lifetimes/main.rs",
+  "source_sha256": "5186e1916b380b0190984cf4fd84cda33af3b3fafe4248aa50d88ae3fd6cf9d1",
+  "opponents": [
+    {
+      "cfg": "written",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "escapes",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[(\"b\", \"block 1\"), (\"a\", \"block 0\")]\n7 block 0\n"
+}
