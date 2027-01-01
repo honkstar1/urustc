@@ -2892,6 +2892,15 @@ impl super::Typed {
             }
             headers.push((candidate, out.to_vec(), deferred));
         }
+        // Drop candidates whose already-bound callable bounds cannot hold
+        // before deciding whether several headers compete (e.g. a blanket
+        // `impl<F: FnMut(..)> Parser for F` beside a struct combinator impl).
+        if headers.len() > 1 {
+            headers.retain(|(candidate, out, _)| {
+                let self_def = self.traits.impls[*candidate as usize].self_def;
+                self.callables_may_hold(self_def, out)
+            });
+        }
         let several = headers.len() > 1;
         let mut found: Vec<(u32, Vec<TyId>)> = Vec::with_capacity(headers.len());
         for (candidate, mut out, deferred) in headers {
@@ -3334,6 +3343,15 @@ impl super::Typed {
             let pending = self.equality_bindings(self_def, out);
             let before = out.iter().filter(|&&t| t == NONE).count();
             for (value, projection) in pending {
+                // An earlier equality in this pass may have already bound
+                // every parameter `value` names (e.g. `Choice<(A, B)>` where
+                // `A: Parser<Output = O>` and `B: Parser<Output = O>`).
+                let still_unbound = (0..out.len()).any(|i| {
+                    out[i] == NONE && super::adt::mentions_param(&self.types, value, i as u32)
+                });
+                if !still_unbound {
+                    continue;
+                }
                 let outer = std::mem::replace(&mut self.normalize_overflow, false);
                 let normal = self.normalize_at(projection, nx, w, depth);
                 let overflow = self.normalize_overflow;

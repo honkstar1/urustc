@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-library-parser-inlining/library.rs": "71b3e26d901667e60818a152312b20e92e804c4dae9cc3ce89fd3073b2ccba21",
+    "spec/hosted-library-parser-inlining/main.rs": "b7e09e458e2cf996fada870deecb7709806f17148a9770081eaa62f1ef223477"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-library-parser-inlining/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-library-parser-inlining/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "not_a_parser",
+      "oracle": "associated type requires an unambiguous validated implementation"
+    }
+  ],
+  "stdout": "5 5 7\n"
+}

@@ -667,15 +667,19 @@ impl super::Typed {
         }
         // Each level of `Chain<Chain<Chain<A, B>, C>, D>: Iterator` asks
         // about those below it, and each step of its normal form again.
-        // (Without assumptions, an auto trait's condition may wait for a
-        // structure that is not stated yet; closed assumptions are excluded.)
+        // (Without assumptions before all impls are indexed, an auto trait's
+        // condition may wait for a structure that is not stated yet; closed
+        // assumptions are excluded. During instance formation all traits and
+        // structures are final, so unassumed checks are kept under their own
+        // key.)
         let probes = self.equality_probe;
         let levels = MAY_HOLD_DEPTH.saturating_sub(depth);
-        let kept = env.is_some()
+        let assumed = env.is_some();
+        let kept = (assumed || (self.types.settled.instances && self.traits.all_indexed))
             && !env.is_some_and(|e| e.iter().any(|a| self.types.is_closed_assumption(a)))
             && self.keeps_answers()
             && (goal.iter()).all(|&t| t != NONE && self.types.is_steady(t));
-        if kept && let Some(raw) = self.types.known_may_raw(def, goal, levels, probes) {
+        if kept && let Some(raw) = self.types.known_may_raw(def, goal, levels, probes, assumed) {
             return if raw < 0 {
                 MayVerdict::Impossible
             } else if raw > MAY_HOLD_DEPTH as i8 + 1 {
@@ -687,7 +691,7 @@ impl super::Typed {
         let candidates = self.traits.candidates(&self.types, def, first);
         if candidates.is_empty() {
             if kept {
-                self.types.set_may(def, goal, 0, probes, false);
+                self.types.set_may(def, goal, 0, probes, assumed, false);
             }
             return MayVerdict::Impossible;
         }
@@ -722,7 +726,7 @@ impl super::Typed {
                 }
                 if kept {
                     self.types
-                        .set_may(def, goal, MAY_HOLD_DEPTH + 1, probes, true);
+                        .set_may(def, goal, MAY_HOLD_DEPTH + 1, probes, assumed, true);
                 }
                 MayVerdict::Possible
             }
@@ -731,13 +735,13 @@ impl super::Typed {
                     cx.memo.insert(key, false);
                 }
                 if kept {
-                    self.types.set_may(def, goal, 0, probes, false);
+                    self.types.set_may(def, goal, 0, probes, assumed, false);
                 }
                 MayVerdict::Impossible
             }
             MayVerdict::Incomplete => {
                 if kept && cx.work < MAY_HOLD_WORK {
-                    self.types.set_may(def, goal, levels, probes, true);
+                    self.types.set_may(def, goal, levels, probes, assumed, true);
                 }
                 MayVerdict::Incomplete
             }
@@ -748,7 +752,7 @@ impl super::Typed {
                 // without poisoning memoization.
                 if min_pos >= own_pos {
                     if kept {
-                        self.types.set_may(def, goal, 0, probes, false);
+                        self.types.set_may(def, goal, 0, probes, assumed, false);
                     }
                     MayVerdict::Impossible
                 } else {

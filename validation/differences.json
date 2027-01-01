@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "28340ccadd1398b5277c693d9b6bb168cb590646",
+    "after": "8d262fdf3a14d1d18f875a1fdafaadce02d2f777",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -2131,7 +2131,7 @@
     "test": "rust-trait-solving/tests/spec/projections/shorthand/semantics/generic-default.rs",
     "path": "rust-trait-solving/tests/README.md",
     "before": "06d5704dd73cf64a0b69af3d6b8cb570d4b66764",
-    "after": "fa7823295c3cd7e6fe22f28eeaf3924d249e968c",
+    "after": "3cb8e305a3db367606e8d12a313cbf617e6dd8d5",
     "reason": "Rust 1.101 accepts four programs whose parameter defaults name an associated type."
   },
   {
