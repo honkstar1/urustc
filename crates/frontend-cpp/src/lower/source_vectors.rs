@@ -28,7 +28,7 @@ impl SourceInlining {
             first_parameter: program.parameters_len() as u32,
             parameter_count: 3,
             result: Type::scalar(TypeKind::V128),
-            boundary: Default::default(),
+            boundary: program.c_boundary(),
         };
         signature.boundary.effects = CFXM_READNONE;
         signature.boundary.unwind = CUM_NO;

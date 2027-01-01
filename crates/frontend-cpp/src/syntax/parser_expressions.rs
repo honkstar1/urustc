@@ -8,9 +8,9 @@ use super::identifier_table_h::Identifier;
 use super::name_scopes_h::NameBinding;
 use super::name_scopes_h::NameCategory;
 use super::name_scopes_h::ScopeKind;
-use super::parse_token_stream_h::kQuietSystemToken;
 use super::parse_token_stream_h::{ParseError, ParseToken, ParseTokenFailure, ParseTokenKind};
 use super::parse_token_stream_h::{kFirstShiftHalf, kSecondShiftHalf};
+use super::parse_token_stream_h::{kQuietSystemToken, kStringLiteral};
 use super::parser_constraints::ConstraintDeps;
 use super::parser_h::CAlignment;
 use super::parser_h::DeclaratorMode;
@@ -24,12 +24,13 @@ use super::parser_stage::Kinded;
 use super::parser_stage::StagedParser;
 use super::parser_stage::{AttributeChain, Ps, Staged};
 use super::parser_state_h::FunctionBodySyntaxScope;
-use super::parser_state_h::{ParserFailure, ParserThrown};
+use super::parser_state_h::{ParserFailure, ParserThrown, TokenPayload};
 use super::scratch_list_h::NodeFrame;
 use super::source_language_h::CEdition;
 use super::token_kind_h::IsAssignmentOperator;
 use super::token_kind_h::TokenKind;
 use crate::compat::arena_slice::ArenaSlice;
+use crate::compat::byte_string::ByteString;
 use crate::compat::node::DraftNode;
 use crate::compat::node::DraftVal;
 use crate::compat::node::Must as _;
@@ -1947,6 +1948,70 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         }
     }
 
+    /// Whether `__FUNCTION__` stands next to a string literal here, which
+    /// Microsoft's compilers concatenate with it.
+    fn at_function_name_concatenation(
+        mut this: Ps<'_, '_, 'a, E>,
+        token: &TokenPayload<'a>,
+    ) -> Result<bool, ParserFailure<E>> {
+        let (literal, other) = if token.is_literal() {
+            (token.flags, 1)
+        } else if token.is_identifier() {
+            let next = this.st().tok(1)?;
+            (if next.is_literal() { next.flags } else { 0 }, 0)
+        } else {
+            return Ok(false);
+        };
+        Ok(literal & kStringLiteral != 0
+            && this
+                .st()
+                .tokens()
+                .tok_payload(other)?
+                .identifier()
+                .is_some_and(|name| name.spelling_bytes() == b"__FUNCTION__"))
+    }
+
+    /// `"a" __FUNCTION__ "b"`: an id-expression whose name holds the two
+    /// literals' spellings, `\x01 <length of the first> : a b`. Analysis
+    /// declares it as the function's predefined array with the name between
+    /// the literals.
+    #[inline(never)]
+    fn parse_function_name_concatenation<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        location: u32,
+    ) -> Result<Option<Node<'s, Expr>>, ParserFailure<E>> {
+        let mut pieces = [ByteString::new(), ByteString::new()];
+        for (i, piece) in pieces.iter_mut().enumerate() {
+            let token = this.st().tok(0)?;
+            if token.is_literal() && token.flags & kStringLiteral != 0 {
+                let spelling = this.st().tokens().tok_payload(0)?.spelling();
+                // Only an ordinary literal.
+                if !(spelling.starts_with(b"\"") || spelling.starts_with(b"R\"")) {
+                    this.st().fail()?;
+                    return Ok(None);
+                }
+                piece.append(spelling)?;
+                this.st().next();
+            }
+            if i == 0 {
+                // The name itself.
+                this.st().next();
+            }
+        }
+        let mut spelling = ByteString::new();
+        spelling.push_back(1)?;
+        spelling.append(pieces[0].len().to_string().as_bytes())?;
+        spelling.push_back(b':')?;
+        spelling.append(pieces[0].as_bytes())?;
+        spelling.append(pieces[1].as_bytes())?;
+        let identifier = this.st().intern_bytes(spelling.as_bytes())?;
+        identifier.set_names_function(true);
+        let name = Self::make_simple_name(&this, Some(identifier), location)?;
+        let mut expr = Self::node::<IdExpr>(&this, ExprKind::Id, location)?;
+        expr.set_ref(|e| &e.name, Some(name));
+        Ok(Some(expr.publish().upcast()))
+    }
+
     #[inline(never)]
     pub(super) fn parse_primary_expression<'s>(
         mut this: Ps<'_, 's, 'a, E>,
@@ -1977,6 +2042,11 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
             };
             this.st().next();
             return Ok(Some(literal.upcast()));
+        }
+        if this.st().gnu_names_.microsoft()
+            && Self::at_function_name_concatenation(this.rb(), &token)?
+        {
+            return Self::parse_function_name_concatenation(this, start);
         }
         if token.is_literal() {
             if token.kind == ParseTokenKind::FloatingLiteral {
@@ -2674,7 +2744,10 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         mut this: Ps<'_, 's, 'a, E>,
     ) -> Result<Option<Node<'s, CompoundStmt>>, ParserFailure<E>> {
         let _syntax_scope = FunctionBodySyntaxScope::new(&this.cells().function_body_syntax_);
+        let microsoft = this.st().gnu_names_.microsoft();
+        let numbering = this.st().ms_scopes_.enter_function(microsoft);
         let body = G::parse_compound_statement(this.rb(), true)?;
+        this.st().ms_scopes_.restore(numbering);
         if let Some(body) = body {
             let syntax = this.st().function_body_syntax_.get();
             body.get().base_.function_body_syntax.set(syntax);

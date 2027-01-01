@@ -1,8 +1,9 @@
 use super::arena_h::Arena;
 use super::ast_h::*;
+use super::gnu_names_h::GnuNames;
 use super::identifier_table_h::Identifier;
 use super::identifier_table_h::IdentifierTable;
-use super::name_scopes_h::ScopeRef;
+use super::name_scopes_h::{NameBinding, NameCategory, ScopeRef};
 use super::parse_token_stream_h::{ParseError, ParseTokenFailure};
 use super::parse_token_stream_h::{ParseToken, ParseTokenStream, kQuietSystemToken};
 use super::parser_constraints::ConstraintDeps;
@@ -132,11 +133,132 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                 this.st().tokens().apply_c_float_pragmas(&mut pragmas)?;
                 this.host().c_float_pragmas_.set(pragmas);
             }
+            if this.st().gnu_names_.microsoft()
+                && let Some(exists) = Self::at_name_condition(this.rb())?
+            {
+                if !Self::parse_name_condition(this.rb(), list, exists, context)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             let Some(decl) = G::parse_declaration(this.rb(), context, None)? else {
                 return Ok(false);
             };
             list.push(Some(decl))?;
         }
+    }
+
+    /// Whether Microsoft's `__if_exists` (true) or `__if_not_exists` is next.
+    pub(super) fn at_name_condition(
+        mut this: Ps<'_, '_, 'a, E>,
+    ) -> Result<Option<bool>, ParserFailure<E>> {
+        let Some(identifier) = this.st().identifier_at(0)? else {
+            return Ok(None);
+        };
+        Ok(match this.st().gnu_names_.kind(identifier) {
+            GnuNames::kIfExists => Some(true),
+            GnuNames::kIfNotExists => Some(false),
+            _ => None,
+        })
+    }
+
+    /// `__if_exists ( name ) { declarations }`: the declarations belong to
+    /// the enclosing scope if the name is declared, and are skipped if not.
+    pub(super) fn parse_name_condition<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        list: &mut NodeFrame<'_, 's, Decl>,
+        exists: bool,
+        context: DeclContext,
+    ) -> Result<bool, ParserFailure<E>> {
+        let Some(holds) = Self::name_condition_head(this.rb(), exists, false)? else {
+            return Ok(false);
+        };
+        if holds {
+            return Ok(Self::parse_declaration_seq(this.rb(), list, true, context)?
+                && this.st().expect(TokenKind::OP_RBRACE)?);
+        }
+        Self::skip_name_condition(this.rb())
+    }
+
+    /// `__if_exists ( name ) {`: whether the block's tokens are read, or
+    /// None on a syntax error. A block scope refuses a name that depends on
+    /// a template parameter, which only instantiation could look up.
+    pub(super) fn name_condition_head<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        exists: bool,
+        block: bool,
+    ) -> Result<Option<bool>, ParserFailure<E>> {
+        this.st().next();
+        if !this.st().expect(TokenKind::OP_LPAREN)? {
+            return Ok(None);
+        }
+        let mut within = if this.st().accept(TokenKind::OP_COLON2)? {
+            Some(this.st().scopes().global())
+        } else {
+            None
+        };
+        let mut known = true;
+        loop {
+            let Some(identifier) = this.st().identifier_at(0)? else {
+                this.st().fail()?;
+                return Ok(None);
+            };
+            this.st().next();
+            let binding = match within {
+                _ if !known => {
+                    NameBinding::with_category(NameCategory::None, false, None, false, false)
+                }
+                Some(scope) => this.st().scopes().own_ident(scope, identifier),
+                None => this.st().scopes().lookup_ident(identifier, false, false)?,
+            };
+            known = binding.category != NameCategory::None;
+            within = binding.scope;
+            if !this.st().accept(TokenKind::OP_COLON2)? {
+                break;
+            }
+            if block && (binding.parameter || binding.dependent()) {
+                this.st().fail()?;
+                return Ok(None);
+            }
+            known = known && within.is_some();
+        }
+        if !this.st().expect(TokenKind::OP_RPAREN)? || !this.st().expect(TokenKind::OP_LBRACE)? {
+            return Ok(None);
+        }
+        Ok(Some(known == exists))
+    }
+
+    /// StatementDeps::block_name_condition.
+    pub(super) fn parse_block_name_condition(
+        mut this: Ps<'_, '_, 'a, E>,
+    ) -> Result<Option<Option<bool>>, ParserFailure<E>> {
+        let Some(exists) = Self::at_name_condition(this.rb())? else {
+            return Ok(None);
+        };
+        let mut read = Self::name_condition_head(this.rb(), exists, true)?;
+        if read == Some(false) && !Self::skip_name_condition(this.rb())? {
+            read = None;
+        }
+        Ok(Some(read))
+    }
+
+    /// The tokens of a block that is not read, through its closing brace.
+    pub(super) fn skip_name_condition(
+        mut this: Ps<'_, '_, 'a, E>,
+    ) -> Result<bool, ParserFailure<E>> {
+        let mut depth = 1u32;
+        while depth != 0 {
+            if this.st().tok(0)?.is_end() {
+                return this.st().fail();
+            }
+            if this.st().at(TokenKind::OP_LBRACE, 0)? {
+                depth += 1;
+            } else if this.st().at(TokenKind::OP_RBRACE, 0)? {
+                depth -= 1;
+            }
+            this.st().next();
+        }
+        Ok(true)
     }
 
     /// Parser::parse_deferred_bodies: the outermost class is complete, so
@@ -166,6 +288,8 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                 let saved = this.st().scopes_.enter(entry.scope);
                 let saved_angle = this.st().angle_.get();
                 this.st().angle_.set(false);
+                let numbering = this.st().ms_scopes_.save();
+                this.st().ms_scopes_.restore(entry.ms_scopes);
                 let mut parsed = Self::parse_function_body(
                     this.rb(),
                     &entry.target,
@@ -174,6 +298,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                 if parsed && !this.st().tok(0)?.is_end() {
                     parsed = this.st().fail()?;
                 }
+                this.st().ms_scopes_.restore(numbering);
                 this.st().angle_.set(saved_angle);
                 this.st().scopes_.set_current(saved);
                 Ok::<bool, ParserFailure<E>>(parsed)
@@ -206,7 +331,10 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
         body.fill_ref(|b| &b.ctor_initializer, None);
         body.fill_child(|b| &b.try_block, None);
         let _reserved = ReservedCall::new(&this.host().reserved_call_, body);
-        let try_block = this.st().accept(TokenKind::KW_TRY)?;
+        // `__try` reads as `try` too, and starts no function body.
+        let try_block = this.st().at(TokenKind::KW_TRY, 0)?
+            && !this.st().tokens().spelling_at(0)?.starts_with(b"_")
+            && this.st().accept(TokenKind::KW_TRY)?;
         if allow_ctor_initializer && this.st().at(TokenKind::OP_COLON, 0)? {
             let initializer = Self::parse_ctor_initializer(this.rb())?;
             body.fill_ref(|b| &b.ctor_initializer, initializer);
@@ -217,12 +345,21 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
         let saved_template = this.st().pending_template_.get();
         this.st().pending_template_.set(false);
         let _syntax_scope = FunctionBodySyntaxScope::new(&this.cells().function_body_syntax_);
+        let microsoft = this.st().gnu_names_.microsoft();
+        let numbering = this.st().ms_scopes_.enter_function(microsoft);
+        // A function-try-block is one scope further in.
+        if try_block {
+            this.st().ms_scopes_.enter();
+        }
         let compound = G::parse_compound_statement(this.rb(), true)?;
         body.fill_child(|b| &b.body, compound);
         this.st().pending_template_.set(saved_template);
         let Some(compound) = compound else {
             return Ok(false);
         };
+        if !try_block {
+            this.st().ms_scopes_.restore(numbering);
+        }
         compound
             .base_
             .function_body_syntax
@@ -244,6 +381,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
             let handlers = handlers.take(&mut this.arena())?;
             statement.set_list(|t| &t.handlers, handlers);
             body.fill_child(|b| &b.try_block, Some(statement.publish()));
+            this.st().ms_scopes_.restore(numbering);
             Ok(true)
         })
     }
@@ -396,6 +534,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
         let type_id_record = this.st().type_id_record_.get();
         let angle = this.st().angle_.get();
         let pending_template = this.st().pending_template_.get();
+        let numbering = this.st().ms_scopes_.save();
         let definite_type = this.st().definite_type_.get();
         let special_member_clause = this.st().special_member_clause_.get();
         let base = Self::lambda_take(&this, &first, first.len()).log;
@@ -413,6 +552,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                     continue;
                 }
                 let _boundary = SpeculationBoundary::new(this.cells());
+                this.st().ms_scopes_.restore(deferred.ms_scopes);
                 #[cfg(not(feature = "telemetry-off"))]
                 {
                     let count = this.st().deferred_lambdas_.get();
@@ -457,6 +597,7 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
         this.st().type_id_record_.set(type_id_record);
         this.st().angle_.set(angle);
         this.st().pending_template_.set(pending_template);
+        this.st().ms_scopes_.restore(numbering);
         this.st().definite_type_.set(definite_type);
         this.st().special_member_clause_.set(special_member_clause);
         Ok(())
@@ -556,10 +697,9 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             value.add_value(u64::from(run.len()));
             this.st().deferred_tokens_.set(value);
         }
-        Self::defer_body(
-            &this,
-            QueuedBody::new(body, run, scope, allow_ctor_initializer),
-        )?;
+        let mut queued = QueuedBody::new(body, run, scope, allow_ctor_initializer);
+        queued.ms_scopes = this.st().ms_scopes_.save();
+        Self::defer_body(&this, queued)?;
         Ok(true)
     }
 }

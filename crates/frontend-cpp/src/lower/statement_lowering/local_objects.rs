@@ -82,6 +82,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 converted,
                 function.is_virtual.get(),
                 &mut signature,
+                self.arguments_.len() - 1,
             ));
             let returned = function
                 .base
@@ -858,6 +859,18 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 }
                 Ok(())
             }
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                crate::compat::cpp_try!(self.returned_local(
+                    attempt.body.get().must(),
+                    local,
+                    single,
+                ));
+                if let Some(handler) = attempt.handler.get() {
+                    crate::compat::cpp_try!(self.returned_local(handler, local, single));
+                }
+                Ok(())
+            }
             StmtKind::While | StmtKind::Switch => self.returned_local(
                 stmt.cast::<ConditionalLoopStmt>().get().body.get().must(),
                 local,
@@ -1086,8 +1099,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.new_block(BlockKind::CondobjElse)),
         ];
         let end = crate::compat::cpp_try!(self.new_block(BlockKind::CondobjEnd));
-        let condition = crate::compat::cpp_try!(self.truth(choice.get().condition.get().must()));
-        crate::compat::cpp_try!(self.branch(&condition, blocks[0], blocks[1]));
+        crate::compat::cpp_try!(self.choose(
+            choice.get().condition.get().must(),
+            blocks[0],
+            blocks[1],
+        ));
         for i in 0..2 {
             crate::compat::cpp_try!(self.place(blocks[i]));
             let first = self.cleanups_.len();
@@ -1148,6 +1164,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 .must()
         });
         let stmt_value = stmt.get().value.get();
+        if let Some(value) = stmt_value
+            && let Some(result) = result
+            && self.result_destination_.get().kind != super::super::lowir_types_h::ValueKind::None
+            && crate::compat::cpp_try!(self.lowering_.member_result_in_memory(result))
+        {
+            return self.member_return(value, result);
+        }
         if stmt_value.is_some()
             && let Some(result) = result
             && !result.is_reference()

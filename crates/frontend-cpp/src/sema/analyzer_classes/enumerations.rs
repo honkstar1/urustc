@@ -175,6 +175,7 @@ impl<'a> Analyzer<'a> {
         } else if let Some(name) = name
             && !s_ref.has_body
             && !lone
+            && !self.declares_fixed_enumeration(s_ref, name, where_)
         {
             if s_ref.scoped || underlying.is_some() {
                 return Err(self.error(
@@ -210,6 +211,28 @@ impl<'a> Analyzer<'a> {
             (underlying, new_fixed_definition),
             printed,
         )
+    }
+
+    /// Microsoft's `typedef enum E : int E;` declares `E` where no enclosing
+    /// scope has it.
+    fn declares_fixed_enumeration(
+        &self,
+        s: &EnumSpecifier,
+        name: RefNode<'a, Name>,
+        where_: ArenaNode<'a, Scope>,
+    ) -> bool {
+        if !self.microsoft_.get() || s.underlying.get().is_none() || name.qualified() {
+            return false;
+        }
+        let identifier = name.get().last_component().identifier().must();
+        let mut scope = where_.get_same_link(|scope| &scope.parent);
+        while let Some(current) = scope {
+            if self.names_.find(current.as_ref(), identifier).is_some() {
+                return false;
+            }
+            scope = current.get_same_link(|scope| &scope.parent);
+        }
+        true
     }
 
     fn declare_enum_specifier(
@@ -344,6 +367,16 @@ impl<'a> Analyzer<'a> {
             None,
             name.location,
         ));
+        // Microsoft's unscoped enumerations are `int` unless they say.
+        let underlying = if underlying.is_none()
+            && self.microsoft_.get()
+            && !self.c_source_.get()
+            && !s_ref.has_body
+        {
+            self.types_.fundamental_record(FundamentalType::Int)
+        } else {
+            underlying
+        };
         if !self.c_source_.get() && !s_ref.has_body && !s_ref.scoped && underlying.is_none() {
             return Err(self.error(
                 s_ref.location,
@@ -359,6 +392,7 @@ impl<'a> Analyzer<'a> {
         let ty = crate::compat::cpp_try!(self.types_.named(TypeKind::Enum, entity.upcast()));
         entity.set_link_ref(|e| &e.base.r#type, Some(ty));
         let entity_ref = entity.as_ref();
+        crate::compat::cpp_try!(self.ms_note_local(&entity_ref.base));
         entity_ref.scoped.set(s_ref.scoped);
         entity_ref.fixed.set(s_ref.scoped || underlying.is_some());
         entity.set_link_ref(
@@ -622,6 +656,10 @@ impl<'a> Analyzer<'a> {
         let c_enum = self.c_source_.get() && !fixed;
         let s_ref = s.get();
         let packed = !entity_ref.fixed.get() && packed_enum(s_ref);
+        // Microsoft's enumerations without a base are ints whose values wrap.
+        let wraps = self.types_.microsoft_abi()
+            && !(self.c_source_.get() || s_ref.scoped || packed)
+            && s_ref.underlying.is_null();
         let int_type = self.types_.fundamental_record(FundamentalType::Int).must();
         let mut wide_c_enum = false;
         let mut value_dependent = false;
@@ -680,7 +718,7 @@ impl<'a> Analyzer<'a> {
                     ));
                 }
                 if entity_ref.fixed.get() {
-                    if !Representable(&value, fixed_kind) {
+                    if !wraps && !Representable(&value, fixed_kind) {
                         return Err(self.error(
                             expr.location,
                             Message::new(
@@ -711,9 +749,15 @@ impl<'a> Analyzer<'a> {
                 value = crate::compat::cpp_try!(self.next_enumerator_value(
                     entity_ref,
                     &previous,
-                    fixed_kind,
+                    (fixed_kind, wraps),
                     enumerator.location,
                 ));
+            }
+            if wraps {
+                value = Constant {
+                    bits: ConvertIntegral(value.bits, fixed_kind),
+                    r#type: Some(int_type),
+                };
             }
             if c_enum {
                 if value.bits <= i32::MAX as u64
@@ -775,7 +819,11 @@ impl<'a> Analyzer<'a> {
             entity.set_link_ref(|e| &e.underlying, Some(chosen));
         } else {
             if !entity_ref.fixed.get() {
-                let chosen = self.enumeration_underlying(base, entity_ref.negative.get(), packed);
+                let chosen = if wraps {
+                    int_type
+                } else {
+                    self.enumeration_underlying(base, entity_ref.negative.get(), packed)
+                };
                 entity.set_link_ref(|e| &e.underlying, Some(chosen));
             }
             let constant_type = if c_enum {
@@ -1086,7 +1134,7 @@ impl<'a> Analyzer<'a> {
         &self,
         entity: &'a EnumEntity,
         previous: &Constant<'a>,
-        fixed_kind: IntegralKind,
+        (fixed_kind, wraps): (IntegralKind, bool),
         location: u32,
     ) -> Result<Constant<'a>, AnalyzerFailure> {
         let is_signed = IsSignedConstant(previous);
@@ -1097,9 +1145,7 @@ impl<'a> Analyzer<'a> {
             }
             return Ok(Constant {
                 bits: (i64::MAX as u64).wrapping_add(1),
-                r#type: self
-                    .types_
-                    .fundamental_record(FundamentalType::UnsignedLongInt),
+                r#type: self.types_.unsigned_word_ref(),
             });
         }
         let next = previous.bits.wrapping_add(1);
@@ -1113,7 +1159,7 @@ impl<'a> Analyzer<'a> {
             }),
         };
         if entity.fixed.get() {
-            if !Representable(&wide, fixed_kind) {
+            if !wraps && !Representable(&wide, fixed_kind) {
                 return Err(self.error(
                     location,
                     Message::new(c"enumerator value is not representable in the underlying type"),

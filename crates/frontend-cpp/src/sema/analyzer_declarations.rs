@@ -929,6 +929,17 @@ impl<'a> super::analyzer_h::Analyzer<'a> {
             entity.set_link(|e| &e.members, Some(member));
         }
         entity.set_same_link(|e| &e.last_member, Some(member));
+        // A member needs its complete type here, which settles the form of a
+        // member pointer even if its class is defined later.
+        if self.types_.microsoft_abi() {
+            let mut ty = variable.as_ref().r#type.get().map(|ty| ty.canonical_type());
+            while let Some(array) = ty.filter(|ty| ty.kind == TypeKind::Array) {
+                ty = array.element_type();
+            }
+            if let Some(ty) = ty.filter(|ty| ty.kind == TypeKind::MemberPointer) {
+                crate::compat::cpp_try!(self.microsoft_member_model(ty));
+            }
+        }
         Ok(())
     }
 }

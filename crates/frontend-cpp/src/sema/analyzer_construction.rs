@@ -2103,12 +2103,14 @@ pub(super) mod allocation_queries {
             &self,
             functions: Option<ArenaNode<'a, FunctionList>>,
             object: Option<&'a Type>,
+            global_sized: bool,
         ) -> Result<Option<ArenaNode<'a, FunctionEntity>>, AnalyzerFailure> {
             let query = Query::<'_, 'a, 'a>::new(self, None);
             let found = aligned_allocation_cpp::usual_deallocation(
                 query,
                 functions.map(FunctionRow::Node),
                 object.map(Record::new),
+                global_sized,
             )?;
             Ok(found.map(Function::node))
         }

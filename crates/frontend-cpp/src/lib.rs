@@ -106,6 +106,8 @@ pub mod analyzer_literals_cpp;
 pub mod analyzer_member_pointers_cpp;
 #[path = "sema/analyzer_operators.rs"]
 pub mod analyzer_operators_cpp;
+#[path = "sema/analyzer_properties.rs"]
+pub mod analyzer_properties_cpp;
 #[path = "sema/analyzer_range_for.rs"]
 pub mod analyzer_range_for_cpp;
 #[path = "sema/analyzer_rtti.rs"]
@@ -344,11 +346,52 @@ pub mod immediate_names_cpp;
 pub mod initializer_list_lowering_cpp;
 #[path = "sema/instantiation_context.rs"]
 pub mod instantiation_context_h;
+#[path = "sema/instruction_table.rs"]
+pub mod instruction_table_h;
 #[path = "sema/integral_arithmetic/operations.rs"]
 pub mod integral_arithmetic_cpp;
 #[path = "sema/integral_arithmetic.rs"]
 pub mod integral_arithmetic_h;
+#[path = "lower/microsoft/deleting.rs"]
+pub mod microsoft_deleting_cpp;
+#[path = "lower/microsoft/eh_handlers.rs"]
+mod microsoft_eh_handlers_cpp;
+#[path = "lower/microsoft/eh_outlining.rs"]
+mod microsoft_eh_outlining_cpp;
+#[path = "lower/microsoft/eh_program.rs"]
+mod microsoft_eh_program_cpp;
+#[path = "lower/microsoft/exceptions.rs"]
+mod microsoft_exceptions_cpp;
+#[path = "abi/microsoft/mangling/local_numbers.rs"]
+pub mod microsoft_local_numbers_cpp;
+#[path = "lower/microsoft/native_intrinsics.rs"]
+mod microsoft_native_intrinsics_cpp;
+#[path = "lower/microsoft/rtti.rs"]
+mod microsoft_rtti_cpp;
+#[path = "lower/microsoft/state.rs"]
+pub mod microsoft_state_cpp;
+#[path = "lower/microsoft/static_guards.rs"]
+mod microsoft_static_guards_cpp;
+#[path = "lower/microsoft/throw_info.rs"]
+mod microsoft_throw_info_cpp;
+#[path = "lower/microsoft/seh_outlining.rs"]
+mod seh_outlining_cpp;
+#[path = "lower/microsoft/seh_program.rs"]
+mod seh_program_cpp;
+#[path = "lower/microsoft/seh_statement.rs"]
+mod seh_statement_cpp;
+#[path = "lower/microsoft/vftables.rs"]
+pub mod vftables_cpp;
+#[path = "lower/microsoft/virtual_bases.rs"]
+pub mod virtual_bases_cpp;
 
+#[path = "lower/instruction_lowering.rs"]
+mod instruction_lowering_cpp;
+
+#[path = "sema/analyzer_microsoft_numbers.rs"]
+mod analyzer_microsoft_numbers_cpp;
+#[path = "preprocess/source/include_folders.rs"]
+pub mod include_folders;
 #[path = "lower/intrinsic_lowering.rs"]
 pub mod intrinsic_lowering_cpp;
 #[path = "lower/itanium_layout.rs"]
@@ -361,6 +404,10 @@ pub mod language_mode_h;
 pub mod layout_cpp;
 #[path = "lower/lexical_cleanup_lowering.rs"]
 pub mod lexical_cleanup_lowering_cpp;
+#[path = "lower/microsoft/linker_directives.rs"]
+mod linker_directives;
+#[path = "preprocess/linker_pragma.rs"]
+mod linker_pragma;
 #[path = "lower/local_mangling.rs"]
 pub mod local_mangling_cpp;
 #[path = "lower/local_static_lowering.rs"]
@@ -383,6 +430,28 @@ pub mod macro_expander_h;
 pub mod member_pointer_lowering_cpp;
 #[path = "lower/member_pointer_representation.rs"]
 pub mod member_pointer_representation_cpp;
+#[path = "sema/microsoft_attributes.rs"]
+mod microsoft_attributes_cpp;
+#[path = "lower/microsoft/calls.rs"]
+pub mod microsoft_calls_cpp;
+#[path = "sema/microsoft_exports.rs"]
+mod microsoft_exports_cpp;
+#[path = "lower/microsoft/half_float.rs"]
+mod microsoft_half_float_cpp;
+#[path = "lower/microsoft/intrinsics.rs"]
+pub mod microsoft_intrinsics_cpp;
+#[path = "abi/microsoft/mangling.rs"]
+pub mod microsoft_mangling_cpp;
+#[path = "abi/microsoft/md5.rs"]
+pub mod microsoft_md5_h;
+#[path = "lower/microsoft/member_pointers.rs"]
+pub mod microsoft_member_pointers_cpp;
+#[path = "abi/microsoft/writer.rs"]
+pub mod microsoft_writer_h;
+#[path = "syntax/ms_scope_numbers.rs"]
+pub mod ms_scope_numbers_h;
+#[path = "lower/microsoft/runtime.rs"]
+mod msvc_runtime_cpp;
 #[path = "syntax/name_conflicts.rs"]
 pub mod name_conflicts_h;
 #[path = "syntax/name_scopes.rs"]

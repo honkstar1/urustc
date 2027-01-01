@@ -5,7 +5,7 @@ use crate::compat::ordered_map::OrderedMap;
 use crate::compat::owned::Owned;
 use crate::ir_symbol_model_h::{
     CallReturnMode, CallUnwindMode, GlobalStorageMode, LanguageLinkageMode, SymbolBindingMode,
-    SymbolRole, SymbolVisibility,
+    SymbolRole, SymbolVisibility, default_c_convention,
 };
 use crate::lowir_assembly_h::AssemblyModule;
 use crate::lowir_builder_h::OwnedBodyBuilder;
@@ -14,8 +14,8 @@ use crate::lowir_instruction_h::{DebugLocation, SignatureId, SymbolId};
 use crate::lowir_model_h::ExceptionAbi;
 use crate::lowir_name_table_h::NameId;
 use crate::lowir_program_h::{
-    DataItem, EquivalentEntry, FunctionBinding, FunctionBody, Global, JumpThunk, MathFunction,
-    ObjectAlias, Parameter, Program, Signature, Symbol, SymbolKind, SymbolMetadata,
+    BoundaryMetadata, DataItem, EquivalentEntry, FunctionBinding, FunctionBody, Global, JumpThunk,
+    MathFunction, ObjectAlias, Parameter, Program, Signature, Symbol, SymbolKind, SymbolMetadata,
 };
 use crate::lowir_types_h::{Type, VectorOp};
 use crate::optimizer_h::OptimizerStats;
@@ -72,6 +72,11 @@ impl<'a> ProgramHandle<'a> {
         self.with_program(|p| p.exception_abi)
     }
     #[inline]
+    /// Adds to the text that the object states for the linker.
+    pub fn add_linker_option(&self, text: &[u8]) {
+        self.with_program_mut(|p| p.linker_options.extend_from_slice(text))
+    }
+
     pub fn set_exception_abi(&self, exception_abi: ExceptionAbi) {
         self.with_program_mut(|p| p.exception_abi = exception_abi)
     }
@@ -120,6 +125,10 @@ impl<'a> ProgramHandle<'a> {
             metadata.facts.linkage = linkage;
             metadata.object = object;
         });
+    }
+    /// Makes `symbol` a part of the COMDAT of `owner`.
+    pub(crate) fn set_symbol_association(&self, symbol: SymbolId, owner: SymbolId) {
+        self.with_program_mut(|p| p.symbols[symbol as usize].metadata.tls_for = owner);
     }
     #[inline(never)]
     pub(crate) fn set_lifetime_symbol_metadata(
@@ -435,6 +444,14 @@ impl<'a> ProgramHandle<'a> {
     pub fn add_signature(&self, signature: &Signature) -> Result<SignatureId, BadAlloc> {
         self.with_program_mut(|p| p.add_signature(signature))
     }
+    /// The boundary of a C function of the target.
+    #[inline]
+    pub fn c_boundary(&self) -> BoundaryMetadata {
+        BoundaryMetadata {
+            convention: default_c_convention(self.target()),
+            ..Default::default()
+        }
+    }
     #[inline]
     pub fn set_signature_unwind(&self, index: usize, unwind: CallUnwindMode) {
         self.with_program_mut(|p| p.signatures[index].boundary.unwind = unwind)
@@ -523,6 +540,15 @@ impl<'a> ProgramHandle<'a> {
         self.with_program_mut(|p| p.globals[index] = global)
     }
 
+    #[inline(never)]
+    pub fn define_declared_function(&self, id: SymbolId) -> Result<(), BadAlloc> {
+        self.with_program_mut(|p| p.define_declared_function(id))
+    }
+    /// Drops the aliases that define the object name `object`.
+    #[inline(never)]
+    pub fn drop_aliases(&self, object: u32) {
+        self.with_program_mut(|p| p.aliases.retain(|alias| alias.object != object));
+    }
     #[inline(never)]
     pub fn push_alias(&self, alias: ObjectAlias) -> Result<(), BadAlloc> {
         self.with_program_mut(|p| crate::compat::vector::push(&mut p.aliases, alias))

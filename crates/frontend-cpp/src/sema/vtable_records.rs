@@ -86,7 +86,7 @@ impl CppDefault for VirtualSlot {
     }
 }
 
-#[repr(C)]
+#[repr(C, align(8))]
 pub struct VirtualFacts {
     // `vtable.data` + `vtable.len` store the materialized slot array once built;
     // `vtable.aux` stores the logical `vtable_size` computed during `virtual_facts`.
@@ -102,7 +102,9 @@ pub struct VirtualFacts {
     // recorded at completion, and its non-virtual alignment once laid out
     // (a class with a virtual base is dynamic: only such a class has them).
     pub(super) virtual_bases: ListLink<VirtualBase>,
-    pub nvalign: Cell<u64>,
+    pub nvalign: Cell<u32>,
+    // Of the vbptr in the class, in Microsoft's layout.
+    pub ms_vbptr: Cell<u32>,
 }
 const _: () = {
     assert!(std::mem::size_of::<VirtualFacts>() == urc_memory::host_layout(56, 80));
@@ -122,6 +124,7 @@ impl Zeroed for VirtualFacts {
         group: Link::null(),
         virtual_bases: ListLink::none(),
         nvalign: Cell::new(0),
+        ms_vbptr: Cell::new(0),
     };
 }
 
@@ -325,7 +328,7 @@ pub fn NonVirtualAlignment(cls: &ClassEntity) -> u64 {
     if let Some(virtuals) = cls.virtuals.get()
         && !virtuals.virtual_bases.is_empty()
     {
-        virtuals.nvalign.get()
+        u64::from(virtuals.nvalign.get())
     } else {
         cls.alignment.get()
     }

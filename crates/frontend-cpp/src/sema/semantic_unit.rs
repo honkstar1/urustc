@@ -113,6 +113,8 @@ pub struct SemanticGraph<'g> {
     pub coroutine_index: Slot<PointerMap>,
     pub closures: Slot<Vec<ArenaNode<'g, ClosureFacts>>>,
     pub closure_index: Slot<PointerMap>,
+    /// What Microsoft names of local entities need; only for that target.
+    pub ms_names: Option<Box<super::analyzer_microsoft_numbers_cpp::MsNameNumbers<'g>>>,
     pub nontrivial_destructors: Cell<u32>,
     pub base_steps: Cell<Counter>,
     pub substitution_failures: Cell<Counter>,
@@ -168,6 +170,12 @@ pub struct SymbolAttributes<'g> {
     pub used: bool,
     pub has_visibility: bool,
     pub visibility: super::ir_symbol_model_h::SymbolVisibility,
+    /// `DLL_IMPORT` or `DLL_EXPORT`, and `__declspec(selectany)`, on the
+    /// msvc target.
+    pub dll: u8,
+    pub select_any: bool,
+    /// The bytes of a class's `__declspec(uuid(..))`.
+    pub uuid: Option<[u8; 16]>,
 }
 
 #[derive(Clone, Copy)]
@@ -589,6 +597,9 @@ impl<'g> SemanticGraph<'g> {
             used: false,
             has_visibility: false,
             visibility: super::ir_symbol_model_h::SV_DEFAULT,
+            dll: 0,
+            select_any: false,
+            uuid: None,
         })?;
         Ok(index)
     }

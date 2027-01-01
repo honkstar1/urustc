@@ -8,7 +8,10 @@ use super::semantic_types_h::Type;
 use super::subobject_address_h::{
     SubobjectAddress, SubobjectAddressKey, UnionSelection, UnionSelectionKey,
 };
-use super::target_model_h::{DataLayout, Target, data_layout, is_i386};
+use super::target_model_h::{
+    DataLayout, Target, cxx_abi, data_layout, is_windows, pointer_integer, unsigned_integer,
+    word_integer,
+};
 use super::type_table_cpp::InternedTypeKey;
 use crate::compat::arena_h::{ArenaNode, MonotonicArena};
 use crate::compat::node::Must as _;
@@ -95,23 +98,49 @@ impl<'g> TypeTable<'g> {
         self.fundamental_ref(kind)
     }
 
+    /// Whether classes, member pointers and names follow Microsoft's C++ ABI.
+    #[inline]
+    pub fn microsoft_abi(&self) -> bool {
+        cxx_abi(self.target_).is_microsoft()
+    }
+
+    /// Whether the target is Windows: `long` is narrower than a pointer and
+    /// objects are COFF. Its C++ ABI is [`Self::microsoft_abi`]'s question.
+    #[inline]
+    pub fn windows(&self) -> bool {
+        is_windows(self.target_)
+    }
+
+    /// `long`, or `long long` where a pointer is wider than `long`.
+    #[inline]
+    pub fn word(&self) -> FundamentalType {
+        word_integer(self.target_)
+    }
+
+    #[inline]
+    pub fn unsigned_word(&self) -> FundamentalType {
+        unsigned_integer(word_integer(self.target_))
+    }
+
+    #[inline]
+    pub fn word_ref(&self) -> Option<&'g Type> {
+        self.fundamental_ref(self.word())
+    }
+
+    #[inline]
+    pub fn unsigned_word_ref(&self) -> Option<&'g Type> {
+        self.fundamental_ref(self.unsigned_word())
+    }
+
     #[inline]
     pub fn size_type(&self) -> *const Type {
-        self.fundamental(if is_i386(self.target_) {
-            FundamentalType::UnsignedInt
-        } else {
-            FundamentalType::UnsignedLongInt
-        })
+        self.fundamental(unsigned_integer(pointer_integer(self.target_)))
     }
 
     #[inline]
     pub fn size_type_ref(&self) -> &'g Type {
-        self.fundamental_ref(if is_i386(self.target_) {
-            FundamentalType::UnsignedInt
-        } else {
-            FundamentalType::UnsignedLongInt
-        })
-        .must()
+        self.fundamental_ref(unsigned_integer(pointer_integer(self.target_)))
+            .must()
     }
 
     #[inline]

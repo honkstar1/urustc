@@ -38,7 +38,7 @@ use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{Access, Constant, ConstantCell, Type, TypeKind, kConst, kVolatile};
 use super::string_literals_cpp::ReadLinkedStringCodeUnits;
-use super::string_literals_h::CCharacterType;
+use super::string_literals_h::{CCharacterType, CxxCharacterType};
 use super::template_dependence_cpp::templated_class_scope;
 use super::template_records_h::IsDependentMember;
 use super::text_literal_h::{
@@ -622,10 +622,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
                 }
                 *value = Constant {
                     bits: count,
-                    r#type: self
-                        .analyzer_
-                        .types_
-                        .fundamental_ref(FundamentalType::UnsignedLongInt),
+                    r#type: self.analyzer_.types_.unsigned_word_ref(),
                 };
                 Ok(true)
             }
@@ -687,10 +684,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
                 }
                 *value = Constant {
                     bits: alignment,
-                    r#type: self
-                        .analyzer_
-                        .types_
-                        .fundamental_ref(FundamentalType::UnsignedLongInt),
+                    r#type: self.analyzer_.types_.unsigned_word_ref(),
                 };
                 Ok(true)
             }
@@ -808,7 +802,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
                     CCharacterType(character.r#type, self.analyzer_.types_.target())
                 }
             } else {
-                character.r#type
+                CxxCharacterType(character.r#type)
             };
             let r#type = self.analyzer_.types_.fundamental_ref(fundamental).must();
             *value = Constant {
@@ -1446,10 +1440,7 @@ impl<'e, 'a> ConstantEvaluator<'e, 'a> {
         }
         *value = Constant {
             bits: size,
-            r#type: self
-                .analyzer_
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt),
+            r#type: self.analyzer_.types_.unsigned_word_ref(),
         };
         Ok(true)
     }

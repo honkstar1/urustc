@@ -171,6 +171,7 @@ impl<'a, E: ParserThrown, G: ConstraintDeps<'a, E>> Staged<'a, E, G> {
         let saved_parameters = this.st().parameter_scope_.get();
         let saved_angle = this.st().angle_.get();
         this.st().angle_.set(false);
+        let numbering = this.st().ms_scopes_.enter();
         let result = 'body: {
             if this.st().at(TokenKind::OP_LPAREN, 0)? {
                 let Some(parameters) = G::parse_requires_parameters(this.rb())? else {
@@ -203,6 +204,7 @@ impl<'a, E: ParserThrown, G: ConstraintDeps<'a, E>> Staged<'a, E, G> {
             expr.set_list(|e| &e.requirements, requirements);
             Some(expr.publish().upcast())
         };
+        this.st().ms_scopes_.leave(numbering);
         this.st().angle_.set(saved_angle);
         this.st().parameter_scope_.set(saved_parameters);
         this.st().scopes().set_current(outer);

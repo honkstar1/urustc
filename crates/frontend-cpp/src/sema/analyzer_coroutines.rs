@@ -1355,10 +1355,7 @@ pub(super) mod allocation_owner {
         }
 
         pub(in super::super) fn size_type(&self) -> &'arena Type {
-            self.analyzer
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must()
+            self.analyzer.types_.unsigned_word_ref().must()
         }
         pub(in super::super) fn void_pointer(&self) -> Result<&'arena Type, BadAlloc> {
             let void = self
@@ -1372,11 +1369,7 @@ pub(super) mod allocation_owner {
             &self,
             location: u32,
         ) -> Result<Option<Argument<'arena, 'id>>, AnalyzerFailure> {
-            let ty = self
-                .analyzer
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must();
+            let ty = self.analyzer.types_.unsigned_word_ref().must();
             let size = self.analyzer.declval_operand(ty, location, true)?;
             Ok(self
                 .analyzer

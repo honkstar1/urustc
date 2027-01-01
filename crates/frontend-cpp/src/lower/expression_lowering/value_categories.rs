@@ -504,7 +504,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if conversion.second == ValueConversion::MemberToDerived {
             let adjustment =
                 crate::compat::cpp_try!(self.member_adjustment(from, result, expr.location));
-            return self.member_pointer_converted(value, adjustment);
+            return self.member_pointer_converted(value, from, adjustment, result);
         }
         if conversion.second == ValueConversion::DerivedToBase
             && IsPointerType(from)

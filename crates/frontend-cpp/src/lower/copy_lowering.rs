@@ -13,7 +13,7 @@ use super::lowir_local_kinds_h::{BlockKind, SlotKind};
 use super::lowir_types_h::{
     BinaryOp, ComparePredicate, Opcode, Type, TypeKind, ValueKind, integer_bits,
 };
-use super::program_lowering_h::{EntryVariant, LoweringError, ProgramLowering};
+use super::program_lowering_h::{EntryVariant, LoweringError};
 use super::semantic_types_h::{Type as SemanticType, TypeKind as SK, kVolatile};
 use super::token_kind_h::TokenKind;
 use super::vtable_records_h::VirtualBaseCount;
@@ -252,6 +252,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 first = 0;
             }
             if !assignment && !self.base_entry_ {
+                let skip = crate::compat::cpp_try!(self.begin_most_derived(entity, location));
                 crate::compat::cpp_try!(self.virtual_base_inits(entity));
                 self.virtual_copies_.clear();
                 crate::compat::cpp_try!(self.virtual_base_order(entity));
@@ -306,6 +307,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     }
                     k += 1;
                 }
+                crate::compat::cpp_try!(self.end_most_derived(skip));
             }
             if prefix != 0 {
                 let destination = crate::compat::cpp_try!(self.this_pointer(location));
@@ -885,9 +887,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
         }
-        if ProgramLowering::HiddenBaseParameters(function, variant) {
+        if self.lowering_.HiddenBaseParameters(function, variant) {
             crate::compat::cpp_try!(self.hidden_base_arguments(base, location));
         }
+        crate::compat::cpp_try!(self.push_most_derived(function, variant));
         crate::compat::cpp_try!(self.lowering_.demand(function, variant));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_.entry_symbol(function, variant)
@@ -1482,7 +1485,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     }
                 }
             } else if let Some(base) = action.base
-                && VirtualBaseCount(base.class()) != 0
+                && (VirtualBaseCount(base.class()) != 0
+                    || self.microsoft_virtual_base_of_constructor(base))
             {
                 crate::compat::cpp_try!(self.destroy_subobject(
                     &Subobject {

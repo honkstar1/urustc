@@ -296,10 +296,7 @@ impl<'a> Analyzer<'a> {
                 cpp_try!(self.arena_.as_discard_arena().alloc_zeroed::<Initializer>());
             initializer.set(|i| &i.location, location);
             initializer.set(|i| &i.kind, InitializerKind::Assign);
-            let ulong = self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must();
+            let ulong = self.types_.unsigned_word_ref().must();
             let zero = cpp_try!(self.implicit_constant(ulong, 0, location));
             initializer.set_child(|i| &i.expression, Some(zero));
             init.set_ref(|i| &i.initializer, Some(initializer.publish_ref()));

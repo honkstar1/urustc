@@ -1424,6 +1424,11 @@ pub struct FunctionLoweringState<'u> {
     pub(super) hidden_context_: Slot<bool>,
     pub(super) segment_temporaries_: Slot<bool>,
     pub(super) segment_floor_: Slot<usize>,
+    /// The parameters that a constructor destroys after the members and bases
+    /// it has built: Microsoft's ABI. They are the first cleanups, and no
+    /// other unwind chain takes them.
+    pub(super) ms_function_: super::microsoft_state_cpp::MicrosoftFunctionState,
+    pub(super) parameter_cleanups_: Slot<Vec<Cleanup<'u>>>,
     pub(super) nothrow_segment_: Slot<bool>,
     pub(super) full_expression_: Slot<bool>,
     pub(super) construction_depth_: Slot<usize>,
@@ -1732,6 +1737,8 @@ impl<'u> FunctionLoweringState<'u> {
             hidden_context_: Slot::new(false),
             segment_temporaries_: Slot::new(false),
             segment_floor_: Slot::new(0),
+            ms_function_: Default::default(),
+            parameter_cleanups_: Slot::new(Vec::new()),
             nothrow_segment_: Slot::new(false),
             full_expression_: Slot::new(false),
             construction_depth_: Slot::new(0),
@@ -2106,7 +2113,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             && self.aggregate_members_.get() == usize::MAX
     }
     pub(super) fn chain_empty(&self) -> bool {
-        self.cleanups_.len() <= std::cmp::max(self.segment_floor_.get(), self.region_floor())
+        self.cleanups_.len()
+            <= std::cmp::max(
+                self.segment_floor_
+                    .get()
+                    .max(self.parameter_cleanups_.len()),
+                self.region_floor(),
+            )
     }
     pub(super) fn function_try_block(&self) -> bool {
         self.function()

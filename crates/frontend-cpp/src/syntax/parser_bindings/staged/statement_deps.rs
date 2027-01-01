@@ -67,6 +67,9 @@ impl<'a> StatementDeps<'a, ExpansionFailure> for Integrated {
     fn at_constinit_specifier(this: P<'_, '_, 'a>) -> Result<bool, Failure> {
         Staged::at_constinit_specifier(this)
     }
+    fn block_name_condition(this: P<'_, '_, 'a>) -> Result<Option<Option<bool>>, Failure> {
+        Staged::parse_block_name_condition(this)
+    }
     fn parse_binding_names<'s>(
         mut this: P<'_, 's, 'a>,
         rf: &mut TokenKind,

@@ -17,6 +17,9 @@ use super::lowir_types_h::{
     DataItemKind, Type as IrType, TypeKind as IrKind, ValueKind, float_rank, integer_bits,
 };
 use super::member_pointer_representation_cpp::AbiWordType;
+use super::microsoft_member_pointers_cpp::{
+    MemberPointerRepr, microsoft_null_data_items, null_data_member_of,
+};
 use super::pointer_map_h::PointerMap;
 use super::program_lowering_cpp::BaseRouteFailure;
 use super::program_lowering_h::{
@@ -260,6 +263,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let abi_target = self.program_.target();
         let abi = cxx_abi(abi_target);
         let tagged_adjustment = abi.member_function_tag == MemberFunctionTag::Adjustment;
+        if abi.is_microsoft() {
+            return self.microsoft_member_items(value, items, location);
+        }
         let mut scalar = DataItem {
             kind: DataItemKind::Scalar,
             r#type: AbiWordType(abi_target),
@@ -287,9 +293,12 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let target = member.cast::<FunctionEntity>().get();
         items[0] = scalar;
         if target.is_virtual.get() {
-            items[0].constant = IntegerItem(u64::from(!tagged_adjustment).wrapping_add(
-                u64::from(target.vtable_slot()).wrapping_mul(u64::from(abi.word_bytes)),
-            ));
+            items[0].constant = IntegerItem(
+                u64::from(!tagged_adjustment).wrapping_add(
+                    u64::from(crate::compat::cpp_try!(self.member_slot(target)))
+                        .wrapping_mul(u64::from(abi.word_bytes)),
+                ),
+            );
         } else {
             crate::compat::cpp_try!(self.demand(target, EntryVariant::Complete));
             items[0].kind = DataItemKind::Address;
@@ -492,7 +501,18 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         r#type = r#type.canonical_type();
         if r#type.unqualified_type().kind == TypeKind::MemberPointer {
             let target = self.program_.target();
-            if lo != base || hi != base.wrapping_add(u64::from(cxx_abi(target).word_bytes)) {
+            let (word, bytes) = if self.program_.abi().is_microsoft() {
+                let (model, polymorphic) = crate::compat::cpp_try!(
+                    self.analyzer()
+                        .microsoft_member_model(r#type.unqualified_type())
+                );
+                let word = MemberPointerRepr::new(false, model, polymorphic).storage();
+                let bytes = if word.is_object() { word.bytes() } else { 4 };
+                (word, bytes)
+            } else {
+                (AbiWordType(target), u64::from(cxx_abi(target).word_bytes))
+            };
+            if lo != base || hi != base.wrapping_add(bytes) {
                 return {
                     crate::compat::cpp_try!(
                         ProgramLowering::append_zero(hi.wrapping_sub(lo), out,)
@@ -500,10 +520,16 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                     Ok(())
                 };
             }
+            if word.is_object() {
+                for item in microsoft_null_data_items(word) {
+                    crate::compat::cpp_try!(vector::push(&mut out.items, item));
+                }
+                return Ok(());
+            }
             let null = DataItem {
                 kind: DataItemKind::Scalar,
-                r#type: AbiWordType(target),
-                constant: IntegerItem(u64::MAX),
+                r#type: word,
+                constant: IntegerItem(null_data_member_of(word)),
                 address: 0,
                 amount: 0,
             };
@@ -934,7 +960,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 item.kind = DataItemKind::Address;
                 item.r#type = self.program_.pointer_type();
                 item.amount = value.address_offset();
-                Ok(true)
+                // The loader gives another image's address at run time.
+                Ok(!self.imported_address(item.address))
             }
             _ => Ok(false),
         }
@@ -947,6 +974,23 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         offset: u64,
         out: &mut Vec<StaticPlacement>,
     ) -> Result<(), SymbolFailure> {
+        if self.program_.abi().is_microsoft() {
+            for at in crate::compat::cpp_try!(self.vftable_offsets(cls)) {
+                let mut table = zero_data_item();
+                table.kind = DataItemKind::Address;
+                table.r#type = self.program_.pointer_type();
+                table.address = crate::compat::cpp_try!(self.vftable_symbol(cls, at));
+                crate::compat::cpp_try!(vector::push(
+                    out,
+                    StaticPlacement {
+                        offset: offset.wrapping_add(at),
+                        size: 8,
+                        item: table,
+                    }
+                ));
+            }
+            return Ok(());
+        }
         crate::compat::cpp_try!(self.vtable_symbol(cls));
         let group = cls.virtuals.get().must().group.get();
         let offsets = if group.is_some() {

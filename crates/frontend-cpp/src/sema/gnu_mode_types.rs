@@ -4,6 +4,7 @@ use super::fundamental_type_h::{FundamentalType, FundamentalTypeSize, IsFloating
 use super::identifier_table_h::Identifier;
 use super::integral_arithmetic_h::{IntegralKind, IntegralKindOf};
 use super::semantic_types_h::{Type, TypeKind};
+use super::target_model_h::DataLayout;
 use super::token_kind_h::TokenKind;
 use crate::compat::arena_slice::ArenaSlice;
 use crate::compat::node::Must as _;
@@ -40,7 +41,7 @@ pub(super) fn declaration_modes<'a>(
 #[inline(never)]
 pub(super) fn select_machine_mode(
     mode: &Identifier,
-    long_bytes: impl FnOnce() -> u8,
+    layout: impl FnOnce() -> DataLayout,
 ) -> Option<(FundamentalType, bool)> {
     struct Mode {
         name: &'static [u8],
@@ -186,8 +187,10 @@ pub(super) fn select_machine_mode(
     }
     let selected = selected?;
     let mut representation = selected.signed_type;
-    if long_bytes() == 4 {
-        if spelling.len() == 2 && spelling == b"DI" {
+    let layout = layout();
+    if layout.long_bytes == 4 {
+        let word = matches!(spelling, b"word" | b"pointer" | b"unwind_word");
+        if spelling == b"DI" || word && layout.pointer_bytes == 8 {
             representation = F::LongLongInt;
         } else if spelling.len() == 17 && spelling == b"libgcc_cmp_return" {
             representation = F::Int;
@@ -274,6 +277,7 @@ pub(super) fn machine_mode_application(
 
 #[cfg(test)]
 mod tests {
+    use super::super::target_model_h::{Target, data_layout};
     use super::*;
     use std::ffi::CStr;
 
@@ -285,16 +289,23 @@ mod tests {
     fn machine_mode_trims_only_paired_delimiters_and_defers_layout() {
         use FundamentalType as F;
         assert_eq!(
-            select_machine_mode(&mode(c"__QI__"), || 8),
+            select_machine_mode(&mode(c"__QI__"), || data_layout(Target::Linux)),
             Some((F::SignedChar, false))
         );
         assert_eq!(
-            select_machine_mode(&mode(c"DI"), || 4),
+            select_machine_mode(&mode(c"DI"), || data_layout(Target::I386Linux)),
             Some((F::LongLongInt, false))
         );
         assert_eq!(
-            select_machine_mode(&mode(c"__libgcc_cmp_return__"), || 4),
+            select_machine_mode(&mode(c"__libgcc_cmp_return__"), || data_layout(
+                Target::I386Linux
+            )),
             Some((F::Int, false))
+        );
+        // A word is a register, which `long` does not fill on 64-bit Windows.
+        assert_eq!(
+            select_machine_mode(&mode(c"word"), || data_layout(Target::WindowsMsvc)),
+            Some((F::LongLongInt, false))
         );
         for rejected in [c"____", c"__QI_", c"QI__", c"__unknown__"] {
             assert_eq!(

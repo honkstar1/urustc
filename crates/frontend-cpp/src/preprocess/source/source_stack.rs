@@ -53,6 +53,8 @@ pub(super) enum TextState {
     Source,
     Directive,
     End,
+    /// Between the command line and the rest of the unit.
+    Paused,
     Embed,
 }
 
@@ -79,6 +81,10 @@ pub struct SourceStack<'env, 'tu> {
     pub(super) line_mode_: bool,
     pub(super) line_ended_: bool,
     pub(super) text_state_: TextState,
+    /// Deliver an end of file at the end of the command line.
+    pub(super) stop_armed_: bool,
+    /// The primary file has its locations and is not entered yet.
+    pub(super) primary_pending_: bool,
     pub(super) allow_va_args_: bool,
     pub(super) hosted_: bool,
     pub(super) mode_: SourceMode<'env>,
@@ -99,7 +105,12 @@ pub struct SourceStack<'env, 'tu> {
 
 impl<'env, 'tu> SourceStack<'env, 'tu> {
     pub fn depth(&self) -> usize {
-        self.frames_.len()
+        self.frames_.len() + usize::from(self.primary_pending_)
+    }
+
+    /// Whether the prefix has ended and the rest waits for `resume`.
+    pub fn is_paused(&self) -> bool {
+        matches!(self.text_state_, TextState::Paused)
     }
 
     pub fn current(&self) -> &SourceFrame<'tu> {

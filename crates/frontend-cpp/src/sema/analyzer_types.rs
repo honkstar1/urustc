@@ -1668,9 +1668,7 @@ impl<'a> Analyzer<'a> {
     ) -> Result<u64, AnalyzerFailure> {
         let mut value = Constant::zero();
         if self.semantic() && self.template_depth_.get() == 0 {
-            let target = self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt);
+            let target = self.types_.unsigned_word_ref();
             crate::compat::cpp_try!(self.integral_constant_operand(bound, scope, target));
         } else if self.semantic() {
             crate::compat::cpp_try!(self.validate_fixed_expression(Some(bound), scope));
@@ -1846,8 +1844,7 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         };
         let mode = mode.must();
-        let Some((representation, complex)) =
-            select_machine_mode(mode, || self.types_.layout().long_bytes)
+        let Some((representation, complex)) = select_machine_mode(mode, || self.types_.layout())
         else {
             return Err(Self::error(
                 self,

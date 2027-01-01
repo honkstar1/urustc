@@ -1707,6 +1707,10 @@ pub(super) mod parameter_object_queries {
             Ok(Some(Class(class)))
         }
 
+        pub(in super::super) fn wide_long_double(&self) -> bool {
+            self.analyzer.types_.microsoft_abi()
+        }
+
         pub(in super::super) fn encode_scalar(
             &self,
             ty: Ty<'s>,

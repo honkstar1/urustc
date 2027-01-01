@@ -25,9 +25,7 @@ use super::semantic_graph_h::ScopeKind;
 use super::semantic_types_h::{Type as SemanticType, TypeKind as SemanticTypeKind};
 use super::semantic_unit_h::SemanticGraph;
 use super::symbol_lowering_cpp::SymbolFailure;
-use super::target_model_h::{
-    ExtendedFloat, Target, cxx_abi, data_layout, is_wasm, needs_aggregate_shape,
-};
+use super::target_model_h::{ExtendedFloat, cxx_abi, data_layout, is_wasm, needs_aggregate_shape};
 use super::vtable_records_h::VirtualBaseCount;
 use crate::compat::derived::{Derived as _, GraphRef};
 use crate::compat::node::{Must as _, Node, RefNode};
@@ -281,6 +279,7 @@ impl<'a> ProgramLowering<'a> {
             complex_helpers_: Slot::new(Vec::new()),
             dso_handle_: Slot::new(kNoId),
             guard_functions_: Slot::new([kNoId; 3]),
+            ms_program_: Default::default(),
             noop_coroutine_: Slot::new(kNoId),
             thread_local_init_: Slot::new(kNoId),
             thread_local_guard_: Slot::new(kNoId),
@@ -620,6 +619,22 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         Ok(alignment)
     }
 
+    /// Microsoft's C has the inline functions of C++: every unit that uses one
+    /// emits it, and the linker keeps one.
+    #[inline]
+    pub fn mergeable_c_inline(&self, function: &FunctionEntity) -> bool {
+        self.program_.abi().mergeable_c_inline
+            && self.analyzer().c_source()
+            && function.is_inline.get()
+            && !function.gnu_inline().get()
+    }
+
+    #[inline]
+    pub fn inline_only(&self, function: &FunctionEntity) -> bool {
+        InlineOnlyDefinition(function, self.analyzer().c_source())
+            && !self.mergeable_c_inline(function)
+    }
+
     pub fn emitted_at_definition(&self, function: Option<&'u FunctionEntity>) -> bool {
         let Some(function) = function else {
             return false;
@@ -628,6 +643,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             && function.is_inline.get()
             && !function.internal_linkage.get()
         {
+            if self.mergeable_c_inline(function) {
+                return function.c_external_definition().get();
+            }
             return !InlineOnlyDefinition(function, true);
         }
         let graph = self.unit_graph();
@@ -665,7 +683,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if variant == EntryVariant::Base
             && !function.constructor.get()
             && !(function.destructor.get() && function.is_virtual.get())
-            && !ProgramLowering::HiddenBaseParameters(function, variant)
+            && !self.HiddenBaseParameters(function, variant)
         {
             variant = EntryVariant::Complete;
         }
@@ -683,8 +701,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.demand_entry(destructor, EntryVariant::Complete));
             return Ok(());
         }
-        if destructor.is_virtual.get()
-            || ProgramLowering::HiddenBaseParameters(destructor, EntryVariant::Base)
+        if destructor.is_virtual.get() || self.HiddenBaseParameters(destructor, EntryVariant::Base)
         {
             crate::compat::cpp_try!(self.demand_entry(destructor, EntryVariant::Base));
         }
@@ -711,8 +728,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     pub fn demand_entry(
         &self,
         function: &'u FunctionEntity,
-        variant: EntryVariant,
+        mut variant: EntryVariant,
     ) -> Result<(), SymbolFailure> {
+        // Microsoft's ABI has one destructor and one constructor function;
+        // the deleting destructor comes with the vftable.
+        if !self.program_.abi().base_structor_variants {
+            variant = EntryVariant::Complete;
+        }
         let assignment = function.copy_kind.get() == CopyKind::CopyAssignment
             || function.copy_kind.get() == CopyKind::MoveAssignment;
         let synthesized = (function.implicit.get()
@@ -722,7 +744,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 || function.copy_kind.get() != CopyKind::None
                 || (!function.trivial.get()
                     && (function.constructor.get() || function.destructor.get())));
-        if InlineOnlyDefinition(function, self.analyzer().c_source()) {
+        if self.inline_only(function) {
+            return Ok(());
+        }
+        if !synthesized && self.imported_inline(function) {
             return Ok(());
         }
         if !synthesized && function.instantiated.get() {
@@ -995,7 +1020,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                         Some(IrTypeKind::U16)
                     }
                     FundamentalType::WcharT => {
-                        Some(if r#type.layout_flags.target() == Target::AArch64Linux {
+                        let target = r#type.layout_flags.target();
+                        Some(if super::target_model_h::short_wide_character(target) {
+                            IrTypeKind::U16
+                        } else if super::target_model_h::unsigned_wide_character(target) {
                             IrTypeKind::U32
                         } else {
                             IrTypeKind::I32
@@ -1092,6 +1120,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             | SemanticTypeKind::Function => return Ok(self.program_.pointer_type()),
             SemanticTypeKind::MemberPointer => {
                 let target = self.program_.target();
+                if self.program_.abi().is_microsoft() {
+                    return self.microsoft_member_storage(r#type);
+                }
                 if r#type.element_type().must().kind != SemanticTypeKind::Function {
                     return Ok(AbiWordType(target));
                 }
@@ -1189,6 +1220,11 @@ impl ProgramLowering<'_> {
                 && self.program_.has_function_body(definition.detail as usize)
             {
                 crate::compat::cpp_try!(self.remove_exception_regions(symbol));
+            }
+        }
+        if self.program_.abi().outlined_unwind_actions {
+            for action in crate::compat::cpp_try!(self.outline_released_eh(symbol)) {
+                crate::compat::cpp_try!(self.release_with_boundaries(action, boundaries));
             }
         }
         if !self.source_inlining_.try_borrow().must().is_null() {
@@ -1317,7 +1353,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: super::lowir_types_h::Type::scalar(super::lowir_types_h::TypeKind::Void),
-            boundary: super::lowir_program_h::BoundaryMetadata::default(),
+            boundary: self.program_.c_boundary(),
         };
         ending.boundary.unwind = super::ir_symbol_model_h::CUM_NO;
         ending.boundary.returns = super::ir_symbol_model_h::CRM_NORETURN;
@@ -1335,7 +1371,13 @@ impl ProgramLowering<'_> {
             self.std_terminate_.get() as usize,
             super::ir_symbol_model_h::SBM_STRONG,
         );
-        let object = crate::compat::cpp_try!(self.intern_bytes(&b"_ZSt9terminatev\0"[..15]));
+        // Microsoft's `std::terminate` is the runtime's `__std_terminate`.
+        let object: &[u8] = if self.program_.abi().is_microsoft() {
+            super::target_model_h::windows_runtime::TERMINATE
+        } else {
+            b"_ZSt9terminatev"
+        };
+        let object = crate::compat::cpp_try!(self.intern_bytes(object));
         self.program_
             .set_symbol_object(self.std_terminate_.get() as usize, object);
         Ok(self.std_terminate_.get())
@@ -1358,7 +1400,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 1,
             result: super::lowir_types_h::Type::scalar(super::lowir_types_h::TypeKind::Void),
-            boundary: super::lowir_program_h::BoundaryMetadata::default(),
+            boundary: self.program_.c_boundary(),
         };
         let exception = super::lowir_program_h::Parameter {
             name: crate::compat::cpp_try!(self.intern_bytes(&b"exception_object"[..16])),
@@ -1690,7 +1732,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 1,
             result: IrType::scalar(IrTypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let mut self_parameter = super::lowir_program_h::Parameter {
             name: self.this_name_,
@@ -1729,8 +1771,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 parameter.metadata.shape =
                     crate::compat::cpp_try!(self.aggregate_shape(Some(var_ty)));
             }
-            if var_ty.is_reference() {
+            let by_address = crate::compat::cpp_try!(self.ms_scalar_by_address(var_ty));
+            if var_ty.is_reference() || by_address {
                 let reference = crate::compat::cpp_try!(self.parameter_for(var_ty, name));
+                parameter.r#type = reference.r#type;
                 parameter.metadata.pass = reference.metadata.pass;
                 parameter.metadata.object_bytes = reference.metadata.object_bytes;
             }
@@ -1753,7 +1797,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
 
     pub fn root_destructor(&self, destructor: &'u FunctionEntity) -> Result<(), SymbolFailure> {
         crate::compat::cpp_try!(self.demand(destructor, EntryVariant::Complete));
-        if ProgramLowering::HiddenBaseParameters(destructor, EntryVariant::Base) {
+        if self.HiddenBaseParameters(destructor, EntryVariant::Base) {
             crate::compat::cpp_try!(self.demand_base_entry(destructor));
         }
         crate::compat::cpp_try!(
@@ -1906,8 +1950,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             return Ok(None);
         }
         let target = self.program_.target();
-        let register_callback =
-            shutdown && (is_wasm(target) || super::target_model_h::is_darwin(target));
+        let register_callback = shutdown
+            && (is_wasm(target)
+                || super::target_model_h::is_darwin(target)
+                || super::target_model_h::is_msvc(target));
         let mut functions = Vec::new();
         functions
             .try_reserve_exact(list.entries.len())

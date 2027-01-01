@@ -36,6 +36,8 @@ impl StmtKind {
     pub const Try: Self = Self(17);
     pub const Ambiguous: Self = Self(18);
     pub const Asm: Self = Self(19);
+    pub const SehTry: Self = Self(20);
+    pub const SehLeave: Self = Self(21);
 }
 
 pub const kCoroutineOperation: u8 = 1;
@@ -90,6 +92,17 @@ pub struct ExpressionStmt {
 pub struct DeclarationStmt {
     pub base_: Stmt,
     pub declaration: OptChild<Decl>,
+}
+
+impl DeclarationStmt {
+    /// The scope's number in Microsoft names (see MsScopeNumbers). Only
+    /// compound statements use the two bytes of `Stmt` that hold it.
+    pub fn ms_scope(&self) -> u16 {
+        u16::from_le_bytes([
+            self.base_.function_body_syntax.get(),
+            self.base_.c_float_settings,
+        ])
+    }
 }
 
 #[repr(C)]
@@ -284,6 +297,17 @@ pub struct ExceptionDeclaration {
 pub struct Handler {
     pub exception: ExceptionDeclaration,
     pub body: OptChild<CompoundStmt>,
+}
+
+// Microsoft's `__try`: with `__except (filter)` where the filter has an
+// expression, else with `__finally`. A missing handler is refused by lowering.
+// `__leave` is a bare Stmt record, as Break and Continue are.
+#[repr(C)]
+pub struct SehTryStmt {
+    pub base_: Stmt,
+    pub body: OptChild<Stmt>,
+    pub filter: Condition,
+    pub handler: OptChild<Stmt>,
 }
 
 #[repr(C)]
@@ -633,6 +657,15 @@ impl CppDefault for Handler {
             exception,
             ExceptionDeclaration::cpp_default()
         );
+        storage
+    }
+}
+
+impl CppDefault for SehTryStmt {
+    fn cpp_default() -> MaybeUninit<Self> {
+        let mut storage = MaybeUninit::uninit();
+        write_uninit_field!(Self, &mut storage, base_, Stmt::cpp_default());
+        write_uninit_field!(Self, &mut storage, filter, Condition::cpp_default());
         storage
     }
 }
@@ -1132,6 +1165,26 @@ impl crate::compat::node::DraftCopy for RangeForStmt {
     }
 }
 
+impl crate::compat::node::DraftCopy for SehTryStmt {
+    #[inline(always)]
+    fn copy_plain(src: &Self) -> Self {
+        Self {
+            base_: src.base_.clone(),
+            body: crate::compat::node::OptChild::null(),
+            filter: crate::compat::node::DraftCopy::copy_plain(&src.filter),
+            handler: crate::compat::node::OptChild::null(),
+        }
+    }
+
+    #[inline(always)]
+    fn copy_links(links: &mut crate::compat::node::LinkCopy<'_, Self>) {
+        links.link(|r| &r.body);
+        links.link(|r| &r.filter.expression);
+        links.link(|r| &r.filter.declaration);
+        links.link(|r| &r.handler);
+    }
+}
+
 impl crate::compat::node::DraftCopy for TryStmt {
     #[inline(always)]
     fn copy_plain(src: &Self) -> Self {
@@ -1258,6 +1311,15 @@ impl crate::compat::zeroed::Zeroed for RangeForStmt {
         body: crate::compat::zeroed::Zeroed::ZEROED,
         facts: crate::compat::zeroed::Zeroed::ZEROED,
         array_decomposition_by_value: crate::compat::zeroed::Zeroed::ZEROED,
+    };
+}
+
+impl crate::compat::zeroed::Zeroed for SehTryStmt {
+    const ZEROED: Self = Self {
+        base_: crate::compat::zeroed::Zeroed::ZEROED,
+        body: crate::compat::zeroed::Zeroed::ZEROED,
+        filter: crate::compat::zeroed::Zeroed::ZEROED,
+        handler: crate::compat::zeroed::Zeroed::ZEROED,
     };
 }
 

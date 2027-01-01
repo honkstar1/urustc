@@ -226,6 +226,14 @@ impl<'a, E: ParserThrown, G: UnitDeps<'a, E>> Staged<'a, E, G> {
                     continue;
                 }
             }
+            if this.st().gnu_names_.microsoft()
+                && let Some(exists) = Self::at_name_condition(this.rb())?
+            {
+                if !Self::parse_name_condition(this.rb(), list, exists, DeclContext::Namespace)? {
+                    return Ok(false);
+                }
+                continue;
+            }
             let Some(decl) = G::parse_declaration(this.rb(), DeclContext::Namespace, None)? else {
                 return Ok(false);
             };

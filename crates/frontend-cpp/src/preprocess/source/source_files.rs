@@ -91,6 +91,8 @@ pub struct SourceLineState {
 
 pub const kNoInclusion: u32 = 0xffff_ffff;
 pub const kNoLocation: u32 = 0xffff_ffff;
+/// The locations kept for a primary file that is entered after its prefix.
+pub(crate) const PRIMARY_SPAN: u32 = 1 << 28;
 
 // Members in reverse C++ order, so that the forward Rust drop order is the
 // C++ reverse destruction order (earlier, then presumed_name).
@@ -108,10 +110,38 @@ pub struct SourceInclusion<'a> {
     pub base: u32,
 }
 
+/// Where a search of the include folders starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SearchStart {
+    /// At the first folder, for a quoted name.
+    Quoted,
+    /// At the first folder that angle names are searched in.
+    Angled,
+    /// After this folder, for `#include_next`.
+    After(u32),
+}
+
+/// A name, where the search for it started and the folder that had it.
+pub type IncludeSearch = (Vec<u8>, SearchStart, Option<u32>);
+
+/// The file lookups that a later compile has to repeat with the same results.
+#[derive(Default)]
+pub struct LookupRecord {
+    /// Each path that was tried, and whether a file was there.
+    pub paths: Vec<(ByteString, bool)>,
+    /// The searches of the include folders.
+    pub searches: std::collections::HashSet<IncludeSearch>,
+    /// `__has_embed` or `#embed` looked for a resource, which is not recorded.
+    pub embeds: bool,
+}
+
 // Members in reverse C++ order: the forward Rust drop order destroys the
 // inclusions and the non-owning caches before the co-lived pool drops.
 pub struct SourceFiles<'a> {
+    /// What the lookups of a precompiled header's prefix found.
+    pub(super) record_: RefCell<Option<Box<LookupRecord>>>,
     pub(super) bytes_read_: Cell<Counter>,
+    pub(super) folders_: RefCell<super::include_folders::IncludeFolders>,
     pub(super) translation_: SourceTranslation,
     pub(super) next_base_: Cell<u32>,
     pub(super) inclusions_: RefCell<Vec<SourceInclusion<'a>>>,
@@ -155,6 +185,16 @@ impl<'a> SourceFiles<'a> {
 
     pub fn inclusions(&self) -> Ref<'_, [SourceInclusion<'a>]> {
         Ref::map(self.inclusions_.borrow(), Vec::as_slice)
+    }
+
+    /// The first of `folders`, from the one at `from`, that can hold `name`.
+    pub fn next_holder(
+        &self,
+        folders: &[ByteString],
+        name: &ByteString,
+        from: usize,
+    ) -> Option<usize> {
+        self.folders_.borrow().next_holder(folders, name, from)
     }
 
     pub fn file_count(&self) -> u32 {

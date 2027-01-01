@@ -55,7 +55,7 @@ use crate::semantic_graph_h::ScopeKind;
 use crate::semantic_types_h::{Type, TypeKind};
 use crate::small_list_h::SmallList;
 use crate::string_literals_h::{BuiltinNan, BuiltinNanPayload, BuiltinSignalingNan};
-use crate::target_model_h::{Target, data_layout};
+use crate::target_model_h::{data_layout, promoted_wide_character};
 use crate::token_kind_h::TokenKind;
 use crate::type_table_h::TypeTable;
 use std::{cmp::Ordering, mem::MaybeUninit, ptr};
@@ -124,11 +124,7 @@ fn PromotedIntegralType<'a>(types: &TypeTable<'a>, mut r#type: &'a Type) -> &'a 
         | FundamentalType::UnsignedShortInt
         | FundamentalType::Char16T => types.fundamental_ref(FundamentalType::Int).must(),
         FundamentalType::WcharT => types
-            .fundamental_ref(if r#type.layout_flags.target() == Target::AArch64Linux {
-                FundamentalType::UnsignedInt
-            } else {
-                FundamentalType::Int
-            })
+            .fundamental_ref(promoted_wide_character(r#type.layout_flags.target()))
             .must(),
         FundamentalType::Char32T => types.fundamental_ref(FundamentalType::UnsignedInt).must(),
         _ => r#type,

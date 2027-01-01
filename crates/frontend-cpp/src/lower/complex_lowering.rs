@@ -103,7 +103,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 first_parameter: self.program_.parameters_len() as u32,
                 parameter_count: 0,
                 result: IrType::scalar(IrKind::Void),
-                boundary: Default::default(),
+                boundary: self.program_.c_boundary(),
             };
             for i in 0..4 {
                 let mut parameter = Parameter {

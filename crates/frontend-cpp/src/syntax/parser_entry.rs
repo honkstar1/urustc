@@ -69,6 +69,7 @@ pub fn assign_options(
     out.warn_system_headers = source.warn_system_headers;
     out.source_lex = source.source_lex;
     out.command_line.assign(source.command_line.as_bytes())?;
+    out.stop_after_forced_include = source.stop_after_forced_include;
     Ok(())
 }
 pub fn copy_preprocessor_options(
@@ -113,5 +114,6 @@ pub fn copy_preprocessor_options(
         warn_system_headers: base.warn_system_headers,
         source_lex: base.source_lex,
         command_line: ByteString::from_bytes(base.command_line.as_bytes())?,
+        stop_after_forced_include: base.stop_after_forced_include,
     })
 }

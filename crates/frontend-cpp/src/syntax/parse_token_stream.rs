@@ -10,7 +10,7 @@ use super::token_spelling_h::TokenSpelling;
 use super::visibility_pragma_h::VisibilityPragma;
 use crate::compat::arena_slice::CountedBytes;
 use crate::compat::storage_slot::StorageSlot;
-use crate::compat::{BadAlloc, RuntimeError};
+use crate::compat::{BadAlloc, RuntimeError, vector};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 
@@ -32,6 +32,8 @@ pub type ParseTokenFlag = u8;
 pub const kFirstShiftHalf: ParseTokenFlag = 1;
 pub const kSecondShiftHalf: ParseTokenFlag = 2;
 pub const kQuietSystemToken: ParseTokenFlag = 32;
+/// Of an identifier: [`ParseToken::is_vectorcall`].
+pub const kVectorcallMark: ParseTokenFlag = 16;
 pub const kStringLiteral: ParseTokenFlag = 128;
 pub const kImaginaryTypeMask: ParseTokenFlag = 31;
 pub const kWideImaginaryLiteral: ParseTokenFlag = 64;
@@ -60,6 +62,12 @@ impl ParseToken {
     #[inline]
     pub fn is_identifier(&self) -> bool {
         self.kind == ParseTokenKind::Identifier
+    }
+    /// The mark that the stream leaves after the parameters of a function
+    /// that is written with `__vectorcall`.
+    #[inline]
+    pub fn is_vectorcall(&self) -> bool {
+        self.kind == ParseTokenKind::Identifier && self.flags & kVectorcallMark != 0
     }
     #[inline]
     pub fn is_literal(&self) -> bool {
@@ -257,6 +265,37 @@ impl Drop for PragmaHistory<'_> {
     }
 }
 
+/// What the stream gives the parser for a name that it doesn't pass on.
+#[derive(Clone, Copy)]
+pub enum ReadAs<'a> {
+    Nothing,
+    /// A string literal of this spelling.
+    Literal(&'a [u8]),
+    LongLong,
+    Name(&'a Identifier),
+    /// `__declspec`, which with `(thread)` reads as `__thread`.
+    Declspec(&'a Identifier),
+    /// `__assume`, whose operand is checked and never evaluated.
+    Assume,
+    /// `__vectorcall`, which moves behind the parameters of its function.
+    Vectorcall,
+    /// A keyword for what no target has, and the message that says so.
+    Unsupported(&'static CStr),
+}
+
+/// Where the search for the parameters of a `__vectorcall` function is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Convention {
+    /// Before the parameters, or in the parentheses of a pointer to them.
+    Declarator,
+    /// After the `operator` of an operator's name.
+    Operator,
+    /// At the parentheses after a pointer's.
+    Outer,
+    /// In as many parentheses.
+    Parameters(u32),
+}
+
 pub struct ParseTokenStream<'a, E = SourceFailure> {
     // Rust drops members forwards; these owners retain the C++ reverse
     // member destruction order. All other members are nonowning/trivial.
@@ -279,14 +318,17 @@ pub struct ParseTokenStream<'a, E = SourceFailure> {
     pub(super) peak_window_: Cell<SmallCounter>,
     pub(super) pack_state_: Option<&'a Cell<u32>>,
     pub(super) last_pack_: Cell<u32>,
-    pub(super) ignored_: [*const Identifier; 4],
-    pub(super) ignored_count_: u32,
+    /// What the names with an [`Identifier::handling`] read as.
+    pub(super) replaced_: Vec<ReadAs<'a>>,
+    /// The window's first `__declspec` that `fill` has yet to look past.
+    pub(super) declspec_: Cell<u32>,
+    pub(super) conventions_: RefCell<Vec<(StoredHead, Convention)>>,
+    /// Whether `fill` has either of these to see to.
+    pub(super) rewrites_: Cell<bool>,
     pub(super) prelude_begin_: u32,
     pub(super) prelude_end_: u32,
     pub(super) prelude_done_: Cell<bool>,
     pub(super) prelude_tokens_: Cell<u64>,
-    pub(super) literal_name_: *const Identifier,
-    pub(super) literal_spelling_: &'a [u8],
 }
 #[derive(Clone, Copy)]
 pub(super) struct Replay {
@@ -357,14 +399,14 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
         self.peak_window_.get()
     }
     #[inline]
-    pub fn ignore(&mut self, identifier: *const Identifier) {
-        self.ignored_[self.ignored_count_ as usize] = identifier;
-        self.ignored_count_ = self.ignored_count_.wrapping_add(1);
+    pub fn ignore(&mut self, identifier: &Identifier) -> Result<(), BadAlloc> {
+        self.read_as(identifier, ReadAs::Nothing)
     }
-    #[inline]
-    pub fn read_as_literal(&mut self, identifier: *const Identifier, literal: &'a [u8]) {
-        self.literal_name_ = identifier;
-        self.literal_spelling_ = literal;
+    pub fn read_as(&mut self, identifier: &Identifier, tokens: ReadAs<'a>) -> Result<(), BadAlloc> {
+        vector::push(&mut self.replaced_, tokens)?;
+        debug_assert!(self.replaced_.len() < usize::from(Identifier::kPragma));
+        identifier.set_handling(self.replaced_.len() as u8);
+        Ok(())
     }
     /// C++ `observe_pack(const unsigned*)`: the preprocessor's live pack
     /// value, read after each producer demand (`None` for C++ null).

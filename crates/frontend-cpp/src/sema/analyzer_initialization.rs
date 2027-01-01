@@ -518,6 +518,8 @@ impl<'a> Analyzer<'a> {
         location: u32,
     ) -> Result<(), AnalyzerFailure> {
         let saved_initializing = self.initializing_.get();
+        let ms_variable = self.ms_enter_variable(variable);
+        self.ms_note_deduced_closure(ty, initializer)?;
         let result = self.with_body_context_if_null(
             || {
                 self.initializing_.set(Some(RefNode::from_ref(initializer)));
@@ -619,6 +621,7 @@ impl<'a> Analyzer<'a> {
         );
         crate::compat::cpp_try!(result);
         self.initializing_.set(saved_initializing);
+        self.ms_leave_variable(ms_variable);
         Ok(())
     }
 }

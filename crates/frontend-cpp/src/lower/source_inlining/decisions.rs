@@ -1,9 +1,9 @@
 //! Decide which source-level calls to inline before lowering.
 //! Mandatory source inlining, lazy marking and definition release.
 use super::function_records_h::{FunctionEntity, pattern_ref};
-use super::ir_symbol_model_h::{CUM_NO, SF_FORCE_INLINE};
+use super::ir_symbol_model_h::{CUM_NO, SF_FORCE_INLINE, SF_NO_INLINE, default_c_convention};
 use super::lowir_instruction_h::*;
-use super::lowir_program_h::{FunctionBody, Parameter, Signature, SymbolKind};
+use super::lowir_program_h::{BoundaryMetadata, FunctionBody, Parameter, Signature, SymbolKind};
 use super::lowir_types_h::{IF_VOLATILE, Opcode, Type, TypeKind, ValueKind};
 use super::optimizer_h::OptimizerStats;
 use super::program_lowering_cpp::ReleaseFailure;
@@ -12,6 +12,7 @@ use super::program_lowering_h::{
 };
 use super::source_inlining_h::SourceInlining;
 use super::symbol_lowering_cpp::SymbolFailure;
+use super::target_model_h::cxx_abi;
 use crate::compat::{
     BadAlloc,
     byte_string::{ByteString, StringError},
@@ -19,6 +20,11 @@ use crate::compat::{
     owned::Owned,
     vector,
 };
+
+/// Whether a call of a function with these flags must be substituted.
+fn required(msvc: bool, flags: u8) -> bool {
+    flags & SF_FORCE_INLINE.0 != 0 && !(msvc && flags & SF_NO_INLINE.0 != 0)
+}
 
 // Translate the implicit C++ copy constructor for the private proof bodies.
 #[inline(never)]
@@ -145,14 +151,19 @@ impl SourceInlining {
 
     #[inline(never)]
     pub fn run(&mut self, program: &ProgramHandle<'_>) -> Result<(), SourceInliningFailure> {
-        let mut flags = Vec::new();
+        let msvc = program.abi().outlined_unwind_actions;
+        let mut flags: Vec<u8> = Vec::new();
         crate::compat::cpp_try!(vector::reserve(&mut flags, self.annotated_.len()));
         for &symbol in &self.annotated_ {
             crate::compat::cpp_try!(vector::push(
                 &mut flags,
                 program.symbol(symbol as usize).metadata.facts.flags,
             ));
-            program.or_symbol_flags(symbol as usize, SF_FORCE_INLINE.0);
+            // A body that Microsoft's unwind states hold out of line is called,
+            // as `__forceinline` allows.
+            if !(msvc && *flags.last().must() & SF_NO_INLINE.0 != 0) {
+                program.or_symbol_flags(symbol as usize, SF_FORCE_INLINE.0);
+            }
         }
         if self.aliases_ {
             for &symbol in &self.deferred_ {
@@ -180,7 +191,9 @@ impl SourceInlining {
         if !self.vectors_.is_empty() {
             crate::compat::cpp_try!(self.select_vectors(program));
         }
-        let incomplete = program.with_program(|p| {
+        // Microsoft's target calls a body that cannot be substituted.
+        let mut called: Vec<SymbolId> = Vec::new();
+        let incomplete = program.with_program(|p| -> Result<SymbolId, BadAlloc> {
             let mut incomplete = kNoId;
             for &symbol in &self.deferred_ {
                 let body = p.functions[p.symbols[symbol as usize].detail as usize]
@@ -193,18 +206,23 @@ impl SourceInlining {
                         let inst = &body.instructions[i as usize];
                         if inst.op == Opcode::Call
                             && inst.ops[0].is(ValueKind::Symbol)
-                            && p.symbols[inst.ops[0].index as usize].metadata.facts.flags
-                                & SF_FORCE_INLINE.0
-                                != 0
+                            && required(
+                                msvc,
+                                p.symbols[inst.ops[0].index as usize].metadata.facts.flags,
+                            )
                         {
-                            incomplete = inst.ops[0].index;
+                            if msvc {
+                                vector::push(&mut called, inst.ops[0].index)?;
+                            } else {
+                                incomplete = inst.ops[0].index;
+                            }
                         }
                         i = body.instructions[i as usize].next;
                     }
                 }
             }
-            incomplete
-        });
+            Ok(incomplete)
+        })?;
         if self.immediate_guard_ != kNoId {
             crate::compat::cpp_try!(self.validate_immediates(program));
         }
@@ -221,19 +239,39 @@ impl SourceInlining {
                 LoweringError::new(0, message.as_c_str())
             )));
         }
-        self.drop_substitution_bodies(program);
+        called.sort_unstable();
+        called.dedup();
+        self.drop_substitution_bodies(program, &called);
         Ok(())
     }
 
-    pub(super) fn drop_substitution_bodies(&mut self, program: &ProgramHandle<'_>) {
+    /// Discard the copies made only for substitution, except the `called` ones,
+    /// which are in order.
+    pub(super) fn drop_substitution_bodies(
+        &mut self,
+        program: &ProgramHandle<'_>,
+        called: &[SymbolId],
+    ) {
         if self.substitution_only_.size() == 0 {
             return;
         }
         program.with_program_mut(|program| {
-            let discard = |symbol: &SymbolId| self.substitution_only_.get(symbol).is_some();
-            program.order.retain(|symbol| !discard(symbol));
+            // A copy that Microsoft's unwind states hold out of line is called.
+            let msvc = cxx_abi(program.target).outlined_unwind_actions;
+            let discard = |symbol: &SymbolId, flags: u8| {
+                self.substitution_only_.get(symbol).is_some()
+                    && !(msvc && flags & SF_NO_INLINE.0 != 0)
+                    && called.binary_search(symbol).is_err()
+            };
+            let symbols = &program.symbols;
+            program
+                .order
+                .retain(|symbol| !discard(symbol, symbols[*symbol as usize].metadata.facts.flags));
             self.deferred_.retain(|symbol| {
-                if !discard(symbol) {
+                if !discard(
+                    symbol,
+                    program.symbols[*symbol as usize].metadata.facts.flags,
+                ) {
                     return true;
                 }
                 let entry = &mut program.symbols[*symbol as usize];
@@ -259,7 +297,10 @@ impl SourceInlining {
                 first_parameter: p.parameters.len() as u32,
                 parameter_count: 1,
                 result: Type::scalar(TypeKind::Void),
-                boundary: Default::default(),
+                boundary: BoundaryMetadata {
+                    convention: default_c_convention(p.target),
+                    ..Default::default()
+                },
             };
             signature.boundary.unwind = CUM_NO;
             let parameter = Parameter {
@@ -633,7 +674,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if function.destructor.get()
             && !function.is_virtual.get()
             && self.base_symbols_.find(std::ptr::from_ref(function).cast()) == symbol
-            && !ProgramLowering::HiddenBaseParameters(function, EntryVariant::Base)
+            && !self.HiddenBaseParameters(function, EntryVariant::Base)
         {
             target = crate::compat::cpp_try!(self.function_symbol(function));
         }

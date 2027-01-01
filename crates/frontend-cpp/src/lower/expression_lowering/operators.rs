@@ -415,11 +415,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         };
         if pointee.runtime_array() {
             let extent = crate::compat::cpp_try!(self.runtime_array_size(pointee, location));
-            let size_type = self
-                .lowering_
-                .unit_graph()
-                .types
-                .fundamental_ref(FundamentalType::UnsignedLongInt);
+            let size_type = self.lowering_.unit_graph().types.unsigned_word_ref();
             let factor = crate::compat::cpp_try!(self.convert_integer(
                 &extent,
                 size_type,
@@ -885,12 +881,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         use super::super::program_lowering_h::{SoftFloat, SoftFloatOf};
         ty = ty.unqualified_type();
         if IsPointerType(ty) {
-            let index_type = self
-                .lowering_
-                .unit_graph()
-                .types
-                .fundamental_ref(FundamentalType::LongInt)
-                .must();
+            let index_type = self.lowering_.unit_graph().types.word_ref().must();
             let one = crate::compat::cpp_try!(self.integer(Type::scalar(TypeKind::I64), 1));
             return self.pointer_offset((value, &one), index_type, ty, decrement, true, location);
         }
@@ -1410,11 +1401,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             let location = expr.base_.location;
             let scale = if ty.runtime_array() {
                 let extent = crate::compat::cpp_try!(self.runtime_array_size(ty, location));
-                let size_type = self
-                    .lowering_
-                    .unit_graph()
-                    .types
-                    .fundamental_ref(FundamentalType::UnsignedLongInt);
+                let size_type = self.lowering_.unit_graph().types.unsigned_word_ref();
                 crate::compat::cpp_try!(self.convert_integer(
                     &extent,
                     size_type,

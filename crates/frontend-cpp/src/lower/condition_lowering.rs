@@ -1,5 +1,5 @@
 use super::ast_expressions_h::{
-    BinaryExpr, CallExpr, ConditionalExpr, Expr, ExprKind, KeywordLiteralExpr,
+    BinaryExpr, CallExpr, ConditionalExpr, Expr, ExprKind, KeywordLiteralExpr, UnaryExpr,
 };
 use super::constant_values_h::{RootKind, ValueKind};
 use super::conversions_h::IsFloating;
@@ -19,6 +19,14 @@ use crate::ast_expressions_h::{IsComparisonOperator, WithoutParentheses};
 use crate::compat::node::{Must as _, Node};
 
 impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
+    /// Whether an operand that a constant condition rules out is left out at
+    /// every optimization level. Programs for Windows count on that, as clang
+    /// and Microsoft's compiler do it: what such an operand names may have no
+    /// definition.
+    fn omits_ruled_out_operands(&self) -> bool {
+        self.program_.abi().is_microsoft()
+    }
+
     #[inline(never)]
     pub fn literal_truth(
         &self,
@@ -33,6 +41,26 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             *value = keyword == TokenKind::KW_TRUE;
             return Ok(true);
+        }
+        let omits = self.omits_ruled_out_operands();
+        if omits
+            && let Some(not) = e.downcast::<UnaryExpr>()
+            && not.op == TokenKind::OP_LNOT
+            && BuiltinOperator(e)
+        {
+            let known = self.literal_truth(not.get().operand.get().must(), value)?;
+            *value = !*value;
+            return Ok(known);
+        }
+        if omits && (IsLogical(e, TokenKind::OP_LAND) || IsLogical(e, TokenKind::OP_LOR)) {
+            let logical = e.cast::<BinaryExpr>();
+            if !self.literal_truth(logical.get().left.get().must(), value)? {
+                return Ok(false);
+            }
+            if *value != (logical.op == TokenKind::OP_LAND) {
+                return Ok(true);
+            }
+            return self.literal_truth(logical.get().right.get().must(), value);
         }
         let facts = e.get().facts.get();
         let static_constant = e.kind == ExprKind::Id
@@ -156,6 +184,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             e = WithoutParentheses(logical.get().left.get().must());
         }
         let chain = self.spine_.len() > base;
+        // A loop tests a lone constant, but not one that rules out an operand.
+        let fold_literals = fold_literals || (chain && self.omits_ruled_out_operands());
         if chain {
             crate::compat::cpp_try!(self.begin_guard_scope());
         }
@@ -193,6 +223,27 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 .set(self.guard_scopes_.get().wrapping_sub(1));
         }
         Ok(())
+    }
+
+    /// Branches to the operand a conditional selects, leaving no way to the
+    /// other when the condition is constant.
+    pub(super) fn choose(
+        &self,
+        condition: Node<'u, Expr>,
+        then_block: u32,
+        else_block: u32,
+    ) -> Result<(), EmissionFailure> {
+        let mut known = false;
+        if self.omits_ruled_out_operands()
+            && crate::compat::cpp_try!(self.literal_truth(condition, &mut known))
+        {
+            let target = if known { then_block } else { else_block };
+            crate::compat::cpp_try!(self.folded_targets_.push(target));
+            return self.jump(target);
+        }
+        let prediction = crate::compat::cpp_try!(self.expected_branch(condition));
+        let value = crate::compat::cpp_try!(self.truth(condition));
+        self.branch_with_prediction(&value, then_block, else_block, prediction)
     }
 
     pub(super) fn expected_branch(
@@ -580,23 +631,28 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 );
                 let fitted = crate::compat::cpp_try!(self.fit(&value, ty));
                 (
-                    crate::compat::cpp_try!(self.c_omitted_condition(&fitted, ty)),
+                    Some(crate::compat::cpp_try!(
+                        self.c_omitted_condition(&fitted, ty)
+                    )),
                     Some(fitted),
                 )
             } else {
-                (crate::compat::cpp_try!(self.truth(condition_expr)), None)
+                crate::compat::cpp_try!(self.choose(condition_expr, then_block, else_block));
+                (None, None)
             };
             if nested {
                 self.guarded_branches_
                     .set(self.guarded_branches_.get().wrapping_sub(1));
             }
-            let prediction = crate::compat::cpp_try!(self.expected_branch(condition_expr));
-            crate::compat::cpp_try!(self.branch_with_prediction(
-                &condition,
-                then_block,
-                level.else_block,
-                prediction,
-            ));
+            if let Some(condition) = condition {
+                let prediction = crate::compat::cpp_try!(self.expected_branch(condition_expr));
+                crate::compat::cpp_try!(self.branch_with_prediction(
+                    &condition,
+                    then_block,
+                    level.else_block,
+                    prediction,
+                ));
+            }
             crate::compat::cpp_try!(self.place(then_block));
             if let Some(then_node) = then_expr
                 && self.continues_choice(then_node)
@@ -788,11 +844,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let end = crate::compat::cpp_try!(self.new_block(BlockKind::CondaddrEnd));
         crate::compat::cpp_try!(self.begin_guard_scope());
         let condition_expr = expr.get().condition.get().must();
-        let prediction = crate::compat::cpp_try!(self.expected_branch(condition_expr));
-        let test = crate::compat::cpp_try!(self.truth(condition_expr));
-        crate::compat::cpp_try!(
-            self.branch_with_prediction(&test, then_block, else_block, prediction)
-        );
+        crate::compat::cpp_try!(self.choose(condition_expr, then_block, else_block));
         crate::compat::cpp_try!(self.place(then_block));
         let expr_type = expr.get().base_.facts.get().must().r#type.get().must();
         let common = expr_type.unqualified_type().class_entity();
@@ -863,11 +915,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.begin_guard_scope());
         }
         let condition_expr = expr.get().condition.get().must();
-        let prediction = crate::compat::cpp_try!(self.expected_branch(condition_expr));
-        let condition = crate::compat::cpp_try!(self.truth(condition_expr));
-        crate::compat::cpp_try!(
-            self.branch_with_prediction(&condition, then_block, else_block, prediction)
-        );
+        crate::compat::cpp_try!(self.choose(condition_expr, then_block, else_block));
         let operands = [expr.get().then_expr.get(), expr.get().else_expr.get()];
         let blocks = [then_block, else_block];
         for i in 0..2 {

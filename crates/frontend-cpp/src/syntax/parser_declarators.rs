@@ -878,6 +878,14 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                     | AttributeKind::GnuInline
                     | AttributeKind::Weak
                     | AttributeKind::Section
+                    | AttributeKind::DllImport
+                    | AttributeKind::DllExport
+                    | AttributeKind::SelectAny
+                    | AttributeKind::NoAlias
+                    | AttributeKind::Nothrow
+                    | AttributeKind::Allocate
+                    | AttributeKind::PropertyGet
+                    | AttributeKind::PropertyPut
             )
         });
         Ok(true)
@@ -1618,6 +1626,9 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                 qualifier.set(|q| &q.kind, FunctionQualifierKind::Virt);
                 let virt = this.st().identifier_at(0)?;
                 qualifier.set_ident(|q| &q.virt, virt);
+                this.st().next();
+            } else if this.st().tok(0)?.is_vectorcall() {
+                qualifier.set(|q| &q.kind, FunctionQualifierKind::Vectorcall);
                 this.st().next();
             } else {
                 return Ok(true);

@@ -536,10 +536,7 @@ impl<'a> Analyzer<'a> {
             if !cpp_try!(self.offsetof_value(expr, scope, &mut offset, terms_out)) {
                 return Ok(None);
             }
-            let ty = self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must();
+            let ty = self.types_.unsigned_word_ref().must();
             let facts =
                 cpp_try!(self.new_facts_node(expr.upcast(), Some(ty), ValueCategory::PRValue,));
             if terms.is_some() {
@@ -855,7 +852,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn trait_result_type(&self, tr: GnuTrait) -> &'a Type {
         self.types_
             .fundamental_ref(if tr == GnuTrait::ArrayRank {
-                FundamentalType::UnsignedLongInt
+                self.types_.unsigned_word()
             } else if tr == GnuTrait::TypesCompatible {
                 FundamentalType::Int
             } else {
@@ -922,9 +919,7 @@ impl<'a> Analyzer<'a> {
             }
             *value = Constant {
                 bits: offset,
-                r#type: self
-                    .types_
-                    .fundamental_ref(FundamentalType::UnsignedLongInt),
+                r#type: self.types_.unsigned_word_ref(),
             };
             return Ok(true);
         }
@@ -1626,7 +1621,9 @@ impl<'a> Analyzer<'a> {
             {
                 return Ok(false);
             }
-            if member.bit_field.get() {
+            // On the msvc target a union's bit-field counts as its whole unit,
+            // as Clang has it. GCC counts the bits.
+            if member.bit_field.get() && !(IsUnion(entity) && self.types_.microsoft_abi()) {
                 payload = payload.min(member.width.get());
             }
             if IsUnion(entity) {

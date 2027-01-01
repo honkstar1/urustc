@@ -5,6 +5,7 @@ use super::controlling_expression_h::{
 };
 use super::identifier_table_h::Identifier;
 use super::ir_symbol_model_h::{SV_DEFAULT, source_visibility};
+use super::linker_pragma::{add_linker_pragma, linker_pragma_name};
 use super::macro_definition_h::MacroDefinition;
 use super::macro_expander_h::{ExpansionFailure, MacroExpander, MacroExpansionState};
 use super::pp_token_h::*;
@@ -14,7 +15,7 @@ use super::preprocessor_h::{
     PreprocessorPositions, PreprocessorShared, SavedMacro, SavedMacroLink, SourcePositions,
 };
 use super::preprocessor_names_h::{IdentifierRole, RoleOf};
-use super::source_files_h::{SourceFileHandle, SourceLineState};
+use super::source_files_h::{SearchStart, SourceFileHandle, SourceLineState};
 use super::source_language_h::{CEdition, SourceLanguage};
 use super::source_stack_h::{GuardState, SourceStack};
 use super::string_concatenation_h::StringLiteralSequence;
@@ -139,7 +140,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             IdentifierRole::Undef => self.run_undef(source, &directive),
             IdentifierRole::Line => self.run_line(source, expander, &directive),
             IdentifierRole::Error => Self::run_error(source, &directive),
-            IdentifierRole::Pragma => self.run_pragma_directive(source),
+            IdentifierRole::Pragma => self.run_pragma_directive(source, expander),
             _ => {
                 if self.shared_.assembler_ {
                     source.skip_line()?;
@@ -861,33 +862,38 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
     ) -> Result<Option<SourceFileHandle<'tu>>, ExpansionFailure> {
         *index = -1;
         let start = if angle {
-            self.shared_.angle_paths_.get()
+            SearchStart::Angled
         } else {
-            0
+            SearchStart::Quoted
         };
-        let search = |first: usize,
+        let search = |start: SearchStart,
                       path: &mut ByteString,
                       index: &mut i32|
          -> Result<Option<SourceFileHandle<'tu>>, ExpansionFailure> {
+            let files = self.shared_.files_;
             let paths = self.shared_.include_paths_.borrow();
-            for i in first..paths.len() {
+            let mut at = match start {
+                SearchStart::Quoted => 0,
+                SearchStart::Angled => self.shared_.angle_paths_.get(),
+                SearchStart::After(folder) => folder as usize + 1,
+            };
+            while let Some(i) = self.shared_.files_.next_holder(&paths, name, at) {
+                at = i + 1;
                 path.move_assign(crate::compat::cpp_try!(joined_path(&paths[i], name)));
                 let found = crate::compat::cpp_try!(self.shared_.files_.open(path));
                 if found.is_some() {
                     *index = i as i32;
+                    files.record_search(name, start, Some(i));
                     return Ok(found);
                 }
             }
+            files.record_search(name, start, None);
             Ok(None)
         };
         if next {
             let found_in = self.shared_.current_search_index_.get();
             return search(
-                if found_in < 0 {
-                    start
-                } else {
-                    found_in as usize + 1
-                },
+                u32::try_from(found_in).map_or(start, SearchStart::After),
                 path,
                 index,
             );
@@ -1355,9 +1361,10 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         Ok(())
     }
 
-    fn run_pragma_directive(
+    fn run_pragma_directive<'s, 'e>(
         &self,
-        source: &mut SourceStack<'_, 'tu>,
+        source: &mut SourceStack<'s, 'tu>,
+        expander: &mut MacroExpander<'e, 'tu>,
     ) -> Result<(), ExpansionFailure> {
         let first = *crate::compat::cpp_try!(source.next_in_line());
         if first.kind() == PPTokenKind::NewLine {
@@ -1372,9 +1379,27 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                 source.current().file,
                 &mut self.shared_.once_files_.borrow_mut(),
             ));
-        } else if first.kind() == PPTokenKind::Identifier && first.spelling() == b"pack" {
+        } else if first.kind() == PPTokenKind::Identifier
+            && (first.spelling() == b"pack"
+                || self.shared_.modes_.microsoft && first.spelling() == b"vtordisp")
+        {
             crate::compat::cpp_try!(self.run_pack_pragma(source, &first));
             return Ok(());
+        } else if first.kind() == PPTokenKind::Identifier
+            && self.shared_.modes_.microsoft
+            && linker_pragma_name(first.spelling())
+        {
+            // The operands are macro expanded.
+            source.begin_line_input(None);
+            crate::compat::cpp_try!(self.read_replaced_line(source, expander));
+            crate::compat::cpp_try!(source.end_line_input());
+            return add_linker_pragma(
+                first.spelling(),
+                &self.shared_.line_tokens_.borrow(),
+                &mut self.shared_.linker_options_.borrow_mut(),
+                &mut self.shared_.segments_.borrow_mut(),
+                first.begin(),
+            );
         } else if self.c_stdc_pragma(&first) {
             let location = first.begin();
             let name = *source.next_in_line()?;
@@ -1646,6 +1671,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         directive.set_digit_separators(source.digit_separators());
         directive.set_c_edition(self.shared_.modes_.c_edition);
         directive.set_hosted_recursion(self.shared_.hosted_);
+        directive.set_comma_elision(self.shared_.modes_.microsoft);
         crate::compat::cpp_try!(self.run_directive(source, &mut directive));
         Ok(true)
     }

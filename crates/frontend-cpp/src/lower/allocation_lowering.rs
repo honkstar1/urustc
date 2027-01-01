@@ -211,7 +211,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 return false;
             }
         }
-        sized
+        // Microsoft ignores a two-argument delete[] here.
+        (sized && self.program_.abi().sized_array_delete_cookie)
             || entity
                 .destructor
                 .get()
@@ -785,6 +786,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let element_size = shape.element_size;
         let stride = shape.stride;
         let entity = ElementClass(ty);
+        if let Some(cls) = entity {
+            self.lowering_.note_array_new(cls)?;
+        }
         let cookie = shape.cookie;
         let cookie_bytes = shape.cookie_bytes;
         let i64 = AbiWordType(self.program_.target());
@@ -1041,7 +1045,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             let mut header: Place = crate::compat::zeroed::zeroed();
             let word_bytes = u64::from(cxx_abi(self.program_.target()).word_bytes);
-            header.storage = if cookie_bytes == word_bytes {
+            // Microsoft's cookie is at the start of the allocation.
+            header.storage = if cookie_bytes == word_bytes || self.program_.abi().array_cookie_first
+            {
                 raw.value
             } else {
                 let offset = crate::compat::cpp_try!(
@@ -1091,10 +1097,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         };
         let mut count_value = 0u64;
         let mut size_slot = kNoId;
+        let all_ones = self.program_.abi().new_length_overflow_all_ones;
+        let mut too_long = None;
         let mut size;
         if constant {
             count_value = shape.value;
-            if checked && nothrow {
+            // Microsoft's ABI asks for all ones instead; the allocation fails.
+            if checked && all_ones {
+            } else if checked && nothrow {
                 let right = crate::compat::cpp_try!(self.integer(i64, 0));
                 let left = crate::compat::cpp_try!(self.integer(i64, 0));
                 let invalid =
@@ -1160,7 +1170,16 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     &over,
                     &bound,
                 ));
-                if nothrow {
+                if all_ones {
+                    let zero = crate::compat::cpp_try!(self.integer(i64, 0));
+                    too_long = Some(crate::compat::cpp_try!(self.binary(
+                        BinaryOp::Sub,
+                        i64,
+                        &zero,
+                        &invalid,
+                        0
+                    )));
+                } else if nothrow {
                     crate::compat::cpp_try!(null_length(self, &invalid, end));
                 } else {
                     crate::compat::cpp_try!(self.invalid_length(Some(&invalid)));
@@ -1174,6 +1193,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if cookie_bytes != 0 {
                 let cookie = crate::compat::cpp_try!(self.integer(i64, cookie_bytes));
                 size = crate::compat::cpp_try!(self.binary(BinaryOp::Add, i64, &size, &cookie, 0));
+            }
+            if let Some(all) = too_long {
+                size = crate::compat::cpp_try!(self.binary(BinaryOp::Or, i64, &size, &all, 0));
             }
             let mut slot: Place = crate::compat::zeroed::zeroed();
             size_slot = crate::compat::cpp_try!(self.generated_slot(SlotKind::ArrayNewSize, i64));
@@ -1503,6 +1525,43 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         Ok(freed)
     }
 
+    // Microsoft's ABI: an array of a class with a virtual destructor is
+    // deleted by the first element's vftable slot; an empty one has no
+    // element to ask.
+    fn virtual_array_deletion(
+        &self,
+        entity: &'u ClassEntity,
+        deallocator: &'u FunctionEntity,
+        value: &RValue,
+    ) -> Result<(), EmissionFailure> {
+        let word = AbiWordType(self.program_.target());
+        let i8 = IrType::scalar(IrKind::I8);
+        let ty = entity.base.r#type.get().must();
+        let alignment = crate::compat::cpp_try!(self.lowering_.alignment_of(ty, 0));
+        let cookie = alignment.max(8);
+        // The count is at the start of the allocation, which `value` follows.
+        let negative = crate::compat::cpp_try!(self.integer(word, 0u64.wrapping_sub(cookie)));
+        let raw = crate::compat::cpp_try!(self.index(i8, 0, value.value, &negative)).value;
+        let mut header: Place = crate::compat::zeroed::zeroed();
+        header.storage = raw;
+        let count = crate::compat::cpp_try!(self.load(word, &header));
+        let zero = crate::compat::cpp_try!(self.integer(word, 0));
+        let condition =
+            crate::compat::cpp_try!(self.compare(ComparePredicate::Ne, word, &count, &zero));
+        let some = crate::compat::cpp_try!(self.new_block(BlockKind::ArrayDeleteNonnull));
+        let empty = crate::compat::cpp_try!(self.new_block(BlockKind::ArrayDeleteNonnull));
+        let done = crate::compat::cpp_try!(self.new_block(BlockKind::ArrayDeleteEnd));
+        crate::compat::cpp_try!(self.branch(&condition, some, empty));
+        crate::compat::cpp_try!(self.place(some));
+        crate::compat::cpp_try!(self.call_deleting_slot(entity, value.value, 3));
+        crate::compat::cpp_try!(self.jump(done));
+        crate::compat::cpp_try!(self.place(empty));
+        let size = crate::compat::cpp_try!(self.integer(word, cookie));
+        crate::compat::cpp_try!(self.free_storage(Some(deallocator), raw, &size, 0, 0, alignment));
+        crate::compat::cpp_try!(self.jump(done));
+        self.place(done)
+    }
+
     #[inline(never)]
     pub fn deletion(&self, expr: Node<'u, DeleteExpr>) -> Result<RValue, EmissionFailure> {
         let facts = expr.get().base_.facts.get().must();
@@ -1557,6 +1616,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.place(end));
             return Ok(none);
         }
+        if expr.array
+            && cookie
+            && self.program_.abi().vector_deleting_destructors
+            && let Some(entity) = entity
+            && entity.destructor.get().is_some_and(|d| d.is_virtual.get())
+        {
+            crate::compat::cpp_try!(self.virtual_array_deletion(entity, function, &value));
+            crate::compat::cpp_try!(self.jump(end));
+            crate::compat::cpp_try!(self.place(end));
+            return Ok(none);
+        }
         let mut storage = value.value;
         let size = if incomplete {
             0
@@ -1589,7 +1659,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             ))
             .value;
             let mut header: Place = crate::compat::zeroed::zeroed();
-            header.storage = if cookie_bytes == word_bytes {
+            header.storage = if cookie_bytes == word_bytes || self.program_.abi().array_cookie_first
+            {
                 storage
             } else {
                 let negative =

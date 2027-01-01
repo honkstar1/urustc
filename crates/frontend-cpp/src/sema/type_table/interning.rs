@@ -5,7 +5,8 @@ use super::entity_records_h::{ClassEntity, DataMember, Entity, TemplateParameter
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::fundamental_type_h::{FundamentalType, kFundamentalTypeCount};
 use super::semantic_types_h::{
-    RefQualifier, Type, TypeKind, TypeLayoutFlags, kAtomic, kRestrict, kUnprototyped,
+    RefQualifier, Type, TypeKind, TypeLayoutFlags, kAtomic, kRestrict, kUnprototyped, kVectorcall,
+    kVectorcallBound,
 };
 use super::subobject_address_h::{
     SubobjectAddress, SubobjectAddressKey, UnionSelection, UnionSelectionKey,
@@ -1076,7 +1077,12 @@ impl<'g> TypeTable<'g> {
         let mut key = Key(TypeKind::Function);
         key.element = Some(result);
         key.variadic = variadic;
-        key.function_cv = cv;
+        key.function_cv = cv & !kVectorcall;
+        key.bound = if cv & kVectorcall != 0 {
+            kVectorcallBound
+        } else {
+            0
+        };
         key.r#ref = r#ref;
         key.owner = match exception {
             Some(ex) if ex.kind == TypeKind::Value && ex.bound == 0 => None,
@@ -1103,7 +1109,12 @@ impl<'g> TypeTable<'g> {
         let mut key = Key(TypeKind::Function);
         key.element = Some(result);
         key.variadic = variadic;
-        key.function_cv = cv;
+        key.function_cv = cv & !kVectorcall;
+        key.bound = if cv & kVectorcall != 0 {
+            kVectorcallBound
+        } else {
+            0
+        };
         key.r#ref = r#ref;
         let hash = Self::hash_of(&key, params, ptr::null());
         let prefix = Self::key_prefix(&key);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::semantic_types_h::kVectorcall;
 
 struct DeclaratorShape<'a> {
     ty: Option<&'a Type>,
@@ -1438,6 +1439,7 @@ impl<'a> Analyzer<'a> {
                         _ => kVolatile,
                     };
                 }
+                FunctionQualifierKind::Vectorcall => cv |= kVectorcall,
                 FunctionQualifierKind::Ref => {
                     reference = if q.token == TokenKind::OP_AMP {
                         RefQualifier::LValue

@@ -729,10 +729,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(vector::push(&mut slots, slot));
             let mut place: Place = crate::compat::zeroed::zeroed();
             place.storage = Value::slot(slot);
-            let incoming = RValue {
+            let mut incoming = RValue {
                 value: Value::temp(self.builder_.parameter(index)),
                 r#type: slot_type,
             };
+            if ty.kind != SK::Array
+                && crate::compat::cpp_try!(self.lowering_.ms_scalar_by_address(ty))
+            {
+                let mut given: Place = crate::compat::zeroed::zeroed();
+                given.storage = incoming.value;
+                incoming = crate::compat::cpp_try!(self.load(slot_type, &given));
+            }
             index = index.wrapping_add(1);
             crate::compat::cpp_try!(self.store(slot_type, &incoming, &place));
             next_member = member.next.get();

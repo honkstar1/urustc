@@ -358,11 +358,7 @@ impl<'a> Analyzer<'a> {
                         &mut first,
                     ));
                 }
-                *out = Value(
-                    self.types_
-                        .fundamental_ref(FundamentalType::UnsignedLongInt),
-                    true,
-                );
+                *out = Value(self.types_.unsigned_word_ref(), true);
             }
             ExprKind::Unary | ExprKind::Postfix => {
                 crate::compat::cpp_try!(self.fixed_expression(
@@ -723,7 +719,7 @@ impl<'a> Analyzer<'a> {
                 } else if lt.kind == TypeKind::Pointer && IsIntegralType(rt) {
                     result = Some(lt);
                 } else if lt.kind == TypeKind::Pointer && rt.kind == TypeKind::Pointer {
-                    result = self.types_.fundamental_ref(FundamentalType::LongInt);
+                    result = self.types_.word_ref();
                 } else {
                     valid = false;
                 }

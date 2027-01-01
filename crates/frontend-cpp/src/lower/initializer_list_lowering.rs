@@ -900,6 +900,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
         }
+        crate::compat::cpp_try!(self.push_most_derived(constructor, variant));
         crate::compat::cpp_try!(self.lowering_.demand(constructor, variant));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_.entry_symbol(constructor, variant)

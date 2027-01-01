@@ -520,7 +520,10 @@ pub struct FunctionFields {
     pub effects: Cell<FunctionEffect>,
     pub returns_nonnull: Cell<bool>,
     pub noalias_result: Cell<bool>,
-    pub cold: Cell<bool>,
+    // `FunctionFields::COLD`, `UNWIND_FREE` (a nothrow or noalias attribute:
+    // its calls do not unwind; unlike `nothrow`, no part of its type) and
+    // `NOTHROW` (a nothrow attribute, which `noexcept` sees).
+    pub hints: Cell<u8>,
     // An inheriting constructor that is the full form of the constructor
     // it inherits through its bases' inheriting constructors (no trailing
     // default argument omitted: the one the hosts declare, P0136, which
@@ -578,6 +581,20 @@ pub struct FunctionFields {
 pub type FunctionEntity = EntityRecord<Entity, FunctionFields>;
 const _: () = assert!(size_of::<FunctionEntity>() == urc_memory::host_layout(188, 288));
 impl FunctionFields {
+    pub const COLD: u8 = 1;
+    pub const UNWIND_FREE: u8 = 2;
+    pub const NOTHROW: u8 = 4;
+
+    #[inline(always)]
+    pub fn hint(&self, hint: u8) -> bool {
+        self.hints.get() & hint != 0
+    }
+
+    #[inline(always)]
+    pub fn add_hint(&self, hint: u8) {
+        self.hints.set(self.hints.get() | hint);
+    }
+
     #[inline(always)]
     pub fn requires_receiver(&self) -> bool {
         self.member.get() && (!self.is_static.get() || self.explicit_object().get())

@@ -962,11 +962,8 @@ impl<'a> Analyzer<'a> {
         let mut failure = Message::new(c"a template argument that is not a constant expression");
         if constant {
             let ty: &'a Type = value.r#type().must().unqualified_type();
-            if matches!(
-                ty.fundamental,
-                FundamentalType::Float | FundamentalType::Double
-            ) {
-                let bits = FloatingBits(value.floating().value, ty.fundamental);
+            let wide = self.types_.microsoft_abi();
+            if let Some(bits) = FloatingBits(value.floating().value, ty.fundamental, wide) {
                 return Ok(Some(self.types_.value(ty, bits)?));
             }
             failure = Message::new(c"a template argument of this floating type is not supported");

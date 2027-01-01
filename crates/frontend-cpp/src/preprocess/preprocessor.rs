@@ -4,6 +4,7 @@ use super::controlling_expression_h::{ControllingExpressionEvaluator, MacroDefin
 use super::feature_probes_h::FeatureModes;
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::identifier_table_h::IdentifierTable;
+use super::linker_pragma::{SegmentChange, Segments};
 use super::macro_definition_h::{
     DefinitionFailure, DefinitionTokens, DefinitionTokensBase, MacroDefinition,
     MacroDefinitionParser,
@@ -110,6 +111,31 @@ pub struct PreprocessorOptions {
     pub c_contract_by_default: bool,
     pub c_freestanding: bool,
     pub language: super::source_language_h::SourceLanguage,
+    /// Read the command line and stop there; the primary file is opened when
+    /// the unit is resumed. The lookups on the way are recorded.
+    pub stop_after_forced_include: bool,
+}
+
+/// What a resumed unit brings to a saved prefix.
+pub struct UnitSetup<'a> {
+    /// Its options; only the include folders and the date and time are read.
+    pub options: &'a PreprocessorOptions,
+    pub path: &'a ByteString,
+    /// The `#include` lines of its `-include` options.
+    pub includes: &'a ByteString,
+    /// The prefix's header, if the unit's own `#include` of it is to be
+    /// passed over.
+    pub header: Option<&'a ByteString>,
+}
+
+/// What the prefix of a precompiled header looked at.
+pub struct PrefixRecord {
+    pub lookups: Box<super::source_files_h::LookupRecord>,
+    /// The include folders as searched; angle names start at `angle`, and
+    /// system folders at `system`.
+    pub folders: Vec<ByteString>,
+    pub angle: usize,
+    pub system: usize,
 }
 
 impl Default for PreprocessorOptions {
@@ -130,6 +156,7 @@ impl PreprocessorOptions {
         Self {
             header_tokens: None,
             declarations: None,
+            stop_after_forced_include: false,
             type_facts: None,
             language: super::source_language_h::SourceLanguage::Cxx,
             target: super::target_model_h::Target::Linux,
@@ -180,6 +207,12 @@ impl PreprocessorOptions {
         self.language == super::source_language_h::SourceLanguage::C
             && self.c_edition < CEdition::C23
             && self.extension_warnings != ExtensionWarnings::Disabled
+    }
+
+    /// Whether `\c` is `c` for a character no escape sequence names, which
+    /// C++ only conditionally supports (5.13.3).
+    pub fn conditional_escapes(&self) -> bool {
+        self.gnu_c() || self.modes.microsoft
     }
 
     pub fn gnu_c(&self) -> bool {
@@ -399,6 +432,9 @@ pub(super) struct PreprocessorShared<'env, 'tu> {
     pub(super) skipped_directives_: Cell<Counter>,
     pub(super) directives_: Cell<Counter>,
     pub(super) line_tokens_: RefCell<Vec<StablePPToken<'tu>>>,
+    /// What the unit's pragmas ask of a COFF linker, each after a space.
+    pub(super) linker_options_: RefCell<Vec<u8>>,
+    pub(super) segments_: RefCell<Segments>,
     // Unit is a zero-sized map payload: same cached-hash node, key, bucket,
     // growth and destruction as the original unique-key unordered_set.
     pub(super) once_files_: RefCell<UnorderedMap<FileIdentity, ()>>,
@@ -570,6 +606,16 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
     #[inline(always)]
     pub(crate) fn pack_state_ptr(&self) -> *const u32 {
         self.shared_.pack_.as_ptr().cast_const()
+    }
+
+    /// Where the unit's segment pragmas change sections, once it is parsed.
+    pub(crate) fn segment_changes(&self) -> Vec<SegmentChange> {
+        self.shared_.segments_.borrow().changes.clone()
+    }
+
+    /// The options of the unit's linker pragmas, complete once it is parsed.
+    pub(crate) fn linker_options(&self) -> Vec<u8> {
+        self.shared_.linker_options_.borrow().clone()
     }
 
     /// The `#pragma pack` state, shared for the environment's lifetime.

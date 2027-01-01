@@ -49,12 +49,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     pub fn member_pointer_converted(
         &self,
         value: &RValue,
+        from: &'u SemanticType,
         mut adjustment: u64,
+        to: &'u SemanticType,
     ) -> Result<RValue, EmissionFailure> {
+        let target = self.program_.target();
+        if self.program_.abi().is_microsoft() {
+            return self.microsoft_member_converted(value, from, adjustment, to);
+        }
         if adjustment == 0 {
             return Ok(*value);
         }
-        let target = self.program_.target();
         let word = AbiWordType(target);
         let pair = MemberFunctionBitsType(target);
         if !value.r#type.is_object() && value.r#type != pair {
@@ -90,6 +95,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     #[inline(never)]
     pub fn member_pointer_truth(&self, value: &RValue) -> Result<RValue, EmissionFailure> {
         let target = self.program_.target();
+        if self.program_.abi().is_microsoft() {
+            return self.microsoft_member_truth(value);
+        }
         let word = AbiWordType(target);
         let pair = MemberFunctionBitsType(target);
         if !value.r#type.is_object() && value.r#type != pair {
@@ -139,6 +147,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         right: &RValue,
         equal: bool,
     ) -> Result<RValue, EmissionFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.microsoft_member_equal(left, right, equal);
+        }
         let i64 = Type::scalar(TypeKind::I64);
         let word = AbiWordType(self.program_.target());
         let same = if equal {
@@ -200,7 +211,16 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     ) -> Result<RValue, EmissionFailure> {
         let operand = WithoutParentheses(expr.get().operand.get().must());
         let entity = operand.get().facts.get().must().entity.handle().must();
+        let msvc = self.program_.abi().is_microsoft();
+        let microsoft = msvc.then(|| expr.get().base_.facts.get().must().r#type.get().must());
+        let storage = match microsoft {
+            Some(ty) => Some(crate::compat::cpp_try!(self.lowering_.storage_type(ty))),
+            None => None,
+        };
         if let Some(function) = entity.downcast::<FunctionEntity>() {
+            if let Some(ty) = microsoft {
+                return self.microsoft_member_function(function.get(), adjustment, ty);
+            }
             return self.member_function_word(function.get(), adjustment);
         }
         let variable = entity.cast::<VariableEntity>().get();
@@ -208,8 +228,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             self.lowering_
                 .member_home_offset(variable, expr.base_.location)
         );
+        if let Some(ty) = microsoft {
+            return self.microsoft_member_offset(offset.wrapping_add(adjustment), ty);
+        }
         self.constant(
-            AbiWordType(self.program_.target()),
+            storage.unwrap_or_else(|| AbiWordType(self.program_.target())),
             offset.wrapping_add(adjustment),
         )
     }
@@ -229,8 +252,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 self.integer(
                     word_type,
                     u64::from(
-                        function
-                            .vtable_slot()
+                        crate::compat::cpp_try!(self.lowering_.member_slot(function))
                             .wrapping_mul(u32::from(abi.word_bytes))
                             .wrapping_add(u32::from(!tagged_adjustment))
                     ),
@@ -278,6 +300,22 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let member = value.address_entity().as_entity();
         let function = value.r#type().must().element_type().must().kind
             == super::semantic_types_h::TypeKind::Function;
+        if self.program_.abi().is_microsoft() {
+            let ty = crate::compat::cpp_try!(self.lowering_.storage_type(value.r#type().must()));
+            let Some(member) = member else {
+                return self.microsoft_member_null(ty);
+            };
+            let adjustment = value.address_offset() as u64;
+            if function {
+                let function = member.cast::<FunctionEntity>().get();
+                return self.microsoft_member_function(function, adjustment, value.r#type().must());
+            }
+            let variable = member.cast::<VariableEntity>().get();
+            let offset =
+                crate::compat::cpp_try!(self.lowering_.member_home_offset(variable, location));
+            let offset = offset.wrapping_add(adjustment);
+            return self.microsoft_member_offset(offset, value.r#type().must());
+        }
         let Some(member) = member else {
             return Ok(if function {
                 let bits = crate::compat::cpp_try!(self.integer(i128, 0));
@@ -332,12 +370,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 expr.location,
             )
         );
-        let address = MemberAddress(expr);
+        // Microsoft's sizes differ between classes: convert the value instead.
+        let address = MemberAddress(expr).filter(|_| !self.program_.abi().is_microsoft());
         *out = if let Some(address) = address {
             crate::compat::cpp_try!(self.member_pointer_value(address, adjustment))
         } else {
             let value = crate::compat::cpp_try!(self.rvalue(expr));
-            crate::compat::cpp_try!(self.member_pointer_converted(&value, adjustment))
+            let from = expr.get().facts.get().must().r#type.get().must();
+            crate::compat::cpp_try!(self.member_pointer_converted(&value, from, adjustment, result))
         };
         Ok(true)
     }
@@ -378,7 +418,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             expr.location,
         ));
         let value = crate::compat::cpp_try!(self.rvalue(operand_expr));
-        self.member_pointer_converted(&value, 0u64.wrapping_sub(adjustment))
+        let to = expr.get().facts.get().must().r#type.get().must();
+        self.member_pointer_converted(&value, from, 0u64.wrapping_sub(adjustment), to)
     }
 
     #[inline(never)]
@@ -452,14 +493,20 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             self.operand(expr.get().right.get().must(), ConversionContext::Operand,)
         );
         let mut place: Place = crate::compat::zeroed::zeroed();
-        place.storage = crate::compat::cpp_try!(self.index_with_bounds(
-            Type::scalar(TypeKind::I8),
-            IPK_FIELD.0,
-            object,
-            &offset,
-            IndexBounds::InBounds,
-        ))
-        .value;
+        // Only Microsoft's data member pointers are ever objects.
+        place.storage = if offset.r#type.is_object() {
+            let cls = member_owner(expr.get().right.get().must());
+            crate::compat::cpp_try!(self.microsoft_member_address(object, &offset, cls))
+        } else {
+            crate::compat::cpp_try!(self.index_with_bounds(
+                Type::scalar(TypeKind::I8),
+                IPK_FIELD.0,
+                object,
+                &offset,
+                IndexBounds::InBounds,
+            ))
+            .value
+        };
         let object_type = WithoutParentheses(expr.get().left.get().must())
             .get()
             .facts
@@ -540,6 +587,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
         }
         let value = crate::compat::cpp_try!(self.operand(right_expr, ConversionContext::Operand));
+        if self.program_.abi().is_microsoft() {
+            let cls = member_owner(right_expr);
+            return self.microsoft_member_callee(&value, object_argument, cls);
+        }
         let bits = crate::compat::cpp_try!(self.member_function_bits(&value));
         let shift = crate::compat::cpp_try!(self.integer(i128, 8 * u64::from(abi.word_bytes)));
         let high = crate::compat::cpp_try!(self.binary(BinaryOp::Shr, i128, &bits, &shift, 0));

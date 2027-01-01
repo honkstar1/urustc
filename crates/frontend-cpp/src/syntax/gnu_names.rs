@@ -6,6 +6,7 @@ use std::ffi::CStr;
 
 pub struct GnuNames {
     table_: Vec<u8>,
+    microsoft_: bool,
 }
 
 impl GnuNames {
@@ -19,10 +20,15 @@ impl GnuNames {
     pub const kCGeneric: u8 = 0xf8;
     pub const kCAutoType: u8 = 0xf7;
     pub const kChooseExpr: u8 = 0xf6;
-    pub const kFirstSpecial: u8 = Self::kChooseExpr;
+    pub const kIfExists: u8 = 0xf5;
+    pub const kIfNotExists: u8 = 0xf4;
+    pub const kFirstSpecial: u8 = Self::kIfNotExists;
 
     pub fn new(identifiers: &IdentifierTable) -> Result<Self, InternError> {
-        let mut result = Self { table_: Vec::new() };
+        let mut result = Self {
+            table_: Vec::new(),
+            microsoft_: false,
+        };
         // GnuTraitName yields process-lifetime NUL-terminated spellings for
         // every enumerator visited. Each mark completes before the next demand.
         for i in 0..GnuTrait::Declval.0 as u32 {
@@ -52,6 +58,22 @@ impl GnuNames {
             result.mark(identifiers, kGnuChooseExpr, Self::kChooseExpr)?;
         }
         Ok(result)
+    }
+
+    /// Microsoft's `__declspec`, whose list takes one pair of parentheses,
+    /// and in C++ the declarations that depend on a name.
+    pub fn mark_microsoft(&mut self, identifiers: &IdentifierTable) -> Result<(), InternError> {
+        self.microsoft_ = true;
+        if identifiers.language() != SourceLanguage::C {
+            self.mark(identifiers, c"__if_exists", Self::kIfExists)?;
+            self.mark(identifiers, c"__if_not_exists", Self::kIfNotExists)?;
+        }
+        self.mark(identifiers, c"__declspec", Self::kAttribute)
+    }
+
+    #[inline]
+    pub fn microsoft(&self) -> bool {
+        self.microsoft_
     }
 
     /// This table retains no record pointers.

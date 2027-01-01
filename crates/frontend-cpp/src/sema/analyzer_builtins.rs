@@ -21,9 +21,11 @@ use super::function_records_h::{
 use super::fundamental_type_h::FundamentalType;
 use super::gnu_builtins_h::{
     FindGnuBuiltin, GnuBuiltin, GnuBuiltinEntry, IsCOnlyBuiltin, IsCoroutineBuiltin,
-    IsGnuBuiltinCandidate, StdcBitOp, VectorLanewiseOp, kGnuVectorLaneOperations,
+    IsGnuBuiltinCandidate, StdcBitOp, VectorLanewiseOp, kGnuFunctionSignature,
+    kGnuVectorLaneOperations,
 };
 use super::identifier_table_h::Identifier;
+use super::instruction_table_h::instruction_sequence;
 use super::integral_arithmetic_h::{
     ConvertIntegral, IntegralKind, IntegralKindOf, IsIntegralType, IsSignedConstant,
 };
@@ -210,10 +212,7 @@ impl<'a> Analyzer<'a> {
                     Message::new(c"Wasm memory index must be the integer constant zero"),
                 ));
             }
-            let size = self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must();
+            let size = self.types_.unsigned_word_ref().must();
             if variant != 0 {
                 let pages = arguments[1].get().must();
                 if cpp_try!(self.typed_value(Some(pages), scope)).is_none() {
@@ -381,14 +380,27 @@ impl<'a> Analyzer<'a> {
             && (self.cxx20_.get() || !IsCoroutineBuiltin(entry.builtin))
             && (self.c_source_.get() || !IsCOnlyBuiltin(entry.builtin))
             && (self.c23_.get() || entry.builtin != GnuBuiltin::C23VaStart);
-        self.builtin_names_
-            .set_at(name.id() as usize, if found { 2 } else { 1 });
-        if !found {
+        let instruction = if found {
+            None
+        } else {
+            Some(spelling)
+                .filter(|name| name.starts_with(b"__builtin_ia32_"))
+                .and_then(|name| instruction_sequence(name, self.types_.target()))
+        };
+        self.builtin_names_.set_at(
+            name.id() as usize,
+            if found || instruction.is_some() { 2 } else { 1 },
+        );
+        if !found && instruction.is_none() {
             return Ok(None);
         }
         let vector_shapes = entry.builtin == GnuBuiltin::VectorLanewise
             || entry.builtin == GnuBuiltin::VectorImmediate;
-        let ty = if let Some(signature) = entry.signature.filter(|_| !vector_shapes) {
+        let ty = if let Some(row) = instruction {
+            Some(crate::compat::cpp_try!(
+                self.instruction_signature(row.signature)
+            ))
+        } else if let Some(signature) = entry.signature.filter(|_| !vector_shapes) {
             crate::compat::cpp_try!(
                 self.builtin_signature(signature.as_c_str().to_bytes(), entry.floating)
             )
@@ -413,7 +425,11 @@ impl<'a> Analyzer<'a> {
         function.set_cstr_link(|f| &f.label, Some(BorrowedCStr::new(name.spelling_cstr())));
         let sig = crate::compat::cpp_try!(self.signature_of(ty));
         function.set_link_ref(|f| &f.signature, Some(sig));
-        function.builtin.set(FunctionKindOf(entry.builtin));
+        function.builtin.set(if instruction.is_some() {
+            BuiltinFunction::None
+        } else {
+            FunctionKindOf(entry.builtin)
+        });
         function.gnu_builtin.set(entry.builtin);
         function.builtin_variant.set(entry.variant);
         function.set_cstr_link(
@@ -433,6 +449,95 @@ impl<'a> Analyzer<'a> {
         binding.set_hidden(true);
         crate::compat::cpp_try!(Self::declare_in(self, global, binding));
         Ok(Some(function))
+    }
+
+    /// Evaluates the arguments that an instruction sequence encodes as
+    /// immediate operands, which must be integral constant expressions.
+    #[inline(never)]
+    pub(super) fn instruction_immediates(
+        &self,
+        expr: Node<'a, CallExpr>,
+        function: &FunctionEntity,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<(), AnalyzerFailure> {
+        let Some(inputs) = function
+            .label
+            .as_cstr()
+            .and_then(|label| instruction_sequence(label.to_bytes(), self.types_.target()))
+            .map(|row| row.inputs)
+        else {
+            return Ok(());
+        };
+        for (i, &letter) in inputs.as_bytes().iter().enumerate() {
+            if letter != b'i' || i >= expr.get().arguments.len() as usize {
+                continue;
+            }
+            let argument = expr.get().arguments.as_slice()[i].get().must();
+            let mut value = Constant::zero();
+            let mut high = 0;
+            if crate::compat::cpp_try!(self.integral_constant_wide(
+                Some(argument),
+                Some(scope),
+                &mut value,
+                &mut high,
+            )) && let Some(facts) = argument.get().facts.get()
+            {
+                facts.or_flags(kFolded);
+                facts.set_value(value.bits);
+            }
+        }
+        Ok(())
+    }
+
+    fn instruction_signature(&self, signature: &str) -> Result<&'a Type, AnalyzerFailure> {
+        use FundamentalType as F;
+        let mut types = SmallList::<&'a Type, 6>::new();
+        for &letter in signature.as_bytes() {
+            let (element, bytes) = match letter {
+                b'v' | b'p' | b'P' => (F::Void, 0),
+                b'c' => (F::Char, 0),
+                b'b' => (F::UnsignedChar, 0),
+                b's' => (F::ShortInt, 0),
+                b'w' => (F::UnsignedShortInt, 0),
+                b'i' => (F::Int, 0),
+                b'u' => (F::UnsignedInt, 0),
+                b'q' => (F::UnsignedLongLongInt, 0),
+                b'l' => (F::LongLongInt, 0),
+                b'A' => (F::Char, 16),
+                b'B' => (F::Char, 32),
+                b'C' => (F::UnsignedChar, 32),
+                b'H' => (F::ShortInt, 16),
+                b'I' => (F::ShortInt, 32),
+                b'J' => (F::UnsignedShortInt, 32),
+                b'W' => (F::Int, 16),
+                b'X' => (F::Int, 32),
+                b'R' => (F::LongLongInt, 16),
+                b'S' => (F::LongLongInt, 32),
+                b'F' => (F::Float, 16),
+                b'G' => (F::Float, 32),
+                b'D' => (F::Double, 16),
+                _ => (F::Double, 32),
+            };
+            let mut ty = self.types_.fundamental_ref(element).must();
+            if bytes != 0 {
+                ty = crate::compat::cpp_try!(self.types_.vector(
+                    ty,
+                    bytes / lane_bytes(letter),
+                    None,
+                    false
+                ));
+            } else if matches!(letter, b'p' | b'P') {
+                if letter == b'P' {
+                    ty = crate::compat::cpp_try!(self.types_.qualified(ty, kConst));
+                }
+                ty = crate::compat::cpp_try!(self.types_.pointer(ty));
+            }
+            crate::compat::cpp_try!(types.push(ty));
+        }
+        let slice = types.as_slice();
+        self.types_
+            .function(slice[0], &slice[1..], false, 0, RefQualifier::None)
+            .map_err(Into::into)
     }
 
     pub(super) fn builtin_signature(
@@ -872,10 +977,7 @@ impl<'a> Analyzer<'a> {
         };
         let signature = selected.base.r#type.get().must().canonical_type();
         let mut parameter = 1;
-        let ulong = self
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt)
-            .must();
+        let ulong = self.types_.unsigned_word_ref().must();
         let sized = !allocate
             && self.cxx14_.get()
             && signature.param_count() > parameter
@@ -986,6 +1088,13 @@ impl<'a> Analyzer<'a> {
                 Message::new(c"a source location builtin takes no arguments"),
             ));
         }
+        // `__builtin_FUNCSIG` is the function's name too: its spelling with the
+        // signature exists for `__PRETTY_FUNCTION__` only.
+        let variant = if variant == kGnuFunctionSignature {
+            Intrinsic::SourceFunction.0 - Intrinsic::SourceFile.0
+        } else {
+            variant
+        };
         let kind = Intrinsic(Intrinsic::SourceFile.0.wrapping_add(variant));
         let ty = if kind == Intrinsic::SourceLocationRecord {
             crate::compat::cpp_try!(self.source_location_record(expr.base_.location))
@@ -1142,7 +1251,7 @@ impl<'a> Analyzer<'a> {
             |spelling: &ByteString| -> Result<ConstValueDraft<'a>, AnalyzerFailure> {
                 let mut place = ConstPlace::zero();
                 place.root = RootKind::Literal;
-                if let Some(literal) = crate::compat::cpp_try!(self.text_literal(spelling)) {
+                if let Some(literal) = crate::compat::cpp_try!(self.text_literal(spelling, false)) {
                     place.set_entity(ConstEntityRef::Expr(literal.upcast()));
                 }
                 Ok(PointerTo(&place, Some(text)))
@@ -1157,6 +1266,7 @@ impl<'a> Analyzer<'a> {
                 function,
                 self.graph_,
                 true,
+                self.types_.microsoft_abi(),
             ))
         } else {
             ByteString::new()
@@ -1210,13 +1320,20 @@ impl<'a> Analyzer<'a> {
     pub(super) fn text_literal(
         &self,
         text: &ByteString,
+        wide: bool,
     ) -> Result<Option<Node<'a, LiteralExpr>>, AnalyzerFailure> {
-        let key = crate::compat::cpp_try!(self.identifiers_.intern_bytes(text.as_bytes()));
+        // A NUL, which no name contains, keeps the wide literals apart.
+        let mut keyed = crate::compat::cpp_try!(ByteString::from_bytes(text.as_bytes()));
+        if wide {
+            crate::compat::cpp_try!(keyed.push_back(0));
+        }
+        let key = crate::compat::cpp_try!(self.identifiers_.intern_bytes(keyed.as_bytes()));
         let found = self.text_literal_index_.find(ptr::from_ref(key).cast());
         if found != super::pointer_map_h::PointerMap::kMissing {
             return Ok(Some(self.text_literals_.at(found as usize)));
         }
-        let mut spelling = crate::compat::cpp_try!(ByteString::from_count(1, b'"'));
+        let prefix: &[u8] = if wide { b"L\"" } else { b"\"" };
+        let mut spelling = crate::compat::cpp_try!(ByteString::from_bytes(prefix));
         for &c in text.as_bytes() {
             let byte = c;
             if c == b'"' || c == b'\\' {

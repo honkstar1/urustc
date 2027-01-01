@@ -1140,15 +1140,13 @@ impl<'a> Analyzer<'a> {
                 })
             }
             StmtKind::Declaration => {
-                let decl = stmt
-                    .cast::<DeclarationStmt>()
-                    .get()
-                    .declaration
-                    .get()
-                    .must();
-                self.declaration(decl, scope)
+                let statement = stmt.cast::<DeclarationStmt>().get();
+                let decl = statement.declaration.get().must();
+                self.ms_declaration_statement(decl, scope, statement.ms_scope())
             }
             StmtKind::If => self.analyze_if_statement(stmt, scope, has_body, scope_ref),
+            StmtKind::SehTry => self.analyze_seh_try(stmt.cast(), scope, has_body, scope_ref),
+            StmtKind::SehLeave => Ok(()),
             StmtKind::Switch | StmtKind::While => {
                 self.analyze_conditional_loop(stmt, scope, has_body, scope_ref)
             }
@@ -1647,6 +1645,28 @@ impl<'a> Analyzer<'a> {
         let b = self.new_scope_node(ScopeKind::Block, Some(scope), Some(scope), None, None)?;
         Scope::set_guarded(b.as_ref(), Scope::selection_init(scope_ref));
         Ok(b)
+    }
+
+    /// `__try`: the filter of `__except` is a condition.
+    fn analyze_seh_try(
+        &self,
+        stmt: Node<'a, SehTryStmt>,
+        scope: ArenaNode<'a, Scope>,
+        has_body: bool,
+        scope_ref: &'a Scope,
+    ) -> Result<(), AnalyzerFailure> {
+        let s = stmt.get();
+        let block = self.selection_scope(scope, scope_ref)?;
+        crate::compat::cpp_try!(self.substatement(s.body.get(), block));
+        if s.filter.expression.get().is_none() {
+            return self.substatement(s.handler.get(), block);
+        }
+        let inner = self.selection_scope(block, block.as_ref())?;
+        let typed = crate::compat::cpp_try!(self.condition(&s.filter, inner));
+        if has_body && !self.body_field(|b| &b.pattern).unwrap_or(true) && typed {
+            crate::compat::cpp_try!(self.condition_to_bool(&s.filter));
+        }
+        self.substatement(s.handler.get(), inner)
     }
 
     pub(in super::super) fn ambiguous_reading(

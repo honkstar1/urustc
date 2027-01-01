@@ -154,6 +154,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if subobject.deallocation {
             return self.deallocate_object(location);
         }
+        if subobject.base.is_none() && subobject.member.is_none() && subobject.element >= 0 {
+            return self.destroy_parameters();
+        }
         if unwinding
             && !self.terminate_wrapped_.get()
             && crate::compat::cpp_try!(self.subobject_destructor_may_throw(subobject))
@@ -169,6 +172,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if let Some(base) = subobject.base {
             let cls = base.class();
             let destructor = cls.destructor.get().must();
+            let built = crate::compat::cpp_try!(self.begin_built_base(base));
             let object =
                 crate::compat::cpp_try!(self.subobject_address(Some(base), None, location));
             let entity = self.function_owner_class();
@@ -205,9 +209,16 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 false,
             ));
             self.hidden_base_.set(waiting);
+            if let Some(done) = built {
+                crate::compat::cpp_try!(self.jump(done));
+                crate::compat::cpp_try!(self.place(done));
+            }
             return Ok(());
         }
         let Some(member) = subobject.member else {
+            if self.delegated_base_object() {
+                return self.destroy_delegated_object(location);
+            }
             let whole = self.function_owner_class();
             let destructor = whole.destructor.get().must();
             let hidden = self.base_entry_ && VirtualBaseCount(whole) != 0;
@@ -1001,6 +1012,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let pointer = self.program_.pointer_type();
         let i32 = Type::scalar(TypeKind::I32);
         crate::compat::cpp_try!(self.place(self.terminate_landing_.get()));
+        // Microsoft's runtime has no filters: `throw()` is `noexcept` there.
+        if !self.program_.abi().exception_filters
+            && self.unexpected_specification_.get().must().types.is_empty()
+        {
+            let target = crate::compat::cpp_try!(self.cleanup_terminate(true));
+            return self.jump(target);
+        }
         let mut filter = make_instruction(Opcode::EhFilter, Type::scalar(TypeKind::Void));
         filter.immediate = -1;
         filter.flags |= super::super::lowir_types_h::IF_SELECTOR.0;
@@ -1142,6 +1160,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         subobject: &super::super::function_lowering_h::Subobject<'u>,
         _location: u32,
     ) -> Result<(), EmissionFailure> {
+        // With Microsoft's ABI the constructor destroys its parameters, so a
+        // region for them may be open around the calls so far. The subobjects'
+        // region does not nest in it.
+        if self.microsoft_exceptions() {
+            crate::compat::cpp_try!(self.close_region());
+        }
         if self.constructor_region_.get() {
             crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
         }
@@ -1194,6 +1218,39 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     cleanup.eh_unmarked = 0;
                 });
             }
+        }
+        Ok(())
+    }
+    /// With Microsoft's ABI a constructor destroys its parameters, and when
+    /// it unwinds it does so after the members and bases it has built: their
+    /// place is the end of the subobjects' chain. A function-try-block keeps
+    /// them until its handler is over without this.
+    pub fn parameters_passed_in(&self, location: u32) -> Result<(), EmissionFailure> {
+        if !self.microsoft_exceptions()
+            || !self.lowering_.exceptions()
+            || self.cleanups_.is_empty()
+            || self.constructor_function_try_block()
+            || !Self::needs_destruction(self.function_owner_class().base.r#type.get().must())
+        {
+            return Ok(());
+        }
+        let mut parameters = Vec::new();
+        crate::compat::cpp_try!(self.cleanups_.copy_tail_to(0, &mut parameters));
+        self.parameter_cleanups_.swap(&mut parameters);
+        self.subobject_constructed(
+            &super::super::function_lowering_h::Subobject {
+                base: None,
+                member: None,
+                element: 0,
+                deallocation: false,
+            },
+            location,
+        )
+    }
+    fn destroy_parameters(&self) -> Result<(), EmissionFailure> {
+        for i in (0..self.parameter_cleanups_.len()).rev() {
+            let cleanup = self.parameter_cleanups_.at(i);
+            crate::compat::cpp_try!(self.destroy_local(&cleanup, kNoId, true));
         }
         Ok(())
     }

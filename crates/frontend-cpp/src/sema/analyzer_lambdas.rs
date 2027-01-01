@@ -423,6 +423,12 @@ impl<'a> Analyzer<'a> {
             let variable = entity.and_then(GraphRef::downcast::<VariableEntity>);
             let leaf = e.kind == ExprKind::Id
                 || (e.kind == ExprKind::Member && variable.is_some_and(|var| !var.member.get()));
+            if leaf && self.property_of(entity).is_some() {
+                return Err(self.error(
+                    e.location,
+                    Message::new(c"a property named without an object is not supported"),
+                ));
+            }
             if leaf && let Some(entity) = entity {
                 let value = if let Some(var) = variable {
                     self.variable_value(var.get())?
@@ -2487,6 +2493,12 @@ impl<'a> Analyzer<'a> {
             )?;
         }
         call_ref.member.set(true);
+        // Microsoft's decorated names show a written placeholder.
+        if self.types_.microsoft_abi() && !expr_ref.trailing.is_null() {
+            call_ref
+                .placeholder_result
+                .set(self.holds_auto(ty.canonical_type().element_type()));
+        }
         call_ref.is_static.set(expr_ref.is_static());
         call_ref.is_operator.set(true);
         call_ref.operator_token.set(TokenKind::OP_LPAREN);
@@ -2517,7 +2529,7 @@ impl<'a> Analyzer<'a> {
                 call_ref.no_inline.set(true);
             }
             if attr_ref.kind == AttributeKind::Cold {
-                call_ref.cold.set(true);
+                call_ref.add_hint(super::function_records_h::FunctionFields::COLD);
             }
             if attr_ref.kind == AttributeKind::Used {
                 call_ref.used().set(true);
@@ -2573,6 +2585,12 @@ impl<'a> Analyzer<'a> {
         };
         let closure_ref = closure.as_ref();
         let closure_ptr = ptr::from_ref(closure_ref);
+        self.ms_note_closure(
+            closure_ptr.cast(),
+            closure_context,
+            default_argument,
+            body_function.is_none(),
+        )?;
         let closure_call = self.graph_.closure_call(closure_ptr).must();
         let call = closure_call.base.r#type.get().must().canonical_type();
         let owner = closure_ref.base.owner.get().must();

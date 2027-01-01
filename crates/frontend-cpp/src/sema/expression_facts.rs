@@ -744,12 +744,17 @@ impl ExprFacts {
     }
 
     /// Whether an expression of `kind` means its [`Self::replacement`]: a
-    /// rewritten comparison or subscript.
+    /// rewritten comparison or subscript, or a use of a
+    /// `__declspec(property)`.
     #[inline(always)]
     pub fn rewrites(&self, kind: ExprKind) -> bool {
         let marks = self.flags() & (kRewrittenComparison | kUserConverted | kImmediateValue);
         match kind {
             ExprKind::Binary | ExprKind::Subscript => marks == kRewrittenComparison,
+            // These bits mean other things here unless kCommuted marks them.
+            ExprKind::Member | ExprKind::Assign | ExprKind::Unary | ExprKind::Postfix => {
+                marks == kRewrittenComparison && self.flags() & kCommuted != 0
+            }
             _ => false,
         }
     }

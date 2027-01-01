@@ -136,6 +136,7 @@ pub struct ParserState<'a, E = SourceFailure> {
     // each other as in a Checkpoint.
     pub(super) pack_mentions_: Cell<u32>,
     pub(super) parameter_mentions_: Cell<u32>,
+    pub ms_scopes_: super::ms_scope_numbers_h::MsScopeNumbers,
     pub(super) template_query_result_: Cell<bool>,
     pub(super) template_query_depth_: Cell<u32>,
     pub(super) template_query_id_: Cell<u32>,
@@ -233,12 +234,14 @@ pub struct Checkpoint<'a> {
     pub assembly_environment: u32,
     pub pack_mentions: u32,
     pub parameter_mentions: u32,
+    pub ms_scopes: u32,
     pub conflict: StatementConflict,
 }
 #[derive(Clone, Copy)]
 pub struct DeferredBody<'a> {
     pub(super) scope: ScopeRef<'a>,
     pub(super) allow_ctor_initializer: bool,
+    pub(super) ms_scopes: u32,
 }
 #[derive(Clone, Copy)]
 pub struct DeferredLambda<'a> {
@@ -248,6 +251,7 @@ pub struct DeferredLambda<'a> {
     pub(super) log: u32,
     pub(super) definite_type: u8,
     pub(super) special_member_clause: bool,
+    pub(super) ms_scopes: u32,
 }
 #[derive(Clone, Copy)]
 pub(super) struct TemplateListKey {
@@ -1186,4 +1190,7 @@ pub struct ParserOptions {
     pub lexical_hints: bool,
     pub cxx20: bool,
     pub cxx23: bool,
+    pub microsoft: bool,
+    /// The target's sources are checked, and no object is written for them.
+    pub seh: bool,
 }

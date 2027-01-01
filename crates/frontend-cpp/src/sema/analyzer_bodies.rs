@@ -10,9 +10,10 @@ use super::fundamental_type_h::FundamentalType;
 use super::identifier_table_h::Identifier;
 use super::lookup_h::{LookupFilter, LookupResult};
 use super::preprocessor_h::SourcePositions;
-use super::pretty_function_cpp::{PredefinedFunctionName, PrettyFunctionName};
+use super::pretty_function_cpp::{FunctionSignature, PredefinedFunctionName, PrettyFunctionName};
 use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::kConst;
+use super::target_model_h::short_wide_character;
 use crate::ast_expressions_h::WithoutParentheses;
 use crate::ast_names_h::ListLink;
 use crate::compat::arena_h::ArenaNode;
@@ -200,17 +201,48 @@ impl<'a> Analyzer<'a> {
         let Some(owner) = function.as_ref().entity.get_as::<FunctionEntity>() else {
             return Ok(result);
         };
+        let wide = self.wide_function_name_.get().map(ptr::NonNull::from) == name_nn;
         let is_pretty = self.pretty_function_.get().map(ptr::NonNull::from) == name_nn;
-        let pending = is_pretty && self.template_depth_.get() != 0;
+        // Microsoft's `__FUNCSIG__`; the other targets spell it as
+        // `__PRETTY_FUNCTION__`.
+        let is_signature = self.function_signature_.get().map(ptr::NonNull::from) == name_nn;
+        let is_pretty = is_pretty || (is_signature && !self.types_.microsoft_abi());
+        let is_signature = is_signature && !is_pretty;
+        let pending = (is_pretty || is_signature) && self.template_depth_.get() != 0;
         let text = if pending {
             ByteString::new()
         } else if is_pretty {
-            crate::compat::cpp_try!(PrettyFunctionName(owner, self.graph_, false))
+            crate::compat::cpp_try!(PrettyFunctionName(
+                owner,
+                self.graph_,
+                false,
+                self.types_.microsoft_abi(),
+            ))
+        } else if is_signature {
+            crate::compat::cpp_try!(FunctionSignature(owner, self.graph_))
         } else {
-            crate::compat::cpp_try!(PredefinedFunctionName(owner))
+            crate::compat::cpp_try!(concatenated_name(
+                name.spelling_bytes(),
+                PredefinedFunctionName(owner)?,
+                self.cxx20_.get(),
+            ))
         };
-        let length = text.len();
-        let char_ty = self.types_.fundamental_ref(FundamentalType::Char).must();
+        let length = if wide {
+            let spelled = String::from_utf8_lossy(text.as_bytes());
+            if short_wide_character(self.types_.target()) {
+                spelled.encode_utf16().count()
+            } else {
+                spelled.chars().count()
+            }
+        } else {
+            text.len()
+        };
+        let character = if wide {
+            FundamentalType::WcharT
+        } else {
+            FundamentalType::Char
+        };
+        let char_ty = self.types_.fundamental_ref(character).must();
         let element = crate::compat::cpp_try!(self.types_.qualified(char_ty, kConst));
         let ty = crate::compat::cpp_try!(self.types_.array(
             element,
@@ -1114,8 +1146,11 @@ impl<'a> Analyzer<'a> {
                 let member_name = member.member.get().must().get();
                 let last = member_name.last_component();
                 if let Some(base) = member.base.node() {
+                    // Microsoft's compilers, and clang for them, leave this
+                    // to the instantiation.
                     if last.has_arguments
                         && !last.template_keyword
+                        && !self.microsoft_.get()
                         && !member_name.qualified()
                         && last.kind != NameComponentKind::Destructor
                         && crate::compat::cpp_try!(self.dependent_object(

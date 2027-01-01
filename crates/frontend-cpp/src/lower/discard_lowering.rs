@@ -100,9 +100,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             let else_block = crate::compat::cpp_try!(self.new_block(BlockKind::DiscardCondElse));
             let end = crate::compat::cpp_try!(self.new_block(BlockKind::DiscardCondEnd));
             crate::compat::cpp_try!(self.begin_guard_scope());
-            let test =
-                crate::compat::cpp_try!(self.truth(conditional.get().condition.get().must()));
-            crate::compat::cpp_try!(self.branch(&test, then_block, else_block));
+            crate::compat::cpp_try!(self.choose(
+                conditional.get().condition.get().must(),
+                then_block,
+                else_block,
+            ));
             crate::compat::cpp_try!(self.place(then_block));
             self.guarded_branches_
                 .set(self.guarded_branches_.get().wrapping_add(1));

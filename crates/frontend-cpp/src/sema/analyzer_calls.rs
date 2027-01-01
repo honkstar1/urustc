@@ -1783,9 +1783,12 @@ impl<'a> Analyzer<'a> {
         let facts = crate::compat::cpp_try!(self.call_form(expr, scope, move_argument));
         if let Some(facts) = facts
             && let Some(function) = facts.entity.get_as::<FunctionEntity>()
-            && function.is_consteval().get()
         {
-            crate::compat::cpp_try!(self.immediate_invocation(expr.upcast(), function));
+            if function.is_consteval().get() {
+                crate::compat::cpp_try!(self.immediate_invocation(expr.upcast(), function));
+            } else if function.c_linkage.get() && !function.defined.get() {
+                crate::compat::cpp_try!(self.instruction_immediates(expr, function, scope));
+            }
         }
         Ok(facts)
     }

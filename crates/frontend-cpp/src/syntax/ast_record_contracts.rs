@@ -95,13 +95,24 @@ impl TaggedHead for DeclSpecHead {
 
 const ATTRIBUTE_KIND: usize = offset_of!(AttributeHead, kind);
 
-// match kind { Mode => 0, Alignas => 1 }; reads `kind` only.
+// match kind { Mode | PropertyGet | PropertyPut => 0, Alignas => 1 }; reads
+// `kind` only.
 impl TaggedHead for AttributeHead {
     const ARMS: HeadArms = HeadArms::NONE
         .atom(Atom::byte_equals(ATTRIBUTE_KIND, AttributeKind::Mode.0))
         .atom(Atom::byte_equals(ATTRIBUTE_KIND, AttributeKind::Alignas.0))
+        .atom(Atom::byte_equals(
+            ATTRIBUTE_KIND,
+            AttributeKind::PropertyGet.0,
+        ))
+        .atom(Atom::byte_equals(
+            ATTRIBUTE_KIND,
+            AttributeKind::PropertyPut.0,
+        ))
         .case(0, &[0])
-        .case(1, &[1]);
+        .case(1, &[1])
+        .case(0, &[2])
+        .case(0, &[3]);
 
     #[inline(always)]
     fn arm_atom(&self, _index: usize) -> Option<AtomRef<'_>> {
@@ -152,7 +163,7 @@ mod tagged_head_tests {
             let mut head = AttributeHead::ZEROED;
             head.kind = AttributeKind(kind);
             let switch = match head.kind {
-                AttributeKind::Mode => 0,
+                AttributeKind::Mode | AttributeKind::PropertyGet | AttributeKind::PropertyPut => 0,
                 AttributeKind::Alignas => 1,
                 _ => 255,
             };
@@ -588,6 +599,8 @@ family_slots!(Stmts, StmtKind {
     Try => TryStmt,
     Ambiguous => AmbiguousStmt,
     Asm => AsmStmt,
+    SehTry => SehTryStmt,
+    SehLeave => Stmt,
 });
 
 impl AstNode for Stmt {
@@ -599,7 +612,8 @@ impl AstNode for Stmt {
     }
     const EXACT: AstExact<Stmts, Self> = AstExact::NONE
         .kind::<{ StmtKind::Break.0 }>()
-        .kind::<{ StmtKind::Continue.0 }>();
+        .kind::<{ StmtKind::Continue.0 }>()
+        .kind::<{ StmtKind::SehLeave.0 }>();
 }
 
 ast_node!(CompoundStmt: Stmt = Stmts, StmtKind { Compound });
@@ -617,6 +631,7 @@ ast_node!(ValueStmt: Stmt = Stmts, StmtKind { Return, Throw });
 ast_node!(TryStmt: Stmt = Stmts, StmtKind { Try });
 ast_node!(AmbiguousStmt: Stmt = Stmts, StmtKind { Ambiguous });
 ast_node!(AsmStmt: Stmt = Stmts, StmtKind { Asm });
+ast_node!(SehTryStmt: Stmt = Stmts, StmtKind { SehTry });
 
 impl AmbiguousStmt {
     /// The linked statement at an index of the published reading prefix.
@@ -646,7 +661,11 @@ use std::marker::PhantomData;
 impl<'a, 'env: 'a, 'tu> SyntaxUnit<'a, 'env, 'tu> {
     pub(super) fn connect(&mut self, options: &PreprocessorOptions, pragmas: &'env PragmaLog) {
         let core = self.preprocessor_;
-        self.parser_.declarations_ = options.declarations.clone();
+        // A cached declaration sequence is a whole unit's.
+        self.parser_.declarations_ = match options.stop_after_forced_include {
+            true => None,
+            false => options.declarations.clone(),
+        };
         let post = self.parser_.tokens_mut().input_mut();
         post.defer_imaginary_values();
         post.set_source_positions(
@@ -737,8 +756,19 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
         Self::with_unit_syntax_only(options, path, false, run)
     }
 
-    /// Borrow the parsed translation unit after a successful parse.
-    pub fn parsed_tree(&self) -> ParsedTree<'_> {
+    /// The options of the unit's linker pragmas, each after a space.
+    pub fn linker_options(&self) -> Vec<u8> {
+        self.preprocessor_.linker_options()
+    }
+
+    /// Where the unit's segment pragmas change sections.
+    pub fn segment_changes(&self) -> Vec<crate::linker_pragma::SegmentChange> {
+        self.preprocessor_.segment_changes()
+    }
+
+    /// Borrow the parsed translation unit after a successful parse. Its nodes
+    /// live in the parser's arenas, and stay when the unit is resumed.
+    pub fn parsed_tree(&self) -> ParsedTree<'a> {
         ParsedTree(self.tree_.must())
     }
 
@@ -769,9 +799,12 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
                     core.identifiers(),
                     options.literals,
                     options.target,
-                    options.gnu_c(),
+                    options.conditional_escapes(),
                     options.cxx_edition,
                 );
+                if options.short_wchar {
+                    post.set_short_wchar(true);
+                }
                 let mut spellings = super::arena_h::MonotonicArenaStorage::new();
                 let mut arena = Arena::new();
                 let mut scope_arena = Arena::new();
@@ -791,6 +824,8 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
                         lexical_hints: syntax_only,
                         cxx20: options.cxx_edition >= 20,
                         cxx23: options.cxx_edition >= 23,
+                        microsoft: options.modes.microsoft,
+                        seh: super::target_model_h::is_msvc(options.target),
                     },
                 )
                 .map_err(|err| E::from(SyntaxUnitFailure::from(err)))?;
@@ -831,6 +866,40 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
             },
             translated,
         )
+    }
+
+    /// Read and parse the rest of a unit that `parse` left at the end of its
+    /// command line, for the unit described. The tree then holds the whole
+    /// unit. A failure leaves no
+    /// tree, never the prefix's.
+    pub fn resume(
+        &mut self,
+        parse_unit: crate::parser_entry::ParseUnit,
+        unit: &super::preprocessor_h::UnitSetup<'_>,
+    ) -> Result<bool, SyntaxUnitFailure> {
+        self.parser_.prefix_ = Some(self.tree_.take().must());
+        let tokens = self.parser_.tokens_mut();
+        tokens.take_back_end();
+        match tokens.input_mut().resume_unit(unit) {
+            Ok(()) => parse_unit.parse(self),
+            Err(error) => Self::complete_parse(
+                SyntaxParseParts {
+                    parser: &self.parser_,
+                    report: SyntaxReport {
+                        preprocessor: self.preprocessor_,
+                        _borrow: PhantomData,
+                    },
+                    error: &mut self.error_,
+                    tree: &self.tree_,
+                },
+                Err(SyntaxUnitFailure::Preprocess(error)),
+            ),
+        }
+    }
+
+    /// What the prefix that `parse` read looked at.
+    pub fn take_prefix_record(&mut self) -> Option<super::preprocessor_h::PrefixRecord> {
+        self.parser_.tokens_mut().input_mut().take_prefix_record()
     }
 
     #[inline(never)]

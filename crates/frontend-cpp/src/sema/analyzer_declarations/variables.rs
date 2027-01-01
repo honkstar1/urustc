@@ -88,6 +88,7 @@ impl<'a> Analyzer<'a> {
             ));
         }
         if (s.is_static || (self.c_source_.get() && s.is_constexpr))
+            && !self.microsoft_.get()
             && where_.kind == ScopeKind::Namespace
             && !variable_ref.internal_linkage.get()
         {
@@ -205,6 +206,10 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
     pub(in super::super) fn note_c_inline_reference(&self, binding: &'a Binding, location: u32) {
+        // Microsoft's C headers call intrinsics, which are static functions.
+        if self.microsoft_.get() {
+            return;
+        }
         self.c_inline_constraint_.with_top_mut(|constraint| {
             if constraint.message.is_some() {
                 return;
@@ -240,6 +245,10 @@ impl<'a> Analyzer<'a> {
         persistent: bool,
         location: u32,
     ) {
+        // Microsoft's C headers keep such an object in an inline function.
+        if self.microsoft_.get() {
+            return;
+        }
         self.c_inline_constraint_.with_top_mut(|constraint| {
             if constraint.message.is_some() || scope.kind != ScopeKind::Block || !persistent {
                 return;
@@ -888,6 +897,7 @@ impl<'a> Analyzer<'a> {
             && (s.is_static || s.is_thread_local)
             && let Some(key) = name.key
         {
+            crate::compat::cpp_try!(self.ms_note_static(variable.as_ref(), s.is_thread_local));
             let earlier = crate::compat::cpp_try!(self.local_number(key.length_key().cast()));
             if earlier != 0 {
                 crate::compat::cpp_try!(

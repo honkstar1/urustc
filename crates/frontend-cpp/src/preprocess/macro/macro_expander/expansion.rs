@@ -243,6 +243,7 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
             expanded_bounds_: Vec::new(),
             expanded_tokens_: Vec::new(),
             invocations_: Vec::new(),
+            closings_: Vec::new(),
             argument_bounds_: Vec::new(),
             link_stack_: Vec::new(),
             argument_links_: Vec::new(),
@@ -723,7 +724,10 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         arguments.outer = arguments.disabled;
         arguments.disabled_top = 0;
         arguments.disabled_root = 0;
-        if !crate::compat::cpp_try!(self.collect_nested_arguments(m, &mut arguments)) {
+        if self.contexts_.is_empty() && self.invocations_.is_empty() {
+            self.closings_.clear();
+        }
+        if !crate::compat::cpp_try!(self.collect_nested_arguments(m, head, &mut arguments)) {
             let mut left_paren = EndToken();
             crate::compat::cpp_try!(self.read::<false, false>(input, Some(&mut left_paren)));
             crate::compat::cpp_try!(self.collect_arguments(input, m, head, &mut arguments));
@@ -838,6 +842,7 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                     );
                 } else if IsPunctuator(token.punctuator(), TokenKind::OP_RPAREN) {
                     if depth == 0 {
+                        self.note_closing(head, token.begin())?;
                         break;
                     }
                     depth = depth.wrapping_sub(1);
@@ -898,9 +903,33 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         Ok(())
     }
 
+    /// Remembers the closing parenthesis of the invocation at `head` for the
+    /// `__LINE__`s in its replacement.
+    fn note_closing(
+        &mut self,
+        head: &StablePPToken<'a>,
+        closing: u32,
+    ) -> Result<(), ExpansionFailure> {
+        if self.comma_elision_ && closing != head.begin() {
+            let closing = self.closing_of(closing);
+            vector::push(&mut self.closings_, (head.begin(), closing))
+                .map_err(ExpansionFailure::Allocation)?;
+        }
+        Ok(())
+    }
+
+    fn closing_of(&self, begin: u32) -> u32 {
+        self.closings_
+            .iter()
+            .rev()
+            .find_map(|&(head, closing)| (head == begin).then_some(closing))
+            .unwrap_or(begin)
+    }
+
     fn collect_nested_arguments(
         &mut self,
         m: &'a MacroDefinition,
+        head: &StablePPToken<'a>,
         arguments: &mut Arguments,
     ) -> Result<bool, ExpansionFailure> {
         let Some(context) = self.contexts_.last_mut() else {
@@ -955,6 +984,9 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         );
         arguments.count = index.wrapping_add(1);
         context.cursor = at.wrapping_add(1);
+        if let Some(closing) = self.argument_tokens_.get(at as usize) {
+            self.note_closing(head, closing.begin())?;
+        }
         Ok(true)
     }
 
@@ -2132,8 +2164,8 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         let builtin = m.meta3.builtin;
         match builtin {
             BuiltinMacro::Line => {
-                let line =
-                    crate::compat::cpp_try!(self.environment_.presumed_line(self.current_.begin()));
+                let location = self.closing_of(self.current_.begin());
+                let line = crate::compat::cpp_try!(self.environment_.presumed_line(location));
                 let mut buffer = [0u8; 32];
                 let digits = format_u64(line, &mut buffer);
                 let spelling = crate::compat::cpp_try!(
@@ -2290,6 +2322,8 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         let spelling = token.spelling();
         let gnu_namespace = matches!(spelling, b"gnu" | b"__gnu__");
         let clang_namespace = spelling == b"clang";
+        // The Microsoft preprocessor rules mark a Microsoft environment.
+        let microsoft_namespace = self.comma_elision_ && spelling == b"msvc";
         let mut answer = c"0";
         if c {
             if matches!(
@@ -2328,7 +2362,13 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                         || cleanup_supported(self, spelling)))
                     || ((gnu_namespace || clang_namespace)
                         && target_attribute(self, spelling, token.len())?));
-            answer = if reported { c"1" } else { c"0" };
+            answer = if reported {
+                c"1"
+            } else if microsoft_namespace && !gnu && spelling == b"no_unique_address" {
+                c"201803"
+            } else {
+                c"0"
+            };
             next_operand(self, input, &mut token)?;
         }
         if !IsPunctuatorToken(&token, TokenKind::OP_RPAREN) {

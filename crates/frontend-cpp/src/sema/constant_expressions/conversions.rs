@@ -587,9 +587,12 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                             Message::new(c"a value-dependent predefined function name"),
                         ));
                     };
+                    let wide = ty.element_type().is_some_and(|element| {
+                        element.unqualified_type().fundamental == FundamentalType::WcharT
+                    });
                     let literal = cpp_try!(
                         self.analyzer_
-                            .text_literal(&cpp_try!(ByteString::from_bytes(text)))
+                            .text_literal(&cpp_try!(ByteString::from_bytes(text)), wide)
                     );
                     let Some(literal) = literal else {
                         return Ok(self.fail(loc, Message::new(c"a predefined name's characters")));

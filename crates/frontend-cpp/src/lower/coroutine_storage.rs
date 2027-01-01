@@ -18,7 +18,7 @@ use super::{
     program_lowering_h::{LoweringError, ProgramHandle, UnitLowering},
     semantic_graph_h::BindingKind,
     semantic_types_h::{Type as SemanticType, TypeKind as SemanticTypeKind},
-    target_model_h::default_new_alignment,
+    target_model_h::{default_new_alignment, is_msvc},
     value_reads_cpp::materialize_slot_read,
 };
 use crate::compat::{node::Must as _, vector};
@@ -61,6 +61,15 @@ impl<'u> CoroutineFrameLayout<'u> {
         let alignment = lowering.alignment_of(ty, location)?;
         let size = lowering.size_of(ty, location)?;
         frame.promise = frame.reserve(size, alignment)?;
+        // Microsoft's `coroutine_handle` looks for the promise right behind
+        // the two entry pointers, whatever its alignment.
+        if frame.promise != 2 * word && is_msvc(lowering.program_.target()) {
+            let failure = LoweringError::new(
+                location,
+                c"unsupported for x86_64-pc-windows-msvc: an over-aligned coroutine promise",
+            )?;
+            return Err(failure.into());
+        }
         frame.raw_allocation = frame.reserve(word, word)?;
         let state_type = Type::scalar(TypeKind::U32);
         frame.state = frame.reserve(

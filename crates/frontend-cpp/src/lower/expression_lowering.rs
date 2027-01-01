@@ -686,18 +686,18 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         {
             return Ok(Type::scalar(TypeKind::Void));
         }
-        self.result_type_signature(returned, function.base.r#type.get().must())
+        self.result_type_signature(returned, false)
     }
 
     pub fn result_type_signature(
         &self,
         returned: &'u SemanticType,
-        function: &'u SemanticType,
+        member: bool,
     ) -> Result<Type, EmissionFailure> {
         if returned.is_reference() {
             return Ok(self.program_.pointer_type());
         }
-        if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, function)) {
+        if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, member)) {
             return Ok(Type::scalar(TypeKind::Void));
         }
         Ok(crate::compat::cpp_try!(

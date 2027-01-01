@@ -590,7 +590,21 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 result.set_child(|s| &s.target, target);
                 Ok(Some(result.publish_derived().upcast()))
             }
-            StmtKind::Break | StmtKind::Continue => {
+            StmtKind::SehTry => {
+                let shadows = self.state.shadows_.len();
+                let src = stmt.cast::<SehTryStmt>();
+                let mut result = crate::compat::cpp_try!(self.arena.copy_node(src));
+                let body = crate::compat::cpp_try!(self.opt_stmt(src.get().body.get()));
+                result.set_child(|s| &s.body, body);
+                crate::compat::cpp_try!(
+                    self.condition(&src.get().filter, result.sub_mut(|s| &s.filter))
+                );
+                let handler = crate::compat::cpp_try!(self.opt_stmt(src.get().handler.get()));
+                result.set_child(|s| &s.handler, handler);
+                self.state.shadows_.truncate(shadows);
+                Ok(Some(result.publish_derived().upcast()))
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::SehLeave => {
                 let copy = crate::compat::cpp_try!(self.arena.copy_node(stmt));
                 Ok(Some(copy.publish_bare()))
             }

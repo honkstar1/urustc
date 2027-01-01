@@ -8,7 +8,9 @@ use super::constant_values_h::WideBits;
 use super::fundamental_type_h::FundamentalType;
 use super::integral_arithmetic_h::IntegralKind;
 use super::semantic_types_h::{Type, TypeKind};
-use super::target_model_h::{Target, data_layout};
+use super::target_model_h::{
+    data_layout, promoted_wide_character, short_wide_character, unsigned_wide_character,
+};
 use super::token_kind_h::TokenKind;
 use super::type_table_h::TypeTable;
 use crate::compat::node::Must as _;
@@ -89,11 +91,15 @@ pub fn IntegralKindOf(mut r#type: &Type, kind: &mut IntegralKind) -> bool {
         || r#type.fundamental == FundamentalType::UnsignedLongInt
     {
         kind.bits = u32::from(data_layout(r#type.layout_flags.target()).long_bytes) * 8;
+    } else if r#type.fundamental == FundamentalType::WcharT
+        && short_wide_character(r#type.layout_flags.target())
+    {
+        kind.bits = 16;
     }
     kind.is_signed = kind.is_signed
         && !r#type.layout_flags.plain_char_unsigned()
         && !(r#type.fundamental == FundamentalType::WcharT
-            && r#type.layout_flags.target() == Target::AArch64Linux);
+            && unsigned_wide_character(r#type.layout_flags.target()));
     true
 }
 
@@ -545,11 +551,7 @@ fn promoted_pick(mut r#type: &Type) -> TypePick<'_> {
         | FundamentalType::UnsignedShortInt
         | FundamentalType::Char16T => TypePick::Fundamental(FundamentalType::Int),
         FundamentalType::WcharT => {
-            TypePick::Fundamental(if r#type.layout_flags.target() == Target::AArch64Linux {
-                FundamentalType::UnsignedInt
-            } else {
-                FundamentalType::Int
-            })
+            TypePick::Fundamental(promoted_wide_character(r#type.layout_flags.target()))
         }
         FundamentalType::Char32T => TypePick::Fundamental(FundamentalType::UnsignedInt),
         _ => TypePick::Existing(r#type),

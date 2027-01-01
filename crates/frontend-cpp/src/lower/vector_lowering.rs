@@ -392,12 +392,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let place = crate::compat::cpp_try!(self.glvalue(base));
         let address = crate::compat::cpp_try!(self.address_of(&place));
         let i64 = IrType::scalar(IrKind::I64);
-        let target = self
-            .lowering_
-            .unit_graph()
-            .types
-            .fundamental_ref(FundamentalType::LongInt)
-            .must();
+        let target = self.lowering_.unit_graph().types.word_ref().must();
         let index = expr.get().index.get().must();
         let value = crate::compat::cpp_try!(self.rvalue(index));
         let mut offset = crate::compat::cpp_try!(
@@ -456,12 +451,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             let value = crate::compat::cpp_try!(self.rvalue(base));
             let address = crate::compat::cpp_try!(self.vector_storage(&value));
             let i64 = IrType::scalar(IrKind::I64);
-            let target = self
-                .lowering_
-                .unit_graph()
-                .types
-                .fundamental_ref(FundamentalType::LongInt)
-                .must();
+            let target = self.lowering_.unit_graph().types.word_ref().must();
             let index = expr.get().index.get().must();
             let value = crate::compat::cpp_try!(self.rvalue(index));
             let mut offset = crate::compat::cpp_try!(
@@ -504,12 +494,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         };
         let i64 = IrType::scalar(IrKind::I64);
         let u8 = IrType::scalar(IrKind::U8);
-        let target = self
-            .lowering_
-            .unit_graph()
-            .types
-            .fundamental_ref(FundamentalType::LongInt)
-            .must();
+        let target = self.lowering_.unit_graph().types.word_ref().must();
         let index = expr.get().index.get().must();
         let value = crate::compat::cpp_try!(self.rvalue(index));
         let position = crate::compat::cpp_try!(
@@ -1879,12 +1864,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.vector_storage(&value))
         };
         let i64 = IrType::scalar(IrKind::I64);
-        let index_type = self
-            .lowering_
-            .unit_graph()
-            .types
-            .fundamental_ref(FundamentalType::LongInt)
-            .must();
+        let index_type = self.lowering_.unit_graph().types.word_ref().must();
         let mut slot = kNoId;
         let out = crate::compat::cpp_try!(self.zeroed_vector(result, &mut slot));
         for i in 0..result.bound {

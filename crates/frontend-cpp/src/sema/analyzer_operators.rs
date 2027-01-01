@@ -420,7 +420,7 @@ impl<'a> Analyzer<'a> {
         };
         let left_decay = p1;
         let right_decay = p2;
-        let difference = self.types_.fundamental_ref(FundamentalType::LongInt).must();
+        let difference = self.types_.word_ref().must();
         let arithmetic = ArithmeticOperand(first) && ArithmeticOperand(second);
         let null1 = u32::from(operands[0].flags) & kNullLiteral != 0;
         let null2 = u32::from(operands[1].flags) & kNullLiteral != 0;

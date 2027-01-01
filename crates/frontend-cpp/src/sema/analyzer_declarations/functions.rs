@@ -1,3 +1,5 @@
+use super::super::analyzer_properties_cpp::property_specifiers;
+use super::super::ir_symbol_model_h::{DLL_EXPORT, DLL_IMPORT};
 use super::*;
 impl<'a> Analyzer<'a> {
     pub(in super::super) fn check_member_overload(
@@ -163,12 +165,15 @@ pub(super) fn DeclarationAttribute<'a>(
 pub(super) fn TokenSafeSection(
     spelling: &[u8],
     name: &mut ByteString,
+    windows: bool,
 ) -> Result<bool, AnalyzerFailure> {
     let mut inside = false;
     for &c in spelling {
         if c == b'"' {
             inside = !inside;
-        } else if inside && (c.is_ascii_alphanumeric() || c == b'_' || c == b'.') {
+        } else if inside
+            && (c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || (windows && c == b'$'))
+        {
             crate::compat::cpp_try!(name.push_back(c));
         } else if inside || (c != b' ' && c != b'\t' && c != b'\n') {
             return Ok(false);
@@ -297,6 +302,14 @@ impl<'a> Analyzer<'a> {
 
         while let Some(attr_node) = list {
             let attribute = attr_node.get();
+            if matches!(
+                attribute.kind,
+                AttributeKind::PropertyGet | AttributeKind::PropertyPut
+            ) {
+                self.note_property(entity, attribute)?;
+                list = attribute.next.get();
+                continue;
+            }
             if attribute.kind == AttributeKind::Used
                 && let Some(var) = entity.downcast::<VariableEntity>()
                 && (entity
@@ -343,16 +356,42 @@ impl<'a> Analyzer<'a> {
                 list = attribute.next.get();
                 continue;
             }
-            if (attribute.kind != AttributeKind::Weak && attribute.kind != AttributeKind::Section)
-                || (attribute.standard && attribute.on_type.get())
-            {
+            let dll = match attribute.kind {
+                AttributeKind::DllImport => DLL_IMPORT,
+                AttributeKind::DllExport => DLL_EXPORT,
+                _ => 0,
+            };
+            let select_any = attribute.kind == AttributeKind::SelectAny;
+            if dll != 0 || (select_any && self.types_.windows()) {
+                if self.types_.windows()
+                    && !attribute.on_class
+                    && matches!(entity.kind(), EntityKind::Function | EntityKind::Variable)
+                {
+                    let target = CSymbolAttributeTarget(entity, self.c_source_.get());
+                    self.graph_
+                        .update_symbol_attributes(target.as_ptr().cast_const(), |own| {
+                            own.dll |= dll;
+                            own.select_any |= select_any;
+                        })?;
+                    if dll == DLL_EXPORT && entity.kind() == EntityKind::Function {
+                        self.dll_exports_.push(entity)?;
+                    }
+                }
+                list = attribute.next.get();
+                continue;
+            }
+            // Elsewhere selectany is a weak definition.
+            let weak = attribute.kind == AttributeKind::Weak || select_any;
+            let allocate = attribute.kind == AttributeKind::Allocate && self.types_.windows();
+            let sectioned = attribute.kind == AttributeKind::Section || allocate;
+            if (!weak && !sectioned) || (attribute.standard && attribute.on_type.get()) {
                 list = attribute.next.get();
                 continue;
             }
             let object = entity.downcast::<VariableEntity>();
             let variable = object.is_some();
             if !variable && entity.kind() != EntityKind::Function {
-                if attribute.kind == AttributeKind::Section {
+                if sectioned {
                     return Err(Self::error(
                         self,
                         attribute.location,
@@ -365,7 +404,7 @@ impl<'a> Analyzer<'a> {
                 continue;
             }
             if !variable
-                && attribute.kind == AttributeKind::Section
+                && sectioned
                 && describe(self.types_.target()).object_format != ObjectFormat::Elf
             {
                 list = attribute.next.get();
@@ -384,7 +423,7 @@ impl<'a> Analyzer<'a> {
                     || v.is_extern.get()
                     || v.is_thread_local().get()
             });
-            if attribute.kind == AttributeKind::Weak {
+            if weak {
                 if internal
                     || !static_storage
                     || (variable && home != ScopeKind::Namespace && home != ScopeKind::Class)
@@ -432,7 +471,8 @@ impl<'a> Analyzer<'a> {
                 .get()
                 .spelling
                 .bytes();
-            if !crate::compat::cpp_try!(TokenSafeSection(spelling, &mut name)) {
+            let windows = self.types_.windows();
+            if !crate::compat::cpp_try!(TokenSafeSection(spelling, &mut name, windows)) {
                 return Err(Self::error(
                     self,
                     attribute.location,
@@ -514,7 +554,15 @@ impl<'a> Analyzer<'a> {
                     AttributeKind::NoReturn => function.noreturn().set(true),
                     AttributeKind::ReturnsNonNull => function.returns_nonnull.set(true),
                     AttributeKind::Malloc => function.noalias_result.set(true),
-                    AttributeKind::Cold => function.cold.set(true),
+                    AttributeKind::Cold => {
+                        function.add_hint(super::super::function_records_h::FunctionFields::COLD)
+                    }
+                    AttributeKind::NoAlias => function
+                        .add_hint(super::super::function_records_h::FunctionFields::UNWIND_FREE),
+                    AttributeKind::Nothrow => {
+                        use super::super::function_records_h::FunctionFields as F;
+                        function.add_hint(F::UNWIND_FREE | F::NOTHROW);
+                    }
                     AttributeKind::Naked => {
                         function.naked().set(true);
                         function.no_inline.set(true);
@@ -553,7 +601,9 @@ impl<'a> Analyzer<'a> {
         }
         let marks = |mut list: Option<RefNode<'a, Attribute>>| {
             while let Some(attr) = list {
-                if attr.kind == AttributeKind::NoUniqueAddress {
+                if attr.kind == AttributeKind::MsvcNoUniqueAddress
+                    || (attr.kind == AttributeKind::NoUniqueAddress && !self.types_.microsoft_abi())
+                {
                     return true;
                 }
                 list = attr.get().next.get();
@@ -1030,6 +1080,16 @@ impl<'a> Analyzer<'a> {
             } else {
                 None
             };
+            let declarator = init_ref.declarator.get();
+            let implied = has_attributes
+                .then(|| {
+                    property_specifiers(specifiers, decl_attributes, declarator).or_else(|| {
+                        let scope = scope.as_ref();
+                        self.import_specifiers(specifiers, scope, decl_attributes, declarator)
+                    })
+                })
+                .flatten();
+            let specifiers = implied.as_ref().unwrap_or(specifiers);
             crate::compat::cpp_try!(self.declare_declarator_with_alignment(
                 specifiers,
                 init,

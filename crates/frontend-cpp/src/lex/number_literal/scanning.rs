@@ -55,7 +55,7 @@ fn ParseIntegerSuffix(text: &[u8], length: u32, suffix: &mut IntegerSuffix) -> b
     pos == length
 }
 
-/// The type a C++23 size suffix gives a literal
+/// The type a C++23 size suffix or a Microsoft sized suffix gives a literal
 /// of this value, or None for any other suffix.
 fn ExactSuffixType(
     text: &[u8],
@@ -83,6 +83,19 @@ fn ExactSuffixType(
                 return Some(unsigned_type);
             }
             (signed_type, unsigned_type)
+        }
+        _ if HasNumberSyntax(dialect, number_syntax::SizedSuffix) => {
+            let types = match rest {
+                b"i8" | b"I8" => (T::Char, T::UnsignedChar),
+                b"i16" | b"I16" => (T::ShortInt, T::UnsignedShortInt),
+                b"i32" | b"I32" => (T::Int, T::UnsignedInt),
+                b"i64" | b"I64" => (T::LongLongInt, T::UnsignedLongLongInt),
+                _ => return None,
+            };
+            if unsigned_first {
+                return Some(types.1);
+            }
+            types
         }
         _ => return None,
     };
@@ -275,7 +288,7 @@ fn ClassifyInteger(
         longs: 0,
     };
     let mut kind = NumberLiteralKind::Integer;
-    if dialect.0 & (number_syntax::SizeSuffix) != 0 {
+    if dialect.0 & (number_syntax::SizeSuffix | number_syntax::SizedSuffix) != 0 {
         let mut value = 0;
         let accumulated = AccumulateDigits(text, digits_begin, digits_end, radix, &mut value);
         if let Some(r#type) = ExactSuffixType(

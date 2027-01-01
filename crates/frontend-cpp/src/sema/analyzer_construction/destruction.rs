@@ -427,16 +427,18 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(false);
         }
-        let usual = crate::compat::cpp_try!(
-            self.usual_deallocation(found.functions, entity.base.r#type.get())
-        );
+        let usual = crate::compat::cpp_try!(self.usual_deallocation(
+            found.functions,
+            entity.base.r#type.get(),
+            false
+        ));
         Ok(usual.is_some_and(|usual| {
             let params = req(usual.base.r#type.get()).canonical_type().param_list();
             usual.member.get()
                 && params.len() > 1
                 && ptr::eq(
                     params[1],
-                    self.types_.fundamental(FundamentalType::UnsignedLongInt),
+                    self.types_.fundamental(self.types_.unsigned_word()),
                 )
         }))
     }
@@ -482,9 +484,11 @@ impl<'a> Analyzer<'a> {
         }
         let mut dealloc_node: Option<ArenaNode<'a, FunctionEntity>> = None;
         if !expr_ref.has_placement || expr_ref.placement.is_empty() {
-            let dealloc = crate::compat::cpp_try!(
-                self.usual_deallocation(frees.functions, entity.and_then(|e| e.base.r#type.get()),)
-            );
+            let dealloc = crate::compat::cpp_try!(self.usual_deallocation(
+                frees.functions,
+                entity.and_then(|e| e.base.r#type.get()),
+                false,
+            ));
             dealloc_node = dealloc;
             self.arena_
                 .set_ast_link(expr, |e| &e.deallocation, dealloc.map(ArenaNode::as_ref));
@@ -658,9 +662,16 @@ impl<'a> Analyzer<'a> {
                 Message::new(c"no deallocation function for the delete-expression"),
             ));
         }
+        let cookie = entity.is_some_and(|entity| {
+            entity
+                .destructor
+                .get()
+                .is_some_and(|destructor| !destructor.trivial.get())
+        });
         let Some(function) = crate::compat::cpp_try!(self.usual_deallocation(
             found.functions,
             if incomplete { None } else { Some(element) },
+            !incomplete && (!expr_ref.array || cookie),
         )) else {
             return Err(Self::error(
                 self,
@@ -1322,9 +1333,7 @@ impl<'a> Analyzer<'a> {
         let expr_ref = expr.get();
         let location = expr_ref.base_.location;
         let size_node = crate::compat::cpp_try!(self.allocation_literal(location));
-        let size_t = req(self
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt));
+        let size_t = req(self.types_.unsigned_word_ref());
         crate::compat::cpp_try!(self.new_facts_node(
             size_node,
             Some(size_t),
@@ -1498,9 +1507,7 @@ impl<'a> Analyzer<'a> {
                 return Ok(None);
             }
             let bound_node = crate::compat::cpp_try!(self.allocation_literal(location));
-            let size_t = req(self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt));
+            let size_t = req(self.types_.unsigned_word_ref());
             let facts = crate::compat::cpp_try!(self.new_facts_node(
                 bound_node,
                 Some(size_t),

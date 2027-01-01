@@ -4,7 +4,7 @@ use crate::preamble_facts::{Key, TypeFact};
 // Only keyword sequences with no name lookup, operands, declarations or
 // target-dependent computation can be described by this portable recipe.
 fn portable_keyword(s: &DeclSpecifier) -> Option<u8> {
-    if s.kind != DeclSpecKind::Keyword {
+    if s.kind != DeclSpecKind::Keyword || s.force_inline {
         return None;
     }
     (IsTypeKeyword(s.keyword)
@@ -850,7 +850,10 @@ impl<'a> Analyzer<'a> {
                     out.is_consteval = true;
                     out.is_constexpr = true;
                 }
-                TokenKind::KW_INLINE => out.is_inline = true,
+                TokenKind::KW_INLINE => {
+                    out.is_inline = true;
+                    out.force_inline = out.force_inline || s.force_inline;
+                }
                 TokenKind::KW_VIRTUAL => out.is_virtual = true,
                 TokenKind::KW_THREAD_LOCAL => out.is_thread_local = true,
                 TokenKind::KW_MUTABLE => out.is_mutable = true,

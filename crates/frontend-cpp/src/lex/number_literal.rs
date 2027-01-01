@@ -39,6 +39,8 @@ pub mod number_syntax {
     pub const Imaginary: Feature = 1 << 7;
     /// The C++23 `z` suffix (5.13.2).
     pub const SizeSuffix: Feature = 1 << 8;
+    /// Microsoft's `i8` to `i64` and `ui8` to `ui64` suffixes.
+    pub const SizedSuffix: Feature = 1 << 9;
     pub const Hosted: Feature = ExtendedFloat | ReservedSuffix | GnuCharacter | QuadSuffix;
 }
 
@@ -48,7 +50,8 @@ impl NumberDialect {
     pub const Cxx17: Self = Self(Self::Cxx14.0 | number_syntax::HexFloat);
     pub const Gnu: Self = Self(Self::Cxx17.0 | number_syntax::Hosted);
     /// For a spelling that the lexer has already read as a literal.
-    pub const Spelled: Self = Self(Self::Gnu.0 | number_syntax::SizeSuffix);
+    pub const Spelled: Self =
+        Self(Self::Gnu.0 | number_syntax::SizeSuffix | number_syntax::SizedSuffix);
     pub const GnuC: Self = Self(Self::Gnu.0 | number_syntax::Imaginary);
     pub const GnuCBeforeC23: Self = Self(Self::GnuC.0 & !number_syntax::Separators);
     pub const GnuStream: Self = Self(Self::Gnu.0 & !number_syntax::ReservedSuffix);

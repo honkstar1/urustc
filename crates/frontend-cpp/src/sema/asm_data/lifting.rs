@@ -198,7 +198,7 @@ impl<'a> DataLifter<'a> {
         self.space();
         let (value, consumed) =
             process::strtol_c23_terminated(&self.text_.as_bytes_with_nul()[self.pos_..], 0);
-        #[cfg(target_os = "wasi")]
+        #[cfg(any(target_os = "wasi", windows))]
         let value = i64::from(value);
         *result = value;
         if consumed == 0 {

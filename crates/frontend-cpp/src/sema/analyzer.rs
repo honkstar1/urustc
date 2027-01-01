@@ -691,6 +691,12 @@ pub struct Analyzer<'a> {
     pub(super) named_instantiations_: Slot<Vec<NamedInstantiation<'a>>>,
     pub(super) explicit_class_instantiations_: Slot<Vec<&'a ClassEntity>>,
     pub(super) explicit_instantiations_: Slot<Vec<&'a FunctionEntity>>,
+    // The classes and functions declared dllexport, whose definitions other
+    // images may ask for, used here or not.
+    pub(super) dll_exports_: Slot<Vec<GraphRef<'a, Entity>>>,
+    // `__declspec(property)` members and their accessors.
+    pub(super) properties_:
+        Slot<FlatMap<EntityPair, super::analyzer_properties_cpp::Accessors<'a>, EntityPairHash>>,
     pub(super) parameter_objects_: Slot<Vec<ArenaNode<'a, VariableEntity>>>,
     pub(super) parameter_object_index_: Slot<PointerMap>,
     pub(super) demanded_variables_: Slot<Vec<&'a VariableEntity>>,
@@ -904,10 +910,13 @@ pub struct Analyzer<'a> {
     pub(super) int128_key_: Slot<Option<&'a Identifier>>,
     pub(super) complex_keys_: Slot<[Option<&'a Identifier>; 3]>,
     pub(super) pretty_function_: Slot<Option<&'a Identifier>>,
+    pub(super) function_signature_: Slot<Option<&'a Identifier>>,
     pub(super) function_name_: Slot<Option<&'a Identifier>>,
     // The instantiation depth whose names are not access-checked: the
     // declaration of an explicit specialization (17.8p6).
     pub(super) access_unchecked_: Slot<Option<u32>>,
+    // `L__FUNCTION__`, in Microsoft's mode only.
+    pub(super) wide_function_name_: Slot<Option<&'a Identifier>>,
     pub(super) func_: Slot<Option<&'a Identifier>>,
     pub(super) nullptr_t_: Slot<Option<&'a Identifier>>,
     pub(super) conversion_key_: Slot<Option<&'a Identifier>>,
@@ -936,6 +945,8 @@ pub struct Analyzer<'a> {
     pub(super) c_freestanding_: Slot<bool>,
     pub(super) c_explicit_extension_: Slot<bool>,
     pub(super) c_ms_anonymous_structs_: Slot<bool>,
+    pub(super) microsoft_: Slot<bool>,
+    pub(super) externc_nounwind_: Slot<bool>,
     pub(super) c_pedantic_: Slot<bool>,
     pub(super) c23_: Slot<bool>,
     pub(super) c_before_c99_: Slot<bool>,
@@ -1852,6 +1863,12 @@ impl<'a> Analyzer<'a> {
     }
     pub(super) fn dependent(&self, r#type: &Type) -> bool {
         self.dependent_type(r#type)
+    }
+    pub(super) fn dll_exports_len(&self) -> usize {
+        self.dll_exports_.len()
+    }
+    pub(super) fn dll_export_at(&self, index: usize) -> GraphRef<'a, Entity> {
+        self.dll_exports_.at(index)
     }
     pub(super) fn explicit_instantiations_len(&self) -> usize {
         self.explicit_instantiations_.len()

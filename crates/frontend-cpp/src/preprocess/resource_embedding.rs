@@ -361,6 +361,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         tokens: &StableEmbedTokens<'_, 'tu>,
         location: u32,
     ) -> Result<u32, ExpansionFailure> {
+        self.shared_.files_.record_embed();
         let operand = self.parse_embed(tokens, location)?;
         let mut path = ByteString::new();
         let mut size = 0;

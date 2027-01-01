@@ -763,8 +763,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             let else_block = crate::compat::cpp_try!(self.new_block(BlockKind::CondobjElse));
             let end = crate::compat::cpp_try!(self.new_block(BlockKind::CondobjEnd));
             crate::compat::cpp_try!(self.begin_guard_scope());
-            let test = crate::compat::cpp_try!(self.truth(choice.get().condition.get().must()));
-            crate::compat::cpp_try!(self.branch(&test, then_block, else_block));
+            crate::compat::cpp_try!(self.choose(
+                choice.get().condition.get().must(),
+                then_block,
+                else_block,
+            ));
             crate::compat::cpp_try!(self.place(then_block));
             let opened = self.regions_opened_.get();
             self.guarded_branches_
@@ -1294,6 +1297,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     Value::none(),
                     false,
                     &mut signature,
+                    usize::MAX,
                 ));
                 if crate::compat::cpp_try!(self.lowering_.indirect_result_function(callback)) {
                     let mut result: Place = zeroed();
@@ -1600,12 +1604,20 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if ty.unqualified_type().kind == TypeKind::MemberPointer {
             let mut place: Place = zeroed();
             place.storage = crate::compat::cpp_try!(at(self, offset));
-            let word = super::super::member_pointer_representation_cpp::AbiWordType(
-                self.program_.target(),
-            );
-            let value = crate::compat::cpp_try!(
-                self.integer(word, ProgramLowering::null_data_member() as u64)
-            );
+            let target = self.program_.target();
+            let word = if self.program_.abi().is_microsoft() {
+                crate::compat::cpp_try!(self.lowering_.storage_type(ty))
+            } else {
+                super::super::member_pointer_representation_cpp::AbiWordType(target)
+            };
+            let value = if word.is_object() {
+                crate::compat::cpp_try!(self.microsoft_member_null(word))
+            } else {
+                crate::compat::cpp_try!(self.integer(
+                    word,
+                    super::super::microsoft_member_pointers_cpp::null_data_member_of(word)
+                ))
+            };
             crate::compat::cpp_try!(self.store(word, &value, &place));
             return Ok(());
         }

@@ -275,6 +275,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     || unary.base_.facts.get().must().flags() & kOperatorCall == 0)
         });
         let object = crate::compat::cpp_try!(self.address(raw_operand));
+        if self.program_.abi().is_microsoft() {
+            let ty = operand.get().facts.get().must().r#type.get().must();
+            let cls = ty.unqualified_type().class_entity().must();
+            place.storage = self.ms_dynamic_typeid(object, cls, through_pointer)?;
+            return Ok(place);
+        }
         if !self.lowering_.host_objects() {
             let ty = operand.get().facts.get().must().r#type.get().must();
             crate::compat::cpp_try!(
@@ -321,6 +327,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         reference: bool,
         location: u32,
     ) -> Result<Value, EmissionFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.ms_dynamic_cast(from, to, object, reference);
+        }
         let pointer = self.program_.pointer_type();
         let mut result: Place = crate::compat::zeroed::zeroed();
         result.storage = Value::slot(crate::compat::cpp_try!(
@@ -401,7 +410,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         Ok(crate::compat::cpp_try!(self.load(pointer, &result)).value)
     }
 
-    pub fn most_derived_object(&self, object: Value) -> Result<Value, EmissionFailure> {
+    pub fn most_derived_object(
+        &self,
+        object: Value,
+        cls: Option<&'u ClassEntity>,
+    ) -> Result<Value, EmissionFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.ms_cast_to_void(object, cls.must());
+        }
         let pointer = self.program_.pointer_type();
         let i64 = AbiWordType(self.program_.target());
         let mut result: Place = crate::compat::zeroed::zeroed();
@@ -457,7 +473,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 crate::compat::cpp_try!(self.operand(raw_operand, ConversionContext::Cast)).value;
             return Ok(RValue {
                 r#type: pointer,
-                value: crate::compat::cpp_try!(self.most_derived_object(object)),
+                value: crate::compat::cpp_try!(self.most_derived_object(object, {
+                    let source = rtti_inner(raw_operand).get().facts.get().must();
+                    let ty = source.r#type.get().must().unqualified_type();
+                    ty.element_type()
+                        .and_then(|ty| ty.unqualified_type().class_entity())
+                })),
             });
         }
         let source = rtti_inner(raw_operand);

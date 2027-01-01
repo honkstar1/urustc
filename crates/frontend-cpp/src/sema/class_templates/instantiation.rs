@@ -1189,7 +1189,9 @@ impl<'a> Analyzer<'a> {
             ));
         }
         if let Some(simple) = simple {
-            self.visibility_attributes(class_handle.upcast(), simple.get().attributes.get(), true)?;
+            let attributes = simple.get().attributes.get();
+            self.visibility_attributes(class_handle.upcast(), attributes, true)?;
+            self.instantiation_dll(class_handle.upcast(), attributes)?;
         }
         if !crate::compat::cpp_try!(self.require_complete(Some(class))) {
             return Err(Self::error(

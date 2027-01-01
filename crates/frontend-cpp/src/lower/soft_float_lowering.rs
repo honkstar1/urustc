@@ -32,7 +32,7 @@ use super::lowir_types_h::{Type as IrType, TypeKind as IrKind};
 use super::program_lowering_h::{SoftFloatHelper, SoftFloatOf, StaticValue, StaticValueKind};
 use super::semantic_types_h::{Type, TypeKind};
 use super::target_model_h::{
-    Architecture, Target, data_layout, describe, is_aarch64, needs_aggregate_shape,
+    Architecture, Target, data_layout, describe, is_aarch64, is_msvc, needs_aggregate_shape,
 };
 use super::token_kind_h::TokenKind;
 use crate::compat::{BadAlloc, long_double::LongDouble};
@@ -1022,7 +1022,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: IrType::scalar(IrKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let count = spec.parameters.len() as u32;
         for i in 0..count {
@@ -1096,6 +1096,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         first: &RValue,
         second: Option<&RValue>,
     ) -> Result<RValue, EmissionFailure> {
+        if which == SoftFloatHelper::ExtendHFSF && is_msvc(self.program_.target()) {
+            return self.microsoft_half_widened(first);
+        }
         let base = self.arguments_.len();
         crate::compat::cpp_try!(self.arguments_.push(first.value));
         if let Some(second) = second {

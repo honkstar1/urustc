@@ -56,6 +56,17 @@ impl<'a> Analyzer<'a> {
         );
         self.c_ms_anonymous_structs_
             .set(self.c_source_.get() && options.ms_anonymous_structs);
+        self.microsoft_.set(options.modes.microsoft);
+        self.externc_nounwind_.set(options.modes.externc_nounwind);
+        if !options.modes.microsoft
+            && let Some(name) = self.wide_function_name_.replace(None)
+        {
+            name.set_names_function(false);
+        }
+        self.conversions()
+            .rules()
+            .microsoft_
+            .set(options.modes.microsoft);
         self.c_freestanding_.set(options.c_freestanding);
         self.short_wchar_.set(options.short_wchar);
         self.c_language_.set(self.c_source_.get());
@@ -333,6 +344,7 @@ impl<'g> SemanticGraph<'g> {
             target,
         ));
         let names = crate::compat::cpp_try!(NameLookup::new(arena));
+        let ms_names = types.microsoft_abi().then(Default::default);
         Ok(Self {
             unnamed_member_definitions: std::cell::Cell::new(false),
             local_classes: Slot::new(Vec::new()),
@@ -372,6 +384,7 @@ impl<'g> SemanticGraph<'g> {
             coroutine_index: Slot::new(PointerMap::new()),
             closures: Slot::new(Vec::new()),
             closure_index: Slot::new(PointerMap::new()),
+            ms_names,
             nontrivial_destructors: std::cell::Cell::new(0),
             base_steps: std::cell::Cell::new(Counter::default()),
             substitution_failures: std::cell::Cell::new(Counter::default()),
@@ -747,6 +760,8 @@ impl<'a> Analyzer<'a> {
         c23_: slot false,
         c_pedantic_: slot false,
         c_ms_anonymous_structs_: slot false,
+        microsoft_: slot false,
+        externc_nounwind_: slot false,
         c_explicit_extension_: slot false,
         c_freestanding_: slot false,
         short_wchar_: slot false,
@@ -776,8 +791,10 @@ impl<'a> Analyzer<'a> {
         nullptr_t_: slot None,
         func_: slot None,
         function_name_: slot None,
+        wide_function_name_: slot None,
         access_unchecked_: slot None,
         pretty_function_: slot None,
+        function_signature_: slot None,
         complex_keys_: slot [None; 3],
         int128_key_: slot None,
         builtin_names_: slot Vec::new(),
@@ -975,6 +992,8 @@ impl<'a> Analyzer<'a> {
         parameter_object_index_: slot PointerMap::new(),
         parameter_objects_: slot Vec::new(),
         explicit_instantiations_: slot Vec::new(),
+        dll_exports_: slot Vec::new(),
+        properties_: slot super::flat_map_h::FlatMap::new(),
         explicit_class_instantiations_: slot Vec::new(),
         named_instantiations_: slot Vec::new(),
         demanded_definitions_: slot Vec::new(),
@@ -1119,13 +1138,25 @@ impl<'a> Analyzer<'a> {
             analyzer.function_name_.set(Some(crate::compat::cpp_try!(
                 analyzer.special_key_ref(c"__FUNCTION__")
             )));
+            analyzer
+                .wide_function_name_
+                .set(Some(crate::compat::cpp_try!(
+                    analyzer.special_key_ref(c"L__FUNCTION__")
+                )));
             analyzer.pretty_function_.set(Some(crate::compat::cpp_try!(
                 analyzer.special_key_ref(c"__PRETTY_FUNCTION__")
             )));
+            analyzer
+                .function_signature_
+                .set(Some(crate::compat::cpp_try!(
+                    analyzer.special_key_ref(c"__FUNCSIG__")
+                )));
             for name in [
                 &analyzer.func_,
                 &analyzer.function_name_,
+                &analyzer.wide_function_name_,
                 &analyzer.pretty_function_,
+                &analyzer.function_signature_,
             ] {
                 if let Some(name) = name.get() {
                     name.set_names_function(true);
@@ -2206,10 +2237,7 @@ impl<'a> Analyzer<'a> {
         }
         let void_ty = self.types_.fundamental_ref(FundamentalType::Void).must();
         let void_pointer = crate::compat::cpp_try!(self.types_.pointer(void_ty));
-        let size_type = self
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt)
-            .must();
+        let size_type = self.types_.unsigned_word_ref().must();
         let allocate_type = crate::compat::cpp_try!(self.types_.function(
             void_pointer,
             &[size_type],
@@ -2290,18 +2318,28 @@ impl<'a> Analyzer<'a> {
                     ));
                 }
             }
-            let mut i = 0;
-            while i < self.demanded_definitions_.len() {
-                let function_node = self.demanded_definitions_.at(i);
-                let function = function_node.as_ref();
-                if !function.deleted.get()
-                    && !function.implicit.get()
-                    && !function.defaulted.get()
-                    && !Self::InstantiationSuppressed_function(function)
-                {
-                    crate::compat::cpp_try!(self.instantiate_definition(function_node));
+            let (mut i, mut exported) = (0, 0);
+            loop {
+                if i < self.demanded_definitions_.len() {
+                    let function_node = self.demanded_definitions_.at(i);
+                    let function = function_node.as_ref();
+                    if !function.deleted.get()
+                        && !function.implicit.get()
+                        && !function.defaulted.get()
+                        && !Self::InstantiationSuppressed_function(function)
+                    {
+                        crate::compat::cpp_try!(self.instantiate_definition(function_node));
+                    }
+                    i += 1;
+                } else if exported < self.dll_exports_.len() {
+                    // Instantiated definitions can complete more such classes.
+                    if let Some(class) = self.dll_exports_.at(exported).downcast::<ClassEntity>() {
+                        self.reference_dll_exports(class.get(), false)?;
+                    }
+                    exported += 1;
+                } else {
+                    break;
                 }
-                i += 1;
             }
             crate::compat::cpp_try!(self.check_immediate_names());
         }

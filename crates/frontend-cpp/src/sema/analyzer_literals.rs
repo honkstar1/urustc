@@ -16,7 +16,10 @@ use super::number_literal_h::{
 };
 use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::{DeducedClassParameter, Type, TypeKind, kConst};
-use super::string_literals_h::{AnalyzeStringLiteralWithMode, CCharacterType, StringLiteralFacts};
+
+use super::string_literals_h::{
+    AnalyzeStringLiteralWithMode, CCharacterType, CxxCharacterType, StringLiteralFacts,
+};
 use super::template_records_h::TypeList;
 use super::text_literal_h::{
     CharacterDialect, CharacterLiteralValue, EncodingPrefix, EvaluateCharacterLiteralForEdition,
@@ -165,7 +168,7 @@ impl<'a> Analyzer<'a> {
         } else if character_pointer
             && self
                 .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
+                .unsigned_word_ref()
                 .is_some_and(|ul| ptr::eq(ty.param_list()[1].unqualified_type(), ul))
         {
             return Ok(());
@@ -284,7 +287,7 @@ impl<'a> Analyzer<'a> {
                             CCharacterType(character.r#type, self.types_.target())
                         }
                     } else {
-                        character.r#type
+                        CxxCharacterType(character.r#type)
                     })
                     .must();
                 let facts = crate::compat::cpp_try!(self.new_facts_node(
@@ -773,14 +776,11 @@ impl<'a> Analyzer<'a> {
             .sub_mut(|l| &l.base_)
             .set(|e| &e.location, expr.base_.location);
         let length = length.publish_derived();
-        crate::compat::cpp_try!(
-            self.new_facts_node(
-                length.upcast(),
-                self.types_
-                    .fundamental_ref(FundamentalType::UnsignedLongInt),
-                ValueCategory::PRValue,
-            )
-        );
+        crate::compat::cpp_try!(self.new_facts_node(
+            length.upcast(),
+            self.types_.unsigned_word_ref(),
+            ValueCategory::PRValue,
+        ));
         let call_arguments = [Some(text.upcast()), Some(length.upcast())];
         let _ = crate::compat::cpp_try!(
             self.arena_

@@ -10,7 +10,7 @@ use super::declaration_records_h::{DeclaratorInfo, Specifiers};
 use super::entity_records_h::{ClassEntity, EntityKind, NamespaceEntity, VariableEntity};
 use super::expression_facts_h::{ValueCategory, kImplicit};
 use super::function_records_h::{FunctionEntity, head_ref};
-use super::fundamental_type_h::FundamentalType;
+
 use super::lookup_h::LookupFilter;
 use super::pointer_map_h::PointerMap;
 use super::semantic_graph_h::{BindingKind, Scope};
@@ -632,10 +632,7 @@ impl<'a, 'b> Decomposer<'a, 'b> {
             ));
         };
         let mut arguments = TypeList::new();
-        let ty = analyzer
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt)
-            .must();
+        let ty = analyzer.types_.unsigned_word_ref().must();
         let value = crate::compat::cpp_try!(analyzer.types_.value(ty, index));
         crate::compat::cpp_try!(arguments.push(Some(value)));
         crate::compat::cpp_try!(arguments.push(self.decomposition_.must().as_ref().r#type.get()));
@@ -706,10 +703,7 @@ impl<'a, 'b> Decomposer<'a, 'b> {
         ));
         used.set_link_graph(|f| &f.entity, Some(e.upcast()));
         used.set_flags(kImplicit);
-        let size_type = analyzer
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt)
-            .must();
+        let size_type = analyzer.types_.unsigned_word_ref().must();
         let inner = crate::compat::cpp_try!(analyzer.implicit_constant(size_type, index, location));
         let constant_expr = {
             let mut arena = analyzer.arena_.as_discard_arena();

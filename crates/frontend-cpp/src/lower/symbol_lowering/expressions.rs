@@ -1,3 +1,4 @@
+use super::super::instruction_lowering_cpp::call_only_intrinsic;
 use super::*;
 impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     #[inline(never)]
@@ -35,7 +36,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 self.asm_object_name(label.as_c_str().to_bytes())
             ));
         }
+        let microsoft = self.program_.abi().is_microsoft();
         match function.allocation.get() {
+            _ if microsoft => {}
             AllocationRole::New => {
                 return Ok(crate::compat::cpp_try!(ByteString::from_bytes(
                     if is_wasm(self.program_.target()) {
@@ -76,7 +79,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         if function.builtin.get() != BuiltinFunction::None
             || (function.c_linkage.get() && !function.overloadable().get())
-            || IsMain(function, function.base.name.borrow())
+            || IsPlainEntry(function, function.base.name.borrow(), microsoft)
         {
             return Ok(crate::compat::cpp_try!(ByteString::from_bytes(
                 function
@@ -87,6 +90,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                     .spelling_cstr()
                     .to_bytes(),
             )));
+        }
+        if microsoft {
+            return self.ms_function_object(function, variant);
         }
         let target = AbiTarget {
             kind: ABI_TARGET_ENTITY,
@@ -569,6 +575,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<ByteString, SymbolFailure> {
         if variable.is_template_parameter_object() {
             let argument = self.template_parameter_argument(variable);
+            if self.program_.abi().is_microsoft() {
+                return self.ms_parameter_object(argument);
+            }
             let node = self.abi_type(argument)?;
             return self.special_object(ABI_TARGET_TEMPLATE_PARAMETER_OBJECT, node);
         }
@@ -579,6 +588,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             return Ok(crate::compat::cpp_try!(
                 self.asm_object_name(label.as_c_str().to_bytes())
             ));
+        }
+        if self.program_.abi().is_microsoft() {
+            return self.ms_variable_object(variable, LinkageScope(variable.base.owner.get()));
         }
         let owner = LinkageScope(variable.base.owner.get());
         let global_scope = owner.must().parent.is_null();
@@ -964,7 +976,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         let emitted = function.defined.get()
             && !function.extern_instantiation.get()
-            && !InlineOnlyDefinition(function, self.analyzer().c_source());
+            && !self.inline_only(function);
         if self.visibility_inlines_hidden_.get()
             && !self.analyzer().c_source()
             && function.is_inline.get()
@@ -1110,8 +1122,10 @@ impl ProgramLowering<'_> {
         }
         Ok(out)
     }
-    pub fn HiddenBaseParameters(function: &FunctionEntity, variant: EntryVariant) -> bool {
-        if variant != EntryVariant::Base {
+    // Itanium's VTT argument. Microsoft's base constructors take a flag instead,
+    // and its `??1` takes nothing.
+    pub fn HiddenBaseParameters(&self, function: &FunctionEntity, variant: EntryVariant) -> bool {
+        if variant != EntryVariant::Base || !self.program_.abi().base_structor_variants {
             return false;
         }
         (function.constructor.get() || function.destructor.get())
@@ -1270,6 +1284,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if found != PointerMap::kMissing {
             return Ok(found);
         }
+        if let Some(name) = call_only_intrinsic(function, self.program_.target()) {
+            let message = crate::compat::cpp_try!(ByteString::concat(
+                b"builtin functions must be directly called: ",
+                name.as_bytes(),
+            ));
+            return Err(crate::compat::cpp_try!(LoweringError::new(0, message.as_c_str())).into());
+        }
         let object =
             crate::compat::cpp_try!(self.function_object(function, EntryVariant::Complete));
         let symbol;
@@ -1315,9 +1336,24 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         variant: EntryVariant,
     ) -> Result<SymbolId, SymbolFailure> {
         if variant == EntryVariant::Complete
+            && function.destructor.get()
+            && self.program_.abi().is_microsoft()
+            && VirtualBaseCount(crate::vftables_cpp::owner_class(function)) != 0
+        {
+            return self.vbase_destructor(function);
+        }
+        if variant == EntryVariant::Complete
             || !(function.constructor.get() || function.destructor.get())
+            || (variant == EntryVariant::Base && !self.program_.abi().base_structor_variants)
         {
             return self.function_symbol(function);
+        }
+        if self.program_.abi().vector_deleting_destructors {
+            return if variant == EntryVariant::Base {
+                self.function_symbol(function)
+            } else {
+                self.deleting_destructor(function)
+            };
         }
         let symbols = if variant == EntryVariant::Base {
             &self.base_symbols_
@@ -1412,7 +1448,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             }
             self.secondary_roles_.set_bit(symbol as usize, true);
         }
-        let mergeable_inline = function.is_inline.get() && !self.analyzer().c_source();
+        let mergeable_inline = function.is_inline.get()
+            && (!self.analyzer().c_source() || self.mergeable_c_inline(function));
         metadata.facts.binding = if crate::compat::cpp_try!(self.unit_local_function(function)) {
             SBM_INTERNAL
         } else if mergeable_inline || function.instantiated.get() {
@@ -1436,6 +1473,22 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 metadata.facts.flags |= SF_REPLACEABLE.0;
             }
         }
+        if self.program_.abi().is_microsoft() {
+            let template = super::super::linker_directives::function_template(function);
+            self.microsoft_storage(
+                &function.base,
+                template.map(|template| &template.base),
+                !function.primary.is_null(),
+                &mut metadata,
+            );
+            // C++ takes the address at run time; the symbol's own facts
+            // are set only later.
+            if metadata.facts.dll == super::super::ir_symbol_model_h::DLL_IMPORT
+                && !self.analyzer().c_source()
+            {
+                self.ms_program_.imported_data_.borrow_mut().insert(symbol);
+            }
+        }
         if let Some(owner) = function.base.owner.get()
             && owner.kind == ScopeKind::Class
             && crate::compat::cpp_try!(self.entity_locality(owner.entity.get().must()))
@@ -1454,7 +1507,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if function.no_inline.get() {
             metadata.facts.flags |= SF_NO_INLINE.0;
         }
-        if function.cold.get() {
+        if function.hint(super::super::function_records_h::FunctionFields::COLD) {
             metadata.facts.flags |= SF_COLD.0;
         }
         if function.used().get() {

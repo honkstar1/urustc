@@ -6,7 +6,7 @@ use super::analyzer_h::AnalyzerFailure;
 use super::fundamental_type_h::FundamentalType;
 use super::lookup_h::LookupFilter;
 use super::semantic_types_h::TypeKind;
-use super::target_model_h::default_new_alignment;
+use super::target_model_h::{cxx_abi, default_new_alignment, unsigned_integer, word_integer};
 use super::token_kind_h::TokenKind;
 use crate::compat::vector;
 
@@ -177,10 +177,16 @@ pub(super) fn usual_deallocation<'id>(
     query: Query<'_, '_, 'id>,
     functions: Option<super::analyzer_construction_cpp::allocation_queries::FunctionRow<'id>>,
     object: Option<TypeId<'id>>,
+    global_sized: bool,
 ) -> Result<Option<Function<'id>>, AnalyzerFailure> {
+    // Microsoft's ABI takes a sized global function where the size is known:
+    // for one object, or for an array with a cookie.
+    let global_sized = global_sized
+        && cxx_abi(query.target()).sized_global_delete
+        && functions.is_some_and(|entry| !entry.function().member());
     let void = query.fundamental(FundamentalType::Void);
     let pointer = query.pointer(void)?;
-    let size_type = query.fundamental(FundamentalType::UnsignedLongInt);
+    let size_type = query.fundamental(unsigned_integer(word_integer(query.target())));
     let alignment = if query.cxx17() {
         alignment_type(query)?
     } else {
@@ -200,7 +206,8 @@ pub(super) fn usual_deallocation<'id>(
             } else {
                 !over_aligned
             };
-        for sized in 0..2 {
+        for pass in 0..2 {
+            let sized = if global_sized { 1 - pass } else { pass };
             let mut node = functions;
             while let Some(entry) = node {
                 let function = entry.function();
@@ -209,7 +216,8 @@ pub(super) fn usual_deallocation<'id>(
                     || ty.parameter_count() != 1 + sized + u32::from(aligned)
                     || ty.parameter(0) != pointer
                     || (sized != 0
-                        && (ty.parameter(1) != size_type || (!function.member() && !aligned)))
+                        && (ty.parameter(1) != size_type
+                            || (!function.member() && !aligned && !global_sized)))
                     || (aligned && Some(ty.parameter(1 + sized).unqualified()) != alignment))
                 {
                     note_allocation_alignment(query, function)?;

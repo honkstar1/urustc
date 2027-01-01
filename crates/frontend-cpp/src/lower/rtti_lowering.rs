@@ -199,7 +199,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: IrType::scalar(IrKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let count = spec.parameters.len() as u32;
         for i in 0..count {
@@ -515,6 +515,10 @@ impl ProgramLowering<'_> {
 impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     #[inline(never)]
     pub fn type_information(&self, ty: &'u Type) -> Result<SymbolId, SymbolFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.ms_type_descriptor(ty);
+        }
+        self.require_rtti()?;
         let ty_view = ty.canonical_type().unqualified_type();
         let ty_key = ptr::from_ref(ty_view).cast();
         if ty_view.kind == TypeKind::Class {
@@ -738,6 +742,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
 
     #[inline(never)]
     pub fn exception_type_information(&self, ty: &'u Type) -> Result<SymbolId, SymbolFailure> {
+        self.require_rtti()?;
         let ty = ty.canonical_type().unqualified_type();
         let base = if let Some(pointee) = ty.pointee() {
             pointee

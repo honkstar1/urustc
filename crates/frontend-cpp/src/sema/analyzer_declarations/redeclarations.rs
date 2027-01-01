@@ -1020,15 +1020,7 @@ impl<'a> Analyzer<'a> {
         definition: bool,
         location: u32,
     ) -> Result<FunctionLookup<'a>, AnalyzerFailure> {
-        if qualified && s.is_static && where_.kind == ScopeKind::Class {
-            return Err(Self::error(
-                self,
-                location,
-                super::super::analyzer_h::Message::new(
-                    c"static on a member function's declaration outside its class",
-                ),
-            ));
-        }
+        let static_in_class = qualified && s.is_static && where_.kind == ScopeKind::Class;
         let name =
             crate::compat::cpp_try!(self.declared_name(info.name.must().get(), where_.as_ref()));
         if !qualified && !s.is_friend {
@@ -1060,6 +1052,17 @@ impl<'a> Analyzer<'a> {
                 .get()
                 .is_some_and(|ts| ptr::eq(ts.as_ptr(), scope.as_ptr()))
             && !pattern_member;
+        // Microsoft takes `static` on a member template's definition outside
+        // its class and ignores it.
+        if static_in_class && !(self.microsoft_.get() && templated) {
+            return Err(Self::error(
+                self,
+                location,
+                super::super::analyzer_h::Message::new(
+                    c"static on a member function's declaration outside its class",
+                ),
+            ));
+        }
         let info_type = info.r#type.must();
         if self.dependent_type(info_type) {
             let mut packs = super::super::template_records_h::PackList::new();
@@ -1712,7 +1715,9 @@ impl<'a> Analyzer<'a> {
                 super::super::analyzer_h::Message::new(c"redefinition of a function"),
             ));
         }
+        // Microsoft's mode keeps the linkage of the first declaration.
         if s.is_static
+            && !self.microsoft_.get()
             && where_.kind == ScopeKind::Namespace
             && !function_ref.internal_linkage.get()
         {

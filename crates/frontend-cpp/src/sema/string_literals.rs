@@ -34,13 +34,19 @@ pub use super::string_literals_cpp::{
     ReadStringCodeUnits, StringLiteralUnits,
 };
 
+/// The C++ type of a character that the lexer has typed: it states a 16-bit
+/// `wchar_t` as the type that C gives it.
+pub fn CxxCharacterType(ty: FundamentalType) -> FundamentalType {
+    if ty == FundamentalType::UnsignedShortInt {
+        FundamentalType::WcharT
+    } else {
+        ty
+    }
+}
+
 pub fn CCharacterType(ty: FundamentalType, target: Target) -> FundamentalType {
     if ty == FundamentalType::WcharT {
-        if target == Target::AArch64Linux {
-            FundamentalType::UnsignedInt
-        } else {
-            FundamentalType::Int
-        }
+        super::target_model_h::wide_character_integer(target)
     } else if ty == FundamentalType::Char8T {
         FundamentalType::UnsignedChar
     } else if ty == FundamentalType::Char16T {

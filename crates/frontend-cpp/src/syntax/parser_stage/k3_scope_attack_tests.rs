@@ -30,6 +30,14 @@ struct Cursor<'t> {
     position: usize,
 }
 impl<'a> ParserCursor<'a, ()> for Cursor<'a> {
+    fn resume_unit(&mut self, _: &super::super::preprocessor_h::UnitSetup<'_>) -> Result<(), ()> {
+        Err(())
+    }
+
+    fn take_prefix_record(&mut self) -> Option<super::super::preprocessor_h::PrefixRecord> {
+        None
+    }
+
     fn source_tokens(&self) -> super::super::telemetry_h::Counter {
         unreachable!("test input has no preprocessor counters")
     }
@@ -164,6 +172,8 @@ fn with_parser_stream(
             lexical_hints: true,
             cxx20: false,
             cxx23: false,
+            microsoft: false,
+            seh: false,
         },
     )
     .unwrap();

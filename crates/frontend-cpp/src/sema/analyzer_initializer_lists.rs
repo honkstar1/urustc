@@ -196,7 +196,6 @@ impl<'a> Analyzer<'a> {
         entity: ArenaNode<'a, ClassEntity>,
     ) -> Result<(), AnalyzerFailure> {
         use super::entity_records_h::{EntityKind, VariableEntity};
-        use super::fundamental_type_h::FundamentalType;
         use super::semantic_graph_h::BindingKind;
         use super::semantic_types_h::Access;
         let entity_ref = entity.as_ref();
@@ -219,7 +218,7 @@ impl<'a> Analyzer<'a> {
         let qualified = crate::compat::cpp_try!(self.types_.qualified(element, kConst));
         let types: [&'a Type; 2] = [
             crate::compat::cpp_try!(self.types_.pointer(qualified)),
-            self.types_.fundamental_ref(FundamentalType::LongInt).must(),
+            self.types_.word_ref().must(),
         ];
         for (i, type_entry) in types.iter().enumerate() {
             let key = crate::compat::cpp_try!(self.builtin_list_key(i as u32));

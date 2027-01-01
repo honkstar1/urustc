@@ -229,3 +229,40 @@ fn staged_record_arguments_pass_miri() {
         }));
     });
 }
+
+/// A run that goes on from a complete one finds its tables. A failed run, or
+/// a root of any other kind between the two, leaves none.
+#[test]
+fn a_run_goes_on_with_the_tables_of_a_complete_one_pass_miri() {
+    use crate::compat::stage::LiftRefNode;
+    type Nothing = Option<LiftRefNode<Name>>;
+    fn add<'s>(p: &Ps<'_, 's, '_, ()>, value: u32) -> usize {
+        S::specialization_record(p, template_id(p, value)).unwrap();
+        super::table_lens(p).0
+    }
+    with_parser(|a, _| {
+        let mut count = 0;
+        let mut body = |fail: bool, more: bool, a: &mut super::ParserOwner<'_, ()>| {
+            let result = if more {
+                a.0.run_on::<Nothing, ()>(|p, _| {
+                    count = add(&p, 7);
+                    if fail { Err(()) } else { Ok(None) }
+                })
+            } else {
+                a.0.run::<Nothing, ()>(|p, _| {
+                    count = add(&p, 7);
+                    if fail { Err(()) } else { Ok(None) }
+                })
+            };
+            assert_eq!(result.is_err(), fail);
+            count
+        };
+        assert_eq!(body(false, true, a), 1);
+        assert_eq!(body(false, true, a), 2);
+        assert_eq!(body(false, false, a), 1);
+        assert_eq!(body(true, true, a), 2);
+        assert_eq!(body(false, true, a), 1);
+        let _: Ps<'_, '_, '_, ()> = Spec::root(&mut a.0);
+        assert_eq!(body(false, true, a), 1);
+    });
+}

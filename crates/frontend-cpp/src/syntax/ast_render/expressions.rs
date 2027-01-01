@@ -1222,6 +1222,22 @@ impl<'out, 'ast> SyntaxRenderer<'out, 'ast> {
                         crate::compat::cpp_try!(self.statement(else_branch));
                     }
                 }
+                StmtKind::SehTry => {
+                    let attempt = stmt.cast::<SehTryStmt>().get();
+                    crate::compat::cpp_try!(self.text(b"__try"));
+                    crate::compat::cpp_try!(self.statement(attempt.body.get().expect("body")));
+                    if attempt.filter.expression.get().is_some() {
+                        crate::compat::cpp_try!(self.text(b"__except("));
+                        crate::compat::cpp_try!(self.condition(&attempt.filter));
+                        crate::compat::cpp_try!(self.text(b")"));
+                    } else {
+                        crate::compat::cpp_try!(self.text(b"__finally"));
+                    }
+                    if let Some(handler) = attempt.handler.get() {
+                        crate::compat::cpp_try!(self.statement(handler));
+                    }
+                }
+                StmtKind::SehLeave => crate::compat::cpp_try!(self.text(b"__leave;")),
                 StmtKind::Switch | StmtKind::While => {
                     let lp = stmt.cast::<ConditionalLoopStmt>().get();
                     crate::compat::cpp_try!(self.text(if stmt.kind == StmtKind::Switch {

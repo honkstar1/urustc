@@ -181,6 +181,7 @@ pub(super) fn keyword_draft<'s>(kind: TokenKind, location: u32) -> DraftVal<'s, 
         |h| {
             h.kind = DeclSpecKind::Keyword;
             h.quiet_c_extensions = false;
+            h.force_inline = false;
             h.keyword = kind;
             h.location = location;
         },
@@ -641,6 +642,7 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
             (b"gnu_inline", b"__gnu_inline__", AttributeKind::GnuInline),
             (b"used", b"__used__", AttributeKind::Used),
             (b"noreturn", b"__noreturn__", AttributeKind::NoReturn),
+            (b"nothrow", b"__nothrow__", AttributeKind::Nothrow),
             (
                 b"returns_nonnull",
                 b"__returns_nonnull__",
@@ -654,6 +656,8 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                 b"__uninitialized__",
                 AttributeKind::Uninitialized,
             ),
+            (b"dllimport", b"__dllimport__", AttributeKind::DllImport),
+            (b"dllexport", b"__dllexport__", AttributeKind::DllExport),
         ];
         for simple in SIMPLE {
             if spelling == simple.0 || spelling == simple.1 {
@@ -875,7 +879,14 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
         mut this: Ps<'_, 's, 'a, E>,
         list: &mut impl AppendAttribute<'s>,
     ) -> Result<bool, ParserFailure<E>> {
+        let declspec = this
+            .st()
+            .identifier_at(0)?
+            .is_some_and(|name| name.spelling_bytes() == b"__declspec");
         this.st().next();
+        if declspec {
+            return Self::declspec_attributes(this, list);
+        }
         if !this.st().expect(TokenKind::OP_LPAREN)? || !this.st().expect(TokenKind::OP_LPAREN)? {
             return Ok(false);
         }
@@ -930,6 +941,129 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
         }
         Ok(this.st().expect(TokenKind::OP_RPAREN)? && this.st().expect(TokenKind::OP_RPAREN)?)
     }
+    /// The parenthesized list of Microsoft's `__declspec`. An attribute with
+    /// a GNU equivalent is read as that one. The others are skipped, except
+    /// those whose loss would change what a program means.
+    fn declspec_attributes<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        list: &mut impl AppendAttribute<'s>,
+    ) -> Result<bool, ParserFailure<E>> {
+        if !this.st().expect(TokenKind::OP_LPAREN)? {
+            return Ok(false);
+        }
+        while !this.st().at(TokenKind::OP_RPAREN, 0)? {
+            if this.st().accept(TokenKind::OP_COMMA)? {
+                continue;
+            }
+            let location = this.st().location()?;
+            // `restrict` is a keyword in C.
+            let name = match this.st().identifier_at(0)? {
+                Some(identifier) => identifier.spelling_bytes(),
+                None if this.st().tok(0)?.kind == ParseTokenKind::Simple => b"",
+                None => return this.st().fail(),
+            };
+            this.st().next();
+            let flag = match name {
+                b"empty_bases" => Some(AttributeKind::EmptyBases),
+                b"nothrow" => Some(AttributeKind::Nothrow),
+                b"noalias" => Some(AttributeKind::NoAlias),
+                b"dllimport" => Some(AttributeKind::DllImport),
+                b"dllexport" => Some(AttributeKind::DllExport),
+                b"selectany" => Some(AttributeKind::SelectAny),
+                b"uuid" => Some(AttributeKind::Uuid),
+                b"allocate" => Some(AttributeKind::Allocate),
+                _ => None,
+            };
+            if let Some(kind) = flag {
+                let mut attribute = DraftVal::<Attribute>::zeroed();
+                attribute.set(|a| &a.location, location);
+                attribute.update_tagged_head(|a| &a.head, |h| h.kind = kind);
+                if matches!(kind, AttributeKind::Uuid | AttributeKind::Allocate) {
+                    if !this.st().expect(TokenKind::OP_LPAREN)? {
+                        return Ok(false);
+                    }
+                    let expression = G::parse_assignment_expression(this.rb())?;
+                    attribute.set_child(|a| &a.expression, expression);
+                    if expression.is_none() || !this.st().expect(TokenKind::OP_RPAREN)? {
+                        return Ok(false);
+                    }
+                }
+                Self::keep(&this, attribute, list)?;
+                continue;
+            }
+            let spelling: &[u8] = match name {
+                b"align" => b"aligned",
+                known @ (b"noinline" | b"noreturn" | b"naked" | b"deprecated") => known,
+                b"thread" => {
+                    let message = c"__declspec(thread) takes a list of its own";
+                    return Err(
+                        ParseTokenFailure::Parse(ParseError::new(location, message)?).into(),
+                    );
+                }
+                b"property" => {
+                    if !Self::property_operands(this.rb(), location, list)? {
+                        return Ok(false);
+                    }
+                    continue;
+                }
+                _ => {
+                    if this.st().at(TokenKind::OP_LPAREN, 0)? && !this.st().skip_balanced()? {
+                        return Ok(false);
+                    }
+                    continue;
+                }
+            };
+            if is_deprecated_attribute(spelling) {
+                if !Self::deprecated_operand(this.rb())? {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let mut attribute = DraftVal::<Attribute>::zeroed();
+            attribute.set(|a| &a.location, location);
+            let mut kept = false;
+            if !Self::gnu_attribute(this.rb(), spelling, &mut attribute, &mut kept)? {
+                return Ok(false);
+            }
+            Self::keep(&this, attribute, list)?;
+        }
+        this.st().expect(TokenKind::OP_RPAREN)
+    }
+
+    /// `property`'s operands, `(get=G, put=P)`.
+    fn property_operands<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+        location: u32,
+        list: &mut impl AppendAttribute<'s>,
+    ) -> Result<bool, ParserFailure<E>> {
+        if !this.st().expect(TokenKind::OP_LPAREN)? {
+            return Ok(false);
+        }
+        loop {
+            let kind = match this.st().identifier_at(0)?.map(Identifier::spelling_bytes) {
+                Some(b"get") => AttributeKind::PropertyGet,
+                Some(b"put") => AttributeKind::PropertyPut,
+                _ => return this.st().fail(),
+            };
+            this.st().next();
+            if !this.st().expect(TokenKind::OP_ASS)? {
+                return Ok(false);
+            }
+            let Some(name) = this.st().identifier_at(0)? else {
+                return this.st().fail();
+            };
+            this.st().next();
+            let mut attribute = DraftVal::<Attribute>::zeroed();
+            attribute.set(|a| &a.location, location);
+            attribute.update_tagged_head(|a| &a.head, |h| h.kind = kind);
+            attribute.set_tagged_a(|a| &a.head, Some(name));
+            Self::keep(&this, attribute, list)?;
+            if !this.st().accept(TokenKind::OP_COMMA)? {
+                return this.st().expect(TokenKind::OP_RPAREN);
+            }
+        }
+    }
+
     /// Parser::parse_named_type_specifier. The C++ `Tentative` (T3) is
     /// `Staged::tentative`; the specifier the C++ builds inside it and pushes
     /// after `commit()` is rebuilt after the region from the lifted parts
@@ -1342,7 +1476,8 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                         } else {
                             skipped = true;
                         }
-                    } else if !token.scoped
+                    } else if (!token.scoped
+                        || (space == Some(b"msvc") && this.st().gnu_names_.microsoft()))
                         && token.name.is_some_and(|name| {
                             matches!(
                                 name.spelling_bytes(),
@@ -1350,10 +1485,12 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                             )
                         })
                     {
-                        attribute.update_tagged_head(
-                            |a| &a.head,
-                            |h| h.kind = AttributeKind::NoUniqueAddress,
-                        );
+                        let kind = if token.scoped {
+                            AttributeKind::MsvcNoUniqueAddress
+                        } else {
+                            AttributeKind::NoUniqueAddress
+                        };
+                        attribute.update_tagged_head(|a| &a.head, |h| h.kind = kind);
                         Self::keep(&this, attribute, list)?;
                     } else if !token.scoped
                         && token.name.is_some_and(|name| {
@@ -1863,6 +2000,10 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
         this.st().push_class_name(class_identifier)?;
         let first_deferred = Self::deferred_mark(&this);
         let _boundary = SpeculationBoundary::new(this.cells());
+        let in_function = this.st().ms_scopes_.current() != 0;
+        let counted = this.st().gnu_names_.microsoft()
+            && (is_template || in_function && enclosing.kind() != ScopeKind::Class);
+        let numbering = this.st().ms_scopes_.enter_class(counted);
         let parsed = Self::run_scope(&mut this, |mut p| -> Result<_, ParserFailure<E>> {
             let members =
                 p.cells()
@@ -1901,6 +2042,7 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
             }
             Ok((true, false))
         })?;
+        this.st().ms_scopes_.restore(numbering);
         Ok(parsed.then_some(specifier))
     }
 
@@ -2052,6 +2194,15 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                     if kind == TokenKind::KW_CONSTINIT {
                         specifier
                             .update_tagged_head(|s| &s.head, |h| h.kind = DeclSpecKind::Constinit);
+                    }
+                    if kind == TokenKind::KW_INLINE
+                        && this
+                            .st()
+                            .tokens()
+                            .spelling_at(0)?
+                            .ends_with(b"_forceinline")
+                    {
+                        specifier.update_tagged_head(|s| &s.head, |h| h.force_inline = true);
                     }
                     // C++ `token.spelling.text[1] != '_'` (`__thread`): the
                     // spelling of token 0, which is still `token`.
@@ -2542,12 +2693,17 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
         let Some(name) = name else {
             return this.st().fail();
         };
+        // `template struct __declspec(dllexport) S<int>;` exports the members.
+        let instantiation = name.get().last_component().has_arguments || name.get().qualified();
         let mut tags = AttributeChain::new();
         let mut attribute = class_attributes.head();
         while let Some(current) = attribute {
             let a = current.get();
             attribute = Self::attribute_next(&this, current);
             if a.kind != AttributeKind::AbiTag
+                && a.kind != AttributeKind::Uuid
+                && !(instantiation
+                    && matches!(a.kind, AttributeKind::DllImport | AttributeKind::DllExport))
                 && a.kind != AttributeKind::Visibility
                 && !(a.kind == AttributeKind::Alignas && a.gnu)
                 && !(a.kind == AttributeKind::NoReturn && a.standard)

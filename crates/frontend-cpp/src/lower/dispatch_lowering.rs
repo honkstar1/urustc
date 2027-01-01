@@ -98,6 +98,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if !entity.dynamic.get() {
             return Ok(());
         }
+        if self.program_.abi().is_microsoft() {
+            return self.store_vfptrs(entity, location);
+        }
         crate::compat::cpp_try!(self.lowering_.vtable_symbol(entity));
         let group = entity.virtuals.get().must().group.get();
         let first_offset = if group.is_some() {
@@ -232,6 +235,39 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         self.store(pointer, &address, object)
     }
 
+    fn store_vfptrs(&self, entity: &'u ClassEntity, location: u32) -> Result<(), EmissionFailure> {
+        let pointer = self.program_.pointer_type();
+        for at in crate::compat::cpp_try!(self.lowering_.vftable_offsets(entity)) {
+            let symbol = crate::compat::cpp_try!(self.lowering_.vftable_symbol(entity, at));
+            let mut object: Place = crate::compat::zeroed::zeroed();
+            let this = crate::compat::cpp_try!(self.this_pointer(location));
+            object.storage = crate::compat::cpp_try!(self.msvc_adjust_this(this, entity, at));
+            let mut table: Place = crate::compat::zeroed::zeroed();
+            table.storage = Value::symbol(symbol);
+            let address = RValue {
+                value: crate::compat::cpp_try!(self.address_of(&table)),
+                r#type: pointer,
+            };
+            crate::compat::cpp_try!(self.store(pointer, &address, &object));
+        }
+        self.store_vtordisps(entity, location)
+    }
+
+    pub fn offset_pointer(&self, object: Value, offset: u64) -> Result<Value, EmissionFailure> {
+        if offset == 0 {
+            return Ok(object);
+        }
+        let displacement =
+            crate::compat::cpp_try!(self.integer(AbiWordType(self.program_.target()), offset));
+        Ok(crate::compat::cpp_try!(self.index(
+            Type::scalar(TypeKind::I8),
+            0,
+            object,
+            &displacement,
+        ))
+        .value)
+    }
+
     pub fn virtual_callee(&self, object: Value, slot: u32) -> Result<Value, EmissionFailure> {
         let (target, pointer) = (self.program_.target(), self.program_.pointer_type());
         let mut vptr: Place = crate::compat::zeroed::zeroed();
@@ -261,7 +297,30 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         object: Value,
         dispatch: bool,
         signature: &mut SignatureId,
+        // Where `object` stands among the arguments.
+        receiver: usize,
     ) -> Result<Value, EmissionFailure> {
+        // Microsoft's ABI: an overrider of a secondary base takes that base
+        // subobject, and a virtual destructor's slot takes the subobject
+        // of its vfptr and a flags argument.
+        let mut object = object;
+        let mut slot = None;
+        if self.program_.abi().is_microsoft() && function.is_virtual.get() {
+            let (mut at, index) =
+                crate::compat::cpp_try!(self.lowering_.vftable_location(function));
+            slot = Some(index);
+            if function.destructor.get() && !dispatch {
+                at = 0;
+            }
+            if at != 0 {
+                object = crate::compat::cpp_try!(self.msvc_adjust_this(
+                    object,
+                    super::vftables_cpp::owner_class(function),
+                    at,
+                ));
+                self.arguments_.set_at(receiver, object);
+            }
+        }
         if !dispatch
             || (self.lowering_.optimizing()
                 && !function.pure.get()
@@ -298,13 +357,28 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 )));
             }
             crate::compat::cpp_try!(self.lowering_.demand(function, EntryVariant::Complete));
-            return Ok(Value::symbol(crate::compat::cpp_try!(
+            let symbol = if function.destructor.get() {
+                self.lowering_
+                    .entry_symbol(function, EntryVariant::Complete)
+            } else {
                 self.lowering_.function_symbol(function)
-            )));
+            };
+            return Ok(Value::symbol(crate::compat::cpp_try!(symbol)));
         }
-        *signature = crate::compat::cpp_try!(self.lowering_.virtual_call_signature(function));
-        let callee = crate::compat::cpp_try!(self.virtual_callee(object, function.vtable_slot()));
+        if function.destructor.get() && self.program_.abi().is_microsoft() {
+            *signature = crate::compat::cpp_try!(self.lowering_.deleting_signature());
+            let flags = crate::compat::cpp_try!(self.integer(Type::scalar(TypeKind::I32), 0));
+            crate::compat::cpp_try!(self.arguments_.push(flags.value));
+        } else {
+            *signature = crate::compat::cpp_try!(self.lowering_.virtual_call_signature(function));
+        }
+        let slot = slot.unwrap_or_else(|| function.vtable_slot());
+        let callee = crate::compat::cpp_try!(self.virtual_callee(object, slot));
+        // Each Windows image has its own copy of an inline function, and the
+        // body may name what only the image of its class defines: a guess at
+        // the callee would miss, and could keep the image from linking.
         if self.lowering_.optimizing()
+            && !self.program_.abi().is_microsoft()
             && !function.has_overrider().get()
             && !function.pure.get()
             && function.defined.get()
@@ -402,6 +476,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         entity: &'u ClassEntity,
         pointer: &RValue,
     ) -> Result<(), EmissionFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.call_deleting_slot(entity, pointer.value, 1);
+        }
         let destructor = entity.destructor.get();
         let throws = crate::compat::cpp_try!(self.call_may_throw(destructor));
         crate::compat::cpp_try!(self.lowering_.vtable_symbol(entity));
@@ -424,6 +501,36 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             deleting.boundary.this_return = false;
             signature = crate::compat::cpp_try!(self.program_.add_signature(&deleting));
         }
+        crate::compat::cpp_try!(self.emit_call(
+            Type::scalar(TypeKind::Void),
+            callee,
+            base,
+            signature,
+            throws,
+            false,
+        ));
+        self.end_call(throws);
+        Ok(())
+    }
+
+    // Microsoft's ABI: the deleting destructor through the vftable.
+    pub fn call_deleting_slot(
+        &self,
+        entity: &'u ClassEntity,
+        object: Value,
+        flags: u64,
+    ) -> Result<(), EmissionFailure> {
+        let destructor = entity.destructor.get().must();
+        let throws = crate::compat::cpp_try!(self.call_may_throw(Some(destructor)));
+        let (at, slot) = crate::compat::cpp_try!(self.lowering_.vftable_location(destructor));
+        crate::compat::cpp_try!(self.begin_call(throws));
+        let base = self.arguments_.len();
+        let object = crate::compat::cpp_try!(self.msvc_adjust_this(object, entity, at));
+        crate::compat::cpp_try!(self.arguments_.push(object));
+        let flags = crate::compat::cpp_try!(self.integer(Type::scalar(TypeKind::I32), flags));
+        crate::compat::cpp_try!(self.arguments_.push(flags.value));
+        let callee = crate::compat::cpp_try!(self.virtual_callee(object, slot));
+        let signature = crate::compat::cpp_try!(self.lowering_.deleting_signature());
         crate::compat::cpp_try!(self.emit_call(
             Type::scalar(TypeKind::Void),
             callee,

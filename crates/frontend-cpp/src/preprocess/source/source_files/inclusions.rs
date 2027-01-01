@@ -6,7 +6,7 @@ use super::source_files_h::*;
 use crate::compat::BadAlloc;
 use crate::compat::algorithm::lower_bound;
 use crate::compat::byte_string::ByteString;
-use crate::compat::file_input::{FileInput, path_prefix, stat_path};
+use crate::compat::file_input::{FileInput, find_regular, path_prefix, stat_path};
 use crate::compat::hash_map::UnorderedMap;
 use crate::compat::vector;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -69,11 +69,13 @@ impl<'a> SourceFiles<'a> {
     ) -> Self {
         Self {
             files_: files,
+            record_: RefCell::new(None),
             by_identity_: RefCell::new(UnorderedMap::new()),
             by_path_: RefCell::new(UnorderedMap::new()),
             inclusions_: RefCell::new(Vec::new()),
             next_base_: Cell::new(0),
             translation_: translation,
+            folders_: Default::default(),
             #[cfg(not(feature = "telemetry-off"))]
             bytes_read_: Cell::new(0),
             #[cfg(feature = "telemetry-off")]
@@ -104,7 +106,41 @@ impl<'a> SourceFiles<'a> {
         }
         let file = crate::compat::cpp_try!(self.find_or_read(path));
         crate::compat::cpp_try!(self.by_path_.borrow_mut().emplace(path.as_bytes(), file));
+        if let Some(record) = self.record_.borrow_mut().as_mut() {
+            let path = ByteString::from_bytes(path.as_bytes())?;
+            record.paths.push((path, file.is_some()));
+        }
         Ok(file)
+    }
+
+    pub fn start_record(&self) {
+        *self.record_.borrow_mut() = Some(Box::default());
+    }
+
+    pub fn take_record(&self) -> Option<Box<LookupRecord>> {
+        self.record_.borrow_mut().take()
+    }
+
+    pub fn record_search(&self, name: &ByteString, start: SearchStart, found: Option<usize>) {
+        if let Some(record) = self.record_.borrow_mut().as_mut() {
+            let found = found.map(|index| index as u32);
+            record
+                .searches
+                .insert((name.as_bytes().to_vec(), start, found));
+        }
+    }
+
+    pub fn record_embed(&self) {
+        if let Some(record) = self.record_.borrow_mut().as_mut() {
+            record.embeds = true;
+        }
+    }
+
+    /// Forget which paths have no file, and the folder listings: a process
+    /// that resumes a saved prefix looks again.
+    pub fn forget_lookups(&self) {
+        self.by_path_.borrow_mut().clear();
+        *self.folders_.borrow_mut() = Default::default();
     }
 
     pub fn open_primary(
@@ -139,17 +175,21 @@ impl<'a> SourceFiles<'a> {
         &self,
         path: &ByteString,
     ) -> Result<Option<SourceFileHandle<'a>>, SourceFilesFailure> {
-        let mut identity = FileIdentity {
-            device: 0,
-            inode: 0,
-        };
-        if !GetFileIdentity(path, &mut identity) {
+        if !self.folders_.borrow().may_hold(path) {
             return Ok(None);
         }
+        let Some(regular) = find_regular(path_prefix(path)) else {
+            return Ok(None);
+        };
+        let identity = FileIdentity {
+            device: regular.device,
+            inode: regular.inode,
+        };
         if let Some(found) = self.by_identity_.borrow().find(&identity) {
             return Ok(Some(found));
         }
-        let Some(mut input) = crate::compat::cpp_try!(FileInput::open(path)) else {
+        let Some(mut input) = crate::compat::cpp_try!(FileInput::open_found(path, regular.opened))
+        else {
             return Ok(None);
         };
         let file = crate::compat::cpp_try!(self.files_.try_push_leaking_on_oom(
@@ -227,6 +267,36 @@ impl<'a> SourceFiles<'a> {
         ));
         self.next_base_.set(end as u32);
         Ok((inclusions.len() - 1) as u32)
+    }
+
+    /// Take inclusion 0, and the locations below `PRIMARY_SPAN`, for a primary
+    /// file that is placed later: what comes between gets locations that do
+    /// not depend on it, and stays after it in location order.
+    pub fn reserve_primary(
+        &self,
+        placeholder: SourceFileHandle<'a>,
+        presumed_name: ByteString,
+    ) -> Result<(), SourceFilesFailure> {
+        debug_assert_eq!(self.next_base_.get(), 0);
+        self.enter(placeholder, presumed_name, kNoInclusion, kNoLocation)?;
+        self.next_base_.set(PRIMARY_SPAN);
+        Ok(())
+    }
+
+    pub fn place_primary(
+        &self,
+        file: SourceFileHandle<'a>,
+        presumed_name: ByteString,
+    ) -> Result<(), SourceFilesFailure> {
+        if file.buffer().size() >= PRIMARY_SPAN {
+            return Err(SourceFilesFailure::Preprocess(crate::compat::cpp_try!(
+                PreprocessError::new(0, c"the primary file is too large for a split prefix",)
+            )));
+        }
+        let mut inclusions = self.inclusions_.borrow_mut();
+        inclusions[0].file = file;
+        inclusions[0].presumed_name = presumed_name;
+        Ok(())
     }
 
     #[inline]

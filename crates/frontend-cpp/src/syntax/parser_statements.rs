@@ -22,12 +22,31 @@ use super::scratch_list_h::RecordFrame;
 use super::source_language_h::CEdition;
 use super::token_kind_h::TokenKind;
 use crate::compat::arena_slice::ArenaSlice;
+use crate::compat::node::DraftNode;
 use crate::compat::node::Must as _;
 use crate::compat::node::{DraftVal, Node, RefNode, SpellingLink};
 use crate::compat::stage::{LiftNode, LiftRefNode, LiftVal, LiftVec, Speculated};
 use crate::compat::zeroed::Zeroed;
 use crate::compat::{BadAlloc, byte_string::ByteString, decimal, vector};
 use std::ptr;
+
+/// The words of Microsoft's `__try` statements.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SehWord {
+    Try,
+    Except,
+    Finally,
+    Leave,
+}
+
+/// How the body of a control statement takes its scope number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ControlBody {
+    // `if` and `while`.
+    Branch,
+    // `for`, `switch` and `do`, whose braced body counts only its block.
+    Shared,
+}
 
 /// The grammar functions of other files that this file calls (the callback
 /// parameters of the raw form), beyond those of the `ConstraintDeps` chain
@@ -85,6 +104,11 @@ pub(super) trait StatementDeps<'a, E: ParserThrown>: ConstraintDeps<'a, E> {
         info: &SpecifierInfo<'a, Linked<'s>>,
     ) -> Result<(), ParserFailure<E>>;
     fn declarator_is_empty(declarator: RefNode<'_, Declarator>) -> bool;
+    /// Microsoft's `__if_exists` at block scope: None unless one is next,
+    /// else whether its block is read or was skipped, or None on an error.
+    fn block_name_condition(
+        this: Ps<'_, '_, 'a, E>,
+    ) -> Result<Option<Option<bool>>, ParserFailure<E>>;
     fn at_constinit_specifier(this: Ps<'_, '_, 'a, E>) -> Result<bool, ParserFailure<E>>;
     fn parse_binding_names<'s>(
         this: Ps<'_, 's, 'a, E>,
@@ -477,6 +501,81 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         Ok(Some(block.publish().upcast()))
     }
 
+    /// The word of a `__try` statement that is next: these read as `try`.
+    pub(super) fn seh_word(
+        mut this: Ps<'_, '_, 'a, E>,
+    ) -> Result<Option<SehWord>, ParserFailure<E>> {
+        if !this.st().at(TokenKind::KW_TRY, 0)? {
+            return Ok(None);
+        }
+        let spelled = this.st().tokens().spelling_at(0)?;
+        let word = spelled
+            .strip_prefix(b"_")
+            .map(|s| s.strip_prefix(b"_").unwrap_or(s));
+        Ok(match word {
+            Some(b"try") => Some(SehWord::Try),
+            Some(b"except") => Some(SehWord::Except),
+            Some(b"finally") => Some(SehWord::Finally),
+            Some(b"leave") => Some(SehWord::Leave),
+            _ => None,
+        })
+    }
+
+    /// `__try body`, then `__except (filter) handler` or `__finally handler`.
+    /// The blocks take the numbers in Microsoft names that an if statement
+    /// with these branches would (`__except` as `else if`).
+    #[inline(never)]
+    fn parse_seh_try<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
+    ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
+        let start = this.st().location()?;
+        let mut stmt = Self::node::<SehTryStmt>(&this, StmtKind::SehTry, start)?;
+        let enclosing = this.st().ms_scopes_.enter();
+        this.st().next();
+        let saved = this.st().scopes().current();
+        if !this.c_before_c99_ {
+            this.st().scopes().push_unnamed(ScopeKind::Block)?;
+        }
+        let body = Self::parse_control_body(this.rb(), ControlBody::Branch)?;
+        stmt.set_child(|s| &s.body, body);
+        let mut parsed = body.is_some();
+        let word = if parsed {
+            Self::seh_word(this.rb())?
+        } else {
+            None
+        };
+        if word == Some(SehWord::Finally) {
+            this.st().next();
+            let handler = Self::parse_control_body(this.rb(), ControlBody::Branch)?;
+            stmt.set_child(|s| &s.handler, handler);
+            parsed = handler.is_some();
+        } else if word == Some(SehWord::Except) {
+            this.st().next();
+            let branch = this.st().ms_scopes_.enter();
+            let inner = this.st().ms_scopes_.enter();
+            if !this.c_before_c99_ {
+                this.st().scopes().push_unnamed(ScopeKind::Block)?;
+            }
+            parsed = this.st().expect(TokenKind::OP_LPAREN)?;
+            if parsed {
+                let filter = G::parse_expression(this.rb())?;
+                stmt.sub_mut(|s| &s.filter)
+                    .set_child(|c| &c.expression, filter);
+                parsed = filter.is_some() && this.st().expect(TokenKind::OP_RPAREN)?;
+            }
+            if parsed {
+                let handler = Self::parse_control_body(this.rb(), ControlBody::Branch)?;
+                stmt.set_child(|s| &s.handler, handler);
+                parsed = handler.is_some();
+            }
+            this.st().ms_scopes_.leave(inner);
+            this.st().ms_scopes_.leave(branch);
+        }
+        this.st().scopes().set_current(saved);
+        this.st().ms_scopes_.leave(enclosing);
+        Ok(parsed.then(|| stmt.publish().upcast()))
+    }
+
     /// Parser::parse_try.
     pub(super) fn parse_try<'s>(
         mut this: Ps<'_, 's, 'a, E>,
@@ -516,6 +615,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         }
         let saved = this.st().scopes().current();
         this.st().scopes().push_unnamed(ScopeKind::Block)?;
+        let numbering = this.st().ms_scopes_.enter();
         let mut parsed = true;
         if this.st().accept(TokenKind::OP_DOTS)? {
             handler.set(|h| &h.exception.ellipsis, true);
@@ -561,10 +661,14 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         }
         parsed = parsed && this.st().expect(TokenKind::OP_RPAREN)?;
         if parsed {
+            // Its block takes a number after the handler's own scope.
+            let handler_scope = this.st().ms_scopes_.enter();
             let body = Self::parse_compound_statement(this.rb(), false)?;
+            this.st().ms_scopes_.leave(handler_scope);
             handler.set_child(|h| &h.body, body);
             parsed = body.is_some();
         }
+        this.st().ms_scopes_.leave(numbering);
         this.st().scopes().set_current(saved);
         Ok(parsed)
     }
@@ -618,6 +722,27 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
     /// `parse_statement(p, nullptr)`).
     fn parse_control_body<'s>(
         mut this: Ps<'_, 's, 'a, E>,
+        numbering: ControlBody,
+    ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
+        let braced = this.st().at(TokenKind::OP_LBRACE, 0)?;
+        let mut enclosing = None;
+        if !braced {
+            enclosing = Some(this.st().ms_scopes_.enter());
+            if numbering == ControlBody::Shared {
+                this.st().ms_scopes_.unbump();
+            }
+        } else if numbering == ControlBody::Branch {
+            this.st().ms_scopes_.bump();
+        }
+        let body = Self::parse_control_statement_body(this.rb())?;
+        if let Some(enclosing) = enclosing {
+            this.st().ms_scopes_.leave(enclosing);
+        }
+        Ok(body)
+    }
+
+    fn parse_control_statement_body<'s>(
+        mut this: Ps<'_, 's, 'a, E>,
     ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
         if !this.st().c_source_ || this.c_before_c99_ || this.st().at(TokenKind::OP_LBRACE, 0)? {
             return Self::parse_statement(this, None);
@@ -664,12 +789,12 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             && Self::parse_selection_head(this.rb(), &mut init, stmt.sub_mut(|s| &s.condition))?
             && this.st().expect(TokenKind::OP_RPAREN)?;
         if parsed {
-            let then_branch = Self::parse_control_body(this.rb())?;
+            let then_branch = Self::parse_control_body(this.rb(), ControlBody::Branch)?;
             stmt.set_child(|s| &s.then_branch, then_branch);
             parsed = then_branch.is_some();
         }
         if parsed && this.st().accept(TokenKind::KW_ELSE)? {
-            let else_branch = Self::parse_control_body(this.rb())?;
+            let else_branch = Self::parse_control_body(this.rb(), ControlBody::Branch)?;
             stmt.set_child(|s| &s.else_branch, else_branch);
             parsed = else_branch.is_some();
         }
@@ -709,7 +834,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             other = if negated {
                 Self::parse_consteval_branch(this.rb())?
             } else {
-                Self::parse_control_body(this.rb())?
+                Self::parse_control_body(this.rb(), ControlBody::Branch)?
             };
             if other.is_none() {
                 return Ok(None);
@@ -741,7 +866,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             this.st().fail()?;
             return Ok(None);
         }
-        Self::parse_control_body(this)
+        Self::parse_control_body(this, ControlBody::Branch)
     }
 
     /// Parser::parse_loop_or_switch (`kind` is Switch or While).
@@ -765,7 +890,14 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             })
             && this.st().expect(TokenKind::OP_RPAREN)?;
         if parsed {
-            let body = Self::parse_control_body(this.rb())?;
+            let body = Self::parse_control_body(
+                this.rb(),
+                if kind == StmtKind::Switch {
+                    ControlBody::Shared
+                } else {
+                    ControlBody::Branch
+                },
+            )?;
             stmt.set_child(|s| &s.body, body);
             parsed = body.is_some();
         }
@@ -788,7 +920,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         if this.st().c_source_ && !this.c_before_c99_ {
             this.st().scopes().push_unnamed(ScopeKind::Block)?;
         }
-        let body = Self::parse_control_body(this.rb())?;
+        let body = Self::parse_control_body(this.rb(), ControlBody::Shared)?;
         stmt.set_child(|s| &s.body, body);
         let parsed = body.is_some()
             && this.st().expect(TokenKind::KW_WHILE)?
@@ -814,12 +946,30 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         mut this: Ps<'_, 's, 'a, E>,
         _attributes: Option<RefNode<'s, Attribute>>,
     ) -> Result<Option<Node<'s, Stmt>>, ParserFailure<E>> {
-        match this.st().tok(0)?.simple {
-            TokenKind::KW_IF => Self::parse_if(this),
-            TokenKind::KW_SWITCH => Self::parse_loop_or_switch(this, StmtKind::Switch),
-            TokenKind::KW_WHILE => Self::parse_loop_or_switch(this, StmtKind::While),
-            _ => Self::parse_for(this),
-        }
+        let token = this.st().tok(0)?.simple;
+        let enclosing = this.st().ms_scopes_.enter();
+        let statement = match token {
+            TokenKind::KW_IF => Self::parse_if(this.rb()),
+            TokenKind::KW_SWITCH => Self::parse_loop_or_switch(this.rb(), StmtKind::Switch),
+            TokenKind::KW_WHILE => Self::parse_loop_or_switch(this.rb(), StmtKind::While),
+            TokenKind::KW_DO => Self::parse_do(this.rb()),
+            _ => Self::parse_for(this.rb()),
+        }?;
+        this.st().ms_scopes_.leave(enclosing);
+        Ok(statement)
+    }
+
+    /// Keeps the current scope's number in Microsoft names (see
+    /// `DeclarationStmt::ms_scope`).
+    fn note_ms_scope(this: &Ps<'_, '_, 'a, E>, statement: &mut DraftNode<'_, DeclarationStmt>) {
+        let [low, high] = this.host().state.ms_scopes_.current().to_le_bytes();
+        statement
+            .as_ref_node()
+            .get()
+            .base_
+            .function_body_syntax
+            .set(low);
+        statement.set(|s| &s.base_.c_float_settings, high);
     }
 
     /// Parser::parse_statement_reading (a statement reader).
@@ -844,6 +994,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                     this.st().scopes().push_unnamed(ScopeKind::Block)?;
                 }
                 let mut stmt = Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
+                Self::note_ms_scope(&this, &mut stmt);
                 let declaration = G::parse_declaration(this.rb(), DeclContext::Block, attributes)?;
                 stmt.set_child(|s| &s.declaration, declaration);
                 return Ok(declaration.map(|_| stmt.publish().upcast()));
@@ -856,6 +1007,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                         q.st().scopes().push_unnamed(ScopeKind::Block)?;
                     }
                     let mut stmt = Self::node::<DeclarationStmt>(&q, StmtKind::Declaration, start)?;
+                    Self::note_ms_scope(&q, &mut stmt);
                     let declaration = G::parse_declaration(q.rb(), DeclContext::Block, attributes)?;
                     stmt.set_child(|s| &s.declaration, declaration);
                     Ok(match declaration {
@@ -1092,6 +1244,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 {
                     let mut statement =
                         Self::node::<DeclarationStmt>(&q, StmtKind::Declaration, start)?;
+                    Self::note_ms_scope(&q, &mut statement);
                     let declaration =
                         G::parse_declaration(q.rb(), DeclContext::Block, attributes.head())?;
                     statement.set_child(|s| &s.declaration, declaration);
@@ -1136,6 +1289,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 decl.set_list(|d| &d.declarators, declarators);
                 let mut statement =
                     Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
+                Self::note_ms_scope(&this, &mut statement);
                 statement.set_child(|s| &s.declaration, Some(decl.publish().upcast()));
                 *init = Some(statement.publish().upcast());
             }
@@ -1156,6 +1310,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             )?;
             let mut declaration =
                 Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
+            Self::note_ms_scope(&this, &mut declaration);
             declaration.set_child(|s| &s.declaration, Some(alias));
             *init = Some(declaration.publish().upcast());
             return Self::parse_condition(this, condition);
@@ -1301,13 +1456,17 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         if new_scope {
             this.st().scopes().push_unnamed(ScopeKind::Block)?;
         }
-        this.cells().stmts_.with_children(|items| {
+        let enclosing = new_scope.then(|| this.st().ms_scopes_.enter());
+        let statement = this.cells().stmts_.with_children(|items| {
             let local_labels = LocalLabelScope::new(this.host(), Parser::restore_local_labels);
             let mut parsed = !this.st().c_source_
                 || !Self::at_local_label(this.rb())?
                 || Self::parse_local_labels(this.rb(), local_labels.first)?;
             let mut statements = false;
-            while parsed && !this.st().at(TokenKind::OP_RBRACE, 0)? {
+            // Microsoft's `__if_exists` blocks that are read: their
+            // statements belong to this block.
+            let mut open = 0u32;
+            while parsed && (open != 0 || !this.st().at(TokenKind::OP_RBRACE, 0)?) {
                 if this.st().tentative_depth() == 0 {
                     this.st().failed_template_lists_.clear();
                     this.st().angle_fences_.clear();
@@ -1315,6 +1474,17 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 if this.st().tok(0)?.is_end() {
                     parsed = this.st().fail()?;
                     break;
+                }
+                if open != 0 && this.st().accept(TokenKind::OP_RBRACE)? {
+                    open -= 1;
+                    continue;
+                }
+                if this.st().gnu_names_.microsoft()
+                    && let Some(condition) = G::block_name_condition(this.rb())?
+                {
+                    open += u32::from(condition == Some(true));
+                    parsed = condition.is_some();
+                    continue;
                 }
                 let mut declaration_after_label = None;
                 let Some(item) =
@@ -1352,7 +1522,11 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
             let taken = items.take_children(&mut this.arena())?;
             stmt.set_located_child_list(|s| &s.items, taken);
             Ok(Some(stmt.publish()))
-        })
+        });
+        if let Some(enclosing) = enclosing {
+            this.st().ms_scopes_.leave(enclosing);
+        }
+        statement
     }
 
     /// Parser::parse_asm_declaration (D2's caller: `asm ( string-literal ) ;`
@@ -1712,15 +1886,26 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 if specialized {
                     return Self::read_statement(this, Self::parse_control_reading, None);
                 }
-                match token.simple {
-                    TokenKind::KW_IF => Self::parse_if(this),
-                    TokenKind::KW_SWITCH => Self::parse_loop_or_switch(this, StmtKind::Switch),
-                    TokenKind::KW_WHILE => Self::parse_loop_or_switch(this, StmtKind::While),
-                    _ => Self::parse_for(this),
-                }
+                Self::parse_control_reading(this, None)
             }
-            TokenKind::KW_DO => Self::parse_do(this),
-            TokenKind::KW_TRY => Self::parse_try(this),
+            TokenKind::KW_DO => Self::parse_control_reading(this, None),
+            TokenKind::KW_TRY => match Self::seh_word(this.rb())? {
+                None => Self::parse_try(this),
+                Some(SehWord::Try) => Self::parse_seh_try(this),
+                Some(SehWord::Leave) => {
+                    let leave = Self::node::<Stmt>(&this, StmtKind::SehLeave, start)?;
+                    this.st().next();
+                    Ok(if this.st().expect(TokenKind::OP_SEMICOLON)? {
+                        Some(leave.publish_bare())
+                    } else {
+                        None
+                    })
+                }
+                Some(SehWord::Except | SehWord::Finally) => {
+                    this.st().fail()?;
+                    Ok(None)
+                }
+            },
             TokenKind::KW_BREAK | TokenKind::KW_CONTINUE => {
                 let kind = if token.simple == TokenKind::KW_BREAK {
                     StmtKind::Break
@@ -1873,7 +2058,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 let range = Self::parse_range(this.rb())?;
                 stmt.set_child(|s| &s.range, range);
                 if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
-                    let body = Self::parse_statement(this.rb(), None)?;
+                    let body = Self::parse_control_body(this.rb(), ControlBody::Shared)?;
                     stmt.set_child(|s| &s.body, body);
                     if body.is_some() {
                         result = Some(stmt.publish().upcast());
@@ -1898,13 +2083,14 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
                 let range = Self::parse_range(this.rb())?;
                 stmt.set_child(|s| &s.range, range);
                 let body = if range.is_some() && this.st().expect(TokenKind::OP_RPAREN)? {
-                    Self::parse_statement(this.rb(), None)?
+                    Self::parse_control_body(this.rb(), ControlBody::Shared)?
                 } else {
                     None
                 };
                 if let Some(body) = body {
                     let mut declaration =
                         Self::node::<DeclarationStmt>(&this, StmtKind::Declaration, start)?;
+                    Self::note_ms_scope(&this, &mut declaration);
                     declaration.set_child(|d| &d.declaration, Some(bindings.publish().upcast()));
                     let declaration = declaration.publish().upcast();
                     let mut block = Self::node::<CompoundStmt>(&this, StmtKind::Compound, start)?;
@@ -2016,7 +2202,7 @@ impl<'a, E: ParserThrown, G: StatementDeps<'a, E>> Staged<'a, E, G> {
         }
         parsed = parsed && this.st().expect(TokenKind::OP_RPAREN)?;
         if parsed {
-            let body = Self::parse_control_body(this.rb())?;
+            let body = Self::parse_control_body(this.rb(), ControlBody::Shared)?;
             stmt.set_child(|s| &s.body, body);
             parsed = body.is_some();
         }

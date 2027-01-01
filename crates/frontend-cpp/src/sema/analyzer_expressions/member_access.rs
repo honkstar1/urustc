@@ -1082,10 +1082,21 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         };
         let search = qualifier.scope.get().must();
-        crate::compat::cpp_try!(
-            self.implicit_members_for(search, Some(crate::compat::cpp_try!(self.name_key(last))),)
-        );
-        let key = crate::compat::cpp_try!(self.name_key(last));
+        let mut key = crate::compat::cpp_try!(self.name_key(last));
+        // Microsoft's explicit constructor call: `object.C::C(arguments)`.
+        // Only the Microsoft ABI's targets have it.
+        if self.types_.microsoft_abi()
+            && name.qualified()
+            && !last.has_arguments
+            && qualifier
+                .base
+                .name
+                .borrow()
+                .is_some_and(|own| ptr::eq(own, key))
+        {
+            key = self.constructor_key_.get().must();
+        }
+        crate::compat::cpp_try!(self.implicit_members_for(search, Some(key)));
         let result =
             crate::compat::cpp_try!(self.names_.qualified(search, key, LookupFilter::Ordinary));
         let Some(mut binding) = result.binding else {
@@ -1163,6 +1174,11 @@ impl<'a> Analyzer<'a> {
                 None,
                 !nonstatic,
             ));
+        }
+        if let Some(entity) = named
+            && let Some(accessors) = self.property_of(named)
+        {
+            return self.property_access(expr, entity, accessors, scope);
         }
         let object_view = ObjectView {
             ty,

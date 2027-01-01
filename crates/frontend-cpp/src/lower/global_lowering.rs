@@ -19,6 +19,7 @@ use super::extended_float_h::{
 };
 use super::function_lowering_h::{FunctionLowering, FunctionLoweringScope, FunctionLoweringState};
 use super::function_records_h::{FunctionEntity, SubobjectInit};
+use super::fundamental_type_h::FundamentalType;
 use super::integral_arithmetic_h::{ConvertIntegral, IntegralKind, IntegralKindOf};
 use super::ir_symbol_model_h::{GSM_READONLY, GSM_THREAD_LOCAL, SBM_INTERNAL, SBM_WEAK};
 use super::lowir_builder_cpp::integer_literal;
@@ -96,7 +97,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 item.kind = DataItemKind::Address;
                 item.address = value.symbol;
                 item.amount = value.offset;
-                Ok(true)
+                // The loader gives another image's address at run time.
+                Ok(!self.imported_address(value.symbol))
             }
             StaticValueKind::Null => {
                 item.kind = DataItemKind::Zero;
@@ -171,6 +173,30 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             &StringCodeUnits::from_scratch(&units_guard.1),
         )
     }
+    /// `L__FUNCTION__`: the name in the target's wide code units.
+    fn wide_predefined_name(
+        &self,
+        element: &'u SemanticType,
+        text: &[u8],
+    ) -> Result<SymbolId, SymbolFailure> {
+        let unit = crate::compat::cpp_try!(self.storage_type(element));
+        let mut scratch = Vec::new();
+        self.string_units_.swap(&mut scratch);
+        let mut units_guard = RestoreUnits(&self.string_units_, scratch);
+        units_guard.1.clear();
+        let spelled = String::from_utf8_lossy(text);
+        if unit.kind() == TypeKind::I16 {
+            for c in spelled.encode_utf16() {
+                crate::compat::cpp_try!(vector::push(&mut units_guard.1, c as u64));
+            }
+        } else {
+            for c in spelled.chars() {
+                crate::compat::cpp_try!(vector::push(&mut units_guard.1, c as u64));
+            }
+        }
+        crate::compat::cpp_try!(vector::push(&mut units_guard.1, 0));
+        self.string_object(unit, &StringCodeUnits::from_scratch(&units_guard.1))
+    }
     pub fn predefined_variable(
         &self,
         variable: GraphRef<'u, VariableEntity>,
@@ -184,7 +210,19 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             .must()
             .as_bytes()
             .must();
-        let symbol = crate::compat::cpp_try!(self.predefined_name(text));
+        let element = variable
+            .get()
+            .base
+            .r#type
+            .get()
+            .must()
+            .element_type()
+            .must();
+        let symbol = if element.unqualified_type().fundamental == FundamentalType::WcharT {
+            crate::compat::cpp_try!(self.wide_predefined_name(element, text))
+        } else {
+            crate::compat::cpp_try!(self.predefined_name(text))
+        };
         crate::compat::cpp_try!(
             self.predefined_symbols_
                 .set(variable.as_ptr().cast(), symbol)
@@ -947,7 +985,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 first_parameter: self.program_.parameters_len() as u32,
                 parameter_count: 0,
                 result: Type::scalar(TypeKind::Void),
-                boundary: Default::default(),
+                boundary: self.program_.c_boundary(),
             };
             let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
             crate::compat::cpp_try!(self.program_.declare_function(
@@ -991,6 +1029,24 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<u32, super::function_lowering_cpp::EmissionFailure> {
         let wrapper =
             crate::compat::cpp_try!(self.thread_local_wrapper_symbol(global, variable, true,));
+        if !self.program_.abi().shared_thread_local_wrappers {
+            if !self.thread_local_wrapper_complete(wrapper) {
+                let check = crate::compat::cpp_try!(self.msvc_tls_check());
+                {
+                    let scope = crate::compat::cpp_try!(FunctionLoweringScope::new(
+                        self,
+                        wrapper,
+                        None,
+                        EntryVariant::Complete,
+                    ));
+                    crate::compat::cpp_try!(
+                        scope.lowering().lower_thread_local_wrapper(check, global)
+                    );
+                }
+                crate::compat::cpp_try!(self.release_definition(wrapper));
+            }
+            return Ok(wrapper);
+        }
         if self.darwin_host_objects() || self.thread_local_wrapper_complete(wrapper) {
             return Ok(wrapper);
         }
@@ -1042,7 +1098,15 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .spelling_bytes_with(name, ByteString::from_bytes)
         );
         let object = crate::compat::cpp_try!(self.tls_wrapper_object(variable));
-        let local = crate::compat::cpp_try!(self.unit_local_variable(variable));
+        // Microsoft's ABI has no wrappers that objects share: each unit makes
+        // its own way to the variable.
+        let shared = self.program_.abi().shared_thread_local_wrappers;
+        let local = !shared || crate::compat::cpp_try!(self.unit_local_variable(variable));
+        let object = if !shared {
+            crate::compat::cpp_try!(ByteString::concat(b"__tls_address__", base.as_bytes()))
+        } else {
+            object
+        };
         let wrapper = if found != PointerMap::kMissing {
             found
         } else {
@@ -1064,7 +1128,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 first_parameter: self.program_.parameters_len() as u32,
                 parameter_count: 0,
                 result: self.program_.pointer_type(),
-                boundary: Default::default(),
+                boundary: self.program_.c_boundary(),
             };
             let signature = crate::compat::cpp_try!(self.program_.add_signature(&returning));
             crate::compat::cpp_try!(self.program_.declare_function(
@@ -1110,8 +1174,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             self.symbol_objects_.at(wrapper as usize)
         };
         self.program_.set_symbol_object(wrapper as usize, object);
-        self.program_
-            .set_symbol_tls_for(wrapper as usize, if imported { kNoId } else { global });
+        self.program_.set_symbol_tls_for(
+            wrapper as usize,
+            if imported || !shared { kNoId } else { global },
+        );
         if used {
             crate::compat::cpp_try!(
                 self.tls_wrappers_
@@ -1247,6 +1313,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<StaticOutcome, SymbolFailure> {
         let declaration = variable;
         let ty = declaration.base.r#type.get().must();
+        self.ms_program_.imported_refused_.set(false);
         let mut global = zero_global();
         let mut dynamic = false;
         let mut table_only = false;
@@ -1277,6 +1344,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 && value.kind() == SemanticValueKind::Pointer
                 && crate::compat::cpp_try!(self.constant_global(ty, value, &mut global, location,))
                 && global.init == GlobalInit::Address
+                && !self.imported_address(global.address)
             {
                 dynamic = false;
                 let mut target: StaticValue<'u> = crate::compat::zeroed::zeroed();
@@ -1288,6 +1356,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                     self.reference_targets_.len() as u32
                 ));
                 crate::compat::cpp_try!(self.reference_targets_.push(target,));
+            }
+            if global.init == GlobalInit::Address && self.imported_address(global.address) {
+                // The loader gives another image's address at run time.
+                dynamic = true;
+                global.init = GlobalInit::Zero;
+                global.address = 0;
+                global.addend = 0;
             }
             if !dynamic
                 && let Some(init) = initializer
@@ -1336,8 +1411,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             if global.init == GlobalInit::Zero
                 && crate::compat::cpp_try!(self.holds_data_member_pointer(Some(ty)))
             {
-                global.init = GlobalInit::Constant;
-                global.constant = IntegerConstant(ProgramLowering::null_data_member() as u64);
+                crate::compat::cpp_try!(self.null_data_member_global(&mut global));
             }
         } else if ty.unqualified_type().kind == SemanticKind::Complex
             && let Some(init) = initializer
@@ -1407,8 +1481,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         {
             global.typed = true;
             global.r#type = crate::compat::cpp_try!(self.storage_type(ty));
-            global.init = GlobalInit::Constant;
-            global.constant = IntegerConstant(ProgramLowering::null_data_member() as u64);
+            crate::compat::cpp_try!(self.null_data_member_global(&mut global));
         } else {
             dynamic = crate::compat::cpp_try!(self.static_scalar_global(
                 &mut global,
@@ -1419,12 +1492,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 location
             ));
         }
-        if dynamic && self.analyzer().c_source() {
-            return Err(crate::compat::cpp_try!(LoweringError::new(
-                location,
-                c"a checked C static initializer could not be emitted as data",
-            ))
-            .into());
+        if dynamic {
+            crate::compat::cpp_try!(self.dynamic_initializer_allowed(declaration, location));
         }
         if !dynamic
             && !declaration.is_thread_local().get()
@@ -1461,6 +1530,24 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             table_only,
             evaluated,
         })
+    }
+
+    // Whether a variable whose initializer has to run may have one.
+    fn dynamic_initializer_allowed(
+        &self,
+        declaration: &'u VariableEntity,
+        location: u32,
+    ) -> Result<(), SymbolFailure> {
+        let message = if self.ms_program_.imported_refused_.get()
+            && (declaration.is_constexpr.get() || declaration.is_constinit().get())
+        {
+            c"the address of a dllimport entity is no constant expression"
+        } else if self.analyzer().c_source() {
+            c"a checked C static initializer could not be emitted as data"
+        } else {
+            return Ok(());
+        };
+        Err(crate::compat::cpp_try!(LoweringError::new(location, message)).into())
     }
 
     fn static_scalar_global(
@@ -1528,6 +1615,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 }
                 None => true,
             };
+        }
+        if global.init == GlobalInit::Address && self.imported_address(global.address) {
+            // The loader gives another image's address at run time.
+            dynamic = true;
+            global.init = GlobalInit::Zero;
+            global.address = 0;
+            global.addend = 0;
         }
 
         Ok(dynamic)

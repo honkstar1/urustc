@@ -797,7 +797,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         } else {
             ByteString::new()
         };
-        let Some(literal) = cpp_try!(self.analyzer_.text_literal(&text)) else {
+        let Some(literal) = cpp_try!(self.analyzer_.text_literal(&text, false)) else {
             return Ok(self.fail(
                 e.base_.location,
                 Message::new(c"a source location builtin's string"),

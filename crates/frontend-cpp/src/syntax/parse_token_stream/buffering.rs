@@ -1,11 +1,13 @@
 use super::arena_h::MonotonicArena;
 use super::c_float_pragmas_h::{CFloatPragma, CFloatPragmas, CPragmaSetting};
 use super::fundamental_type_h::FundamentalType;
+use super::identifier_table_h::Identifier;
 use super::parse_token_stream_h::{
-    FloatPragmaChange, PackChange, ParseError, ParseTokenFailure, ParseTokenKind, ParseTokenStream,
-    ParseTokenThrown, PragmaLog, Replay, StoredHead, StoredToken, StoredValue, TokenRun,
-    VisibilityChange, kFirstShiftHalf, kQuietSystemToken, kSecondShiftHalf, kStoredBitIntLiteral,
-    kStringLiteral, kUnsignedBitIntLiteral, kWideImaginaryLiteral,
+    Convention, FloatPragmaChange, PackChange, ParseError, ParseTokenFailure, ParseTokenKind,
+    ParseTokenStream, ParseTokenThrown, PragmaLog, ReadAs, Replay, StoredHead, StoredToken,
+    StoredValue, TokenRun, VisibilityChange, kFirstShiftHalf, kQuietSystemToken, kSecondShiftHalf,
+    kStoredBitIntLiteral, kStringLiteral, kUnsignedBitIntLiteral, kVectorcallMark,
+    kWideImaginaryLiteral,
 };
 use super::parser_state_h::ParseDemand;
 use super::post_token_h::{LiteralForm, PostTokenKind};
@@ -17,10 +19,7 @@ use super::visibility_pragma_h::VisibilityPragma;
 use crate::compat::stage::{Run, Runs};
 use crate::compat::storage_slot::StorageSlot;
 use crate::compat::{BadAlloc, vector};
-use std::{
-    cell::{Cell, RefCell},
-    ptr,
-};
+use std::cell::{Cell, RefCell};
 
 const kCompactThreshold: u32 = 4096;
 
@@ -56,15 +55,26 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
             last_pack_: Cell::new(0),
             pack_changes_: StorageSlot::new(Vec::new()),
             pragmas_: pragmas,
-            ignored_: [ptr::null(); 4],
-            ignored_count_: 0,
+            replaced_: Vec::new(),
+            declspec_: Cell::new(u32::MAX),
+            conventions_: RefCell::new(Vec::new()),
+            rewrites_: Cell::new(false),
             prelude_begin_: 0,
             prelude_end_: 0,
             prelude_done_: Cell::new(false),
             prelude_tokens_: Cell::new(0),
-            literal_name_: ptr::null(),
-            literal_spelling_: c"".to_bytes(),
         }
+    }
+    /// Take back the end of file, so that the producer is asked again.
+    pub fn take_back_end(&mut self) {
+        let mut at = 0;
+        while at < self.window_.len()
+            && self.window_.at(at).head().kind != ParseTokenKind::EndOfFile
+        {
+            at += 1;
+        }
+        self.window_.truncate(at);
+        self.finished_.set(false);
     }
     #[inline(never)]
     pub fn advance(&self) {
@@ -254,6 +264,90 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
             state.complex_range = event.settings.complex_range;
         }
     }
+    fn publish_plain(
+        &self,
+        mut token: StoredHead,
+        tokens: &[(TokenKind, &'static [u8])],
+    ) -> Result<(), ParseTokenFailure<E>> {
+        token.kind = ParseTokenKind::Simple;
+        for &(simple, spelling) in tokens {
+            token.simple = simple;
+            self.window_.push(StoredToken {
+                value: StoredValue::Plain(token),
+                spelling,
+            })?;
+        }
+        Ok(())
+    }
+
+    #[cold]
+    fn publish_read_as(
+        &self,
+        mut token: StoredHead,
+        tokens: ReadAs<'a>,
+    ) -> Result<(), ParseTokenFailure<E>> {
+        match tokens {
+            ReadAs::Nothing => {}
+            ReadAs::Literal(spelling) => {
+                token.kind = ParseTokenKind::Literal;
+                self.window_.push(StoredToken {
+                    value: StoredValue::Plain(token),
+                    spelling,
+                })?;
+            }
+            ReadAs::LongLong => {
+                token.simple = TokenKind::KW_LONG;
+                for _ in 0..2 {
+                    self.window_.push(StoredToken {
+                        value: StoredValue::Plain(token),
+                        spelling: b"long",
+                    })?;
+                }
+            }
+            ReadAs::Name(identifier) => {
+                token.kind = ParseTokenKind::Identifier;
+                self.window_.push(StoredToken {
+                    value: StoredValue::Name(token, Some(identifier)),
+                    spelling: identifier.spelling_bytes(),
+                })?;
+            }
+            ReadAs::Declspec(identifier) => {
+                self.declspec_.set(self.window_.len() as u32);
+                self.rewrites_.set(true);
+                return self.publish_read_as(token, ReadAs::Name(identifier));
+            }
+            ReadAs::Assume => {
+                // `__assume(e)` is `(void)sizeof !(e)`.
+                self.publish_plain(
+                    token,
+                    &[
+                        (TokenKind::OP_LPAREN, b"("),
+                        (TokenKind::KW_VOID, b"void"),
+                        (TokenKind::OP_RPAREN, b")"),
+                        (TokenKind::KW_SIZEOF, b"sizeof"),
+                        (TokenKind::OP_LNOT, b"!"),
+                    ],
+                )?;
+            }
+            ReadAs::Vectorcall => {
+                vector::push(
+                    &mut self.conventions_.borrow_mut(),
+                    (token, Convention::Declarator),
+                )?;
+                self.rewrites_.set(true);
+            }
+            ReadAs::Unsupported(message) => {
+                return Err(ParseTokenFailure::Parse(ParseError::new(
+                    token.location,
+                    message,
+                )?));
+            }
+        }
+        Ok(())
+    }
+
+    // Only `fill` calls it, so that the producer is inlined there too.
+    #[inline(always)]
     fn publish_post(&self) -> Result<(), ParseTokenFailure<E>> {
         let stream = self;
         // The synchronous observers share only this ordinal and their logs.
@@ -334,19 +428,14 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
                 }
             }
             PostTokenKind::Identifier => {
-                let identifier = kept.identifier.map_or(ptr::null(), ptr::from_ref);
-                for i in 0..stream.ignored_count_ {
-                    if identifier == stream.ignored_[i as usize] {
-                        return Ok(());
-                    }
+                let handling = kept.identifier.map_or(0, Identifier::handling);
+                if handling != 0
+                    && let Some(&tokens) = stream.replaced_.get(usize::from(handling) - 1)
+                {
+                    return stream.publish_read_as(token, tokens);
                 }
-                if identifier == stream.literal_name_ {
-                    token.kind = ParseTokenKind::Literal;
-                    spelling = stream.literal_spelling_;
-                } else {
-                    token.kind = ParseTokenKind::Identifier;
-                    value = Some(StoredValue::Name(token, kept.identifier));
-                }
+                token.kind = ParseTokenKind::Identifier;
+                value = Some(StoredValue::Name(token, kept.identifier));
             }
             PostTokenKind::Literal | PostTokenKind::UserDefinedLiteral => {
                 token.kind = if post.kind == PostTokenKind::Literal {
@@ -363,7 +452,11 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
                         input.strings_.source_bytes()
                     };
                     spelling = crate::compat::cpp_try!(stream.spellings_.copy_bytes_slice(source));
-                    if stream.c_source_ {
+                    // Only the lexer knows a 16-bit wchar_t, which it states
+                    // as the type that C gives it.
+                    let short_wide =
+                        !stream.c_source_ && post.r#type == FundamentalType::UnsignedShortInt;
+                    if stream.c_source_ || short_wide && post.kind == PostTokenKind::Literal {
                         let record = crate::compat::cpp_try!(stream.spellings_.copy_counted_bytes(
                             input.strings_.bytes(),
                             || {
@@ -376,7 +469,11 @@ impl<'a, E: ParseTokenThrown> ParseTokenStream<'a, E> {
                                 };
                                 StringLiteralValue {
                                     count: post.elements,
-                                    element: post.r#type,
+                                    element: if short_wide {
+                                        FundamentalType::WcharT
+                                    } else {
+                                        post.r#type
+                                    },
                                     width,
                                     numeric_escapes: post.numeric_string_escapes,
                                 }
@@ -489,14 +586,120 @@ impl<'a, E: ParseTokenThrown> ParseDemand<'_, 'a, E> {
 }
 
 impl<E: ParseTokenThrown> ParseTokenStream<'_, E> {
+    /// See to the tokens from `first` on that have come into the window.
+    /// Returns how many tokens the window must hold to go on.
+    #[cold]
+    fn rewrite(&self, mut first: usize) -> Result<usize, ParseTokenFailure<E>> {
+        if self.declspec_.get() != u32::MAX {
+            let declspec = self.declspec_.get() as usize;
+            if self.window_.len() < declspec + 4 && !self.finished_.get() {
+                return Ok(declspec + 4);
+            }
+            crate::compat::cpp_try!(self.read_declspec());
+            first = declspec;
+        }
+        let mut conventions = self.conventions_.borrow_mut();
+        let end = self.window_.len();
+        for index in first..end {
+            let token = self.window_.at(index).head();
+            let kind = if token.kind == ParseTokenKind::Simple {
+                Some(token.simple)
+            } else {
+                None
+            };
+            let ended = token.kind == ParseTokenKind::EndOfFile
+                || matches!(kind, Some(TokenKind::OP_SEMICOLON | TokenKind::OP_LBRACE));
+            let mut at = 0;
+            while at < conventions.len() {
+                let (mark, state) = conventions[at];
+                let next = match (state, kind) {
+                    (Convention::Parameters(1), Some(TokenKind::OP_RPAREN)) => {
+                        let mut mark = mark;
+                        mark.kind = ParseTokenKind::Identifier;
+                        mark.flags |= kVectorcallMark;
+                        self.window_.push(StoredToken {
+                            value: StoredValue::Name(mark, None),
+                            spelling: b"__vectorcall",
+                        })?;
+                        None
+                    }
+                    (Convention::Parameters(depth), Some(TokenKind::OP_RPAREN)) => {
+                        Some(Convention::Parameters(depth - 1))
+                    }
+                    (Convention::Parameters(depth), Some(TokenKind::OP_LPAREN)) => {
+                        Some(Convention::Parameters(depth + 1))
+                    }
+                    (Convention::Parameters(_), _) if token.kind != ParseTokenKind::EndOfFile => {
+                        Some(state)
+                    }
+                    _ if ended => None,
+                    (Convention::Declarator | Convention::Outer, Some(TokenKind::OP_LPAREN)) => {
+                        Some(Convention::Parameters(1))
+                    }
+                    (Convention::Declarator, Some(TokenKind::OP_RPAREN)) => Some(Convention::Outer),
+                    (Convention::Declarator, Some(TokenKind::KW_OPERATOR)) => {
+                        Some(Convention::Operator)
+                    }
+                    // The parentheses of `operator()` are part of its name.
+                    (Convention::Operator, Some(TokenKind::OP_LPAREN)) => Some(state),
+                    (Convention::Operator, _) => Some(Convention::Declarator),
+                    (Convention::Outer, _) => None,
+                    _ => Some(state),
+                };
+                if let Some(next) = next {
+                    conventions[at].1 = next;
+                    at += 1;
+                } else {
+                    conventions.remove(at);
+                }
+            }
+        }
+        if conventions.is_empty() {
+            self.rewrites_.set(false);
+        }
+        Ok(0)
+    }
+
+    /// Replace `__declspec(thread)` with `__thread` before the parser sees it.
+    #[cold]
+    fn read_declspec(&self) -> Result<(), ParseTokenFailure<E>> {
+        let first = self.declspec_.replace(u32::MAX) as usize;
+        if self.window_.len() < first + 4 {
+            return Ok(());
+        }
+        let simple = |index: usize, kind| {
+            let token = self.window_.at(first + index).head();
+            token.kind == ParseTokenKind::Simple && token.simple == kind
+        };
+        if simple(1, TokenKind::OP_LPAREN)
+            && self.window_.at(first + 2).spelling == b"thread"
+            && simple(3, TokenKind::OP_RPAREN)
+        {
+            let mut token = self.window_.at(first).head();
+            token.kind = ParseTokenKind::Simple;
+            token.simple = TokenKind::KW_THREAD_LOCAL;
+            self.window_.truncate(first);
+            self.window_.push(StoredToken {
+                value: StoredValue::Plain(token),
+                spelling: b"__thread",
+            })?;
+        }
+        Ok(())
+    }
+
     #[inline(never)]
     fn fill(&self, count: u32) -> Result<(), ParseTokenFailure<E>> {
-        while self.window_.len() < count as usize {
+        let mut count = count as usize;
+        while self.window_.len() < count {
             if self.finished_.get() {
                 crate::compat::cpp_try!(self.window_.push(self.end_));
                 continue;
             }
+            let first = self.window_.len();
             crate::compat::cpp_try!(self.publish_post());
+            if self.rewrites_.get() {
+                count = count.max(crate::compat::cpp_try!(self.rewrite(first)));
+            }
         }
         let mut peak = self.peak_window_.get();
         telemetry::note_peak(&mut peak, self.window_.len());

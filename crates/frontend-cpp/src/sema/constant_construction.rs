@@ -1060,7 +1060,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
             }
             return Ok(true);
         }
-        // A list of two pointers has the address of the array's end.
+        // The Microsoft library's list has the address of the array's end.
         let second = if second_type.kind == TypeKind::Pointer {
             let size = cpp_try!(self.size_of(array.element_type().must(), location));
             elements.offset = elements

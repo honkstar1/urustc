@@ -2031,7 +2031,7 @@ impl<'a> Analyzer<'a> {
             function.returns_nonnull.set(false);
             function.noalias_result.set(false);
             function.no_inline.set(false);
-            function.cold.set(false);
+            function.hints.set(0);
             function.naked().set(false);
         }
         function.is_inline.set(
@@ -2411,6 +2411,7 @@ impl<'a> Analyzer<'a> {
             return Ok(());
         }
         self.visibility_attributes(function.as_graph_ref().upcast(), attributes, false)?;
+        self.instantiation_dll(function.as_graph_ref().upcast(), attributes)?;
         let mut part = declarator_form;
         while let Some(current) = part {
             self.visibility_attributes(

@@ -22,7 +22,7 @@ use super::lowir_types_h::{
 };
 use super::member_pointer_representation_cpp::AbiWordType;
 use super::program_lowering_cpp::{BaseRouteFailure, ReleaseFailure};
-use super::program_lowering_h::{EntryVariant, ProgramLowering, ResultAdjustment, UnitLowering};
+use super::program_lowering_h::{EntryVariant, ResultAdjustment, UnitLowering};
 use super::semantic_graph_h::ScopeKind;
 use super::semantic_types_h::{Type as SemanticType, kAtomic, kVolatile};
 use super::semantic_unit_h::ThrowSpecification;
@@ -353,8 +353,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     pub fn destructor_stores_tables(&self) -> bool {
-        self.function()
-            .must()
+        let function = self.function().must();
+        let cls = function
             .base
             .owner
             .get()
@@ -367,9 +367,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             .must()
             .unqualified_type()
             .class_entity()
-            .must()
-            .polymorphic
-            .get()
+            .must();
+        cls.polymorphic.get() && !self.lowering_.destructor_keeps_tables(function, cls)
     }
 }
 
@@ -950,10 +949,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         self_symbol: SymbolId,
         target: SymbolId,
         this_index: u32,
-        adjustment: i64,
-        vcall: i64,
+        vtordisp: Option<crate::virtual_bases_cpp::Vtordisp>,
+        this: &crate::program_lowering_h::ThisAdjustment,
         result: Option<&ResultAdjustment<'u>>,
     ) -> Result<(), EmissionFailure> {
+        let (adjustment, vcall) = (this.offset, this.vcall);
         let detail = self.program_.symbol(self_symbol as usize).detail;
         let signature = self.program_.function_signature(detail as usize);
         let mut i = 0;
@@ -962,6 +962,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if i == this_index {
                 let i8 = Type::scalar(TypeKind::I8);
                 let i64 = AbiWordType(self.program_.target());
+                if let Some(vtordisp) = vtordisp {
+                    argument = crate::compat::cpp_try!(self.apply_vtordisp(argument, vtordisp));
+                }
                 if adjustment != 0 || vcall == 0 {
                     let offset = crate::compat::cpp_try!(self.integer(i64, adjustment as u64));
                     argument = crate::compat::cpp_try!(self.index(
@@ -1193,6 +1196,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if self.constructor_region_.get() {
             crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
         }
+        self.leave_parameters()?;
         if self.result_type_.is_void() {
             crate::compat::cpp_try!(
                 self.terminate(&make_instruction(Opcode::Return, self.result_type_))
@@ -1898,7 +1902,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         function_record: &'u FunctionEntity,
     ) -> Result<(), EmissionFailure> {
         let mut index = 0u32;
-        if crate::compat::cpp_try!(self.lowering_.indirect_result_function(function_record)) {
+        let result = function_record.base.r#type.get().must().canonical_type();
+        if crate::compat::cpp_try!(self.lowering_.indirect_result_function(function_record))
+            || crate::compat::cpp_try!(
+                self.lowering_
+                    .member_result_in_memory(result.element_type().must())
+            )
+        {
             let stored = Value::temp(self.builder_.parameter(index));
             self.result_destination_.set(stored);
             index = index.wrapping_add(1);
@@ -1908,10 +1918,18 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             let stored =
                 crate::compat::cpp_try!(self.new_slot(self.lowering_.this_name(), pointer));
             self.this_slot_.set(stored);
-            let incoming = RValue {
+            let mut incoming = RValue {
                 value: Value::temp(self.builder_.parameter(index)),
                 r#type: pointer,
             };
+            if self.program_.abi().is_microsoft() {
+                let at = crate::compat::cpp_try!(self.lowering_.msvc_this_offset(function_record));
+                if at != 0 {
+                    incoming.value = crate::compat::cpp_try!(
+                        self.offset_pointer(incoming.value, 0u64.wrapping_sub(at))
+                    );
+                }
+            }
             let mut place: Place = crate::compat::zeroed::zeroed();
             place.storage = Value::slot(self.this_slot_.get());
             crate::compat::cpp_try!(self.store(pointer, &incoming, &place));
@@ -1927,7 +1945,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 .canonical_type()
                 .param_count()
                 == 1;
-        let hidden = ProgramLowering::HiddenBaseParameters(
+        let hidden = self.lowering_.HiddenBaseParameters(
             function_record,
             if self.base_entry_ {
                 EntryVariant::Base
@@ -1942,11 +1960,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             self.vtt_param_.set(stored);
             index = index.wrapping_add(1);
         }
+        let first_written = index;
         let mut binding = function_record
             .scope
             .get()
             .and_then(|scope| scope.bindings.get());
         let mut parameter_index = 0;
+        let mut owned = Vec::new();
         while let Some(current) = binding {
             if current.kind != super::semantic_graph_h::BindingKind::Parameter {
                 binding = current.next.get();
@@ -2012,7 +2032,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     crate::compat::cpp_try!(self.copy_object(Some(ty), incoming.value, address, 0));
                 }
             } else {
-                if incoming.r#type != slot_type {
+                if crate::compat::cpp_try!(self.lowering_.ms_scalar_by_address(ty)) {
+                    let mut given: Place = crate::compat::zeroed::zeroed();
+                    given.storage = incoming.value;
+                    incoming = crate::compat::cpp_try!(self.load(slot_type, &given));
+                } else if incoming.r#type != slot_type {
                     let signature = function_record.base.r#type.get().must().canonical_type();
                     let abi_type = signature.param_list()[parameter_index];
                     let converted = crate::compat::cpp_try!(self.convert(
@@ -2026,6 +2050,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 }
                 crate::compat::cpp_try!(self.store(slot_type, &incoming, &place));
             }
+            if cls.is_some() && self.callee_destroys(ty) {
+                let object = if local.address.kind == ValueKind::None {
+                    crate::compat::cpp_try!(self.address_of(&place))
+                } else {
+                    local.address
+                };
+                crate::compat::cpp_try!(crate::compat::vector::push(&mut owned, (object, ty)));
+            }
             local.depth = self.cleanups_.len();
             crate::compat::cpp_try!(
                 self.local_index_
@@ -2037,6 +2069,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             parameter_index += 1;
             binding = current.next.get();
         }
+        self.bind_most_derived(function_record, first_written)?;
+        self.own_parameters(&owned)?;
         if let Some(scope) = function_record.scope.get()
             && scope.c_definition_parameters()
         {
@@ -2050,18 +2084,29 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             && !(self.base_entry_ && function_record.inherits_virtual.get())
         {
             let ty = function_record.base.r#type.get().must().canonical_type();
-            for _ in 0..ty.param_count() {
+            for &parameter in ty.param_list() {
                 let incoming_temp = self.builder_.parameter(index);
-                let slot_type = self.builder_.temp_type(incoming_temp as usize);
+                let by_address =
+                    crate::compat::cpp_try!(self.lowering_.ms_scalar_by_address(parameter));
+                let slot_type = if by_address {
+                    crate::compat::cpp_try!(self.lowering_.storage_type(parameter))
+                } else {
+                    self.builder_.temp_type(incoming_temp as usize)
+                };
                 let slot = if implicit_copy {
                     crate::compat::cpp_try!(self.new_slot(self.lowering_.other_name(), slot_type))
                 } else {
                     crate::compat::cpp_try!(self.parameter_slot(index, slot_type))
                 };
-                let incoming = RValue {
+                let mut incoming = RValue {
                     value: Value::temp(incoming_temp),
                     r#type: slot_type,
                 };
+                if by_address {
+                    let mut given: Place = crate::compat::zeroed::zeroed();
+                    given.storage = incoming.value;
+                    incoming = crate::compat::cpp_try!(self.load(slot_type, &given));
+                }
                 let mut place: Place = crate::compat::zeroed::zeroed();
                 place.storage = Value::slot(slot);
                 crate::compat::cpp_try!(self.store(slot_type, &incoming, &place));
@@ -2169,14 +2214,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 self.lowering_.counters_.instructions.set(counter);
             }
         }
-        crate::compat::cpp_try!(self.builder_.call(
-            self.program_.pointer_type(),
-            Value::symbol(begin_catch),
-            std::slice::from_ref(&exception),
-            kNoId,
-            0,
-            0,
-        ));
+        // Microsoft's runtime has nothing to be told of the exception.
+        if self.program_.abi().catch_handlers_begin {
+            crate::compat::cpp_try!(self.builder_.call(
+                self.program_.pointer_type(),
+                Value::symbol(begin_catch),
+                std::slice::from_ref(&exception),
+                kNoId,
+                0,
+                0,
+            ));
+        }
         #[cfg(not(feature = "telemetry-off"))]
         {
             self.lowering_

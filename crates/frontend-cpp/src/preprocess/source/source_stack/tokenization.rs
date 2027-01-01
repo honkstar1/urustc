@@ -11,7 +11,8 @@ use super::preprocess_error_h::PreprocessError;
 use super::preprocessor_names_h::{PreprocessorNames, VariadicMacroName};
 use super::source_files_h::{SourceFileHandle, SourceFiles, kNoInclusion, kNoLocation};
 use super::source_stack_h::{
-    GuardState, SourceFrameLexer, SourceFrameObserver, SourceMode, SourceStack, TextState,
+    GuardState, OwnedSourceFrame, SourceFrameLexer, SourceFrameObserver, SourceMode, SourceStack,
+    TextState,
 };
 use crate::compat::byte_string::ByteString;
 use crate::compat::owned::Owned;
@@ -68,6 +69,8 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
             line_mode_: false,
             line_ended_: false,
             text_state_: TextState::Source,
+            stop_armed_: false,
+            primary_pending_: false,
             allow_va_args_: false,
             hosted_: false,
             mode_: SourceMode::Ordinary,
@@ -129,6 +132,69 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
         } else {
             kNoInclusion
         };
+        let inclusion = self
+            .files_
+            .enter(file, presumed_name, parent, included_at)
+            .map_err(ExpansionFailure::Files)?;
+        let frame = self.open_frame(
+            file,
+            inclusion,
+            (conditional_depth, search_index),
+            included_at,
+            system,
+        )?;
+        vector::push(&mut self.frames_, frame).map_err(ExpansionFailure::Allocation)?;
+        self.observer_.current_frame_changed(Some(self.current()));
+        Ok(())
+    }
+
+    /// Give the primary file its locations now and its text at `enter_primary`,
+    /// and end the token stream at the end of the command line.
+    pub fn reserve_primary(&mut self, name: &ByteString) -> Result<(), ExpansionFailure> {
+        let copy = |name: &ByteString| {
+            ByteString::from_bytes(name.as_bytes()).map_err(ExpansionFailure::String)
+        };
+        let placeholder = self
+            .files_
+            .add_text(copy(name)?, ByteString::new())
+            .map_err(ExpansionFailure::Files)?;
+        self.files_
+            .reserve_primary(placeholder, copy(name)?)
+            .map_err(ExpansionFailure::Files)?;
+        self.stop_armed_ = true;
+        self.primary_pending_ = true;
+        Ok(())
+    }
+
+    /// Put the reserved primary file under the frames still open.
+    pub fn enter_primary(
+        &mut self,
+        file: SourceFileHandle<'tu>,
+        presumed_name: ByteString,
+    ) -> Result<(), ExpansionFailure> {
+        self.files_
+            .place_primary(file, presumed_name)
+            .map_err(ExpansionFailure::Files)?;
+        let frame = self.open_frame(file, 0, (0, -1), kNoLocation, false)?;
+        vector::push(&mut self.frames_, frame).map_err(ExpansionFailure::Allocation)?;
+        self.frames_.rotate_right(1);
+        self.primary_pending_ = false;
+        Ok(())
+    }
+
+    /// Read on after the end of the prefix.
+    pub fn resume(&mut self) {
+        self.text_state_ = TextState::Source;
+    }
+
+    fn open_frame(
+        &mut self,
+        file: SourceFileHandle<'tu>,
+        inclusion: u32,
+        (conditional_depth, search_index): (usize, i32),
+        included_at: u32,
+        system: bool,
+    ) -> Result<OwnedSourceFrame<'tu>, ExpansionFailure> {
         let frame = SourceFrameBuild::<
             SourceFileHandle<'tu>,
             SourceFrameLexer<'tu>,
@@ -137,10 +203,6 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
         >::new::<ExpansionFailure>(file, || {
             crate::compat::reentrant::Slot::new(Vec::new())
         })?;
-        let inclusion = self
-            .files_
-            .enter(file, presumed_name, parent, included_at)
-            .map_err(ExpansionFailure::Files)?;
         let frame = frame.in_inclusion(inclusion);
         let (base, frame) = self
             .files_
@@ -189,9 +251,7 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
                 Ok::<_, ExpansionFailure>(lexer)
             },
         )?;
-        vector::push(&mut self.frames_, frame).map_err(ExpansionFailure::Allocation)?;
-        self.observer_.current_frame_changed(Some(self.current()));
-        Ok(())
+        Ok(frame)
     }
 
     pub fn mark_system_header(&mut self, location: u32) {
@@ -297,6 +357,10 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
     #[inline(never)]
     fn handle_text_eof(&mut self, begin: u32, peek: bool) -> Result<bool, ExpansionFailure> {
         if self.frames_.len() == 1 {
+            if self.stop_armed_ {
+                self.pause(begin, peek);
+                return Ok(true);
+            }
             self.text_state_ = TextState::End;
             self.directive_location_ = begin;
             *self.output_token(peek) = EndToken(begin);
@@ -304,6 +368,15 @@ impl<'env, 'tu> SourceStack<'env, 'tu> {
         }
         crate::compat::cpp_try!(self.leave_file());
         Ok(false)
+    }
+
+    #[cold]
+    fn pause(&mut self, begin: u32, peek: bool) {
+        self.stop_armed_ = false;
+        self.text_state_ = TextState::Paused;
+        self.directive_location_ = begin;
+        self.current().at_line_start.set(true);
+        *self.output_token(peek) = EndToken(begin);
     }
 
     #[cold]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::microsoft_attributes_cpp::imports;
 impl<'a> ProgramLowering<'a> {
     #[inline(never)]
     pub fn lower_unit<'u>(
@@ -54,12 +55,15 @@ impl<'a> ProgramLowering<'a> {
         );
         lowering.c_constant_index_.clear();
         lowering.demanded_c_constants_.clear();
-        // Assembly can name a constant that has no typed source reference.
+        // Assembly can name a C constant that has no typed source reference.
+        // Microsoft's target leaves out C++ constants that nothing uses too.
         lowering.defer_c_constants_.set(
             lowering.c_constant_demand_.get()
-                && analyzer.c_source()
-                && unit.assembly_declarations == 0
-                && !unit.has_inline_assembly,
+                && if analyzer.c_source() {
+                    unit.assembly_declarations == 0 && !unit.has_inline_assembly
+                } else {
+                    lowering.program_.abi().is_microsoft()
+                },
         );
         lowering.inline_copies_.clear();
         lowering.predefined_symbols_.clear();
@@ -164,18 +168,25 @@ impl<'a> ProgramLowering<'a> {
             }
             i = demand.previous;
         }
+        lowering.demand_exports()?;
         crate::compat::cpp_try!(lowering.emit_demanded());
         let instances_len = analyzer.explicit_instantiations_len();
         for i in 0..instances_len {
             let function = analyzer.explicit_instantiation_at(i);
             if (function.constructor.get() || function.destructor.get())
-                && ProgramLowering::HiddenBaseParameters(function, EntryVariant::Base)
+                && self.HiddenBaseParameters(function, EntryVariant::Base)
             {
                 crate::compat::cpp_try!(lowering.demand(function, EntryVariant::Base));
             }
             crate::compat::cpp_try!(lowering.demand(function, EntryVariant::Complete));
         }
-        for i in 0..analyzer.explicit_class_instantiations_len() {
+        // Microsoft's ABI has no key functions: constructors bring the tables.
+        let tables = if !lowering.program_.abi().key_functions {
+            0
+        } else {
+            analyzer.explicit_class_instantiations_len()
+        };
+        for i in 0..tables {
             crate::compat::cpp_try!(
                 lowering.class_table(Some(analyzer.explicit_class_instantiation_at(i)))
             );
@@ -212,6 +223,9 @@ impl<'a> ProgramLowering<'a> {
             let message = c"a section cannot hold both a function and a variable";
             return Err(SymbolFailure::from(LoweringError::new(0, message)?).into());
         }
+        lowering.alias_scalar_destructors()?;
+        crate::compat::cpp_try!(lowering.emit_guid_objects());
+        crate::compat::cpp_try!(lowering.emit_linker_directives());
         crate::compat::cpp_try!(lowering.state_pending_signatures(first_pending));
         ProgramLowering::delete_c_array_images(
             &mut lowering.c_array_images_.try_borrow_mut().must(),
@@ -441,6 +455,12 @@ impl<'a> ProgramLowering<'a> {
                 let init = crate::compat::cpp_try!(lowering.restore_init_if_present()).must();
                 crate::compat::cpp_try!(init.finish_initializer());
                 lowering.take_and_reattach_init();
+            }
+            // Its temporaries are destroyed by unwind actions like any body's.
+            if self.program_.abi().outlined_unwind_actions {
+                for action in self.outline_microsoft_eh(self.init_symbol_.get(), 0)? {
+                    crate::compat::cpp_try!(self.release_definition(action));
+                }
             }
             crate::compat::cpp_try!(self.release_definition(self.init_symbol_.get()));
         }
@@ -779,7 +799,14 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             {
                 continue;
             }
-            if (is_extern || (explicit_specialization && owner.kind == ScopeKind::Class))
+            let imported = owner.kind == ScopeKind::Namespace
+                && self.analyzer().types_.windows()
+                && !variable.is_inline().get()
+                && !variable.is_static.get()
+                && imports(decl_ref.attributes.get(), init.declarator.get());
+            if (is_extern
+                || imported
+                || (explicit_specialization && owner.kind == ScopeKind::Class))
                 && init.initializer.is_null()
             {
                 continue;
@@ -839,7 +866,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         let attributes = self.unit_graph().symbol_attributes_copy(var_entity);
         if let Some(attributes) = attributes
-            && (attributes.used || attributes.section.is_some())
+            && (attributes.used
+                || attributes.section.is_some()
+                || attributes.dll != 0
+                || attributes.select_any)
         {
             return Ok(false);
         }
@@ -953,6 +983,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.name_local_classes(function));
         }
         if (function.constructor.get() || function.destructor.get())
+            && self.program_.abi().base_structor_variants
             && self.queued_base_.find(key) == PointerMap::kMissing
         {
             crate::compat::cpp_try!(self.queued_base_.set(key, 1));
@@ -961,6 +992,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         if function.destructor.get()
             && function.is_virtual.get()
+            && self.program_.abi().deleting_destructor_variant
             && self.queued_deleting_.find(key) == PointerMap::kMissing
         {
             crate::compat::cpp_try!(self.queued_deleting_.set(key, 1));
@@ -992,7 +1024,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         } else {
             None
         };
+        // Microsoft's ABI has no key functions: constructors bring the tables.
         if let Some(owner) = owner
+            && self.program_.abi().key_functions
             && let Some(virtuals) = owner.virtuals.get()
             && virtuals
                 .key_function
@@ -1048,7 +1082,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let mut base_object = 0;
         if variant == EntryVariant::Complete
             && (function.constructor.get() || function.destructor.get())
-            && !ProgramLowering::HiddenBaseParameters(function, EntryVariant::Base)
+            && self.program_.abi().base_structor_variants
+            && !self.HiddenBaseParameters(function, EntryVariant::Base)
         {
             let base = crate::compat::cpp_try!(self.function_object(function, EntryVariant::Base));
             base_object = crate::compat::cpp_try!(self.intern_bytes(base.as_bytes()));
@@ -1087,7 +1122,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             ))
             .into());
         }
-        {
+        let guarded = {
             let scope = crate::compat::cpp_try!(FunctionLoweringScope::new(
                 self,
                 symbol,
@@ -1095,6 +1130,22 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 variant,
             ));
             crate::compat::cpp_try!(scope.lowering().lower_definition());
+            scope.lowering().ms_function_.seh_.take()
+        };
+        if !guarded.is_empty() {
+            let location = function.body.borrow().map_or(0, |body| {
+                body.body.get().map_or(0, |body| body.base_.location)
+            });
+            for part in self.outline_seh(symbol, guarded, location)? {
+                crate::compat::cpp_try!(self.release_definition(part));
+            }
+        } else if self.program_.abi().outlined_unwind_actions {
+            let location = function.body.borrow().map_or(0, |body| {
+                body.body.get().map_or(0, |body| body.base_.location)
+            });
+            for action in self.outline_microsoft_eh(symbol, location)? {
+                crate::compat::cpp_try!(self.release_definition(action));
+            }
         }
         if function.is_virtual.get() && variant == EntryVariant::Complete {
             crate::compat::cpp_try!(
@@ -1191,6 +1242,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             || self.terminate_pending_.get()
             || self.pending_thunk_.get() < self.thunks_.len()
             || !self.pending_copies_.is_empty()
+            || !self.ms_unit_.deleting_queue_.borrow().is_empty()
         {
             if !self.pending_copies_.is_empty() {
                 let copy = self.pending_copies_.last().must();
@@ -1245,8 +1297,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             if i < self.demanded_.len() {
                 let demanded = self.demanded_.at(i);
                 i += 1;
-                let symbol =
-                    crate::compat::cpp_try!(self.entry_symbol(demanded.function, demanded.variant));
+                let symbol = crate::compat::cpp_try!(
+                    self.definition_symbol(demanded.function, demanded.variant)
+                );
                 if self.program_.symbol(symbol as usize).kind != SymbolKind::Unresolved {
                     continue;
                 }
@@ -1257,9 +1310,17 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 ));
                 continue;
             }
-            let thunk = self.thunks_.at(self.pending_thunk_.get());
-            self.pending_thunk_.set(self.pending_thunk_.get() + 1);
-            crate::compat::cpp_try!(self.emit_thunk(&thunk));
+            if self.pending_thunk_.get() < self.thunks_.len() {
+                let thunk = self.thunks_.at(self.pending_thunk_.get());
+                self.pending_thunk_.set(self.pending_thunk_.get() + 1);
+                crate::compat::cpp_try!(self.emit_thunk(&thunk));
+                continue;
+            }
+            // Last, since a `new[]` in any of the above decides what it does.
+            let deleting = self.ms_unit_.deleting_queue_.borrow_mut().pop();
+            if let Some((destructor, symbol)) = deleting {
+                crate::compat::cpp_try!(self.emit_deleting_destructor(destructor, symbol));
+            }
         }
         self.demanded_.clear();
         Ok(())

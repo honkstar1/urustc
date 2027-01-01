@@ -22,6 +22,9 @@ use crate::compat::node::Node;
 use crate::compat::vector;
 use std::{ffi::c_void, ptr};
 
+#[path = "layout/microsoft.rs"]
+mod microsoft;
+
 fn is_specialization_type(r#type: &Type) -> bool {
     r#type
         .unqualified_type()
@@ -392,8 +395,7 @@ impl<'a> Analyzer<'a> {
         }
         let facts = self.new_facts_node(
             expr.upcast(),
-            self.types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt),
+            self.types_.unsigned_word_ref(),
             ValueCategory::PRValue,
         )?;
         facts.set_value(if declared != 0 {
@@ -495,6 +497,10 @@ impl<'a> Analyzer<'a> {
                 return Ok(true);
             }
             TypeKind::MemberPointer => {
+                if self.types_.microsoft_abi() {
+                    crate::compat::cpp_try!(self.microsoft_member_pointer(r#type, size, alignment));
+                    return Ok(true);
+                }
                 *alignment = u64::from(self.types_.layout().pointer_bytes);
                 *size = if r#type
                     .element_type()
@@ -805,6 +811,15 @@ impl<'a> Analyzer<'a> {
             }
             member = member_data.next.get();
         }
+        if self.types_.microsoft_abi() {
+            crate::compat::cpp_try!(self.microsoft_layout(entity, location));
+            entity.non_pod.set(!pod);
+            entity.contains_empty.set(contains_empty);
+            entity.contains_volatile_or_union.set(volatile_or_union);
+            entity.contains_volatile.set(contains_volatile);
+            entity.packed.set(packed && packs_all);
+            return Ok(true);
+        }
         crate::compat::cpp_try!(self.start_layout(entity, empty_base_limit, location));
         let bit_first = self.bit_runs_.len();
         let mut data_bits = 0;
@@ -938,7 +953,7 @@ impl<'a> Analyzer<'a> {
             .nvsize
             .set(if pod { entity.size.get() } else { nvsize });
         if VirtualBaseCount(entity) != 0 {
-            entity.virtuals.get().must().nvalign.set(nvalign);
+            entity.virtuals.get().must().nvalign.set(nvalign as u32);
         }
         entity.non_pod.set(!pod);
         entity.contains_empty.set(contains_empty);

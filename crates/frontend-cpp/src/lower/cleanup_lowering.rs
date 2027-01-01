@@ -570,11 +570,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 ChainKind::Return => cleanup.shared_return,
             }
         }
-        let floor = if kind != ChainKind::Unwind {
-            0
-        } else {
-            self.segment_floor_.get().min(count)
-        };
+        let floor = match kind {
+            ChainKind::Return => 0,
+            ChainKind::Conditional => self.parameter_cleanups_.len(),
+            ChainKind::Unwind => self
+                .segment_floor_
+                .get()
+                .max(self.parameter_cleanups_.len()),
+        }
+        .min(count);
         let mut first = count;
         while first > floor && node_of(self.cleanups_.at(first - 1), kind) == kNoId {
             first -= 1;
@@ -704,10 +708,25 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             && if let Some(function) = function {
                 function.builtin.get() == super::function_records_h::BuiltinFunction::None
                     && ((self.hidden_eh_.get() && !function.destructor.get())
-                        || !crate::compat::cpp_try!(self.lowering_.function_nothrow(function)))
+                        || !(self.assumed_nounwind(function)
+                            || crate::compat::cpp_try!(self.lowering_.function_nothrow(function))))
             } else {
                 false
             })
+    }
+
+    /// What Clang takes as not unwinding besides an exception specification:
+    /// `-fexternc-nounwind`, and in Microsoft mode the function attributes
+    /// (other targets keep their output).
+    fn assumed_nounwind(&self, function: &FunctionEntity) -> bool {
+        (self.lowering_.externc_nounwind_.get()
+            && function.c_linkage.get()
+            && !function.internal_linkage.get()
+            && !function.member.get()
+            && !function.exception_spec.get())
+            || (self.program_.abi().elides_unwind_states
+                && (function.hint(super::function_records_h::FunctionFields::UNWIND_FREE)
+                    || function.effects.get().0 != 0))
     }
 
     pub fn destruction_handler(
@@ -1167,6 +1186,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     ) -> Result<Value, EmissionFailure> {
         use super::function_lowering_h::{Place, RValue};
         use super::lowir_local_kinds_h::SlotKind;
+        let returned = crate::compat::cpp_try!(self.member_result_slot(result, base));
+        let (object, result) = match returned {
+            Some(_) => (result, Type::scalar(TypeKind::Void)),
+            None => (result, result),
+        };
         let transient = throws
             && !self.full_expression_.get()
             && !self.construction_.get()
@@ -1283,6 +1307,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if transient {
             crate::compat::cpp_try!(self.close_region());
         }
+        if let Some(place) = returned {
+            return Ok(crate::compat::cpp_try!(self.load(object, &place)).value);
+        }
         if temp == kNoId {
             return Ok(Value::none());
         }
@@ -1394,7 +1421,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         self.member_scratch_.truncate(first);
         let bases = out.len();
-        if !self.base_entry_ {
+        // Microsoft's `??1` leaves the virtual bases to `??_D`.
+        if !self.base_entry_ && !self.microsoft_destructor() {
             crate::compat::cpp_try!(self.virtual_base_order(entity));
             for i in 0..self.virtual_order_.len() {
                 let base = self.virtual_order_.at(i);

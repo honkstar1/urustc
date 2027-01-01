@@ -647,6 +647,7 @@ impl<'a> Analyzer<'a> {
                     self.local_number(ptr::from_ref(name).cast())
                 ));
             }
+            crate::compat::cpp_try!(self.ms_note_local(&entity_ref.base));
             if body_function.is_none_or(|f| !f.instantiated.get()) {
                 crate::compat::cpp_try!(self.graph_.local_classes.push(entity_ref));
             }
@@ -677,6 +678,7 @@ impl<'a> Analyzer<'a> {
             && let Some(owner) = entity.owner.get()
             && (owner.kind == ScopeKind::Block || owner.kind == ScopeKind::Function)
         {
+            crate::compat::cpp_try!(self.ms_note_local(entity));
             let number =
                 crate::compat::cpp_try!(self.local_number(ptr::from_ref(&UNNAMED_KEY).cast()));
             crate::compat::cpp_try!(
@@ -780,7 +782,7 @@ impl<'a> Analyzer<'a> {
             return Ok(Some(entity));
         }
         let mut expected = underlying;
-        if expected.is_none() && s.scoped {
+        if expected.is_none() && (s.scoped || self.microsoft_.get()) {
             expected = self.types_.fundamental_record(FundamentalType::Int);
         }
         if entity_ref.scoped.get() != s.scoped
@@ -1021,7 +1023,10 @@ impl<'a> Analyzer<'a> {
         let invalid_tail =
             c"a flexible array must be the last member of a struct with another named member";
         let entity_ref = entity.as_ref();
+        // Microsoft C lets a flexible array be a union member, or a struct's only one.
+        let microsoft = self.microsoft_.get();
         if entity_ref.c_contains_flexible_array.get()
+            && !(microsoft && IsUnion(entity_ref.key.get()))
             && FlexibleMemberType(
                 entity_ref
                     .last_member
@@ -1040,7 +1045,7 @@ impl<'a> Analyzer<'a> {
         let ty = variable.r#type.get().must();
         let is_union = IsUnion(entity_ref.key.get());
         if FlexibleMemberType(ty) {
-            if is_union || !entity_ref.c_has_named_member.get() {
+            if !microsoft && (is_union || !entity_ref.c_has_named_member.get()) {
                 return Err(self.error(location, Message::new(invalid_tail)));
             }
             if self.c_before_c99_.get() && !quiet_c_extensions {
@@ -1102,6 +1107,10 @@ impl<'a> Analyzer<'a> {
         entity.set_same_link(|c| &c.scope, Some(scope));
         let s_ref = s.get();
         entity_ref.is_final.set(s_ref.r#final);
+        // Microsoft's decorated names show the key of the definition.
+        if self.types_.microsoft_abi() {
+            entity_ref.key.set(s_ref.key);
+        }
         crate::compat::cpp_try!(
             self.reject_noreturn(s_ref.attributes.get(), c"noreturn attribute on a class",)
         );
@@ -1135,6 +1144,7 @@ impl<'a> Analyzer<'a> {
         if Self::has_may_alias(s_ref.attributes.get()) {
             entity_ref.may_alias.set(true);
         }
+        crate::compat::cpp_try!(self.note_microsoft_attributes(entity, s_ref.attributes.get()));
         if let Some(class_name) = entity_ref.base.name.borrow()
             && !self.c_source_.get()
         {
@@ -1556,7 +1566,11 @@ impl<'a> Analyzer<'a> {
         let mut member = entity_scope.get_same_link(|s| &s.bindings);
         while let Some(m) = member {
             let m_ref = m.as_ref();
-            if Binding::hidden(m_ref) || (self.c_source_.get() && m_ref.kind == BindingKind::Type) {
+            // Microsoft lets a class be defined inside the union; its name
+            // stays there.
+            let stays =
+                m_ref.kind == BindingKind::Type && (self.c_source_.get() || self.microsoft_.get());
+            if Binding::hidden(m_ref) || stays {
                 member = m.get_same_link(|b| &b.next);
                 continue;
             }

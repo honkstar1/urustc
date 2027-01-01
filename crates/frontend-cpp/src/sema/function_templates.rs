@@ -432,9 +432,7 @@ impl<'a> Analyzer<'a> {
         let Some(slot) = arguments.as_mut_slice().get_mut(bound.index.get() as usize) else {
             return Ok(true);
         };
-        let fundamental = req(self
-            .types_
-            .fundamental_ref(FundamentalType::UnsignedLongInt));
+        let fundamental = req(self.types_.unsigned_word_ref());
         let value = crate::compat::cpp_try!(self.types_.value(fundamental, count));
         if let Some(existing) = *slot {
             if !SameValue(existing, value) {
@@ -932,9 +930,7 @@ impl<'a> Analyzer<'a> {
             } else {
                 a.bound
             };
-            let fundamental = req(self
-                .types_
-                .fundamental_ref(FundamentalType::UnsignedLongInt));
+            let fundamental = req(self.types_.unsigned_word_ref());
             let value =
                 crate::compat::cpp_try!(self.types_.value(fundamental, count).map_err(Allocation));
             if let Some(existing) = *slot {
@@ -1787,7 +1783,7 @@ impl<'a> Analyzer<'a> {
         function
             .noalias_result
             .set(primary_ref.noalias_result.get());
-        function.cold.set(primary_ref.cold.get());
+        function.hints.set(primary_ref.hints.get());
         function.noreturn().set(primary_ref.noreturn().get());
         let signature = crate::compat::cpp_try!(self.signature_of(ty));
         function.set_link_ref(|f| &f.signature, Some(signature));

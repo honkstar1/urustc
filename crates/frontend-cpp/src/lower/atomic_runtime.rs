@@ -59,7 +59,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: parameters.len() as u32,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         for i in 0..signature.parameter_count {
             let argument_name = crate::compat::cpp_try!(self.argument_name(i));

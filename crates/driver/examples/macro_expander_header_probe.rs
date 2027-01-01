@@ -261,6 +261,7 @@ mod macro_expander_h {
                 scratch_: ByteString::from_bytes(&[b'x'; 40]).unwrap(),
                 shared_tokens_: Vec::new(),
                 comma_elision_: false,
+                closings_: Vec::new(),
                 shared_reads_: Vec::new(),
                 materialized_tokens_: Vec::new(),
                 expanded_bounds_: buffer(29, 0),

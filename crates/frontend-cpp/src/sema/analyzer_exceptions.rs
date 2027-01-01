@@ -1272,7 +1272,21 @@ impl<'a> Analyzer<'a> {
         };
         Ok(function.builtin.get() == BuiltinFunction::None
             && (!function.trivial.get() || function.exception_spec.get())
+            && !self.assumed_nothrow(function)
             && !crate::compat::cpp_try!(self.function_nothrow(function)))
+    }
+
+    /// Functions Clang takes as non-throwing without an exception
+    /// specification: C functions under `-fexternc-nounwind`, and in Microsoft
+    /// mode those declared nothrow.
+    fn assumed_nothrow(&self, function: &FunctionEntity) -> bool {
+        !function.exception_spec.get()
+            && ((self.externc_nounwind_.get()
+                && function.c_linkage.get()
+                && !function.internal_linkage.get()
+                && !function.member.get())
+                || (self.types_.microsoft_abi()
+                    && function.hint(super::function_records_h::FunctionFields::NOTHROW)))
     }
 
     pub(super) fn conversion_may_throw(

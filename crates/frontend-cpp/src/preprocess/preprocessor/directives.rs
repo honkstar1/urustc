@@ -8,6 +8,7 @@ use super::feature_probes_h::{FeatureModes, IsProvidedFeature, LanguageFeatureMa
 use super::flat_map_h::FlatMap;
 use super::gnu_builtins_h::ProvidedBuiltinVersion;
 use super::identifier_table_h::{Identifier, IdentifierTable, InternErrorKind};
+use super::linker_pragma::{add_linker_pragma, linker_pragma_name};
 use super::macro_definition_cpp::{MakeBuiltinMacro, WriteMacroDefinition};
 use super::macro_definition_h::{BuiltinMacro, DefinitionFailure, MacroDefinitionParser};
 use super::macro_expander_cpp::StableEmbedTokens;
@@ -275,6 +276,7 @@ impl<'env, 'tu> PreprocessorShared<'env, 'tu> {
         Self {
             extension_group_changes_: RefCell::new(OrderedMap::new()),
             saved_extension_groups_: RefCell::new(Vec::new()),
+            segments_: Default::default(),
             ignored_extension_groups_: Cell::new(0),
             suppress_warnings_: options.source_lex.suppress_warnings,
             warnings_as_errors_: options.source_lex.warnings_as_errors,
@@ -292,6 +294,7 @@ impl<'env, 'tu> PreprocessorShared<'env, 'tu> {
             skipped_directives_: Cell::new(zero),
             directives_: Cell::new(zero),
             line_tokens_: RefCell::new(Vec::new()),
+            linker_options_: RefCell::new(Vec::new()),
             once_files_: RefCell::new(UnorderedMap::new()),
             skipped_sections_: RefCell::new(BitVector::new()),
             conditionals_: RefCell::new(Vec::new()),
@@ -580,7 +583,7 @@ impl Preprocessor<'_, '_> {
             options.literals,
             options.plain_char_unsigned,
         );
-        evaluator.set_conditional_escapes(options.gnu_c());
+        evaluator.set_conditional_escapes(options.conditional_escapes());
         evaluator.set_short_wchar(options.short_wchar);
         evaluator.set_cxx_edition(
             if options.language == SourceLanguage::C && options.c_edition >= CEdition::C23 {
@@ -620,6 +623,12 @@ impl Preprocessor<'_, '_> {
             };
 
         names.pragma_operator.set_handling(Identifier::kPragma);
+        if options.modes.microsoft {
+            match identifiers.intern_borrowed(b"__pragma") {
+                Ok(keyword) => keyword.set_handling(Identifier::kPragma),
+                Err(err) => return Err(init_error(ExpansionFailure::Intern(err))),
+            }
+        }
 
         let mut preprocessor = Preprocessor {
             cursor_base_: PreprocessorCursor {
@@ -657,9 +666,9 @@ impl Preprocessor<'_, '_> {
             config.set_report_splices(
                 options.source_lex.warn_spaced_splices && !options.source_lex.suppress_warnings,
             );
-            config.set_conditional_escapes(options.gnu_c());
+            config.set_conditional_escapes(options.conditional_escapes());
             config.set_cxx_edition(options.cxx_edition);
-            expander.set_conditional_escapes(options.gnu_c());
+            expander.set_conditional_escapes(options.conditional_escapes());
             expander.set_cxx_edition(options.cxx_edition);
             let iso_c = options.language == SourceLanguage::C && options.strict;
             let unicode_literal_prefixes = !iso_c || options.c_edition >= CEdition::C11;
@@ -683,10 +692,15 @@ impl Preprocessor<'_, '_> {
             expander.set_binary_exponents(exponents);
             expander.set_digit_separators(separators);
             expander.set_hosted_recursion(shared.hosted_);
+            expander.set_comma_elision(shared.modes_.microsoft);
             expander.set_assembler(shared.assembler_);
         }
         let files = shared.files_;
-        let primary = if let Some(input) = input {
+        // A split unit opens its primary file when it is resumed.
+        let split = options.stop_after_forced_include && input.is_none();
+        let primary = if split {
+            None
+        } else if let Some(input) = input {
             let mut text = ByteString::new();
             let mut byte = [0];
             // istreambuf_iterator consumes the buffer directly without
@@ -698,20 +712,21 @@ impl Preprocessor<'_, '_> {
         } else {
             crate::compat::cpp_try!(files.open_primary(path))
         };
-        let Some(primary) = primary else {
-            return Err(crate::compat::cpp_try!(PreprocessError::new(
+        if split {
+            files.start_record();
+            self.cursor_base_.source_.reserve_primary(path)?;
+        } else {
+            let Some(primary) = primary else {
+                return Err(cannot_open_primary()?);
+            };
+            crate::compat::cpp_try!(self.cursor_base_.source_.enter(
+                primary,
+                crate::compat::cpp_try!(ByteString::from_bytes(path.as_bytes())),
                 0,
-                c"cannot open the source file",
-            ))
-            .into());
-        };
-        crate::compat::cpp_try!(self.cursor_base_.source_.enter(
-            primary,
-            crate::compat::cpp_try!(ByteString::from_bytes(path.as_bytes())),
-            0,
-            -1,
-            kNoLocation,
-        ));
+                -1,
+                kNoLocation,
+            ));
+        }
         crate::compat::cpp_try!(self.core_.define_builtin_macros());
         if !options.command_line.as_bytes().is_empty() {
             let file = crate::compat::cpp_try!(files.add_text(
@@ -1001,6 +1016,9 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         pragma: &StablePPToken<'tu>,
     ) -> Result<(), ExpansionFailure> {
         let location = pragma.begin();
+        if pragma.spelling() == b"__pragma" {
+            return self.run_pragma_keyword(source, expander, location);
+        }
         if !IsPunctuatorToken(
             crate::compat::cpp_try!(expander.next_from(source)),
             TokenKind::OP_LPAREN,
@@ -1056,6 +1074,42 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             }
             crate::compat::cpp_try!(text.push_back(c));
             i += 1;
+        }
+        self.run_pragma(source, text.as_bytes(), text.len() as u32, location)
+    }
+
+    /// Microsoft's `__pragma(tokens)`, after the keyword.
+    fn run_pragma_keyword<'s, 'e>(
+        &self,
+        source: &mut SourceStack<'s, 'tu>,
+        expander: &mut MacroExpander<'e, 'tu>,
+        location: u32,
+    ) -> Result<(), ExpansionFailure> {
+        let mut text = ByteString::new();
+        let mut depth = 0u32;
+        loop {
+            let token = *expander.next_from(source)?;
+            let opens = IsPunctuatorToken(&token, TokenKind::OP_LPAREN);
+            if token.kind() == PPTokenKind::EndOfFile || (depth == 0 && !opens) {
+                return Err(PreprocessError::new(
+                    location,
+                    c"__pragma requires a parenthesized token list",
+                )?
+                .into());
+            }
+            if opens {
+                depth += 1;
+                if depth == 1 {
+                    continue;
+                }
+            } else if IsPunctuatorToken(&token, TokenKind::OP_RPAREN) {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            text.append(token.spelling())?;
+            text.push_back(b' ')?;
         }
         self.run_pragma(source, text.as_bytes(), text.len() as u32, location)
     }
@@ -1155,7 +1209,11 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                     self.shared_.current_file_.get().unwrap(),
                     &mut self.shared_.once_files_.borrow_mut()
                 ));
-            } else if first.kind() == PPTokenKind::Identifier && first.spelling() == b"pack" {
+            } else if first.kind() == PPTokenKind::Identifier
+                && (first.spelling() == b"pack"
+                    || (self.shared_.modes_.microsoft && first.spelling() == b"vtordisp")
+                    || (self.shared_.modes_.microsoft && linker_pragma_name(first.spelling())))
+            {
                 let mut operands: Vec<StablePPToken<'_>> = Vec::new();
                 let mut pack_dirty_bytes = Vec::new();
                 let mut pack_dirty_spans: Vec<(usize, Range<usize>)> = Vec::new();
@@ -1181,7 +1239,17 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                         crate::compat::cpp_try!(vector::push(&mut operands, tok));
                     }
                 }
-                if pack_dirty_spans.is_empty() {
+                if linker_pragma_name(first.spelling()) {
+                    add_linker_pragma(
+                        first.spelling(),
+                        &operands,
+                        &mut self.shared_.linker_options_.borrow_mut(),
+                        &mut self.shared_.segments_.borrow_mut(),
+                        location,
+                    )?;
+                } else if first.spelling() == b"vtordisp" {
+                    crate::compat::cpp_try!(self.apply_vtordisp_pragma(&operands));
+                } else if pack_dirty_spans.is_empty() {
                     crate::compat::cpp_try!(self.apply_pack_pragma(&operands));
                 } else {
                     let mut resolved = Vec::new();
@@ -1421,6 +1489,88 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
         self.source_.tokens_read()
     }
 
+    /// What the prefix looked at, for a precompiled header's manifest.
+    pub(crate) fn take_prefix_record(&mut self) -> Option<PrefixRecord> {
+        let shared = self.core_.shared_;
+        let mut lookups = shared.files_.take_record()?;
+        lookups.embeds |= !shared.embed_dependencies_.borrow().is_empty();
+        Some(PrefixRecord {
+            lookups,
+            folders: vector::copy_strings(&shared.include_paths_.borrow()).ok()?,
+            angle: shared.angle_paths_.get(),
+            system: shared.system_paths_.get(),
+        })
+    }
+
+    /// Go on after the end of the prefix with what belongs to this unit: its
+    /// search folders, its forced includes, its primary file and its
+    /// `__DATE__` and `__TIME__`.
+    pub(crate) fn resume_unit(&mut self, unit: &UnitSetup<'_>) -> Result<(), ExpansionFailure> {
+        let path = unit.path;
+        if !self.source_.is_paused() {
+            return Err(PreprocessError::new(
+                0,
+                c"the forced include did not end where the unit could stop",
+            )?
+            .into());
+        }
+        let shared = self.core_.shared_;
+        shared.files_.forget_lookups();
+        shared.angle_headers_.borrow_mut().clear();
+        shared.include_paths_.borrow_mut().clear();
+        shared.install_search_paths(unit.options)?;
+        if let Some(header) = unit.header
+            && let Some(file) = crate::compat::cpp_try!(shared.files_.open(header))
+            && file.has_identity()
+        {
+            shared
+                .once_files_
+                .borrow_mut()
+                .emplace(file.identity(), ())?;
+        }
+        let Some(primary) = crate::compat::cpp_try!(shared.files_.open_primary(path)) else {
+            return Err(cannot_open_primary()?);
+        };
+        self.source_
+            .enter_primary(primary, ByteString::from_bytes(path.as_bytes())?)?;
+        shared.base_file_literal_.set(None);
+        self.source_.resume();
+        // Below the dates on the stack, so read after them.
+        if !unit.includes.is_empty() {
+            let name = ByteString::from_bytes(b"<command-line>")?;
+            let text = ByteString::from_bytes(unit.includes.as_bytes())?;
+            let file = shared
+                .files_
+                .add_text(name, text)
+                .map_err(ExpansionFailure::Files)?;
+            self.source_.enter(
+                file,
+                ByteString::from_bytes(b"<command-line>")?,
+                0,
+                -1,
+                kNoLocation,
+            )?;
+        }
+        {
+            let (date, time) = (&unit.options.date, &unit.options.time);
+            let mut text = ByteString::new();
+            text.append(b"#undef __DATE__\n#undef __TIME__\n#define __DATE__ ")?;
+            AppendQuoted(&mut text, date)?;
+            text.append(b"\n#define __TIME__ ")?;
+            AppendQuoted(&mut text, time)?;
+            text.append(b"\n")?;
+            let file = shared
+                .files_
+                .add_text(ByteString::from_bytes(b"<unit>")?, text)
+                .map_err(ExpansionFailure::Files)?;
+            // These directives may redefine what only predefines can.
+            shared.predefined_.set(Some(file));
+            self.source_
+                .enter(file, ByteString::from_bytes(b"<unit>")?, 0, -1, kNoLocation)?;
+        }
+        Ok(())
+    }
+
     #[inline(always)]
     pub fn next_stable(&mut self) -> Result<&StablePPToken<'tu>, ExpansionFailure> {
         loop {
@@ -1436,7 +1586,7 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
                     );
                     continue;
                 }
-                if !self.core_.shared_.finished_.get() {
+                if !self.source_.is_paused() && !self.core_.shared_.finished_.get() {
                     self.core_.shared_.finished_.set(true);
                     PreprocessorShared::report_spaced_splices(
                         self.core_.shared_.position_fields(),

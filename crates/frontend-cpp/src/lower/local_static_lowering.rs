@@ -16,6 +16,7 @@ use super::ir_symbol_model_h::{CUM_NO, GSM_THREAD_LOCAL, LLM_C, SBM_INTERNAL, SB
 use super::lowir_instruction_h::{Constant, Literal, Value, kNoId};
 use super::lowir_program_h::{Global, Parameter, Signature, SymbolKind};
 use super::lowir_types_h::{GlobalInit, Type, TypeKind, ValueKind};
+use super::microsoft_static_guards_cpp::MS_GUARD_CALLS;
 use super::program_lowering_h::{
     EntryVariant, Finalizer, GuardCall, ProgramLowering, UnitLowering,
 };
@@ -66,7 +67,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let name = crate::compat::cpp_try!(self.intern_bytes(&b"arg0"[..4]));
         let function = Parameter {
@@ -103,7 +104,13 @@ impl ProgramLowering<'_> {
             b"__cxa_guard_release",
             b"__cxa_guard_abort",
         ];
-        let name = names[index];
+        // Microsoft's runtime has its own three, none of which returns a value.
+        let msvc = self.program_.abi().is_microsoft();
+        let name = if msvc {
+            MS_GUARD_CALLS[index]
+        } else {
+            names[index]
+        };
         let mut spelling = crate::compat::cpp_try!(ByteString::from_bytes(b"__cppgm_runtime_"));
         crate::compat::cpp_try!(spelling.append(&name[2..]));
         {
@@ -115,7 +122,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let name_id = crate::compat::cpp_try!(self.argument_name(0));
         let guard = Parameter {
@@ -125,11 +132,13 @@ impl ProgramLowering<'_> {
         };
         crate::compat::cpp_try!(self.program_.push_parameter(guard,));
         signature.parameter_count = 1;
-        signature.result = Type::scalar(if call == GuardCall::Acquire {
-            TypeKind::I32
-        } else {
-            TypeKind::Void
-        });
+        signature.result = Type::scalar(
+            if call == GuardCall::Acquire && self.program_.abi().guard_acquire_result {
+                TypeKind::I32
+            } else {
+                TypeKind::Void
+            },
+        );
         let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         let symbol = self.guard_functions_.get()[index];
         crate::compat::cpp_try!(self.program_.declare_function(
@@ -155,12 +164,19 @@ impl ProgramLowering<'_> {
         ));
         drop(spelling);
         let darwin = self.darwin_host_objects();
-        let arity = if darwin { 2 } else { 3 };
+        let takes_object = self.program_.abi().exit_callback_takes_object;
+        let arity = if !takes_object {
+            1
+        } else if darwin {
+            2
+        } else {
+            3
+        };
         let mut signature = Signature {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         for i in 0..arity {
             let name = crate::compat::cpp_try!(self.argument_name(i));
@@ -186,7 +202,11 @@ impl ProgramLowering<'_> {
             .set_symbol_linkage(self.thread_atexit_.get() as usize, LLM_C);
         self.program_
             .set_symbol_binding(self.thread_atexit_.get() as usize, SBM_STRONG);
-        let object = if darwin {
+        let object = if self.program_.abi().is_microsoft() {
+            crate::compat::cpp_try!(
+                self.intern_bytes(super::target_model_h::windows_runtime::THREAD_ATEXIT)
+            )
+        } else if darwin {
             crate::compat::cpp_try!(self.intern_bytes(&b"_tlv_atexit"[..11]))
         } else {
             crate::compat::cpp_try!(self.intern_bytes(&b"__cxa_thread_atexit"[..19]))
@@ -278,9 +298,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
-        if thread {
+        // Microsoft's `__tlregdtor` takes a function of no parameters.
+        if thread && self.program_.abi().exit_callback_takes_object {
             let name = crate::compat::cpp_try!(self.argument_name(0).map_err(SymbolFailure::from));
             let parameter = Parameter {
                 name,
@@ -338,7 +359,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let base = self.arguments_.len();
         let address = crate::compat::cpp_try!(self.address_of(&flag));
         crate::compat::cpp_try!(self.arguments_.push(address));
-        let ty = Type::scalar(if call == GuardCall::Acquire {
+        let acquires = self.program_.abi().guard_acquire_result;
+        let ty = Type::scalar(if call == GuardCall::Acquire && acquires {
             TypeKind::I32
         } else {
             TypeKind::Void
@@ -427,7 +449,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     fn register_exit_callback(&self, callback: u32, thread: bool) -> Result<(), EmissionFailure> {
         let base = self.arguments_.len();
         crate::compat::cpp_try!(self.arguments_.push(Value::symbol(callback)));
-        if thread {
+        if thread && self.program_.abi().exit_callback_takes_object {
             let pointer = self.program_.pointer_type();
             let zero = crate::compat::cpp_try!(self.integer(pointer, 0));
             crate::compat::cpp_try!(self.arguments_.push(zero.value));
@@ -564,14 +586,12 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .is_some()
         {
             abi_name = crate::compat::cpp_try!(self.local_static_name(variable));
-            let object = crate::compat::cpp_try!(
-                self.special_object(super::abi_mangle_h::ABI_TARGET_ENTITY, abi_name,)
-            );
-            metadata.object = if metadata.facts.binding == SBM_INTERNAL {
-                crate::compat::cpp_try!(self.local_object(object.as_bytes(), false,))
-            } else {
-                crate::compat::cpp_try!(self.intern_bytes(object.as_bytes()))
-            };
+            metadata.object = self.local_static_object(
+                variable,
+                abi_name,
+                super::abi_mangle_h::ABI_TARGET_ENTITY,
+                metadata.facts.binding,
+            )?;
         }
         metadata.section = crate::compat::cpp_try!(self.variable_section(variable));
         if let Some(asm_label) = self
@@ -664,14 +684,12 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                     .set_symbol_storage(*guard as usize, GSM_THREAD_LOCAL);
             }
             if abi_name != super::abi_graph_h::ABI_NONE {
-                let object = crate::compat::cpp_try!(
-                    self.special_object(super::abi_mangle_h::ABI_TARGET_GUARD_VARIABLE, abi_name,)
-                );
-                let name = if metadata.facts.binding == SBM_INTERNAL {
-                    crate::compat::cpp_try!(self.local_object(object.as_bytes(), false,))
-                } else {
-                    crate::compat::cpp_try!(self.intern_bytes(object.as_bytes()))
-                };
+                let name = self.local_static_object(
+                    variable,
+                    abi_name,
+                    super::abi_mangle_h::ABI_TARGET_GUARD_VARIABLE,
+                    metadata.facts.binding,
+                )?;
                 self.program_.set_symbol_object(*guard as usize, name);
             }
             #[cfg(not(feature = "telemetry-off"))]
@@ -696,6 +714,26 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             });
         }
         Ok(symbol)
+    }
+
+    /// The name in the object of a local static, or of its guard.
+    fn local_static_object(
+        &self,
+        variable: &'u VariableEntity,
+        name: AbiNode,
+        target: super::abi_mangle_h::AbiTargetKind,
+        binding: super::ir_symbol_model_h::SymbolBindingMode,
+    ) -> Result<u32, SymbolFailure> {
+        let guard = target == super::abi_mangle_h::ABI_TARGET_GUARD_VARIABLE;
+        let object = match self.ms_local_static_name(variable, guard)? {
+            Some(object) => object,
+            None => crate::compat::cpp_try!(self.special_object(target, name)),
+        };
+        Ok(if binding == SBM_INTERNAL {
+            crate::compat::cpp_try!(self.local_object(object.as_bytes(), false))
+        } else {
+            crate::compat::cpp_try!(self.intern_bytes(object.as_bytes()))
+        })
     }
 
     fn append_local_identity(
@@ -846,7 +884,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         );
         let guard_api = !var.is_thread_local().get();
         let mut aborting = usize::MAX;
-        if guard_api {
+        if guard_api && self.program_.abi().is_microsoft() {
+            crate::compat::cpp_try!(self.begin_thread_safe_static(guard, ready, initialize));
+            aborting = crate::compat::cpp_try!(self.push_guard_abort(guard));
+        } else if guard_api {
             let i8 = Type::scalar(TypeKind::I8);
             let i32 = Type::scalar(TypeKind::I32);
             let acquire = crate::compat::cpp_try!(
@@ -874,21 +915,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             ));
             crate::compat::cpp_try!(self.branch(&test, initialize, ready));
             crate::compat::cpp_try!(self.place(initialize));
-            aborting = self.cleanups_.len();
-            let ty = self
-                .lowering_
-                .unit_graph()
-                .types
-                .fundamental_ref(FundamentalType::Void);
-            let mut cleanup: Cleanup<'u> = crate::compat::zeroed::zeroed();
-            cleanup.storage = Value::symbol(guard);
-            cleanup.r#type = ty;
-            cleanup.unwind = kNoId;
-            cleanup.shared_return = kNoId;
-            cleanup.conditional = kNoId;
-            cleanup.aborts_guard = true;
-            crate::compat::cpp_try!(self.cleanups_.push(cleanup));
-            crate::compat::cpp_try!(self.split_region());
+            aborting = crate::compat::cpp_try!(self.push_guard_abort(guard));
+        } else if self.program_.abi().is_microsoft() {
+            crate::compat::cpp_try!(self.ms_begin_thread_static(var, &flag, ready, initialize));
         } else {
             let zero = crate::compat::cpp_try!(self.integer(guard_type, 0));
             let loaded = crate::compat::cpp_try!(self.load(guard_type, &flag));
@@ -1095,7 +1124,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         if initialization.guard_api {
             crate::compat::cpp_try!(self.guard_call(GuardCall::Release, initialization.guard));
-        } else {
+        } else if !self.program_.abi().is_microsoft() {
             let detail = self.program_.symbol(initialization.guard as usize).detail;
             let guard_type = self.program_.global(detail as usize).r#type;
             let mut flag: Place = crate::compat::zeroed::zeroed();

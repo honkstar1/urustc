@@ -5,7 +5,7 @@ use super::super::gnu_names_h::GnuNames;
 use super::super::identifier_table_h::{Identifier, IdentifierTable};
 use super::super::name_conflicts_h::NameConflicts;
 use super::super::name_scopes_h::{NameBinding, NameCategory, NameScopes, ScopeKind, ScopeRef};
-use super::super::parse_token_stream_h::{ParseTokenKind, ParseTokenStream};
+use super::super::parse_token_stream_h::{ParseTokenKind, ParseTokenStream, ReadAs};
 use super::super::scratch_list_h::ScratchStack;
 use super::super::stack_budget_h::stack_budget_bytes;
 use super::super::telemetry_h::{self as telemetry, Counter, SmallCounter};
@@ -50,6 +50,43 @@ macro_rules! increment {
     }};
 }
 
+/// Microsoft's keywords that stand for one standard keyword.
+const kMicrosoftKeywords: [(&[u8], TokenKind); 11] = [
+    (b"__forceinline", TokenKind::KW_INLINE),
+    (b"_forceinline", TokenKind::KW_INLINE),
+    (b"_inline", TokenKind::KW_INLINE),
+    (b"_int8", TokenKind::KW_CHAR),
+    (b"_int16", TokenKind::KW_SHORT),
+    (b"_int32", TokenKind::KW_INT),
+    (b"__int8", TokenKind::KW_CHAR),
+    (b"__int16", TokenKind::KW_SHORT),
+    (b"__int32", TokenKind::KW_INT),
+    (b"__wchar_t", TokenKind::KW_WCHAR_T),
+    (b"__nullptr", TokenKind::KW_NULLPTR),
+];
+
+/// Microsoft's calling conventions and pointer qualifiers, which mean
+/// nothing on the supported targets.
+const kMicrosoftIgnored: [&[u8]; 17] = [
+    b"__cdecl",
+    b"__stdcall",
+    b"__fastcall",
+    b"__thiscall",
+    b"_cdecl",
+    b"_stdcall",
+    b"_fastcall",
+    b"_thiscall",
+    b"_unaligned",
+    b"_ptr64",
+    b"_w64",
+    b"__unaligned",
+    b"__ptr32",
+    b"__ptr64",
+    b"__sptr",
+    b"__uptr",
+    b"__w64",
+];
+
 impl<'a, E: ParserThrown> ParserState<'a, E> {
     /// The state over a token stream, an identifier table and two arenas,
     /// all for `'a`: the stream and the arenas lent exclusively, the
@@ -74,6 +111,8 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             lexical_hints,
             cxx20,
             cxx23,
+            microsoft,
+            seh,
         }: crate::parser_state_h::ParserOptions,
     ) -> Result<(Self, StageCore<'a>), ParserFailure<E>> {
         let core = StageCore::new(arena);
@@ -85,6 +124,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
         let gnu_names = crate::compat::cpp_try!(GnuNames::new(identifiers));
         let mut state = Self {
             tokens_: tokens,
+            ms_scopes_: Default::default(),
             replay_: crate::compat::stage::RunSlot::default(),
             identifiers_: identifiers,
             scopes_: super::ParserScopes::new(scopes),
@@ -197,10 +237,13 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             if state.c_source_ && gnu.dropped && gnu.kind == TokenKind::KW_INLINE {
                 state.c_extension_ = identifier;
             } else if gnu.dropped {
-                state.tokens_.ignore(identifier);
+                state.tokens_.ignore(identifier)?;
             } else {
                 identifier.set_keyword(gnu.kind.0.wrapping_add(1));
             }
+        }
+        if microsoft {
+            state.read_microsoft_keywords(identifiers, c_source, seh)?;
         }
         let func = crate::compat::cpp_try!(identifiers.intern_borrowed(b"__func__"));
         state.func_ = func;
@@ -216,10 +259,10 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
                 NameBinding::with_category(NameCategory::Value, false, None, false, false),
             ));
         }
-        state.tokens_.read_as_literal(
+        state.tokens_.read_as(
             crate::compat::cpp_try!(identifiers.intern_borrowed(b"__null")),
-            b"0L",
-        );
+            ReadAs::Literal(b"0L"),
+        )?;
         let mut extended = 0;
         for wide in [
             b"__int128".as_slice(),
@@ -250,6 +293,82 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             }
         }
         Ok((state, core))
+    }
+    /// Microsoft's keywords, and the names the stream reads as other tokens.
+    fn read_microsoft_keywords(
+        &mut self,
+        identifiers: &'a IdentifierTable<'_>,
+        c_source: bool,
+        seh: bool,
+    ) -> Result<(), ParserFailure<E>> {
+        self.gnu_names_.mark_microsoft(identifiers)?;
+        for (spelling, kind) in kMicrosoftKeywords {
+            identifiers
+                .intern_borrowed(spelling)?
+                .set_keyword(kind.0.wrapping_add(1));
+        }
+        for spelling in kMicrosoftIgnored {
+            self.tokens_
+                .ignore(identifiers.intern_borrowed(spelling)?)?;
+        }
+        self.tokens_
+            .read_as(identifiers.intern_borrowed(b"__int64")?, ReadAs::LongLong)?;
+        self.tokens_
+            .read_as(identifiers.intern_borrowed(b"_int64")?, ReadAs::LongLong)?;
+        // `__FUNCSIG__`, and the wide spelling of `__FUNCTION__`.
+        for predefined in [b"__FUNCSIG__".as_slice(), b"L__FUNCTION__"] {
+            crate::compat::cpp_try!(self.scopes_.declare_ident(
+                self.scopes_.global(),
+                identifiers.intern_borrowed(predefined)?,
+                NameBinding::with_category(NameCategory::Value, false, None, false, false),
+            ));
+        }
+        let declspec = identifiers.intern_borrowed(b"__declspec")?;
+        self.tokens_.read_as(declspec, ReadAs::Declspec(declspec))?;
+        self.tokens_.read_as(
+            identifiers.intern_borrowed(b"_declspec")?,
+            ReadAs::Declspec(declspec),
+        )?;
+        for spelling in [b"__assume".as_slice(), b"__builtin_assume"] {
+            self.tokens_
+                .read_as(identifiers.intern_borrowed(spelling)?, ReadAs::Assume)?;
+        }
+        let vectorcall = if c_source {
+            ReadAs::Nothing
+        } else {
+            ReadAs::Vectorcall
+        };
+        for spelling in [b"__vectorcall".as_slice(), b"_vectorcall"] {
+            self.tokens_.read_as(
+                identifiers.intern_borrowed(spelling)?,
+                if seh {
+                    vectorcall
+                } else {
+                    ReadAs::Unsupported(c"__vectorcall is not supported")
+                },
+            )?;
+        }
+        // Where structured exception handling is read, Microsoft
+        // compatibility also spells its words with one underscore.
+        // Both read as `try`; the parser tells them apart by their spelling.
+        if seh {
+            let short = [b"_try".as_slice(), b"_except", b"_finally", b"_leave"];
+            let long = [b"__try".as_slice(), b"__except", b"__finally", b"__leave"];
+            for spelling in long.into_iter().chain(short) {
+                identifiers
+                    .intern_borrowed(spelling)?
+                    .set_keyword(TokenKind::KW_TRY.0.wrapping_add(1));
+            }
+        } else {
+            for spelling in [b"__try".as_slice(), b"__except", b"__finally", b"__leave"] {
+                let message = c"structured exception handling is not supported";
+                self.tokens_.read_as(
+                    identifiers.intern_borrowed(spelling)?,
+                    ReadAs::Unsupported(message),
+                )?;
+            }
+        }
+        Ok(())
     }
     pub fn counters(&self, arena_bytes: usize, run_bytes: usize) -> ParserCounters {
         ParserCounters {
@@ -361,6 +480,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             assembly_environment: self.assembly_environment_.get(),
             pack_mentions: self.pack_mentions_.get(),
             parameter_mentions: self.parameter_mentions_.get(),
+            ms_scopes: self.ms_scopes_.save(),
             conflict: self.conflicts_.statement(),
         }
     }
@@ -386,6 +506,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
             .set(checkpoint.assembly_environment);
         self.pack_mentions_.set(checkpoint.pack_mentions);
         self.parameter_mentions_.set(checkpoint.parameter_mentions);
+        self.ms_scopes_.restore(checkpoint.ms_scopes);
         self.function_body_syntax_
             .set(checkpoint.function_body_syntax);
         self.conflicts_.set_statement(checkpoint.conflict);

@@ -237,7 +237,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         signature.boundary.unwind = CUM_NO;
         signature.boundary.returns = CRM_NORETURN;
@@ -691,7 +691,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::I32),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let id = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         crate::compat::cpp_try!(self.program_.declare_function(
@@ -724,7 +724,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let types = [
             self.program_.pointer_type(),
@@ -1070,7 +1070,7 @@ impl ProgramLowering<'_> {
             first_parameter: program.parameters_len() as u32,
             parameter_count: 1,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: program.c_boundary(),
         };
         signature.boundary.unwind = CUM_NO;
         let parameter = Parameter {

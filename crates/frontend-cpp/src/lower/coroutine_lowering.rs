@@ -86,7 +86,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             } else {
                 Type::scalar(TypeKind::Void)
             },
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         signature.boundary.unwind = if self.lowering_.exceptions() {
             CUM_DEFAULT
@@ -1046,7 +1046,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             parameter += 1;
         }
         let mut signature = kNoId;
-        let target = self.member_callee(call, receiver, false, &mut signature)?;
+        let target = self.member_callee(call, receiver, false, &mut signature, usize::MAX)?;
         let throws = self.call_may_throw(Some(call))?;
         let result = self.emit_call(self.result_type_, target, first, signature, throws, false)?;
         let mut ret = make_instruction(Opcode::Return, self.result_type_);

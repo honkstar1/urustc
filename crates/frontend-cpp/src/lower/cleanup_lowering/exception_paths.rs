@@ -1,5 +1,26 @@
 use super::*;
 impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
+    /// Microsoft mode: a call through a pointer whose type allows no
+    /// exception does not unwind.
+    fn nothrow_callee(&self, callee: Node<'u, Expr>) -> bool {
+        let mut ty = callee
+            .get()
+            .facts
+            .get()
+            .and_then(|facts| facts.r#type.get());
+        while let Some(current) = ty
+            && (current.is_reference()
+                || matches!(
+                    current.kind,
+                    SemanticKind::Pointer | SemanticKind::MemberPointer
+                ))
+        {
+            ty = current.element_type();
+        }
+        self.program_.abi().elides_unwind_states
+            && ty.is_some_and(SemanticType::is_nothrow_function)
+    }
+
     #[inline(never)]
     pub fn may_throw(&self, root: Option<Node<'u, Expr>>) -> Result<bool, EmissionFailure> {
         if !self.lowering_.exceptions() {
@@ -113,7 +134,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                         && f.flags() & (kIntrinsic | kPseudoDestructor) == 0
                     {
                         if f.flags() & kDirectCall == 0 {
-                            found = true;
+                            found = !self.nothrow_callee(call.callee.node().must());
                         } else {
                             let function = f.entity.get_as::<FunctionEntity>().must();
                             found = crate::compat::cpp_try!(self.call_may_throw(Some(function)));
@@ -425,6 +446,16 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                             self.statement_may_throw(branch.else_branch.get().must())
                         ))
             }
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                crate::compat::cpp_try!(self.may_throw(attempt.filter.expression.get()))
+                    || crate::compat::cpp_try!(self.statement_may_throw(attempt.body.get().must()))
+                    || if let Some(handler) = attempt.handler.get() {
+                        crate::compat::cpp_try!(self.statement_may_throw(handler))
+                    } else {
+                        false
+                    }
+            }
             StmtKind::While | StmtKind::Switch => {
                 let loop_ = stmt.cast::<ConditionalLoopStmt>().get();
                 (if let Some(declaration) = loop_.condition.declaration.get() {
@@ -548,6 +579,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         };
         Ok(
             !crate::compat::cpp_try!(self.lowering_.passed_directly(cls))
+                && !self.program_.abi().callee_destroys_parameters
                 && Self::needs_destruction(parameter),
         )
     }

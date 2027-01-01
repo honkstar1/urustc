@@ -365,6 +365,9 @@ pub struct MacroExpander<'env, 'tu> {
     pub(super) expanded_bounds_: Vec<u32>,
     pub(super) expanded_tokens_: Vec<StablePPToken<'tu>>,
     pub(super) invocations_: Vec<Invocation<'tu>>,
+    /// Where the open invocations written over several tokens began and
+    /// closed: Microsoft's `__LINE__` is the line of the closing parenthesis.
+    pub(super) closings_: Vec<(u32, u32)>,
     pub(super) argument_bounds_: Vec<u32>,
     pub(super) link_stack_: Vec<u32>,
     pub(super) argument_links_: Vec<u32>,
@@ -412,6 +415,12 @@ impl<'env, 'tu> MacroExpander<'env, 'tu> {
 
     pub fn set_hosted_recursion(&mut self, enabled: bool) {
         self.hosted_recursion_ = enabled;
+    }
+
+    /// Microsoft's rule for `, __VA_ARGS__`: an invocation that leaves the
+    /// variable arguments out drops the comma before them.
+    pub fn set_comma_elision(&mut self, enabled: bool) {
+        self.comma_elision_ = enabled;
     }
 
     pub fn counters(&self) -> MacroExpansionCounters {

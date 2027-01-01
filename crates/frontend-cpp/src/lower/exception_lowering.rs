@@ -167,6 +167,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     fn emit_clauses(&self, stmt: Option<Node<'u, TryStmt>>) -> Result<bool, EmissionFailure> {
+        // Microsoft's runtime reads the handlers from a table of the frame.
+        if self.microsoft_exceptions() {
+            return Ok(Self::catches_all(stmt));
+        }
         let Some(stmt) = stmt else {
             let mut inst = make_instruction(Opcode::EhCatchAll, Type::scalar(TypeKind::Void));
             inst.immediate = crate::compat::cpp_try!(
@@ -434,6 +438,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
 
     #[inline(never)]
     pub fn call_end_catch(&self, unwinding: bool) -> Result<(), EmissionFailure> {
+        if self.microsoft_exceptions() {
+            return self.ms_leave_handler();
+        }
         if unwinding {
             let target = crate::compat::cpp_try!(self.cleanup_terminate(true));
             crate::compat::cpp_try!(self.emit_marker(Opcode::EhTry, target));
@@ -473,7 +480,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let attempt = self.innermost_try();
         let floor = match attempt {
             Some(index) => self.eh_contexts_.at(index).floor,
-            None => 0,
+            None => self.parameter_cleanups_.len(),
         };
         let first_handler = match attempt {
             Some(index) => index.wrapping_add(1),
@@ -594,7 +601,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     block.action = ChainAction::TryEntry;
                     block.pops = key.wrapping_add(1) as u32;
                     block.tail = self.eh_contexts_.at(attempt_index).entry;
-                    if self.function_try_subobjects() {
+                    if self.function_try_subobjects() && !self.microsoft_exceptions() {
                         block.pops = key as u32;
                         block.tail = kNoId;
                     }
@@ -724,6 +731,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     crate::compat::cpp_try!(self.jump(block.tail));
                 }
             }
+            ChainAction::HandlerExit if self.microsoft_exceptions() => {
+                crate::compat::cpp_try!(self.ms_resume());
+            }
             ChainAction::HandlerExit => {
                 for _ in 1..block.pops {
                     crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
@@ -800,6 +810,10 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     pub fn exit_context(&self, index: usize) -> Result<(), EmissionFailure> {
+        // A handler has no region of its own for Microsoft's runtime.
+        if self.microsoft_exceptions() && !self.eh_contexts_.at(index).is_try {
+            return self.ms_leave_handler();
+        }
         crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
         if self.eh_contexts_.at(index).is_try {
             return Ok(());
@@ -836,6 +850,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let nested = !statement && self.full_expression_.get();
         let expression = !statement;
         let Some(operand) = operand else {
+            if self.microsoft_exceptions() {
+                return self.ms_throw_call(None, statement, location);
+            }
             if statement
                 && !self.full_expression_.get()
                 && !self.region_open_.get()
@@ -878,6 +895,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             );
         } else if ty.kind == SemanticKind::Function {
             ty = crate::compat::cpp_try!(self.lowering_.unit_graph().types.pointer(ty));
+        }
+        if self.microsoft_exceptions() {
+            return self.ms_throw(operand, ty, statement, location);
         }
         if nested {
             crate::compat::cpp_try!(self.begin_call(true));
@@ -1078,6 +1098,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         crate::compat::cpp_try!(self.jump(context.entry));
         crate::compat::cpp_try!(self.place(context.entry));
+        if self.microsoft_exceptions() {
+            crate::compat::cpp_try!(self.ms_handlers(stmt, &context));
+            crate::compat::cpp_try!(self.ms_unmatched());
+            return self.place(context.end);
+        }
         let emit_case = |written: Option<&'u Handler>| -> Result<(), EmissionFailure> {
             let pointer = self.program_.pointer_type();
             let i32 = Type::scalar(TypeKind::I32);
@@ -1494,7 +1519,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(
                 self.call_end_catch(self.eh_contexts_.at(index).catch_unwind_throws)
             );
-            crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
+            if !self.microsoft_exceptions() {
+                crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
+            }
             c -= 1;
         }
         let floor = if c > 0 {

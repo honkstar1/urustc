@@ -1398,6 +1398,24 @@ impl<'a, 'out, 'g, O: OutputStream> Printer<'a, 'out, 'g, O> {
                 }
                 Ok(())
             }
+            StmtKind::SehTry => {
+                let s = stmt.cast::<SehTryStmt>();
+                crate::compat::cpp_try!(self.simple_line(depth, b"seh-try-statement"));
+                crate::compat::cpp_try!(
+                    self.statement(s.get().body.get().must(), depth.wrapping_add(1))
+                );
+                if s.get().filter.expression.get().is_some() {
+                    crate::compat::cpp_try!(self.simple_line(depth.wrapping_add(1), b"except"));
+                    crate::compat::cpp_try!(self.condition(&s.get().filter, depth.wrapping_add(2)));
+                } else {
+                    crate::compat::cpp_try!(self.simple_line(depth.wrapping_add(1), b"finally"));
+                }
+                if let Some(handler) = s.get().handler.get() {
+                    crate::compat::cpp_try!(self.statement(handler, depth.wrapping_add(2)));
+                }
+                Ok(())
+            }
+            StmtKind::SehLeave => self.simple_line(depth, b"leave-statement"),
             StmtKind::Switch | StmtKind::While => {
                 let s = stmt.cast::<ConditionalLoopStmt>();
                 crate::compat::cpp_try!(self.simple_line(

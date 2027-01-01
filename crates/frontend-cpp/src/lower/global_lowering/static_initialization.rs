@@ -701,6 +701,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         let names = self.begin_temporary_names(Some(variable), symbol);
         let metadata = crate::compat::cpp_try!(self.variable_metadata(variable, symbol));
+        // A section attribute wins over the segment pragmas.
+        let unplaced = metadata.section == 0;
+        let initialized = initializer.is_some() || !variable.constructor.is_null();
         let outcome = crate::compat::cpp_try!(self.static_global(
             symbol,
             variable,
@@ -710,6 +713,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         ));
         self.end_temporary_names(&names);
         let dynamic = outcome.dynamic;
+        if unplaced {
+            self.place_in_segment(variable, symbol, location, initialized, dynamic)?;
+        }
         let table_only = outcome.table_only;
         let evaluated = outcome.evaluated;
         let mut guard = kNoId;
@@ -717,7 +723,15 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let registered = (self.object_mode_.get() || variable.is_thread_local().get())
             && FunctionLowering::needs_destruction(ty);
         let per_thread = variable.is_thread_local().get() && (dynamic || registered);
-        if per_thread {
+        if per_thread && self.program_.abi().is_microsoft() {
+            crate::compat::cpp_try!(self.msvc_thread_local_initialization(
+                symbol,
+                variable,
+                initializer,
+                location,
+                dynamic,
+            ));
+        } else if per_thread {
             guard = crate::compat::cpp_try!(self.thread_local_initialization(
                 symbol,
                 variable,
@@ -761,47 +775,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         } else if dynamic
             && self.program_.symbol(symbol as usize).metadata.facts.binding == SBM_WEAK
         {
-            if FunctionLowering::needs_destruction(ty) && !registered {
-                {
-                    let name = self.program_.symbol(symbol as usize).name;
-                    let mut spelling = crate::compat::cpp_try!(
-                        self.program_
-                            .spelling_bytes_with(name, ByteString::from_bytes)
-                    );
-                    crate::compat::cpp_try!(spelling.append(b"_constructed"));
-                    constructed = crate::compat::cpp_try!(self.new_symbol(spelling.as_bytes(),));
-                }
-                let mut flag = zero_global();
-                flag.typed = true;
-                flag.r#type = Type::scalar(TypeKind::I8);
-                flag.init = GlobalInit::Zero;
-                crate::compat::cpp_try!(self.program_.declare_global(
-                    constructed,
-                    SymbolKind::GlobalDefinition,
-                    &flag,
-                ));
-                self.program_
-                    .set_symbol_binding(constructed as usize, SBM_INTERNAL);
-                #[cfg(not(feature = "telemetry-off"))]
-                {
-                    self.counters_
-                        .globals
-                        .set(self.counters_.globals.get().wrapping_add(1));
-                }
-                #[cfg(feature = "telemetry-off")]
-                {
-                    {
-                        let mut counter = self.counters_.globals.get();
-                        counter.pre_increment();
-                        self.counters_.globals.set(counter);
-                    }
-                }
-            }
-            let function = crate::compat::cpp_try!(self.initializer_function());
-            let unordered = crate::compat::cpp_try!(self.unordered_guard(symbol, variable));
-            crate::compat::cpp_try!(function.lower_unordered_initializer(
-                (symbol, unordered),
-                constructed,
+            constructed = crate::compat::cpp_try!(self.shared_initialization(
+                symbol,
                 variable,
                 initializer,
                 location,
@@ -883,11 +858,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             && !variable.is_thread_local().get()
             && self.program_.symbol(symbol as usize).metadata.facts.binding == SBM_WEAK
         {
-            let function = crate::compat::cpp_try!(self.initializer_function());
-            let unordered = crate::compat::cpp_try!(self.unordered_guard(symbol, variable));
-            crate::compat::cpp_try!(function.lower_unordered_initializer(
-                (symbol, unordered),
-                kNoId,
+            crate::compat::cpp_try!(self.shared_initialization(
+                symbol,
                 variable,
                 initializer,
                 location,
@@ -909,6 +881,78 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         Ok(())
     }
 
+    /// The initialization of a variable that several objects may define. Gives
+    /// the flag that says it was constructed, where its finalizer asks.
+    fn shared_initialization(
+        &self,
+        symbol: SymbolId,
+        variable: &'u VariableEntity,
+        initializer: Option<RefNode<'u, Initializer>>,
+        location: u32,
+        (dynamic, registered): (bool, bool),
+    ) -> Result<SymbolId, SymbolFailure> {
+        let ty = variable.base.r#type.get().must();
+        let unfinished = FunctionLowering::needs_destruction(ty) && !registered;
+        if self.program_.abi().is_microsoft() && !unfinished {
+            crate::compat::cpp_try!(self.msvc_unordered_initializer(
+                symbol,
+                variable,
+                initializer,
+                location,
+                (dynamic, registered),
+            ));
+            return Ok(kNoId);
+        }
+        let mut constructed = kNoId;
+        if FunctionLowering::needs_destruction(ty) && !registered {
+            {
+                let name = self.program_.symbol(symbol as usize).name;
+                let mut spelling = crate::compat::cpp_try!(
+                    self.program_
+                        .spelling_bytes_with(name, ByteString::from_bytes)
+                );
+                crate::compat::cpp_try!(spelling.append(b"_constructed"));
+                constructed = crate::compat::cpp_try!(self.new_symbol(spelling.as_bytes(),));
+            }
+            let mut flag = zero_global();
+            flag.typed = true;
+            flag.r#type = Type::scalar(TypeKind::I8);
+            flag.init = GlobalInit::Zero;
+            crate::compat::cpp_try!(self.program_.declare_global(
+                constructed,
+                SymbolKind::GlobalDefinition,
+                &flag,
+            ));
+            self.program_
+                .set_symbol_binding(constructed as usize, SBM_INTERNAL);
+            #[cfg(not(feature = "telemetry-off"))]
+            {
+                self.counters_
+                    .globals
+                    .set(self.counters_.globals.get().wrapping_add(1));
+            }
+            #[cfg(feature = "telemetry-off")]
+            {
+                {
+                    let mut counter = self.counters_.globals.get();
+                    counter.pre_increment();
+                    self.counters_.globals.set(counter);
+                }
+            }
+        }
+        let function = crate::compat::cpp_try!(self.initializer_function());
+        let unordered = crate::compat::cpp_try!(self.unordered_guard(symbol, variable));
+        crate::compat::cpp_try!(function.lower_unordered_initializer(
+            (symbol, unordered),
+            constructed,
+            variable,
+            initializer,
+            location,
+            (dynamic, registered),
+        ));
+        Ok(constructed)
+    }
+
     fn define_thread_local_wrapper(
         &self,
         variable: &'u VariableEntity,
@@ -917,6 +961,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<(), SymbolFailure> {
         if variable.is_thread_local().get()
             && !per_thread
+            && self.program_.abi().shared_thread_local_wrappers
             && (!self.analyzer().c_source() || self.darwin_host_objects())
             && !crate::compat::cpp_try!(self.unit_local_variable(variable))
         {
@@ -1046,7 +1091,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         crate::compat::cpp_try!(self.program_.declare_function(
@@ -1130,7 +1175,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 first_parameter: self.program_.parameters_len() as u32,
                 parameter_count: 0,
                 result: Type::scalar(TypeKind::Void),
-                boundary: Default::default(),
+                boundary: self.program_.c_boundary(),
             };
             let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
             crate::compat::cpp_try!(self.program_.declare_function(
@@ -1254,7 +1299,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         crate::compat::cpp_try!(self.program_.declare_function(
@@ -1264,6 +1309,10 @@ impl ProgramLowering<'_> {
         ));
         self.program_
             .set_symbol_binding(self.thread_local_init_.get() as usize, SBM_INTERNAL);
+        // Microsoft's runtime calls the unit's initialization once per thread.
+        if !self.program_.abi().guarded_thread_initialization {
+            return Ok(self.thread_local_init_.get());
+        }
         {
             let spelling = crate::compat::cpp_try!(ByteString::from_bytes(b"__cppgm_tls_guard"));
             self.thread_local_guard_.set(crate::compat::cpp_try!(
@@ -1331,6 +1380,11 @@ impl ProgramLowering<'_> {
         }
         drop(inits_guard);
         crate::compat::cpp_try!(self.release_definition(self.thread_local_init_.get(),));
+        if self.program_.abi().is_microsoft() {
+            let init = self.thread_local_init_.get();
+            crate::compat::cpp_try!(self.associated_pointer(b".CRT$XDU", init, kNoId));
+            crate::compat::cpp_try!(self.msvc_dynamic_tls());
+        }
         #[cfg(not(feature = "telemetry-off"))]
         {
             self.counters_
@@ -1364,7 +1418,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: Type::scalar(TypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let signature = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         crate::compat::cpp_try!(self.program_.declare_function(

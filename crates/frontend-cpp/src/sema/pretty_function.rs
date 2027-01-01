@@ -4,4 +4,6 @@
 //! Callers pass the source-location spelling flag explicitly. The C++ default
 //! for predefined-function names is false.
 
-pub use super::pretty_function_cpp::{PredefinedFunctionName, PrettyFunctionName};
+pub use super::pretty_function_cpp::{
+    FunctionSignature, PredefinedFunctionName, PrettyFunctionName,
+};

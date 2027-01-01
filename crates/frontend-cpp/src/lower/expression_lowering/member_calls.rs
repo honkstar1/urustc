@@ -953,6 +953,23 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             if let Some(parameter) = parameter {
                 value = crate::compat::cpp_try!(self.fit(&value, parameter));
             }
+            let passed = parameter.or_else(|| {
+                WithoutParentheses(argument)
+                    .get()
+                    .facts
+                    .get()
+                    .must()
+                    .r#type
+                    .get()
+            });
+            if self.program_.abi().is_microsoft()
+                && let Some(ty) = passed
+                && crate::compat::cpp_try!(self.lowering_.ms_scalar_by_address(ty))
+            {
+                let copy = crate::compat::cpp_try!(self.microsoft_member_copy(&value));
+                crate::compat::cpp_try!(self.arguments_.push(copy));
+                return Ok(());
+            }
             if parameter.is_none() && value.r#type.kind() == TypeKind::I128 {
                 let ty = conversion
                     .and_then(|c| c.target.borrow())
@@ -1304,6 +1321,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if crate::compat::cpp_try!(self.lowering_.indirect_result_function(function)) {
             crate::compat::cpp_try!(self.arguments_.push(destination));
         }
+        let mut receiver = usize::MAX;
         let mut first = 0;
         let mut object_value = Value::none();
         if member {
@@ -1341,6 +1359,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     BaseAccess::Table,
                 )
             );
+            receiver = self.arguments_.len();
             crate::compat::cpp_try!(self.arguments_.push(object_value));
             first = 1;
         }
@@ -1375,6 +1394,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             object_value,
             facts.flags() & super::super::expression_facts_h::kVirtualCall != 0,
             &mut signature,
+            receiver,
         ));
         let result = crate::compat::cpp_try!(self.result_type_function(function));
         let mut value = RValue {
@@ -1743,7 +1763,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         crate::compat::cpp_try!(self.begin_call(throws));
         let literal =
             crate::compat::cpp_try!(self.operand(callee_expr, ConversionContext::Operand));
-        if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, invoke)) {
+        if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, false)) {
             crate::compat::cpp_try!(self.arguments_.push(destination));
         }
         crate::compat::cpp_try!(self.arguments_.push(literal.value));
@@ -1755,7 +1775,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         ));
         let mut slot: Place = crate::compat::zeroed::zeroed();
         slot.storage = crate::compat::cpp_try!(self.element_address(literal.value, 2, 8));
-        *result = crate::compat::cpp_try!(self.result_type_signature(returned, invoke));
+        *result = crate::compat::cpp_try!(self.result_type_signature(returned, false));
         *signature = crate::compat::cpp_try!(self.lowering_.call_signature(invoke, false));
         Ok(crate::compat::cpp_try!(self.load(self.program_.pointer_type(), &slot)).value)
     }
@@ -1843,6 +1863,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             });
         }
         if facts.flags() & kDirectCall != 0 {
+            if let Some(value) = crate::compat::cpp_try!(self.intrinsic_sequence(expr)) {
+                return Ok(value);
+            }
             return self.direct_expression_call(
                 (expr, facts),
                 location,
@@ -1876,7 +1899,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 .canonical_type();
             let returned = function.element_type().must();
             crate::compat::cpp_try!(self.begin_call(throws));
-            if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, function)) {
+            if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, true)) {
                 crate::compat::cpp_try!(self.arguments_.push(destination));
             }
             let object_argument = self.arguments_.len();
@@ -1889,7 +1912,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
             callee = crate::compat::cpp_try!(self.member_pointer_callee(access, object_argument));
-            result = crate::compat::cpp_try!(self.result_type_signature(returned, function));
+            result = crate::compat::cpp_try!(self.result_type_signature(returned, true));
             if callee.kind != ValueKind::Symbol {
                 let nothrow = crate::compat::cpp_try!(
                     self.lowering_.callee_nothrow(expr.get().callee.node())
@@ -1932,7 +1955,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             let returned = function.canonical_type().element_type().must();
             crate::compat::cpp_try!(self.begin_call(throws));
-            if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, function)) {
+            if crate::compat::cpp_try!(self.lowering_.indirect_result_type(returned, false)) {
                 crate::compat::cpp_try!(self.arguments_.push(destination));
             }
             crate::compat::cpp_try!(self.arguments(
@@ -1956,7 +1979,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     crate::compat::cpp_try!(self.constant(self.program_.pointer_type(), null_bits))
                         .value;
             }
-            result = crate::compat::cpp_try!(self.result_type_signature(returned, function));
+            result = crate::compat::cpp_try!(self.result_type_signature(returned, false));
             let nothrow =
                 crate::compat::cpp_try!(self.lowering_.callee_nothrow(expr.get().callee.node()));
             signature = crate::compat::cpp_try!(self.lowering_.call_signature(function, nothrow));
@@ -2139,6 +2162,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 & super::super::ast_statements_h::kCoroutineOperation
                 == 0;
         let mut selected = Value::none();
+        let mut receiver = usize::MAX;
         if invoked {
             let closure = closure.must();
             let invoker = closure.invoker.get().must();
@@ -2157,6 +2181,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             );
         } else if function.member.get() && !function.is_static.get() {
             object = crate::compat::cpp_try!(self.call_object(expr, function));
+            receiver = self.arguments_.len();
             crate::compat::cpp_try!(self.arguments_.push(object));
         } else if function.explicit_object().get() {
             // Already present as the first converted argument.
@@ -2196,6 +2221,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 object,
                 facts.flags() & kVirtualCall != 0,
                 &mut signature,
+                receiver,
             ));
             // A block prototype can supply the call boundary for an
             // unprototyped linked C symbol.

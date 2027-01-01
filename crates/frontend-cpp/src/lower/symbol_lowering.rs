@@ -13,8 +13,8 @@ use super::entity_records_h::{
 };
 use super::function_records_h::{
     AllocationRole, ArgumentsOf, BuiltinFunction, ClosureFacts, CopyKind, FunctionEffect,
-    FunctionEntity, InlineOnlyDefinition, IsLiteralOperator, arguments_slice, head_ref,
-    kLiteralOperatorPrefix, pattern_ref,
+    FunctionEntity, IsLiteralOperator, arguments_slice, head_ref, kLiteralOperatorPrefix,
+    pattern_ref,
 };
 use super::fundamental_type_h::FundamentalType;
 use super::identifier_table_h::Identifier;
@@ -26,6 +26,7 @@ use super::lowir_program_h::{
     Global, MathFunction, Parameter, Signature, SymbolKind, SymbolMetadata,
 };
 use super::lowir_types_h::{GlobalInit, Type as IrType, TypeKind as IrTypeKind, ValueKind};
+use super::microsoft_calls_cpp::ms_result_classes;
 use super::pointer_map_h::PointerMap;
 use super::program_lowering_cpp::{BaseRouteFailure, BaseRouteFailureKind};
 use super::program_lowering_h::{
@@ -240,6 +241,24 @@ pub fn OutermostFunction(mut function: &FunctionEntity) -> &FunctionEntity {
         function = outer;
     }
     function
+}
+
+/// Whether the C runtime or the system calls the function by its plain name.
+pub fn IsPlainEntry(function: &FunctionEntity, name: Option<&Identifier>, microsoft: bool) -> bool {
+    IsMain(function, name)
+        || microsoft
+            && name.is_some_and(|name| {
+                matches!(
+                    name.spelling_cstr().to_bytes(),
+                    b"wmain" | b"WinMain" | b"wWinMain" | b"DllMain"
+                )
+            })
+            && !function.member.get()
+            && function
+                .base
+                .owner
+                .get()
+                .is_some_and(|owner| owner.kind == ScopeKind::Namespace && owner.parent.is_null())
 }
 
 /// The source spelling test precedes the check of the owning scope.
@@ -936,6 +955,26 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             }
         }
         metadata.section = crate::compat::cpp_try!(self.variable_section(variable));
+        if self.program_.abi().is_microsoft() {
+            let template = facts.and_then(|facts| facts.pattern.get());
+            if template.is_none()
+                && metadata.facts.binding == SBM_STRONG
+                && super::linker_directives::specialized_static_member(variable)
+            {
+                // Mergeable, but other objects only declare it.
+                metadata.facts.binding = SBM_WEAK;
+                metadata.facts.flags |= SF_OBJECT_ROOT.0;
+            }
+            self.microsoft_storage(
+                &variable.base,
+                template.map(|template| &template.base),
+                false,
+                &mut metadata,
+            );
+            if metadata.facts.dll == super::ir_symbol_model_h::DLL_IMPORT {
+                self.ms_program_.imported_data_.borrow_mut().insert(symbol);
+            }
+        }
         let object = self.symbol_objects_.at(symbol as usize);
         if object != 0
             && (object != self.program_.symbol(symbol as usize).name
@@ -943,6 +982,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         {
             metadata.object = object;
         }
+        self.uuid_object(variable, symbol, &mut metadata)?;
         Ok(metadata)
     }
 
@@ -1022,12 +1062,16 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if known != PointerMap::kMissing {
             return Ok(known == 1);
         }
-        let direct = !entity.polymorphic.get()
-            && entity
-                .destructor
-                .get()
-                .is_none_or(|dtor| dtor.trivial.get())
-            && crate::compat::cpp_try!(self.copied_trivially(entity));
+        let direct = if self.program_.abi().is_microsoft() {
+            self.ms_passed_directly(entity)?
+        } else {
+            !entity.polymorphic.get()
+                && entity
+                    .destructor
+                    .get()
+                    .is_none_or(|dtor| dtor.trivial.get())
+                && crate::compat::cpp_try!(self.copied_trivially(entity))
+        };
         crate::compat::cpp_try!(
             self.direct_classes_
                 .set(ptr::from_ref(entity).cast(), if direct { 1 } else { 2 })
@@ -1233,7 +1277,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let bare = r#type.unqualified_type();
         if self.object_mode_.get()
             && ((bare.kind == SemanticTypeKind::MemberPointer
-                && bare.element_type().must().kind == SemanticTypeKind::Function)
+                && bare.element_type().must().kind == SemanticTypeKind::Function
+                && self.program_.abi().integer_member_function_pointers)
                 || (bare.kind == SemanticTypeKind::BitInt && bare.bound > 64))
         {
             return Ok(OC_STATED.0 | EB_INTEGER.0 | (EB_INTEGER.0 << 2));
@@ -1270,9 +1315,14 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .object_layout(r#type, &mut size, &mut alignment,)
         ) && size <= 16
         {
-            let mut classes = [AC_NO_CLASS; 2];
-            crate::compat::cpp_try!(self.classify_eightbytes(r#type, 0, &mut classes));
-            result = object_classes_value(classes[0], classes[1]);
+            result = if self.program_.abi().is_microsoft() {
+                // An integer there, whatever its members are.
+                OC_STATED.0 | EB_INTEGER.0
+            } else {
+                let mut classes = [AC_NO_CLASS; 2];
+                crate::compat::cpp_try!(self.classify_eightbytes(r#type, 0, &mut classes));
+                object_classes_value(classes[0], classes[1])
+            };
         }
         crate::compat::cpp_try!(
             self.object_classes_
@@ -1510,6 +1560,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     }
 
     pub fn returned_directly(&self, entity: &'u ClassEntity) -> Result<bool, SymbolFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.ms_returned_directly(entity);
+        }
         if needs_aggregate_shape(self.program_.target()) {
             return self.passed_directly(entity);
         }
@@ -1563,6 +1616,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             return Ok(parameter);
         }
         parameter.r#type = crate::compat::cpp_try!(self.storage_type(r#type));
+        if self.program_.abi().is_microsoft() && self.ms_scalar_parameter(r#type, &mut parameter)? {
+            return Ok(parameter);
+        }
         parameter.metadata.classes = crate::compat::cpp_try!(self.object_classes(Some(r#type)));
         if needs_aggregate_shape(self.program_.target())
             && (parameter.r#type.is_object() || self.aarch64_member_pointer_pair(r#type))
@@ -1577,10 +1633,14 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         Ok(parameter)
     }
 
+    /// Whether the caller says where a result of this type is built. Microsoft's
+    /// convention (`member`) takes that for every class that a non-static member
+    /// returns.
+    #[inline]
     pub fn indirect_result_type(
         &self,
         result: &'u SemanticType,
-        _function: &'u SemanticType,
+        member: bool,
     ) -> Result<bool, SymbolFailure> {
         let entity = if result.is_reference() {
             None
@@ -1589,7 +1649,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         };
         Ok(match entity {
             Some(entity) => {
-                entity.complete.get() && !crate::compat::cpp_try!(self.returned_directly(entity))
+                entity.complete.get()
+                    && (member || !crate::compat::cpp_try!(self.returned_directly(entity)))
             }
             None => false,
         })
@@ -1600,15 +1661,28 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         function: &'u FunctionEntity,
     ) -> Result<bool, SymbolFailure> {
         let fn_type = function.base.r#type.get().must();
-        self.indirect_result_type(fn_type.canonical_type().element_type().must(), fn_type)
+        self.indirect_result_type(
+            fn_type.canonical_type().element_type().must(),
+            self.program_.abi().member_class_results_indirect
+                && function.member.get()
+                && !function.is_static.get(),
+        )
     }
 
     pub fn push_result_parameter(
         &self,
         result: &'u SemanticType,
         named: bool,
+        member: bool,
         signature: &mut Signature,
     ) -> Result<(), SymbolFailure> {
+        // A member pointer is no class: its address comes before `this`.
+        let member = member && !crate::compat::cpp_try!(self.member_result_in_memory(result));
+        let classes = if self.program_.abi().is_microsoft() {
+            ms_result_classes(member)
+        } else {
+            0
+        };
         let destination = Parameter {
             name: if named { self.ret_name_ } else { 0 },
             r#type: self.program_.pointer_type(),
@@ -1616,6 +1690,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 pass: PPM_INDIRECT_RESULT,
                 alias: PALM_EXCLUSIVE_RESULT,
                 object_bytes: crate::compat::cpp_try!(self.size_of(result, 0)),
+                classes,
                 ..Default::default()
             },
         };
@@ -1642,12 +1717,19 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: parameters,
             result: IrType::scalar(IrTypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let result = r#type.element_type().must();
-        let indirect = crate::compat::cpp_try!(self.indirect_result_function(function));
+        let indirect = crate::compat::cpp_try!(self.indirect_result_function(function))
+            || crate::compat::cpp_try!(self.member_result_in_memory(result));
         if indirect {
-            crate::compat::cpp_try!(self.push_result_parameter(result, named, &mut signature));
+            let member = function.member.get() && !function.is_static.get();
+            crate::compat::cpp_try!(self.push_result_parameter(
+                result,
+                named,
+                member,
+                &mut signature
+            ));
         }
         if function.member.get() && !function.is_static.get() {
             let parameter = Parameter {
@@ -1670,6 +1752,14 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                             0,
                         )
                     ),
+                    // Microsoft's constructors return `this`.
+                    classes: if self.program_.abi().constructor_result_is_this
+                        && function.constructor.get()
+                    {
+                        OC_RESULT_ADDRESS
+                    } else {
+                        0
+                    },
                     ..Default::default()
                 },
             };
@@ -1683,7 +1773,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 params.last_mut().must().metadata.alias = PALM_NOALIAS;
             });
         }
-        if ProgramLowering::HiddenBaseParameters(function, variant) {
+        if self.HiddenBaseParameters(function, variant) {
             let parameter = Parameter {
                 name: if named {
                     crate::compat::cpp_try!(self.vtt_name())
@@ -1782,6 +1872,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             signature.boundary.repeatable = function.effects.get() != FunctionEffect::Default
                 || function.builtin.get() == BuiltinFunction::Strlen;
         }
+        crate::compat::cpp_try!(self.push_most_derived_parameter(function, &mut signature));
         Ok(crate::compat::cpp_try!(
             self.program_.add_signature(&signature)
         ))
@@ -1808,12 +1899,19 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: r#type.param_count(),
             result: IrType::scalar(IrTypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let result = r#type.element_type().must();
-        let indirect = crate::compat::cpp_try!(self.indirect_result_type(result, r#type));
+        let indirect = crate::compat::cpp_try!(
+            self.indirect_result_type(result, self.program_.abi().member_class_results_indirect)
+        ) || crate::compat::cpp_try!(self.member_result_in_memory(result));
         if indirect {
-            crate::compat::cpp_try!(self.push_result_parameter(result, false, &mut signature));
+            crate::compat::cpp_try!(self.push_result_parameter(
+                result,
+                false,
+                true,
+                &mut signature
+            ));
             let name = crate::compat::cpp_try!(self.argument_name(0));
             self.program_.set_last_parameter_name(name);
         }
@@ -1894,12 +1992,18 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: r#type.param_count(),
             result: IrType::scalar(IrTypeKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let result = r#type.element_type().must();
-        let indirect = crate::compat::cpp_try!(self.indirect_result_type(result, r#type));
+        let indirect = crate::compat::cpp_try!(self.indirect_result_type(result, false))
+            || crate::compat::cpp_try!(self.member_result_in_memory(result));
         if indirect {
-            crate::compat::cpp_try!(self.push_result_parameter(result, false, &mut signature));
+            crate::compat::cpp_try!(self.push_result_parameter(
+                result,
+                false,
+                false,
+                &mut signature
+            ));
             let name = crate::compat::cpp_try!(self.argument_name(0));
             self.program_.set_last_parameter_name(name);
         }

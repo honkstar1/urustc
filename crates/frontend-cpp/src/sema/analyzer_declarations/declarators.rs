@@ -188,7 +188,7 @@ impl<'a> Analyzer<'a> {
         let literal = attribute.expression.get().must().cast::<LiteralExpr>();
         let mut name = ByteString::new();
         let mut visibility = SV_DEFAULT;
-        if !TokenSafeSection(literal.spelling.bytes(), &mut name)?
+        if !TokenSafeSection(literal.spelling.bytes(), &mut name, false)?
             || !source_visibility(name.as_bytes(), name.len(), &mut visibility)
         {
             return Err(Self::error(
@@ -249,6 +249,9 @@ impl<'a> Analyzer<'a> {
     ) -> Result<(), AnalyzerFailure> {
         if list.is_none() {
             return Ok(());
+        }
+        if entity.kind() == super::super::entity_records_h::EntityKind::Class {
+            self.note_uuid(entity, list)?;
         }
         crate::compat::cpp_try!(self.visibility_attributes(entity, list, on_class));
         let mut tags = Vec::new();

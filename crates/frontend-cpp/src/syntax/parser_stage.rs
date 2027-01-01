@@ -54,18 +54,23 @@ use std::ptr;
 
 /// Publish the tree of this translation unit. The host borrow is shorter
 /// than the unit's exclusive loan of the arena. Only the branded tree
-/// is lifted to that loan.
+/// is lifted to that loan. After a prefix, whose scopes refer to the tables,
+/// this goes on with the prefix's tables.
 pub(super) fn parse_root<'a>(
     parser: &mut ParserOwner<'a, super::macro_expander_h::ExpansionFailure>,
 ) -> Result<
     Option<RefNode<'a, super::ast_h::TranslationUnit>>,
     super::syntax_unit_h::SyntaxUnitFailure,
 > {
-    parser
-        .0
-        .run::<Option<LiftRefNode<super::ast_h::TranslationUnit>>, _>(|root, _| {
+    type Tree = Option<LiftRefNode<super::ast_h::TranslationUnit>>;
+    if parser.prefix_.is_some() {
+        return parser.0.run_on::<Tree, _>(|root, _| {
             Ok(super::parser_bindings::staged::Staged::parse_translation_unit(root)?)
-        })
+        });
+    }
+    parser.0.run::<Tree, _>(|root, _| {
+        Ok(super::parser_bindings::staged::Staged::parse_translation_unit(root)?)
+    })
 }
 
 pub type Ps<'p, 's, 'a, E> = Spec<'p, 's, ManagedStage<'a, Parser<'a, E>>>;
@@ -182,6 +187,7 @@ pub(super) struct QueuedLambda<'s, 'a> {
     pub(super) log: u32,
     pub(super) definite_type: u8,
     pub(super) special_member_clause: bool,
+    pub(super) ms_scopes: u32,
 }
 
 /// C++ `parse_deferred_lambdas`' local `shared` and `next_shared` (item E):
@@ -278,6 +284,8 @@ pub(super) struct QueuedBody<'s, 'a> {
     run: BodyRun<'s, 'a>,
     pub(super) scope: ScopeRef<'a>,
     pub(super) allow_ctor_initializer: bool,
+    // MsScopeNumbers where the body was skipped.
+    pub(super) ms_scopes: u32,
 }
 
 impl<'s, 'a> QueuedBody<'s, 'a> {
@@ -293,6 +301,7 @@ impl<'s, 'a> QueuedBody<'s, 'a> {
             run,
             scope,
             allow_ctor_initializer,
+            ms_scopes: 0,
         }
     }
 
@@ -311,6 +320,7 @@ pub(super) struct LambdaStart {
     log: u32,
     definite_type: u8,
     special_member_clause: bool,
+    ms_scopes: u32,
 }
 
 /// The staged grammar: the functions of the parser's files in the safe form,
@@ -773,6 +783,7 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
         let raw = DeferredBody {
             scope: entry.scope,
             allow_ctor_initializer: entry.allow_ctor_initializer,
+            ms_scopes: entry.ms_scopes,
         };
         this.runs(|f| &f.6).push(&entry.target, &entry.run, raw)
     }
@@ -797,6 +808,7 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             run,
             scope: raw.scope,
             allow_ctor_initializer: raw.allow_ctor_initializer,
+            ms_scopes: raw.ms_scopes,
         }
     }
 
@@ -917,6 +929,7 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             log: raw.log,
             definite_type: raw.definite_type,
             special_member_clause: raw.special_member_clause,
+            ms_scopes: raw.ms_scopes,
         }
     }
 
@@ -958,6 +971,7 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             log: state.scopes().log_mark(),
             definite_type: state.definite_type_.get(),
             special_member_clause: state.special_member_clause_.get(),
+            ms_scopes: state.ms_scopes_.save(),
         }
     }
 
@@ -978,6 +992,7 @@ impl<'a, E: ParserThrown, G> Staged<'a, E, G> {
             log: start.log,
             definite_type: start.definite_type,
             special_member_clause: start.special_member_clause,
+            ms_scopes: start.ms_scopes,
         };
         this.queue_push(|f| &f.4, &lambda, raw)?;
         lambda.fill_child(|l| &l.body, None);

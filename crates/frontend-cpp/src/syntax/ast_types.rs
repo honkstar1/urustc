@@ -33,6 +33,8 @@ pub struct DeclSpecHead {
     // Keyword: the keyword; Elaborated: the class-key.
     pub keyword: TokenKind,
     pub quiet_c_extensions: bool,
+    /// Microsoft's `__forceinline`, whose keyword is `inline`.
+    pub force_inline: bool,
     pub location: u32,
 }
 
@@ -154,6 +156,25 @@ impl AttributeKind {
     pub const TransparentUnion: Self = Self(33);
     pub const Uninitialized: Self = Self(34);
     pub const Cleanup: Self = Self(35);
+    pub const EmptyBases: Self = Self(36);
+    // [[msvc::no_unique_address]], the spelling the MSVC ABI knows.
+    pub const MsvcNoUniqueAddress: Self = Self(37);
+    // Microsoft's `__declspec` of these names.
+    pub const DllImport: Self = Self(38);
+    pub const DllExport: Self = Self(39);
+    pub const SelectAny: Self = Self(40);
+    // `uuid("...")`: the string literal is the expression.
+    pub const Uuid: Self = Self(41);
+    // `allocate("...")`: a section on the msvc target.
+    pub const Allocate: Self = Self(42);
+    // `__declspec(nothrow)` and GNU nothrow: calls do not unwind, and
+    // `noexcept` sees it.
+    pub const Nothrow: Self = Self(43);
+    // `__declspec(noalias)`: calls do not unwind.
+    pub const NoAlias: Self = Self(44);
+    // `__declspec(property(get=G, put=P))`, one for each accessor named.
+    pub const PropertyGet: Self = Self(45);
+    pub const PropertyPut: Self = Self(46);
 }
 
 #[repr(C)]
@@ -272,6 +293,8 @@ impl FunctionQualifierKind {
     pub const Virt: Self = Self(4);
     pub const TrailingReturn: Self = Self(5);
     pub const Requires: Self = Self(6);
+    /// Microsoft's `__vectorcall`, which the token stream moves here.
+    pub const Vectorcall: Self = Self(7);
 }
 
 // One suffix of a function declarator after its parameter clause, in
@@ -773,6 +796,7 @@ impl crate::compat::zeroed::Zeroed for DeclSpecHead {
         kind: crate::compat::zeroed::Zeroed::ZEROED,
         keyword: crate::compat::zeroed::Zeroed::ZEROED,
         quiet_c_extensions: crate::compat::zeroed::Zeroed::ZEROED,
+        force_inline: crate::compat::zeroed::Zeroed::ZEROED,
         location: crate::compat::zeroed::Zeroed::ZEROED,
     };
 }

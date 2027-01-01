@@ -96,7 +96,12 @@ impl<'a> Analyzer<'a> {
         operands: &[Option<Node<'a, Expr>>],
         selected: Option<&'a FunctionEntity>,
     ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
-        if self.host_objects_.get() || (op != TokenKind::OP_EQ && op != TokenKind::OP_NE) {
+        // Microsoft's type_info objects are compared by name: one image
+        // can hold two of a type.
+        if self.host_objects_.get()
+            || self.types_.microsoft_abi()
+            || (op != TokenKind::OP_EQ && op != TokenKind::OP_NE)
+        {
             return Ok(None);
         }
         if operands.len() != 2 {

@@ -1561,6 +1561,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             .must();
         let entity = ClassOfRef(owner_type).must();
         if let Some(delegation) = function.delegation.ref_node() {
+            crate::compat::cpp_try!(self.parameters_passed_in(location));
             let ty = owner_type;
             let written = Some(InitView::MemInitializer(delegation));
             let first = self.cleanups_.len();
@@ -1587,6 +1588,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     location,
                 ));
             } else {
+                if VirtualBaseCount(entity) != 0 && self.microsoft_exceptions() {
+                    self.ms_function_.delegated_object_.set(object);
+                }
                 crate::compat::cpp_try!(self.construct_view(
                     ty,
                     object,
@@ -1599,6 +1603,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     },
                     location,
                 ));
+                self.ms_function_.delegated_object_.set(Value::none());
             }
             {
                 let mut value = self.hidden_base_.get();
@@ -1623,6 +1628,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         self.bit_limit_.set(self.subobject_bit_limit());
         self.tables_pending_.set(VirtualBaseCount(entity) != 0);
         if !self.base_entry_ {
+            let skip = crate::compat::cpp_try!(self.begin_most_derived(entity, location));
+            // After the branch: only its own unwind region goes on past the join.
+            crate::compat::cpp_try!(self.parameters_passed_in(location));
             crate::compat::cpp_try!(self.virtual_base_inits(entity));
             crate::compat::cpp_try!(self.virtual_base_order(entity));
             let mut k = 0;
@@ -1639,6 +1647,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 }
                 k += 1;
             }
+            crate::compat::cpp_try!(self.end_most_derived(skip));
+        } else {
+            crate::compat::cpp_try!(self.parameters_passed_in(location));
         }
         let mut table_stored = false;
         let mut i = 0;
@@ -2122,9 +2133,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
         }
-        if ProgramLowering::HiddenBaseParameters(constructor, EntryVariant::Base) {
+        if self
+            .lowering_
+            .HiddenBaseParameters(constructor, EntryVariant::Base)
+        {
             crate::compat::cpp_try!(self.hidden_base_arguments(base, location));
         }
+        crate::compat::cpp_try!(self.push_most_derived(constructor, EntryVariant::Base));
         crate::compat::cpp_try!(self.lowering_.demand(constructor, EntryVariant::Base));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_.entry_symbol(constructor, EntryVariant::Base)

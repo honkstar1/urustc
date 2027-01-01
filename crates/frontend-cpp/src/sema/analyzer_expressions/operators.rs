@@ -653,7 +653,8 @@ impl<'a> Analyzer<'a> {
                 let pg = goal.element_type().must();
                 let cv_ok = constness
                     || !ConversionRules::<AnalyzerFailure>::casts_away_constness(from, goal);
-                if IsVoid(pf) && pg.kind != TypeKind::Function && cv_ok {
+                // Microsoft mode also converts `void*` to a function pointer.
+                if IsVoid(pf) && (pg.kind != TypeKind::Function || self.microsoft_.get()) && cv_ok {
                     allowed = true;
                 } else if let (Some(cf), Some(cg)) = (ClassOfRef(pf), ClassOfRef(pg))
                     && crate::compat::cpp_try!(self.conversions().is_base_of(Some(cf), Some(cg)))
@@ -724,8 +725,10 @@ impl<'a> Analyzer<'a> {
             && if self.c_source_.get() {
                 IsIntegralOrUnscopedEnum(goal)
             } else {
+                // Microsoft's headers cut pointers short, for handles.
                 IsIntegralType(goal)
-                    && width.bits >= u32::from(self.types_.layout().pointer_bytes) * 8
+                    && (width.bits >= u32::from(self.types_.layout().pointer_bytes) * 8
+                        || self.microsoft_.get() && goal.fundamental != FundamentalType::Bool)
             }
             || !self.c_source_.get()
                 && from.kind == TypeKind::Fundamental
@@ -1200,7 +1203,7 @@ impl<'a> Analyzer<'a> {
                     return Ok(Some(
                         crate::compat::cpp_try!(self.new_facts_node(
                             expr.upcast(),
-                            self.types_.fundamental_ref(FundamentalType::LongInt),
+                            self.types_.word_ref(),
                             ValueCategory::PRValue,
                         ))
                         .as_ref(),
@@ -1824,6 +1827,10 @@ impl<'a> Analyzer<'a> {
         let Some(left) = crate::compat::cpp_try!(self.typed_value(Some(left_expr), scope)) else {
             return Ok(None);
         };
+        if let Some(accessors) = self.property_of(left.entity.handle()) {
+            let value = (expr_ref.op, Some(right_expr));
+            return self.property_store(expr.upcast(), left_expr, value, accessors, scope);
+        }
         crate::compat::cpp_try!(self.potential_use(left_expr, None, false));
         if let Some(braced) = right_expr.downcast::<BracedInitList>() {
             if let Some(left_ty) = left.r#type.get()
@@ -2120,8 +2127,13 @@ impl<'a> Analyzer<'a> {
     ) -> Result<Option<&'a ExprFacts>, AnalyzerFailure> {
         let expr_ref = expr.get();
         let operand_expr = expr_ref.operand.get().must();
-        if crate::compat::cpp_try!(self.typed_value(Some(operand_expr), scope)).is_none() {
+        let Some(typed) = crate::compat::cpp_try!(self.typed_value(Some(operand_expr), scope))
+        else {
             return Ok(None);
+        };
+        if let Some(accessors) = self.property_of(typed.entity.handle()) {
+            let value = (expr_ref.op, None);
+            return self.property_store(expr.upcast(), operand_expr, value, accessors, scope);
         }
         let overloaded = if MayOverload(operand_expr) {
             crate::compat::cpp_try!(self.unary_operator(

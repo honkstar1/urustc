@@ -521,6 +521,7 @@ pub struct Thunk<'u> {
     pub symbol: SymbolId,
     pub target: SymbolId,
     pub this_index: u32,
+    pub vtordisp: Option<super::virtual_bases_cpp::Vtordisp>,
     pub adjustment: ThisAdjustment,
     pub has_result: bool,
     pub result: ResultAdjustment<'u>,
@@ -1540,6 +1541,7 @@ pub struct Persistent<'a> {
     pub(super) thread_local_inits_: Slot<Vec<SymbolId>>,
     pub(super) thread_local_guard_: Slot<SymbolId>,
     pub(super) thread_local_init_: Slot<SymbolId>,
+    pub(super) ms_program_: super::microsoft_state_cpp::MicrosoftProgramState,
     pub(super) noop_coroutine_: Slot<SymbolId>,
     pub(super) guard_functions_: Slot<[SymbolId; 3]>,
     pub(super) dso_handle_: Slot<SymbolId>,
@@ -1763,6 +1765,7 @@ pub struct ActiveUnit<'p, 'a, 'u> {
     pub(super) base_routes_: CheckedOutFlatMap<'p, ClassPair, BaseRoute<'u>, ClassPairHash>,
     pub(super) result_adjustments_:
         CheckedOutFlatMap<'p, FunctionPair, KnownAdjustment<'u>, FunctionPairHash>,
+    pub(super) ms_unit_: super::microsoft_state_cpp::MicrosoftUnitState<'u>,
 }
 
 impl Drop for ActiveUnit<'_, '_, '_> {
@@ -1963,6 +1966,7 @@ impl<'a> ProgramLowering<'a> {
             source_object_aliases_: self.source_object_aliases_pool_.checkout(),
             base_routes_: self.base_routes_pool_.checkout(),
             result_adjustments_: self.result_adjustments_pool_.checkout(),
+            ms_unit_: Default::default(),
         };
         ProgramLowering(active, PhantomData)
     }
@@ -2004,6 +2008,7 @@ impl<'a> ProgramLowering<'a> {
             source_object_aliases_: self.source_object_aliases_pool_.checkout(),
             base_routes_: self.base_routes_pool_.checkout(),
             result_adjustments_: self.result_adjustments_pool_.checkout(),
+            ms_unit_: Default::default(),
         };
         ProgramLowering(active, PhantomData)
     }
@@ -2106,6 +2111,22 @@ impl<'a> ProgramLowering<'a> {
     }
     pub fn set_popcnt(&self, on: bool) {
         self.popcnt_.set(on);
+    }
+    /// `data` without `on` has no effect: it keeps type data out of vtables
+    /// of a unit that may still name types at run time.
+    pub fn set_rtti(&self, on: bool, data: bool) {
+        self.rtti_.set(on);
+        self.rtti_data_.set(on && data);
+    }
+    pub fn set_externc_nounwind(&self, on: bool) {
+        self.externc_nounwind_.set(on);
+    }
+    pub fn rtti(&self) -> bool {
+        self.rtti_.get()
+    }
+    /// Whether Microsoft vftables have a complete object locator.
+    pub fn rtti_data(&self) -> bool {
+        self.rtti_data_.get()
     }
     pub fn set_exceptions(&self, on: bool) {
         self.exceptions_.set(on);

@@ -321,6 +321,9 @@ pub struct BaseClass {
     // scope is not searched by unqualified lookup, in the template or any
     // of its specializations).
     pub dependent: Cell<bool>,
+    // A virtual base's entry in a class's list: Microsoft's layout gives it
+    // a vtordisp there.
+    pub vtordisp: Cell<bool>,
     // The base subobject's offset in bytes, once the class is laid out.
     pub offset: Cell<u64>,
     pub next: Link<BaseClass>,
@@ -340,6 +343,7 @@ impl BaseClass {
             is_virtual: Cell::new(is_virtual),
             access: Cell::new(access),
             dependent: Cell::new(dependent),
+            vtordisp: Cell::new(false),
             offset: Cell::new(0),
             next: Link::null(),
         });
@@ -442,6 +446,15 @@ pub enum CConstexprSubobjects {
     Allowed,
     Forbidden,
 }
+
+// ClassFields::ms_layout_flags: __declspec(empty_bases); the class starts or
+// ends with a zero-sized subobject; it has a vfptr a derived class extends;
+// from kLayoutModelShift, its member pointers' inheritance model once used.
+pub const kLayoutEmptyBases: u8 = 1;
+pub const kLayoutLeadsEmpty: u8 = 2;
+pub const kLayoutEndsEmpty: u8 = 4;
+pub const kLayoutVfptr: u8 = 8;
+pub const kLayoutModelShift: u8 = 4;
 
 /// Shared by reference under Entity's shared-reference invariant: its
 /// fields are `Cell`s and `Link`s and nothing creates a `&mut` to it.
@@ -583,6 +596,10 @@ pub struct ClassFields {
     // natural alignment is ignored (GCC) rather than ill-formed (7.6.2p5).
     pub alignment_request_gnu: Cell<bool>,
     pub c_definition_active: Cell<bool>,
+    // Microsoft layout: the kLayout bits, and the log2 of the alignment that
+    // packing keeps.
+    pub ms_layout_flags: Cell<u8>,
+    pub ms_required_log2: Cell<u8>,
     // The definition's alignment, independent of a forward tag declaration.
     pub c_definition_alignment: Cell<u32>,
     // The direct bases whose constructors using-declarations inherit.
@@ -660,6 +677,8 @@ fn zeroed_class() -> ClassFields {
         pack: Cell::new(0),
         alignment_request_gnu: Cell::new(false),
         c_definition_active: Cell::new(false),
+        ms_layout_flags: Cell::new(0),
+        ms_required_log2: Cell::new(0),
         c_definition_alignment: Cell::new(0),
         inherits_constructors: SameArenaLink::null(),
         virtuals: SameArenaLink::null(),
@@ -1484,7 +1503,7 @@ fn zeroed_function() -> FunctionFields {
         effects: Cell::new(FunctionEffect::Default),
         returns_nonnull: Cell::new(false),
         noalias_result: Cell::new(false),
-        cold: Cell::new(false),
+        hints: Cell::new(0),
         inherits_full: Cell::new(false),
         inherits_virtual: Cell::new(false),
         friend_defaults: Cell::new(false),

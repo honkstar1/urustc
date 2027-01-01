@@ -29,9 +29,7 @@ use super::lowir_local_kinds_h::{BlockKind, SlotKind};
 use super::lowir_types_h::{
     BinaryOp, ComparePredicate, Opcode, Type as IrType, TypeKind as IrKind, ValueKind,
 };
-use super::program_lowering_h::{
-    EntryVariant, Finalizer, GuardCall, LoweringError, ProgramLowering,
-};
+use super::program_lowering_h::{EntryVariant, Finalizer, GuardCall, LoweringError};
 use super::semantic_graph_h::ScopeKind;
 use super::semantic_types_h::{Type, TypeKind, kAtomic, kVolatile};
 use super::token_kind_h::TokenKind;
@@ -530,8 +528,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         crate::compat::cpp_try!(self.begin_call(throws));
         self.declared_construction_.set(false);
         let base = self.arguments_.len();
+        let object = crate::compat::cpp_try!(self.destructor_this(function, variant, object));
         crate::compat::cpp_try!(self.arguments_.push(object));
-        let hidden = ProgramLowering::HiddenBaseParameters(function, variant);
+        let hidden = self.lowering_.HiddenBaseParameters(function, variant);
         if hidden && function.constructor.get() && !written.is_empty() {
             crate::compat::cpp_try!(self.hidden_base_vtt(location));
         }
@@ -546,6 +545,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if hidden {
             crate::compat::cpp_try!(self.hidden_base_arguments(base, location));
         }
+        crate::compat::cpp_try!(self.push_most_derived(function, variant));
         crate::compat::cpp_try!(self.lowering_.demand(function, variant));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_.entry_symbol(function, variant)
@@ -660,6 +660,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
         }
+        crate::compat::cpp_try!(self.push_most_derived(constructor, EntryVariant::Complete));
         crate::compat::cpp_try!(self.lowering_.demand(constructor, EntryVariant::Complete));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_
@@ -734,6 +735,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 location,
             ));
         }
+        crate::compat::cpp_try!(self.push_most_derived(constructor, EntryVariant::Complete));
         crate::compat::cpp_try!(self.lowering_.demand(constructor, EntryVariant::Complete));
         let callee = Value::symbol(crate::compat::cpp_try!(
             self.lowering_

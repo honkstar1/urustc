@@ -218,7 +218,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
 
 use super::conversions_h::{IsFloating, IsVoid};
 use super::lowir_types_h::{ComparePredicate, float_rank};
-use super::program_lowering_h::{ProgramLowering, SoftFloat, SoftFloatOf};
+use super::program_lowering_h::{SoftFloat, SoftFloatOf};
 use crate::compat::long_double::LongDouble;
 
 fn IsPointerType(ty: &Type) -> bool {
@@ -376,7 +376,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     .map(ptr::from_ref)
         {
             let adjustment = crate::compat::cpp_try!(self.member_adjustment(from, to, location));
-            return self.member_pointer_converted(value, adjustment);
+            return self.member_pointer_converted(value, from, adjustment, to);
         }
         self.convert(value, from, to, context, false)
     }
@@ -431,9 +431,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if ty.unqualified_type().kind == TypeKind::MemberPointer
             && ty.unqualified_type().element_type().must().kind != TypeKind::Function
         {
-            return Ok(crate::compat::cpp_try!(
-                self.integer(storage, ProgramLowering::null_data_member() as u64)
-            ));
+            if storage.is_object() {
+                return self.microsoft_member_null(storage);
+            }
+            return Ok(crate::compat::cpp_try!(self.integer(
+                storage,
+                super::microsoft_member_pointers_cpp::null_data_member_of(storage)
+            )));
         }
         if storage.is_object() {
             return self.zero_object_value(storage);
@@ -595,6 +599,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             object,
             function.is_virtual.get(),
             &mut signature,
+            self.arguments_.len() - 1,
         ));
         let ty = crate::compat::cpp_try!(self.result_type_function(function));
         let value =

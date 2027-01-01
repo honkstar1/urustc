@@ -1178,6 +1178,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         cls: &'u ClassEntity,
         base: &'u ClassEntity,
     ) -> Result<Value, EmissionFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.msvc_virtual_base_address(object, cls, base);
+        }
         let pointer = self.program_.pointer_type();
         let i8 = Type::scalar(TypeKind::I8);
         let i64 = AbiWordType(self.program_.target());

@@ -1385,9 +1385,11 @@ impl<'a> Analyzer<'a> {
             .is_some_and(|binding| binding.kind == BindingKind::Function)
             && found.functions.is_some()
         {
-            crate::compat::cpp_try!(
-                self.usual_deallocation(found.functions, Some(entity.base.r#type.get().must()),)
-            )
+            crate::compat::cpp_try!(self.usual_deallocation(
+                found.functions,
+                Some(entity.base.r#type.get().must()),
+                true,
+            ))
             .map(ArenaNode::as_ref)
         } else {
             None
@@ -1736,6 +1738,33 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
+    // The usual operator delete[] of an array of `entity` (the class's,
+    // else the global one).
+    pub(crate) fn array_deallocation(
+        &self,
+        entity: &'a ClassEntity,
+    ) -> Result<Option<&'a FunctionEntity>, AnalyzerFailure> {
+        let key = self.delete_array_key_.get().must();
+        let mut found = crate::compat::cpp_try!(self.names_.qualified(
+            entity.scope.get().must(),
+            key,
+            LookupFilter::Ordinary,
+        ));
+        if !found.found() {
+            found = crate::compat::cpp_try!(self.names_.qualified(
+                self.graph_.global.get().must(),
+                key,
+                LookupFilter::Ordinary,
+            ));
+        }
+        Ok(crate::compat::cpp_try!(self.usual_deallocation(
+            found.functions,
+            Some(entity.base.r#type.get().must()),
+            true
+        ))
+        .map(ArenaNode::as_ref))
+    }
+
     #[inline(never)]
     pub(super) fn virtual_facts(
         &self,
@@ -1868,6 +1897,12 @@ impl<'a> Analyzer<'a> {
                     crate::compat::cpp_try!(self.virtual_deallocation(entity_ref, false, location));
                 facts_node.set_link_ref(|f| &f.deleting_deallocator, deallocator);
                 dtor.deleted.set(facts.deleting_deallocator.is_null());
+            } else if self.types_.windows() && !dtor.defined.get() {
+                // Every unit that uses a vftable defines its deleting
+                // destructor.
+                let deallocator =
+                    crate::compat::cpp_try!(self.virtual_deallocation(entity_ref, false, location));
+                facts_node.set_link_ref(|f| &f.deleting_deallocator, deallocator);
             } else if dtor.defined.get() {
                 let deallocator =
                     crate::compat::cpp_try!(self.virtual_deallocation(entity_ref, true, location));

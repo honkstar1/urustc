@@ -62,8 +62,13 @@ pub const kConst: u8 = 1;
 pub const kVolatile: u8 = 2;
 pub const kAtomic: u8 = 4;
 pub const kRestrict: u8 = 8;
+/// With a function type's cv-qualifiers, that it has the vectorcall
+/// convention ([`Type::function_form`]).
+pub const kVectorcall: u8 = 128;
+
 /// What `bound` states of a function type.
 pub(super) const kUnprototyped: u64 = 1;
+pub(super) const kVectorcallBound: u64 = 2;
 
 // Source bit-fields share one byte.
 #[repr(transparent)]
@@ -250,10 +255,16 @@ impl Type {
         self.function_cv & (kConst | kVolatile)
     }
 
-    /// A function type's cv-qualifiers, for a type that is made from this one.
+    /// A function type's cv-qualifiers and calling convention, for a type
+    /// that is made from this one.
     #[inline]
     pub fn function_form(&self) -> u8 {
         self.function_cv
+            | if self.bound == kVectorcallBound {
+                kVectorcall
+            } else {
+                0
+            }
     }
 
     #[inline]

@@ -62,11 +62,18 @@ fn ZeroSubobject(value: &Type) -> bool {
         && value.entity.is_null()
 }
 
-pub(super) fn FloatingBits(value: LongDouble, kind: FundamentalType) -> u64 {
-    if kind == FundamentalType::Float {
-        u64::from(value.to_float().to_bits())
-    } else {
-        value.to_double().to_bits()
+/// The bits that identify a floating template argument of type `kind`.
+/// `wide_long_double`: `long double` is a double (Microsoft targets).
+pub(super) fn FloatingBits(
+    value: LongDouble,
+    kind: FundamentalType,
+    wide_long_double: bool,
+) -> Option<u64> {
+    match kind {
+        FundamentalType::Float => Some(u64::from(value.to_float().to_bits())),
+        FundamentalType::Double => Some(value.to_double().to_bits()),
+        FundamentalType::LongDouble if wide_long_double => Some(value.to_double().to_bits()),
+        _ => None,
     }
 }
 
@@ -80,15 +87,11 @@ fn structural_value<'s>(
         return graph.encode_scalar(ty, bits);
     }
     if record.kind() == ValueKind::Floating {
-        if ty.record().fundamental == FundamentalType::Float {
-            let bits = FloatingBits(value.floating(), FundamentalType::Float);
-            return graph.encode_scalar(ty, bits);
-        }
-        if ty.record().fundamental == FundamentalType::Double {
-            let bits = FloatingBits(value.floating(), FundamentalType::Double);
-            return graph.encode_scalar(ty, bits);
-        }
-        return Ok(None);
+        let kind = ty.record().fundamental;
+        return match FloatingBits(value.floating(), kind, graph.wide_long_double()) {
+            Some(bits) => graph.encode_scalar(ty, bits),
+            None => Ok(None),
+        };
     }
     if record.kind() == ValueKind::Pointer || record.kind() == ValueKind::MemberPointer {
         return graph.encode_address(value);

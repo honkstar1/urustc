@@ -7,8 +7,8 @@ use super::ast_expressions_h::{
 use super::ast_statements_h::{
     AmbiguousStmt, AsmStmt, CaseStmt, ChosenReading, CompoundStmt, ConditionDeclaration,
     ConditionalLoopStmt, DeclarationStmt, DoStmt, ExpressionStmt, ForStmt, GotoStmt, IfStmt,
-    LabelBody, LabeledStmt, LiveElse, LiveThen, RangeForStmt, StatementExprValue, Stmt, StmtKind,
-    TryStmt, Unlabeled, ValueStmt,
+    LabelBody, LabeledStmt, LiveElse, LiveThen, RangeForStmt, SehTryStmt, StatementExprValue, Stmt,
+    StmtKind, TryStmt, Unlabeled, ValueStmt,
 };
 use super::ast_types_h::{Declarator, Initializer, InitializerKind};
 use super::binding_records_h::VariableInitializer;
@@ -1017,6 +1017,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 crate::compat::cpp_try!(self.count_returns(lp.get().body.get().must(), inner));
                 Ok(live)
             }
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                crate::compat::cpp_try!(self.count_returns(attempt.body.get().must(), live));
+                if let Some(handler) = attempt.handler.get() {
+                    crate::compat::cpp_try!(self.count_returns(handler, live));
+                }
+                Ok(live)
+            }
             StmtKind::Try => {
                 let attempt = stmt.cast::<TryStmt>();
                 let context = self.scan_context_.get();
@@ -1135,6 +1143,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             innermost -= 1;
         }
         if innermost == 0
+            || !self.ms_function_.seh_active_.borrow().is_empty()
             || self.destructor_region_.get()
             || (!self.eh_contexts_.is_empty() && !contexts)
         {
@@ -1581,6 +1590,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 emit_analyzed_asm(*self, stmt.cast::<AsmStmt>(), |asm| asm.asm_statement())
             }
             StmtKind::If => self.if_statement(stmt.cast()),
+            StmtKind::SehTry => self.seh_statement(stmt.cast()),
+            StmtKind::SehLeave => self.seh_leave(stmt.location),
             StmtKind::While => self.while_statement(stmt.cast()),
             StmtKind::Do => self.do_statement(stmt.cast()),
             StmtKind::For => self.for_statement(stmt.cast()),
@@ -1662,6 +1673,17 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                         && crate::compat::cpp_try!(
                             self.reachable_label(branch.get().else_branch.get().must())
                         )))
+            }
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                Ok(
+                    crate::compat::cpp_try!(self.reachable_label(attempt.body.get().must()))
+                        || if let Some(handler) = attempt.handler.get() {
+                            crate::compat::cpp_try!(self.reachable_label(handler))
+                        } else {
+                            false
+                        },
+                )
             }
             StmtKind::While | StmtKind::Switch => {
                 self.reachable_label(stmt.cast::<ConditionalLoopStmt>().get().body.get().must())
@@ -2059,6 +2081,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                     crate::compat::cpp_try!(
                         self.scan_switch_labels(branch.get().else_branch.get().must())
                     );
+                }
+                Ok(())
+            }
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                crate::compat::cpp_try!(self.scan_switch_labels(attempt.body.get().must()));
+                if let Some(handler) = attempt.handler.get() {
+                    crate::compat::cpp_try!(self.scan_switch_labels(handler));
                 }
                 Ok(())
             }
@@ -2516,7 +2546,7 @@ mod runtime_array_boundary {
                 .lowering_
                 .unit_graph()
                 .types
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
+                .unsigned_word_ref()
                 .must()
         }
 
@@ -2531,9 +2561,7 @@ mod runtime_array_boundary {
             &self,
         ) -> Result<RuntimeStackTypes<'p, 'a, 'u>, EmissionFailure> {
             let types = &self.0.lowering_.unit_graph().types;
-            let size = types
-                .fundamental_ref(FundamentalType::UnsignedLongInt)
-                .must();
+            let size = types.unsigned_word_ref().must();
             let pointer =
                 cpp_try!(types.pointer(types.fundamental_ref(FundamentalType::Void).must()));
             Ok(RuntimeStackTypes {

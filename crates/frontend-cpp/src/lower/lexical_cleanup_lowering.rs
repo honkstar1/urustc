@@ -42,7 +42,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let floor = if attempt != usize::MAX {
             self.eh_contexts_.at(attempt).floor
         } else {
-            0
+            self.parameter_cleanups_.len()
         };
         let first_handler = if attempt != usize::MAX {
             self.innermost_try_.get().wrapping_add(1)
@@ -502,7 +502,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         let attempt = self.innermost_try_.get();
         let floor = if attempt == usize::MAX {
-            0
+            self.parameter_cleanups_.len()
         } else {
             self.eh_contexts_.at(attempt).floor
         };
@@ -564,7 +564,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     pub fn place_lexical_block(&self, block: &ChainBlock<'u>) -> Result<(), EmissionFailure> {
         match block.action {
             ChainAction::LexicalHandlerExit => {
-                crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
+                if !self.microsoft_exceptions() {
+                    crate::compat::cpp_try!(self.emit_marker(Opcode::EhEnd, kNoId));
+                }
                 crate::compat::cpp_try!(self.call_end_catch(block.catch_unwind_throws));
                 crate::compat::cpp_try!(self.jump(block.tail));
             }
@@ -729,6 +731,20 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             }
             StmtKind::Ambiguous => self.body_unwinds(AmbiguousStmt::reading(stmt.cast()), alive),
             StmtKind::Try => Ok(true),
+            StmtKind::SehTry => {
+                let attempt = stmt.cast::<SehTryStmt>().get();
+                let (mut body_alive, mut handler_alive) = (*alive, *alive);
+                if *alive && crate::compat::cpp_try!(self.unwind_condition(&attempt.filter)) {
+                    return Ok(true);
+                }
+                Ok(crate::compat::cpp_try!(
+                    self.body_unwinds(attempt.body.get().must(), &mut body_alive)
+                ) || if let Some(handler) = attempt.handler.get() {
+                    crate::compat::cpp_try!(self.body_unwinds(handler, &mut handler_alive))
+                } else {
+                    false
+                })
+            }
             StmtKind::Declaration => {
                 let declaration = stmt.cast::<DeclarationStmt>();
                 let decl = declaration.get().declaration.get().must();

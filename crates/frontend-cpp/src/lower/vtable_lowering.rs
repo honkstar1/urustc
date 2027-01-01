@@ -209,7 +209,7 @@ impl ProgramLowering<'_> {
         if self.pure_virtual_.get() != kNoId {
             return Ok(self.pure_virtual_.get());
         }
-        let spelling = crate::compat::cpp_try!(ByteString::from_bytes(b"__cxa_pure_virtual"));
+        let spelling = crate::compat::cpp_try!(ByteString::from_bytes(self.msvc_pure_call()));
         self.pure_virtual_.set(crate::compat::cpp_try!(
             self.new_symbol(spelling.as_bytes())
         ));
@@ -218,7 +218,7 @@ impl ProgramLowering<'_> {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,
             result: IrType::scalar(IrKind::Void),
-            boundary: Default::default(),
+            boundary: self.program_.c_boundary(),
         };
         let signature = crate::compat::cpp_try!(self.program_.add_signature(&handler));
         self.program_
@@ -710,6 +710,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     }
 
     pub fn vtable_symbol(&self, entity: &'u ClassEntity) -> Result<SymbolId, SymbolFailure> {
+        if self.program_.abi().is_microsoft() {
+            return self.class_vftable(entity);
+        }
         let found = self.vtables_.find(ptr::from_ref(entity).cast());
         if found != PointerMap::kMissing {
             return Ok(found);
@@ -753,12 +756,31 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         self.host_objects_.get() && !entity.complete.get()
     }
 
+    /// The type_info a vtable points to. The msvc target has none.
+    fn table_type_information(&self, entity: &'u ClassEntity) -> Result<SymbolId, SymbolFailure> {
+        if !self.program_.abi().type_info_in_vtables {
+            return Ok(kNoId);
+        }
+        self.typeinfo_symbol(entity, false)
+    }
+
+    /// Itanium's type_info objects do not serve the msvc target.
+    pub(super) fn require_rtti(&self) -> Result<(), SymbolFailure> {
+        if !self.program_.abi().is_microsoft() {
+            return Ok(());
+        }
+        let message =
+            c"typeid, dynamic_cast and typed exceptions are not supported for this target";
+        Err(LoweringError::new(0, message)?.into())
+    }
+
     #[inline(never)]
     pub fn typeinfo_symbol(
         &self,
         entity: &'u ClassEntity,
         derived: bool,
     ) -> Result<SymbolId, SymbolFailure> {
+        self.require_rtti()?;
         let found = self.typeinfos_.find(ptr::from_ref(entity).cast());
         let mut symbol = found;
         if found == PointerMap::kMissing {
@@ -947,7 +969,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let mut targets = Vec::new();
         let size = entity.virtuals.get().must().vtable_size();
         crate::compat::cpp_try!(vector::reserve(&mut targets, size.wrapping_add(1) as usize));
-        let info = crate::compat::cpp_try!(self.typeinfo_symbol(entity, false));
+        let info = crate::compat::cpp_try!(self.table_type_information(entity));
         crate::compat::cpp_try!(vector::push(&mut targets, info));
         let key = entity.virtuals.get().must().key_function.get();
         let mut metadata = SymbolMetadata::default();
@@ -1198,8 +1220,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             AbiWordType(self.program_.target()).kind(),
             (seg_offset as i64).wrapping_neg() as u64,
         )));
-        let info = crate::compat::cpp_try!(self.typeinfo_symbol(entity, false));
-        crate::compat::cpp_try!(self.data_item(&AddressItem(&self.program_, info, 0)));
+        let info = crate::compat::cpp_try!(self.table_type_information(entity));
+        crate::compat::cpp_try!(self.data_item(&EntryItem(&self.program_, info)));
         let count = part.cls.get().must().virtuals.get().must().vtable_size() as usize;
         for &target in &targets[..count] {
             crate::compat::cpp_try!(self.data_item(&EntryItem(&self.program_, target)));
@@ -1556,6 +1578,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             symbol,
             target: entry,
             this_index,
+            vtordisp: None,
             adjustment,
             has_result: result.is_some(),
             result: if let Some(result) = result {
@@ -1894,6 +1917,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     }
 
     pub fn index_definition_thunks(&self, cls: &'u ClassEntity) -> Result<(), SymbolFailure> {
+        // Microsoft's thunks come with the vftables that hold them.
+        if self.program_.abi().is_microsoft() {
+            return Ok(());
+        }
         let note = |function: &'u FunctionEntity,
                     kind,
                     adjustment,
@@ -2051,7 +2078,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     #[inline(never)]
     pub fn emit_thunk(&self, thunk: &Thunk<'u>) -> Result<(), EmissionFailure> {
         if thunk.target == kNoId
-            || (self.program_.symbol(thunk.target as usize).kind != SymbolKind::FunctionDefinition
+            || (!self.program_.abi().is_microsoft()
+                && self.program_.symbol(thunk.target as usize).kind
+                    != SymbolKind::FunctionDefinition
                 && !self.program_.has_assembly_function(thunk.target))
             || self.program_.symbol(thunk.symbol as usize).kind != SymbolKind::Unresolved
         {
@@ -2127,8 +2156,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 thunk.symbol,
                 thunk.target,
                 thunk.this_index,
-                thunk.adjustment.offset,
-                thunk.adjustment.vcall,
+                thunk.vtordisp,
+                &thunk.adjustment,
                 if thunk.has_result {
                     Some(&thunk.result)
                 } else {
