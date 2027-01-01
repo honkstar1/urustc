@@ -29,7 +29,7 @@ urustc is a fast, self-hosting compiler for Rust, C, and C++ written in Rust, wi
 
 ## Quick start
 
-Download a prebuilt archive from the [v0.18.8 release](https://github.com/urustc/urustc/releases/tag/v0.18.8) (Linux, macOS, Windows, or WASI), unpack it, and build the Rust 1.101.0 standard library once from `rust-src`:
+Download a prebuilt archive from the [v0.19.0 release](https://github.com/urustc/urustc/releases/tag/v0.19.0) (Linux, macOS, Windows, or WASI), unpack it, and build the Rust 1.101.0 standard library once from `rust-src`:
 
 ```sh
 rustup toolchain install 1.101.0 --profile minimal --component rust-src
