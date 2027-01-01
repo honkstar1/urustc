@@ -526,7 +526,7 @@ impl<'a> Finder<'_, 'a> {
         let state = &self.linter.expanded.state;
         let span = self.ast().node(node).span;
         let (file, from) = state.physical(self.file, span.lo);
-        let (end, to) = state.physical(self.file, span.hi - 1);
+        let (end, to) = state.physical_end(self.file, span.hi);
         let text = self.k.files[file as usize].text.as_bytes();
         file == end
             && (text.get(from as usize..to as usize)).is_some_and(|text| !text.contains(&b'\n'))

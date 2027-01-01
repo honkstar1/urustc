@@ -1391,6 +1391,13 @@ impl State {
         physical(&self.files, file, offset)
     }
 
+    /// Where the source of the delimiter that ends at `hi` of unit `file`
+    /// ends. Of a group that a procedural macro gave the span of another, each
+    /// delimiter has the whole of that as its source.
+    pub fn physical_end(&self, file: u32, hi: u32) -> (u32, u32) {
+        procedural::server::source_end(&self.files, file, hi)
+    }
+
     /// The syntax that physically caused the expansion of the invocation
     /// at `offset` of unit `file`: the outermost call site along the
     /// hygiene contexts of its syntax, as rustc's `expansion_cause`.
