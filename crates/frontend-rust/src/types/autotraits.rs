@@ -107,6 +107,8 @@ pub struct AutoCommits {
     pub fresh: bool,
     /// The search's proofs that lean on an active goal.
     pub(super) provisional: super::provisional::Provisional,
+    /// What the structural proofs of the goals being proved met.
+    pub(super) components: super::provisional::Components,
 }
 
 /// The place of an impl's conditions below a use's own goal.

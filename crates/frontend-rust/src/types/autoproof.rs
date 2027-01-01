@@ -6,7 +6,6 @@
 //! and a chain that never repeats overflows at rustc's recursion limit.
 
 use super::body::Body;
-use super::declproof::assumes_global;
 use super::infer::{T, View};
 use super::provisional::AutoGoal;
 use super::settled::Lifetimes;
@@ -438,7 +437,9 @@ impl Body<'_, '_> {
             return Ok(outcome);
         }
         let entered = self.enter_goal(&key);
+        let mark = self.autos.components.mark();
         let outcome = self.auto_walk(trait_def, self_ty, depth, self.active.len() - 1);
+        self.autos.components.leave(mark);
         self.leave_goal(entered, matches!(outcome, Ok(Outcome::Proved)));
         outcome
     }
@@ -459,6 +460,8 @@ impl Body<'_, '_> {
         let mut frontier: Vec<TyId> = Vec::new();
         let mut outcome = Outcome::Proved;
         let mut seen: FxMap<TyId, ()> = FxMap::default();
+        // Those met since the last goal of its own ([`super::provisional::Components`]).
+        let mut met: Vec<TyId> = Vec::new();
         // Each component with the nesting it has left before it overflows
         // rustc's recursion limit (E0275), unless an earlier proof settled
         // it: rustc evaluates a global goal (no parameter or region) as
@@ -575,6 +578,17 @@ impl Body<'_, '_> {
             if seen.insert(c, ()).is_some() {
                 continue;
             }
+            // One that a proof above met holds as long as that one's goal.
+            if let Some(at) = self.open_component(trait_def, c) {
+                self.cycles = Some(self.cycles.map_or(at, |low| low.min(at)));
+                if proved.insert(c, ()).is_none() {
+                    frontier.push(c);
+                }
+                continue;
+            }
+            if top.is_some() {
+                met.push(c);
+            }
             let hit = match self.cx.auto_frontiers.get(&(trait_def, c)) {
                 Some(entry) => Some(entry),
                 None if !self.auto_local.is_empty() => self.auto_local.get(&(trait_def, c)),
@@ -587,7 +601,11 @@ impl Body<'_, '_> {
                 if !global {
                     height = height.max(first - room + h);
                 }
-                for &g in known.clone().iter() {
+                let known = known.clone();
+                if !known.is_empty() {
+                    (self.autos.components).join(trait_def, &mut met, own_goal);
+                }
+                for &g in known.iter() {
                     if proved.insert(g, ()).is_none() {
                         frontier.push(g);
                         let held = self.select_goal(trait_def, &[T::canon(g)], depth + 1, None)?;
@@ -615,6 +633,7 @@ impl Body<'_, '_> {
             if own && let Some(rule) = rule {
                 crossed = true;
                 let pointee = T::canon(super::autotraits::pointee(kind));
+                (self.autos.components).join(trait_def, &mut met, own_goal);
                 let held = self.apply_rule(rule, pointee, depth)?;
                 outcome = outcome.and(held);
                 if outcome == Outcome::Failed {
@@ -628,6 +647,9 @@ impl Body<'_, '_> {
                     || self.relevant_impl(trait_def, T::canon(c))?
                     || self.assumed_head(&mut assumed, trait_def, c))
             {
+                // (It is the goal that proves it.)
+                met.retain(|&m| m != c);
+                (self.autos.components).join(trait_def, &mut met, own_goal);
                 if proved.insert(c, ()).is_none() {
                     frontier.push(c);
                     let held = self.select_goal(trait_def, &[T::canon(c)], depth + 1, None)?;
@@ -768,6 +790,15 @@ impl Body<'_, '_> {
         named
     }
 
+    /// The index of the active goal whose structural proof met `ty`, if only
+    /// auto traits' goals lie above it.
+    fn open_component(&self, trait_def: u32, ty: TyId) -> Option<usize> {
+        let at = self.autos.components.met((trait_def, ty))?;
+        let traits = &self.cx.out.traits;
+        let autos = self.active[at..].iter().all(|a| traits.is_auto(a.0));
+        autos.then_some(at)
+    }
+
     /// The library implementation of builtin auto trait `trait_def` for
     /// a pointer or reference of `kind`, if one decides it.
     fn builtin_rule(&self, trait_def: u32, kind: TyKind) -> Option<super::autotraits::Rule> {
@@ -886,12 +917,23 @@ impl Cx<'_> {
         node: NodeId,
     ) -> TResult<bool> {
         let outer = self.proofs.cycles.take();
+        let mark = self.proofs.components.mark();
         let held = self.auto_walk(env, trait_def, ty, depth, file, node);
+        self.proofs.components.leave(mark);
         self.proofs.cycles = match (outer, self.proofs.cycles) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
         held
+    }
+
+    /// [`Body::open_component`] of the declarations' proofs, unless a
+    /// goal's own conditions are asked.
+    fn open_component(&self, trait_def: u32, ty: TyId) -> Option<usize> {
+        let at = self.proofs.components.met((trait_def, ty))?;
+        let traits = &self.out.traits;
+        let autos = self.proofs.stack[at..].iter().all(|g| traits.is_auto(g.0));
+        (autos && self.proofs.step.is_none() && !self.asks_captures(ty)).then_some(at)
     }
 
     /// [`Cx::auto_proves`]' walk. A component overflows rustc's
@@ -920,6 +962,9 @@ impl Cx<'_> {
             limit + 1
         };
         let mut seen: FxMap<TyId, ()> = FxMap::default();
+        // Those met since the last goal of its own ([`super::provisional::Components`]).
+        let mut met: Vec<TyId> = Vec::new();
+        let own = self.proofs.stack.len() - 1;
         let mut stack = vec![(ty, first)];
         let mut kids: Vec<TyId> = Vec::new();
         let waits = self.leaks.found.len();
@@ -945,9 +990,14 @@ impl Cx<'_> {
             }
             if seen.insert(t, ()).is_some()
                 || self.proofs.step.is_none()
-                    && self.proofs.auto_proved.contains(&(t, trait_def))
+                    && self.settled_auto(env, trait_def, t)
                     && !self.asks_captures(t)
             {
+                continue;
+            }
+            // One that a proof above met holds as long as that one's goal.
+            if let Some(at) = self.open_component(trait_def, t) {
+                self.proofs.cycles = Some(self.proofs.cycles.map_or(at, |low| low.min(at)));
                 continue;
             }
             let kind = self.out.types.kind(t);
@@ -968,11 +1018,13 @@ impl Cx<'_> {
             if t != ty
                 && (rigid || rule.is_some() || named || self.relevant_auto_impl(trait_def, t)?)
             {
+                (self.proofs.components).join(trait_def, &mut met, own);
                 if !self.proves(env, trait_def, &[t], &[], depth + 1, file, node)? {
                     return Ok(false);
                 }
                 continue;
             }
+            met.push(t);
             if let Some(rule) = rule {
                 use super::autotraits::Rule;
                 let held = match rule {
@@ -981,6 +1033,7 @@ impl Cx<'_> {
                     Rule::Pointee(index) => {
                         let pointee = super::autotraits::pointee(kind);
                         let other = self.auto_def(index);
+                        (self.proofs.components).join(trait_def, &mut met, own);
                         self.proves(env, other, &[pointee], &[], depth + 1, file, node)?
                     }
                 };
@@ -1064,22 +1117,17 @@ impl Cx<'_> {
                 stack.push((k, if fresh { limit } else { room - 1 }));
             }
         }
-        // Held under no unfinished goal and no assumption of a global
-        // type (which could decide a global component).
-        let own = self.proofs.stack.len().saturating_sub(1);
-        let assumed = assumes_global(&self.out.types, env);
+        // Held under no unfinished goal.
         if self.proofs.cycles.is_none_or(|c| c >= own)
             && self.proofs.step.is_none()
-            && !assumed
             && self.leaks.found.len() == waits
             && self.closure_owed.waits == closure_waits
         {
-            self.forget_rolled();
             let types = &self.out.types;
-            for t in seen.into_keys().filter(|&t| global(types, t)) {
-                self.proofs.auto_top = self.proofs.auto_top.max(t);
-                self.proofs.auto_proved.insert((t, trait_def));
-            }
+            let settled = (seen.into_keys().filter(|&t| global(types, t)))
+                .map(|t| (trait_def, t))
+                .collect();
+            self.settle_autos(env, settled);
         }
         Ok(true)
     }

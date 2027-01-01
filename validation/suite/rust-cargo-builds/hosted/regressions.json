@@ -1460,6 +1460,7 @@
     "pa20/tests/hosted-auto-trait-subjects.json",
     "pa20/tests/hosted-auto-traits-of-captures.json",
     "pa20/tests/hosted-auto-traits-of-closure-results.json",
+    "pa20/tests/hosted-auto-traits-of-many-types.json",
     "pa20/tests/hosted-bounds-of-family-members.json",
     "pa20/tests/hosted-clauses-at-one-lifetime.json",
     "pa20/tests/hosted-clauses-before-declared-bounds.json",

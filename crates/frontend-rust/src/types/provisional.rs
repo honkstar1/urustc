@@ -18,8 +18,9 @@
 //! A goal that repeats one above it through an ordinary trait's fails here;
 //! [`super::fulfill`] then decides the goal the search began with.
 
+use super::traits::TraitRef;
 use super::ty::TyId;
-use crate::names::FxMap;
+use crate::names::{FxMap, FxSet};
 
 /// An auto trait and the type it is asked of.
 pub(super) type AutoGoal = (u32, TyId);
@@ -92,9 +93,133 @@ impl Provisional {
     }
 }
 
+/// The component types that the structural proofs under way met before they
+/// asked a goal of its own, each with the stack index of its proof's goal:
+/// it holds as long as that goal does, as a goal that repeats one of the
+/// stack. Expanding it again below would ask the rest of its components
+/// there, one goal deeper for each type of a recursive group (rustc's
+/// components are goals themselves).
+#[derive(Clone, Default)]
+pub(super) struct Components {
+    at: FxMap<AutoGoal, u32>,
+    order: Vec<AutoGoal>,
+}
+
+impl super::extent::Extent for Components {
+    fn extent(&self) -> u64 {
+        self.order.len() as u64
+    }
+}
+
+impl Components {
+    /// How many there are, which a proof that starts keeps.
+    pub(super) fn mark(&self) -> usize {
+        self.order.len()
+    }
+
+    /// Joins the types `met` by the proof of trait `trait_def` whose goal is
+    /// at stack index `goal`, leaving none.
+    pub(super) fn join(&mut self, trait_def: u32, met: &mut Vec<TyId>, goal: usize) {
+        for ty in met.drain(..) {
+            self.at.entry((trait_def, ty)).or_insert_with(|| {
+                self.order.push((trait_def, ty));
+                goal as u32
+            });
+        }
+    }
+
+    /// The stack index of the goal whose proof met `goal`.
+    pub(super) fn met(&self, goal: AutoGoal) -> Option<usize> {
+        match self.order.is_empty() {
+            true => None,
+            false => self.at.get(&goal).map(|&at| at as usize),
+        }
+    }
+
+    /// Forgets those joined since `mark`, whose proofs ended.
+    pub(super) fn leave(&mut self, mark: usize) {
+        for goal in self.order.drain(mark..) {
+            self.at.remove(&goal);
+        }
+    }
+}
+
+/// The proved auto trait goals of global types that may rest on an
+/// assumption of one: they hold under the same assumptions only. Without
+/// them a search under such an assumption proves each goal again wherever
+/// it is asked, 2^N times below N types that each ask two markers.
+#[derive(Clone, Default)]
+pub(super) struct Assumed {
+    proved: FxSet<AutoGoal>,
+    env: Vec<TraitRef>,
+    /// The type table's rollback generation they were proved in.
+    generation: u32,
+}
+
+impl Assumed {
+    /// Whether `goal` is proved under the assumptions `env`.
+    pub(super) fn holds(&self, goal: AutoGoal, env: &[TraitRef], generation: u32) -> bool {
+        !self.proved.is_empty()
+            && self.generation == generation
+            && self.proved.contains(&goal)
+            && self.env == env
+    }
+
+    /// Adds `goals`, proved under the assumptions `env`.
+    pub(super) fn add(
+        &mut self,
+        goals: impl IntoIterator<Item = AutoGoal>,
+        env: &[TraitRef],
+        generation: u32,
+    ) {
+        if self.generation != generation || self.env != env {
+            self.proved.clear();
+            self.env.clear();
+            self.env.extend_from_slice(env);
+            self.generation = generation;
+        }
+        self.proved.extend(goals);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Provisional;
+    use super::{Assumed, Components, Provisional};
+    use crate::types::traits::TraitRef;
+    use crate::types::ty::List;
+
+    #[test]
+    fn assumed_proofs_end_with_their_assumptions() {
+        let clause = |def| TraitRef {
+            def,
+            args: List::EMPTY,
+            targs: List::EMPTY,
+        };
+        let mut a = Assumed::default();
+        a.add([(1, 10)], &[clause(5)], 0);
+        assert!(a.holds((1, 10), &[clause(5)], 0));
+        assert!(!a.holds((1, 10), &[clause(6)], 0));
+        assert!(!a.holds((1, 10), &[clause(5)], 1));
+        a.add([(1, 11)], &[clause(6)], 0);
+        assert!(!a.holds((1, 10), &[clause(6)], 0));
+        assert!(a.holds((1, 11), &[clause(6)], 0));
+    }
+
+    #[test]
+    fn components_end_with_their_proof() {
+        let mut c = Components::default();
+        let outer = c.mark();
+        c.join(1, &mut vec![10, 11], 0);
+        let inner = c.mark();
+        c.join(1, &mut vec![11, 12], 2);
+        assert_eq!(c.met((1, 11)), Some(0));
+        assert_eq!(c.met((1, 12)), Some(2));
+        assert_eq!(c.met((2, 11)), None);
+        c.leave(inner);
+        assert_eq!((c.met((1, 11)), c.met((1, 12))), (Some(0), None));
+        c.leave(outer);
+        assert_eq!(c.met((1, 10)), None);
+    }
 
     #[test]
     fn runs_merge_and_settle() {
