@@ -3485,6 +3485,27 @@ impl Infer {
         false
     }
 
+    /// Whether the unbound variable `var` occurs in `t`, without interning
+    /// it.
+    pub fn holds_var(&mut self, t: T, var: T) -> bool {
+        if self.resolved.len() < self.shapes.len() {
+            self.resolved.resize(self.shapes.len(), UNRESOLVED);
+        }
+        let var = self.shallow(var);
+        let mut stack = vec![t];
+        while let Some(t) = stack.pop() {
+            match self.known(t) {
+                Known::Ty(_) => {}
+                Known::Unbound if self.shallow(t) == var => return true,
+                Known::Unbound => {}
+                Known::Pending(shape) => {
+                    stack.extend((0..).map_while(|at| self.shape_child(shape, at)));
+                }
+            }
+        }
+        false
+    }
+
     /// Whether `t` holds the unbound variable of a pending projection
     /// over no bound region, without interning it (one over a fn
     /// pointer's region takes its value from the coercion, `for<'a>

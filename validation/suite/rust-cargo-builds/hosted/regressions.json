@@ -96,6 +96,7 @@
     "pa20/tests/hosted-signatures-imply-static-bounds.json",
     "pa20/tests/hosted-signatures-that-wait-for-impls.json",
     "pa20/tests/hosted-struct-clauses-on-results.json",
+    "pa20/tests/hosted-sums-of-their-own-type.json",
     "pa20/tests/hosted-supertrait-item-before-declaration.json",
     "pa20/tests/hosted-supertrait-lifetime-clauses.json",
     "pa20/tests/hosted-supertraits-by-free-lifetimes.json",
