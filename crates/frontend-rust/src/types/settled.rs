@@ -58,9 +58,12 @@ enum Asked {
     Keeping,
     /// A body's, about types that are steady to it.
     Body,
-    /// The search of candidates that may apply: a body's, an instance's.
+    /// The search of candidates that may apply: a body's, an instance's
+    /// under assumptions (`!auto_impl_fails`), or an instance's without
+    /// assumptions (`auto_holds`).
     May,
     InstanceMay,
+    InstanceMayAuto,
 }
 
 type Key = (u32, List, Asked);
@@ -118,6 +121,16 @@ impl Typed {
     pub fn form_instances(&mut self, forming: bool) {
         self.concrete_outputs = forming;
         self.types.settled.instances = forming;
+    }
+
+    /// Runs `f` with the settled-instance caches active (all bodies,
+    /// closures, opaque bounds and impls are finalized) without changing
+    /// [`Self::concrete_outputs`].
+    pub fn with_settled_instances<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.types.settled.instances, true);
+        let out = f(self);
+        self.types.settled.instances = outer;
+        out
     }
 }
 
@@ -190,19 +203,28 @@ impl Types {
         self.settled.add(key, Answer::Is(value));
     }
 
-    fn may_key(&self, def: u32, items: List) -> Key {
-        match self.settled.instances {
-            true => (def, items, Asked::InstanceMay),
-            false => (def, items, Asked::May),
+    fn may_key(&self, def: u32, items: List, assumed: bool) -> Key {
+        match (self.settled.instances, assumed) {
+            (true, true) => (def, items, Asked::InstanceMay),
+            (true, false) => (def, items, Asked::InstanceMayAuto),
+            (false, _) => (def, items, Asked::May),
         }
     }
 
     /// Whether the goal that trait `def` applies to the steady `items` may
     /// hold, if a search says so that went `levels` deep or whose answer is
     /// that one's: a deeper search only refutes more. `probes` is how many
-    /// equalities are being judged, one through the other.
-    pub fn known_may(&self, def: u32, items: &[TyId], levels: u32, probes: u8) -> Option<bool> {
-        self.known_may_raw(def, items, levels, probes)
+    /// equalities are being judged, one through the other. `assumed` is
+    /// whether the check runs under an assumption environment.
+    pub fn known_may(
+        &self,
+        def: u32,
+        items: &[TyId],
+        levels: u32,
+        probes: u8,
+        assumed: bool,
+    ) -> Option<bool> {
+        self.known_may_raw(def, items, levels, probes, assumed)
             .map(|a| a > 0)
     }
 
@@ -215,9 +237,10 @@ impl Types {
         items: &[TyId],
         levels: u32,
         probes: u8,
+        assumed: bool,
     ) -> Option<i8> {
         let items = self.find_list(items)?;
-        match self.settled.known.get(&self.may_key(def, items)) {
+        match self.settled.known.get(&self.may_key(def, items, assumed)) {
             Some(&Answer::May(answers)) => {
                 let (answer, levels) = (answers[usize::from(probes)], levels as i8);
                 match answer {
@@ -231,9 +254,17 @@ impl Types {
     }
 
     /// Records the answer of [`Types::known_may`].
-    pub fn set_may(&mut self, def: u32, items: &[TyId], levels: u32, probes: u8, may: bool) {
+    pub fn set_may(
+        &mut self,
+        def: u32,
+        items: &[TyId],
+        levels: u32,
+        probes: u8,
+        assumed: bool,
+        may: bool,
+    ) {
         let items = self.intern_list(items);
-        let key = self.may_key(def, items);
+        let key = self.may_key(def, items, assumed);
         let mut answers = match self.settled.known.get(&key) {
             Some(&Answer::May(answers)) => answers,
             _ => [0; EQUALITY_DEPTH as usize + 1],
@@ -298,18 +329,24 @@ mod tests {
     #[test]
     fn a_search_answers_what_it_went_deep_enough_for() {
         let mut types = Types::new();
-        let ask = |types: &Types, levels, probes| types.known_may(7, &[U8], levels, probes);
-        types.set_may(7, &[U8], 3, 0, true);
-        assert_eq!(ask(&types, 3, 0), Some(true));
-        assert_eq!(ask(&types, 0, 0), Some(true));
-        assert_eq!(ask(&types, 4, 0), None);
-        assert_eq!(ask(&types, 3, 1), None);
-        types.set_may(7, &[U8], 4, 0, false);
-        assert_eq!(ask(&types, 4, 0), Some(false));
-        assert_eq!(ask(&types, 8, 0), Some(false));
-        assert_eq!(ask(&types, 3, 0), None);
+        let ask = |types: &Types, levels, probes, assumed| {
+            types.known_may(7, &[U8], levels, probes, assumed)
+        };
+        types.set_may(7, &[U8], 3, 0, true, true);
+        assert_eq!(ask(&types, 3, 0, true), Some(true));
+        assert_eq!(ask(&types, 0, 0, true), Some(true));
+        assert_eq!(ask(&types, 4, 0, true), None);
+        assert_eq!(ask(&types, 3, 1, true), None);
+        types.set_may(7, &[U8], 4, 0, true, false);
+        assert_eq!(ask(&types, 4, 0, true), Some(false));
+        assert_eq!(ask(&types, 8, 0, true), Some(false));
+        assert_eq!(ask(&types, 3, 0, true), None);
         types.settled.instances = true;
-        assert_eq!(ask(&types, 4, 0), None);
+        assert_eq!(ask(&types, 4, 0, true), None);
+        // Instance-time checks without assumptions stay separate from assumed ones.
+        types.set_may(7, &[U8], 4, 0, false, true);
+        assert_eq!(ask(&types, 4, 0, false), Some(true));
+        assert_eq!(ask(&types, 4, 0, true), None);
     }
 
     #[test]

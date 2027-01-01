@@ -265,8 +265,10 @@ impl<'a> Expansion<'a> {
             into,
             known,
         };
-        expansion.pass(typed).callees_first();
-        expansion.pass(typed).expand_all(first);
+        typed.with_settled_instances(|typed| {
+            expansion.pass(typed).callees_first();
+            expansion.pass(typed).expand_all(first);
+        });
         expansion
     }
 
@@ -274,7 +276,7 @@ impl<'a> Expansion<'a> {
     /// a constant's initializer is asked for too, and stays as it is.
     pub fn catch_up(&mut self, typed: &mut Typed) -> bool {
         let missed = self.into.missed.take();
-        self.pass(typed).expand_all(missed)
+        typed.with_settled_instances(|typed| self.pass(typed).expand_all(missed))
     }
 
     fn pass<'p>(&'p mut self, typed: &'p mut Typed) -> Pass<'p> {

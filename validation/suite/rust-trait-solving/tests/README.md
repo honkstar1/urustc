@@ -301,3 +301,10 @@ The [nested parser equalities test](hosted-nested-parser-equalities.json)
 exercises deeply nested combinator traits with shared `Output` and `Error`
 equality clauses (borrowed, inferred, concrete and mapped) plus a mismatched
 branch opponent so normalization and condition checking remain linear.
+
+The [library parser inlining test](hosted-library-parser-inlining.json)
+builds an optimized (`-C opt-level=3`) library crate whose combinator parsers
+wrap an `impl Parser` opaque leaf beside a blanket `FnMut` parser impl,
+verifying that metadata inlining (`settled_member`, `select_projection`,
+`bind_equalities_at`) remains linear without losing the blanket impl or its
+non-parser opponent.
