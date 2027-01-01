@@ -1479,6 +1479,7 @@
     "pa20/tests/hosted-methods-without-a-result-type.json",
     "pa20/tests/hosted-mutual-impls-reject.json",
     "pa21/tests/hosted-bounds-of-bounded-types.json",
+    "pa21/tests/hosted-bounds-within-opaque-bounds.json",
     "pa21/tests/hosted-constraint-lifetime-bounds.json",
     "pa21/tests/hosted-later-blanket-impls.json",
     "pa21/tests/hosted-method-clauses-of-the-trait.json",

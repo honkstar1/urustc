@@ -46,18 +46,42 @@ impl Cx<'_> {
         let (traits, types) = (&self.out.traits, &self.out.types);
         let nested = &mut self.out.records.nested_bounds;
         for p in traits.preds_of(def) {
-            let flag = match traits.lang_of(p.tref.def) {
-                Some(Lang::Copy) => COPY | CLONE,
-                Some(Lang::Clone) => CLONE,
-                _ => 0,
-            };
-            let Some(&subject) = types.list(p.tref.targs).first() else {
-                continue;
-            };
-            if let TyKind::Projection { def: d, .. } = types.kind(subject)
+            let flag = copies_stated(traits, p.tref);
+            if let Some((d, subject)) = projected(types, p.tref)
                 && d != def
             {
                 nested.entry(d).or_default().push((subject, flag));
+            }
+        }
+    }
+
+    /// Notes which of its associated types opaque declaration `id` says
+    /// are `Copy` or `Clone` (`impl Iterator<Item: Copy>`), as
+    /// [`Cx::note_nested_bounds`] does an associated type's.
+    pub(super) fn note_result_bounds(&mut self, id: u32) {
+        let (traits, types) = (&self.out.traits, &self.out.types);
+        let nested = &mut self.out.records.nested_bounds;
+        for &r in &self.out.opaques.decls[id as usize].refs {
+            let flag = copies_stated(traits, r);
+            if flag != 0
+                && let Some((d, subject)) = projected(types, r)
+            {
+                let noted = nested.entry(d).or_default();
+                if !noted.contains(&(subject, flag)) {
+                    noted.push((subject, flag));
+                }
+            }
+        }
+    }
+
+    /// Forgets what [`Cx::note_result_bounds`] noted of a withdrawn
+    /// declaration with bounds `refs`: its number names another later.
+    pub(super) fn forget_result_bounds(&mut self, refs: &[TraitRef]) {
+        for &r in refs {
+            if let Some((d, subject)) = projected(&self.out.types, r)
+                && let Some(noted) = self.out.records.nested_bounds.get_mut(&d)
+            {
+                noted.retain(|n| n.0 != subject);
             }
         }
     }
@@ -200,5 +224,24 @@ impl Cx<'_> {
                 member.push((param, flag));
             }
         }
+    }
+}
+
+/// The built-in bits trait application `r` states of its subject.
+fn copies_stated(traits: &super::traits::Traits, r: TraitRef) -> u8 {
+    match traits.lang_of(r.def) {
+        Some(Lang::Copy) => COPY | CLONE,
+        Some(Lang::Clone) => CLONE,
+        _ => 0,
+    }
+}
+
+/// The subject of trait application `r` if it is a projection, after the
+/// associated type it is of.
+fn projected(types: &super::ty::Types, r: TraitRef) -> Option<(u32, TyId)> {
+    let &subject = types.list(r.targs).first()?;
+    match types.kind(subject) {
+        TyKind::Projection { def, .. } => Some((def, subject)),
+        _ => None,
     }
 }

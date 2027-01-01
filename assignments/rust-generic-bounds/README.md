@@ -578,6 +578,14 @@ has its own captures. Find the inner hidden type by normalizing the associated
 type of the outer one, and prove the bounds of both. For a trait method, each
 implementation supplies both types.
 
+An opaque type's bound can also bound the associated types, as in
+[`impl Walk<Item: Debug + Copy>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-bounds-within-opaque-bounds/main.rs).
+A caller may use this of `<opaque as Walk>::Item` like a bound that the trait
+declares of `Item`. Look for it at every level of a projection, as in
+`impl Walk<Item: Walk<Item: Debug>>`. If you answer `Copy` and `Clone` by other
+means than trait bounds, for example to tell a move from a copy, they have to
+know these bounds too.
+
 Before edition 2024 an opaque result captures only
 [the lifetimes that its bounds name](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-that-bounds-name/main.rs).
 Collect them from the source of the bounds. With `type Step<'text> = usize`, the

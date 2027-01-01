@@ -84,6 +84,7 @@ impl Cx<'_> {
             // (The region walk reads the signature of a callable supertrait.)
             let bounds = decl.refs.iter().map(|tref| tref.def);
             self.out.decoding.results.extend(bounds);
+            self.note_result_bounds(id);
             if !result.constraints.is_empty() {
                 let (from, to) = self.import_outlives(c, result.constraints.clone())?;
                 let own = self.out.predicates[from as usize..to as usize].to_vec();
