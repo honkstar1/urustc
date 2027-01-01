@@ -1107,6 +1107,11 @@ LowIR instances.
   of a map, elements of a tuple and the trait of an object like a call's bounds.
   With two such implementations, or in `let kept = value;`, `value` gives its own
   type and the closure borrows the variable.
+- Do the same where a closure's body uses a parameter of a type that is still
+  open. In `table.add(|line| length(line))` with `R: Register<Line>`, the
+  [only clause for the method's trait](../../validation/suite/rust-closures/tests/spec/hosted-clauses-type-closure-inputs/main.rs)
+  makes `line` a `&Line`, which then dereferences to the `&Text` that `length`
+  takes. With a clause for `Register<Text>` too, the body decides.
 - Settle a generic call's actual callable-output constraints before consuming
   its result as a tuple, nominal, array or callable. Retain complete argument,
   receiver, ownership, lifetime and quantified proof; a field use supplies no
