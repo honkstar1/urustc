@@ -135,6 +135,9 @@ arguments of a call through `F` are checked instead.
 A tuple needs sized parts. In a trait, `F: FnOnce(Self, T)` is therefore an error
 unless [the method's clauses make `Self` sized](../../validation/suite/rust-generic-bounds/tests/spec/hosted-sized-self-in-clauses/main.rs),
 as `Self: Sized` or `Self: Copy` does. It may stand after the clause that needs it.
+arguments of a call through `F` are checked instead. A clause may rely on the
+other bounds of its item. Those of a [tuple struct](../../validation/suite/rust-generic-bounds/tests/spec/hosted-clauses-of-tuple-structs/main.rs),
+written after its fields, hold for its constructor as well.
 
 A [supertrait](../../validation/suite/rust-generic-bounds/tests/spec/contracts/projected-supertrait-inputs/) can
 supply `for<'a> Accept<&'a Self::Input>`. When an inherited equality
