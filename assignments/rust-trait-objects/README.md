@@ -176,6 +176,11 @@ R:- In its own body, a function's `impl Display` is
   reach. `match c { 0 => long, _ => short }` is an error if `short` borrows
   for less than the `'static` of `long: Pin<&mut dyn A>`, but the opposite
   order is accepted.
+- With an expected type, a branch can still be open, as the `Arc<_>` of
+  `Arc::from(boxed)` is. Beside `Arc::new(Square(2))` it is
+  [an `Arc<dyn Shape>` if that is expected](../../validation/suite/rust-trait-objects/tests/spec/hosted-open-pointers-join-as-objects/main.rs),
+  not an `Arc<Square>`. When only one of two branches can have the expected
+  type without a conversion, let them meet at the expected type.
 - A [provided method](../../validation/suite/rust-trait-objects/tests/spec/hosted-default-bodies-for-objects/main.rs) also has an
   instance for `Self = dyn Trait`, called as `T::method(value)` with an unsized
   `T`. Its body then calls the other methods through the vtable.

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-open-pointers-join-as-objects/main.rs",
+  "source_sha256": "8cf1cbc10947a027b3f5b1ed103825784ec430c535b05e720acb38ee1b187df6",
+  "opponents": [
+    {
+      "cfg": "no_source",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "nothing_expected",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "4 6\n9 16 11\n[25, 7]\n"
+}
