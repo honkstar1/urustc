@@ -1,7 +1,7 @@
 # Trying C++23 with urc
 
-urustc v0.14.6 adds an experimental C++23 profile. Select it explicitly with
-`-std=c++23` or `-std=gnu++23`. The spellings `c++2b` and `gnu++2b` work too.
+`urc` includes an experimental C++23 profile. Select it explicitly with
+`-std=c++23` or `-std=gnu++23` (the spellings `c++2b` and `gnu++2b` work too).
 The default dialect is unchanged. Use `-std=c++20` to get the C++20 fixes
 without enabling C++23.
 
@@ -49,12 +49,12 @@ The compiler selects eligible special members for destruction, triviality and
 argument passing. Constant evaluation can dispatch virtual calls on live
 objects with a known dynamic type, including calls during construction.
 
-Starting with v0.15.5, a template template parameter can default to a
-qualified name such as `std::map`. A class template can declare a static
-`constexpr` member whose initializer is valid only for the specializations
-that use it. A pointer to a data member such as `&Record::value` works as
-a `template<auto>` argument. A defaulted `operator<=>` in a class template
-can supply equality even when no ordering operation is used first.
+Additional C++20/C++23 template support includes: a template template parameter
+can default to a qualified name such as `std::map`; a class template can declare
+a static `constexpr` member whose initializer is valid only for the
+specializations that use it; a pointer to a data member such as `&Record::value`
+works as a `template<auto>` argument; and a defaulted `operator<=>` in a class
+template can supply equality even when no ordering operation is used first.
 
 ## Hosted checks and limits
 
@@ -77,7 +77,7 @@ python3 tools/check_cpp23.py target/release/urc --gcc g++-13
 python3 tools/check_cpp23.py target/release/urc --gcc g++-15 --print-only --clang clang++-22
 ```
 
-The [implementation plan](cpp23-plan.md) describes the original Finite report
-and the application-level validation still to do. The independent checks do
-not establish how many Finite translation units compile or whether its full
-generated bridge links.
+The [implementation plan](cpp23-plan.md) tracks the original external C++23
+application compatibility report (Finite) and remaining application-level
+validation. The standalone checks above verify individual language and library
+features rather than a full application build.
