@@ -1778,8 +1778,11 @@ impl Cx<'_> {
         // type's constant has its uses under the root, which is no
         // source file's in a whole graph.
         queue.retain(|u| (u.file as usize) < self.k.files.len());
+        // A constructor has the clauses of its struct, which is checked with
+        // its bounds (`struct P<'a, C: Tree>(&'a C) where R<C>: 'a;`).
         owners.retain(|&o| {
-            self.k.defs[o as usize].file != NONE
+            let d = &self.k.defs[o as usize];
+            d.file != NONE && d.kind != crate::names::DefKind::Constructor
                 || queue.binary_search_by_key(&o, |u| u.owner).is_ok()
         });
         let settled = self.unimplemented_projections(&queue)?;

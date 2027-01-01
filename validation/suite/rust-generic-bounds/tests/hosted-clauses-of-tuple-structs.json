@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-of-tuple-structs/main.rs",
+  "source_sha256": "d2bf316e4c3862dc4ea1a4f70427945a050c83fcacb613b9cc82c34709eafe7e",
+  "opponents": [
+    {
+      "cfg": "unbounded",
+      "oracle": "nominal type argument must implement its declared trait"
+    },
+    {
+      "cfg": "short",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "Some(4) 2 left right\nname\n"
+}
