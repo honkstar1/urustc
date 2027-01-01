@@ -379,6 +379,13 @@ Large objects are copied with vectors. In `546-a-large-object-in-the-frame`
 even if its type only asks for eight. This takes at most eight bytes of the
 frame, and a vector of sixteen bytes then never crosses a cache line.
 
+In `547-rows-that-may-be-empty` (`tests/o3`), the header of the outer loop passes
+the inner one if a row has no words. In the order of the source, such a row takes
+two jumps: one to the blocks that go on to the next row, and one from there back to
+the header. Place these blocks (`empty`) in front of the header, so that they fall
+into it. The loop is then entered by a jump. That pays for a loop around another
+one, but it makes short loops slower, so leave those as they are.
+
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
 `544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they

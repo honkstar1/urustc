@@ -1494,6 +1494,39 @@ impl<'a> Placement<'a> {
                 position[order[k as usize] as usize] = k;
             }
         }
+        // Where the header of a loop can pass the loop inside it, the blocks that
+        // go on to the next round from there move up in front of the header: an
+        // empty round then takes one jump instead of two.
+        for k in 0..slots {
+            let (latch, header) = (from[k], succs[k]);
+            let (lp, at) = (position[latch as usize], position[header as usize]);
+            if self.back_[k] == 0 || header == 0 || lp <= at || rank(header) != 0 {
+                continue;
+            }
+            let mut first = lp;
+            let passes = loop {
+                let b = order[first as usize];
+                if rank(b) != 0 || copied[b as usize] != 0 || self.pred_.row_len(b) != 1 {
+                    break false;
+                }
+                let before = from[pred_slot[pred_first[b as usize] as usize] as usize];
+                if before == header {
+                    break edge(order[(first - 1) as usize], b) == 0;
+                }
+                if first - 1 <= at || order[(first - 1) as usize] != before {
+                    break false;
+                }
+                first -= 1;
+            };
+            let inner = |b: &u32| self.depth_[*b as usize] > self.depth_[header as usize];
+            if !passes || !order[at as usize..first as usize].iter().any(inner) {
+                continue;
+            }
+            order[at as usize..=lp as usize].rotate_left((first - at) as usize);
+            for k in at..=lp {
+                position[order[k as usize] as usize] = k;
+            }
+        }
         // A test whose two targets both lie elsewhere runs a jump after its
         // branch.  A target placed below it, which nothing falls into, moves
         // up behind the test when that keeps more than it gives up.
