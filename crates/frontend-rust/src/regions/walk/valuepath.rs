@@ -1080,19 +1080,19 @@ impl Walk<'_, '_> {
         let TyKind::Adt { def, .. } = self.rx.rt.kind(ty) else {
             return ty;
         };
-        let args = self.path_lifetimes(node, def);
+        let args = self.path_lifetimes(node, node, def);
         let targs = self.fresh_targs(node);
         self.local_needs(node);
         self.written_aggregate(node, (def, variant), &args, targs)
     }
 
-    /// Aggregate `def`'s lifetimes at path `path`: those it writes, an
-    /// impl's `Self`'s, or inferred.
-    pub(super) fn path_lifetimes(&mut self, path: NodeId, def: u32) -> Vec<Rg> {
+    /// Aggregate `def`'s lifetimes at `node`, which names it by path
+    /// `path`: those it writes, an impl's `Self`'s, or inferred.
+    pub(super) fn path_lifetimes(&mut self, node: NodeId, path: NodeId, def: u32) -> Vec<Rg> {
         if let Some(explicit) = self.explicit_args(path) {
             return explicit.iter().map(|&a| self.explicit_direct(a)).collect();
         }
-        if let Some(args) = self.self_struct_args(path, def) {
+        if let Some(args) = self.self_struct_args(node, path, def) {
             return args;
         }
         let count = self.rx.typed.generics_of(def).0.len();
@@ -1153,7 +1153,7 @@ impl Walk<'_, '_> {
         let TyKind::Adt { targs, .. } = self.rx.rt.kind(fresh) else {
             return None;
         };
-        let args = self.path_lifetimes(path, def);
+        let args = self.path_lifetimes(pat, path, def);
         let written = std::mem::take(&mut self.written);
         let user = self.written_aggregate(path, (def, def), &args, targs);
         self.written = written;

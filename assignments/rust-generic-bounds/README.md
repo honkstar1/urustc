@@ -322,6 +322,12 @@ The region check infers what such a path leaves out as well. In
 get fresh lifetimes, also those within an inferred `T = &str`, and the later
 uses of `queue` constrain them.
 
+A struct literal or a pattern can
+[name its struct by an associated type](../../validation/suite/rust-generic-bounds/tests/spec/hosted-literals-of-named-families/main.rs)
+of `Self`. It then has the lifetimes of that type, not those of `Self`. In an
+impl for `Local<'a>` with `type Of<'b> = Local<'b>`, infer the `'b` of
+`Self::Of { address }` from the fields. `Self { address }` is a `Local<'a>`.
+
 Compare an impl method's signature with the trait's
 [after every impl header is read](../../validation/suite/rust-generic-bounds/tests/spec/hosted-later-blanket-impls/main.rs). The trait may say
 `<Self::Service as Call>::Future`, and the impl that gives this type may stand
