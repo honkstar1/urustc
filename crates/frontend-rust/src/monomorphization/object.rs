@@ -287,7 +287,10 @@ impl Walk<'_> {
     /// demanded is selected when the body ends.
     pub(super) fn object_visit(&mut self, frame: &mut Frame, v: usize) {
         let value = self.b.values[v];
-        if !matches!(value.rvalue, Rvalue::Borrow(_) | Rvalue::Cast { .. }) {
+        if !matches!(
+            value.rvalue,
+            Rvalue::Borrow(_) | Rvalue::Cast { .. } | Rvalue::Constrain(_)
+        ) {
             return;
         }
         let Some(target) = self.object_referent(value.ty) else {
@@ -298,7 +301,8 @@ impl Walk<'_> {
             Rvalue::Cast {
                 kind: crate::types::CastKind::PointerToPointer,
                 value: operand,
-            } => {
+            }
+            | Rvalue::Constrain(operand) => {
                 let start = self.b.bodies[frame.body as usize].values as usize;
                 match self
                     .typed

@@ -961,18 +961,22 @@ impl Lower<'_> {
                 self.f.val_slots[value as usize] = slot;
                 operand
             }
-            // A region-only retyping is its operand's value; a change of
-            // representation (an unsizing reborrow) is outside the
-            // profile.
+            // A region-only retyping is its operand's value; an object
+            // upcast replaces the vtable, and an unsizing reborrow builds
+            // a wide reference.
             Rvalue::Constrain(inner)
                 if self.repr(v.ty).is_some()
                     && self.repr(v.ty)
-                        == self.repr(self.b.values[frame.values + inner as usize].ty) =>
+                        == self.repr(self.b.values[frame.values + inner as usize].ty)
+                    && !self
+                        .mono
+                        .objects
+                        .contains_key(&(frame.values as u32 + value)) =>
             {
                 self.f.val_slots[value as usize] = self.f.val_slots[inner as usize];
                 self.f.vals[inner as usize]
             }
-            // A reference cast's unsizing of its operand's address.
+            // A reference cast's unsizing or object upcast of its operand.
             Rvalue::Constrain(inner) if self.is_wide(v.ty) => {
                 self.wide_retype(frame, value, inner, node)?
             }

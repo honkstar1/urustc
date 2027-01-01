@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "b975ae1703a5b1402ae2dbf27f4fd5e955d67938",
+    "after": "30406d7350a631c2a05cd2fca427d20a76b3244c",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -2805,5 +2805,12 @@
     "before": "78632a7db458fb6198a44b122b9d87ea06b59be5",
     "after": "0c12dd86182d59d828a2ddb9e4b9cd31b66b19f8",
     "reason": "Says which bindings need no copy of what they move out of a call's result. The text on the fixtures is the same."
+  },
+  {
+    "test": "rust-trait-objects/tests/spec/hosted-rvalue-object-upcast/main.rs",
+    "path": "rust-trait-objects/tests/README.md",
+    "before": "a24f3e0e77374c5a000b1c51716dc113ba27f898",
+    "after": "ba130bc9282f1b4cb5e6c4d53dd53e79ae396845",
+    "reason": "The index describes the added program, which casts the object that a call returns to the object of a supertrait."
   }
 ]

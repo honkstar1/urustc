@@ -575,7 +575,12 @@ impl Lower<'_> {
             }
             cleaned |= plan.uses[v as usize] & CLEANED != 0;
             match record(v).rvalue {
-                Rvalue::Constrain(inner) if self.repr(record(inner).ty) == repr => v = inner,
+                Rvalue::Constrain(inner)
+                    if self.repr(record(inner).ty) == repr
+                        && !self.mono.objects.contains_key(&(frame.values as u32 + v)) =>
+                {
+                    v = inner
+                }
                 Rvalue::Constrain(_) => return None,
                 // A by-value object is its wide pointer.
                 Rvalue::Read(_)
@@ -761,7 +766,11 @@ impl Lower<'_> {
             uses = 1;
             match self.b.values[frame.values + source as usize].rvalue {
                 Rvalue::Constrain(inner)
-                    if self.is_wide(self.b.values[frame.values + inner as usize].ty) =>
+                    if self.is_wide(self.b.values[frame.values + inner as usize].ty)
+                        && !self
+                            .mono
+                            .objects
+                            .contains_key(&(frame.values as u32 + source)) =>
                 {
                     source = inner;
                 }
@@ -877,7 +886,14 @@ impl Lower<'_> {
         let rvalue = loop {
             owned = owned && self.f.direct.uses[source as usize] == 1;
             match self.b.values[frame.values + source as usize].rvalue {
-                Rvalue::Constrain(inner) => source = inner,
+                Rvalue::Constrain(inner)
+                    if !self
+                        .mono
+                        .objects
+                        .contains_key(&(frame.values as u32 + source)) =>
+                {
+                    source = inner
+                }
                 rvalue => break rvalue,
             }
         };

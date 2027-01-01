@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-rvalue-object-upcast/library.rs": "4022037a4baca7008b8c5bdb44ee0c132e4d0512f9ca2daf4aa0a2c02370e39a",
+    "spec/hosted-rvalue-object-upcast/main.rs": "5d1b2b76e9c873e411afa1ad93429154083ad8236fdbd15247655823c6935063"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-rvalue-object-upcast/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-rvalue-object-upcast/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "unrelated_upcast",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "Some(32) false Some(\"carpenter\") Some(32) 42 9\n"
+}
