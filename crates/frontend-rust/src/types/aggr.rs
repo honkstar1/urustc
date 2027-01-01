@@ -259,6 +259,15 @@ impl Body<'_, '_> {
             match expected {
                 Some(expected) => {
                     let e = expected[at];
+                    // The pending goals decide what it leaves open below its
+                    // top (`&p` of `[(1, r.as_ref()), (2, &p)]` for a
+                    // `Cow<str>` and a `String`).
+                    if !self.goals.is_empty()
+                        && !matches!(self.view(e), View::Var(_))
+                        && self.has_vars(e)
+                    {
+                        self.progress_goals_for(e)?;
+                    }
                     let callable = self.cx.semantics
                         && matches!(self.view(e), View::Function { .. })
                         && self.has_pending_work();
