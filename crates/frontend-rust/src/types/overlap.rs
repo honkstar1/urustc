@@ -891,22 +891,30 @@ impl Cx<'_> {
     /// unsized tail, `Tuple` and `FnPtr` for other types; each of the rest may
     /// hold.
     fn builtin_refuted(&mut self, def: u32, t: TyId, subst: &FxMap<u32, TyId>) -> bool {
+        if self.out.traits.lang_of(def) == Some(Lang::Sized) {
+            return self.never_sized(t, subst);
+        }
         let t = self.resolve_deep(t, subst, 0);
         let types = &self.out.types;
         match self.out.traits.lang_of(def) {
-            // A foreign type is thin and unsized.
-            Some(Lang::Sized) => {
-                !types.is_sized(t) && types.is_thin(t) || self.tail_unsized_ready(t)
-            }
             Some(Lang::Tuple) => !matches!(types.kind(t), TyKind::Tuple(_)),
             Some(Lang::FnPtr) => !matches!(types.kind(t), TyKind::Function { .. }),
             _ => false,
         }
     }
 
+    /// Whether type `t` has an unsized tail, or is a foreign type, which is
+    /// thin and unsized.
+    fn never_sized(&mut self, t: TyId, subst: &FxMap<u32, TyId>) -> bool {
+        let t = self.resolve_deep(t, subst, 0);
+        let types = &self.out.types;
+        !types.is_sized(t) && types.is_thin(t) || self.tail_unsized_ready(t)
+    }
+
     /// Whether a supertrait of trait `def` cannot hold for `goal`, whose own
     /// impls another crate may add: `(): Sub<?T>` with `trait Sub<T>: Super`
-    /// where `Super` is not implemented for `()`. (rustc's
+    /// where `Super` is not implemented for `()`, or `[()]: Super` with
+    /// `trait Super: Sized`. (rustc's
     /// `consider_coherence_unknowable_candidate`.)
     fn supers_refuted(
         &mut self,
@@ -915,6 +923,12 @@ impl Cx<'_> {
         subst: &FxMap<u32, TyId>,
         depth: Depth<'_>,
     ) -> bool {
+        if self.sized_self(def)
+            && let Some(&subject) = goal.first()
+            && self.never_sized(subject, subst)
+        {
+            return true;
+        }
         let supers: Vec<TraitRef> = self.out.traits.supers_of(def).map(|p| p.tref).collect();
         if supers.is_empty() {
             return false;

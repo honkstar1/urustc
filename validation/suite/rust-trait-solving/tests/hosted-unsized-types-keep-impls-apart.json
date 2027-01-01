@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-unsized-types-keep-impls-apart/main.rs": "ef6b39a72a368f54f70564feffaaa121ddd72042238969b413e2aedeae437830",
+    "spec/hosted-unsized-types-keep-impls-apart/store.rs": "d07e8db6d9cb75191644bb4874c03703876b10450800167caef91ef9073eef67"
+  },
+  "guests": [
+    {
+      "name": "store",
+      "edition": "2024",
+      "source": "spec/hosted-unsized-types-keep-impls-apart/store.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-unsized-types-keep-impls-apart/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "later",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    },
+    {
+      "cfg": "sized",
+      "oracle": "overlapping trait implementation headers require coherence proof"
+    }
+  ],
+  "stdout": "4 bytes 3 bytes\nhandle 5\nuse 1 use 2\nname\n"
+}
