@@ -1203,12 +1203,25 @@ impl Body<'_, '_> {
     /// `impl<B, F: FnMut(u8) -> B> Tr for W<F>`), as the impl's
     /// associated equalities bind theirs ([`Body::bind_impl_equalities`]),
     /// `depth` substitutions down.
-    pub(super) fn bind_impl_callables(&mut self, self_def: u32, vars: &[T], depth: u32) {
+    pub(super) fn bind_impl_callables(
+        &mut self,
+        self_def: u32,
+        vars: &[T],
+        depth: u32,
+        needed: Option<&[bool]>,
+    ) {
         for p in self.cx.impl_callables(self_def) {
             let Some(kind) = self.cx.k.callable_kind(p.def) else {
                 continue;
             };
             let items: Vec<TyId> = self.cx.out.types.list(p.targs).to_vec();
+            if let Some(needed) = needed
+                && !items
+                    .iter()
+                    .any(|&t| super::adt::any_marked_param(&self.cx.out.types, t, needed))
+            {
+                continue;
+            }
             let mark = self.inf.projections.len();
             let goal: Vec<T> = items
                 .into_iter()

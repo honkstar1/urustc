@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-inputs-that-equalities-decide/main.rs",
+  "source_sha256": "17f776cebbc22c597887f702654d302bfbffc2746687359478ecca66b15d84ce",
+  "opponents": [
+    {
+      "cfg": "other_key",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "3 7\nSome(5) None\n0\n4 6\nSome(4)\n"
+}

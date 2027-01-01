@@ -1865,12 +1865,13 @@ impl Body<'_, '_> {
         if !keyed {
             self.selection_key(imp, &p.targs, p.binder);
         }
-        self.bind_impl_equalities(imp, &vars, (p.depth, p.bound));
         let own = self.cx.out.traits.impls[imp as usize]
             .assoc
             .iter()
             .find(|m| m.0 == p.def)?
             .1;
+        let target = self.cx.out.traits.assoc_ty.get(&own).copied();
+        self.bind_impl_equalities(imp, &vars, (p.depth, p.bound), target);
         // A mapped definition an early evaluation reaches first
         // elaborates now; its error is the impl check's.
         if !self.cx.out.traits.assoc_ty.contains_key(&own) {

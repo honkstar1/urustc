@@ -145,7 +145,9 @@ For example, `F: Transform<T, Output = U>` determines `U`. That lets
 you interpret `C::Value` through `C: Sink<U::Element>`. Check the
 selected implementation's bounds and its promised result equality.
 A fixed replacement such as `u16` still needs evidence that it equals
-the required `C::Value`.
+the required `C::Value`. To save work, an equality may wait until the result or
+[an input of the header](../../validation/suite/rust-trait-solving/tests/spec/hosted-inputs-that-equalities-decide/main.rs)
+needs what it determines, as `K::Short` needs `K`.
 
 An [implementation header](../../validation/suite/rust-trait-solving/tests/spec/projections/array-header-arguments/)
 can name the associated type of its parameter. In

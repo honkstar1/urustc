@@ -2817,27 +2817,51 @@ impl Body<'_, '_> {
         vars: &[T],
         depth: u32,
     ) -> TResult<Outcome> {
-        let unbound = |this: &mut Self| {
-            let vars = vars.iter();
-            vars.filter(|&&v| matches!(this.view(v), View::Var(_)))
-                .count()
-        };
         let mut open = preds;
+        let mut stalled: Vec<TraitRef> = Vec::new();
         loop {
-            let before = unbound(self);
+            let before: Vec<bool> = vars
+                .iter()
+                .map(|&v| matches!(self.view(v), View::Var(_)))
+                .collect();
             for p in std::mem::take(&mut open) {
                 match self.condition_holds(imp, p, vars, depth)? {
                     Outcome::Failed => return Ok(Outcome::Failed),
                     Outcome::Proved => {}
-                    Outcome::Ambiguous => open.push(p),
+                    Outcome::Ambiguous => stalled.push(p),
                 }
             }
-            if open.is_empty() {
+            if stalled.is_empty() {
                 return Ok(Outcome::Proved);
             }
             // An equality may have bound what an open condition names
-            // (`V: Mirror<Image = L>, L: Mirror<Image = U>, U: IsU32`).
-            if before == 0 || unbound(self) == before {
+            // (`V: Mirror<Image = L>, L: Mirror<Image = U>, U: IsU32`);
+            // only conditions mentioning a newly bound parameter can change.
+            let mut newly_bound = vec![false; vars.len()];
+            let mut any = false;
+            for (i, &was_open) in before.iter().enumerate() {
+                if was_open && !matches!(self.view(vars[i]), View::Var(_)) {
+                    newly_bound[i] = true;
+                    any = true;
+                }
+            }
+            if !any {
+                return Ok(Outcome::Ambiguous);
+            }
+            let types = &self.cx.out.types;
+            let mut kept = Vec::new();
+            for p in std::mem::take(&mut stalled) {
+                let touched = types
+                    .list(p.targs)
+                    .iter()
+                    .any(|&t| super::adt::any_marked_param(types, t, &newly_bound));
+                match touched {
+                    true => open.push(p),
+                    false => kept.push(p),
+                }
+            }
+            stalled = kept;
+            if open.is_empty() {
                 return Ok(Outcome::Ambiguous);
             }
         }
@@ -2988,6 +3012,7 @@ impl Body<'_, '_> {
         imp: u32,
         vars: &[T],
         (depth, bound): (u32, u32),
+        target: Option<TyId>,
     ) {
         if !vars.iter().any(|&v| matches!(self.view(v), View::Var(_))) {
             return;
@@ -2999,7 +3024,7 @@ impl Body<'_, '_> {
             return;
         }
         let self_def = self.cx.out.traits.impls[imp as usize].self_def;
-        self.bind_impl_callables(self_def, vars, depth);
+        let header = self.cx.out.traits.impls[imp as usize].tref;
         let traits = &self.cx.out.traits;
         let preds: Vec<TraitRef> = traits
             .preds_of(self_def)
@@ -3007,8 +3032,27 @@ impl Body<'_, '_> {
             .map(|p| p.tref)
             .filter(|p| traits.is_equality(p.def))
             .collect();
+        let needed = match target {
+            Some(template) => {
+                match self.needed_equality_params((self_def, header), vars, template, &preds) {
+                    Some(pair) => Some(pair),
+                    None => return,
+                }
+            }
+            None => None,
+        };
+        let callable_needed = needed.as_ref().map(|(_, call)| call.as_slice());
+        self.bind_impl_callables(self_def, vars, depth, callable_needed);
+        let eq_needed = needed.as_ref().map(|(eq, _)| eq.as_slice());
         for p in preds {
             let items: Vec<TyId> = self.cx.out.types.list(p.targs).to_vec();
+            if let Some(eq_needed) = eq_needed
+                && items.last().is_some_and(|&rhs| {
+                    !super::adt::any_marked_param(&self.cx.out.types, rhs, eq_needed)
+                })
+            {
+                continue;
+            }
             let first = self.inf.projections.len();
             let goal: Vec<T> = items
                 .into_iter()
@@ -3056,35 +3100,40 @@ impl Body<'_, '_> {
             // stack (`impl<I, U> It for Flat<I> where Flat<I>: It<Item =
             // U>`) is a cycle: it binds nothing.
             let key: Option<Vec<TyId>> = q.targs.iter().map(|&t| self.complete(t)).collect();
-            let key = key.map(|k| (p.def, k));
-            if let Some(k) = &key {
+            let cache_key = key.as_ref().map(|k| (p.def, p.args, k.clone()));
+            let active_key = key.map(|k| (p.def, k));
+            if let (Some(ck), Some(ak)) = (&cache_key, &active_key) {
                 let generation = self.cx.out.types.rollbacks();
                 if self.inf.equality_generation != generation {
                     self.inf.equality_normals.clear();
                     self.inf.equality_max = 0;
                     self.inf.equality_generation = generation;
                 }
-                if let Some(&t) = self.inf.equality_normals.get(k) {
+                if let Some(&(t, _)) = self.inf.equality_normals.get(ck) {
                     let _ = self.inf.unify(T::canon(t), value, &self.cx.out.types);
                     continue;
                 }
-                if self.active.contains(k) {
+                if self.active.contains(ak) {
                     continue;
                 }
-                self.active.push(k.clone());
+                self.active.push(ak.clone());
             }
+            let outer = self.projection_pick.take();
             let normal = self.normalize_one(&q);
-            if let Some(k) = key {
+            let pick = std::mem::replace(&mut self.projection_pick, outer);
+            if let Some(ck) = cache_key {
                 self.active.pop();
-                // A normal form naming regions may carry a proof site's
-                // fresh ones: not reused.
+                // In the semantic view, a normal form naming regions may
+                // carry a proof site's fresh ones and is not reused.
                 if let Some(c) = normal.and_then(|t| self.complete(t))
-                    && !self.cx.out.types.has_regions(c)
+                    && (!self.cx.semantics || !self.cx.out.types.has_regions(c))
                     && self.inf.equality_generation == self.cx.out.types.rollbacks()
                 {
-                    let most = k.1.iter().fold(c, |m, &t| m.max(t));
+                    let most = ck.2.iter().fold(c, |m, &t| m.max(t));
                     self.inf.equality_max = self.inf.equality_max.max(most);
-                    self.inf.equality_normals.insert(k, c);
+                    self.inf
+                        .equality_normals
+                        .insert(ck, (c, pick.map(|picked| picked.0)));
                 }
             }
             match normal {
@@ -3105,6 +3154,92 @@ impl Body<'_, '_> {
                 None => {}
             }
         }
+    }
+
+    /// The unbound parameter indices of `vars` that `target` depends on
+    /// directly or transitively through `preds` and `self_def`'s callable
+    /// clauses, plus the parameter indices (bound or unbound) that enable
+    /// callable clauses for those equalities. What the header leaves unbound
+    /// is needed too: `R::X` of `impl<R, I: Rb<T = S<R>>> Index<R::X> for
+    /// C<I>` is compared once `R` is known. Returns `None` when neither names
+    /// an unbound parameter of `vars`.
+    fn needed_equality_params(
+        &mut self,
+        (self_def, header): (u32, TraitRef),
+        vars: &[T],
+        target: TyId,
+        preds: &[TraitRef],
+    ) -> Option<(Vec<bool>, Vec<bool>)> {
+        let unbound: Vec<bool> = vars
+            .iter()
+            .map(|&v| matches!(self.view(v), View::Var(_)))
+            .collect();
+        let mut eq_needed = vec![false; vars.len()];
+        let types = &self.cx.out.types;
+        for &t in [target].iter().chain(types.list(header.targs)) {
+            super::adt::collect_params(types, t, &mut eq_needed);
+        }
+        let mut any = false;
+        for (slot, &open) in eq_needed.iter_mut().zip(&unbound) {
+            *slot &= open;
+            any |= *slot;
+        }
+        if !any {
+            return None;
+        }
+        let callables = self.cx.impl_callables(self_def);
+        let types = &self.cx.out.types;
+        let mut call_needed = eq_needed.clone();
+        loop {
+            let mut changed = false;
+            for p in preds {
+                let items = types.list(p.targs);
+                let Some((&rhs, inputs)) = items.split_last() else {
+                    continue;
+                };
+                if !super::adt::any_marked_param(types, rhs, &eq_needed) {
+                    continue;
+                }
+                for &t in inputs {
+                    changed |= super::adt::collect_params(types, t, &mut call_needed);
+                }
+                let mut temp = eq_needed.clone();
+                for &t in items {
+                    super::adt::collect_params(types, t, &mut temp);
+                }
+                for i in 0..vars.len() {
+                    if temp[i] && unbound[i] && !eq_needed[i] {
+                        eq_needed[i] = true;
+                        call_needed[i] = true;
+                        changed = true;
+                    }
+                }
+            }
+            for p in &callables {
+                let items = types.list(p.targs);
+                if !items
+                    .iter()
+                    .any(|&t| super::adt::any_marked_param(types, t, &call_needed))
+                {
+                    continue;
+                }
+                let mut temp = eq_needed.clone();
+                for &t in items {
+                    super::adt::collect_params(types, t, &mut temp);
+                }
+                for i in 0..vars.len() {
+                    if temp[i] && unbound[i] && !eq_needed[i] {
+                        eq_needed[i] = true;
+                        call_needed[i] = true;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Some((eq_needed, call_needed))
     }
 
     /// Whether an impl's associated equality `<inputs as Tr>::Out ==
@@ -3154,9 +3289,48 @@ impl Body<'_, '_> {
             scope: 0,
             placed: 0,
         };
+        let key: Option<Vec<TyId>> = p.targs.iter().map(|&t| self.complete(t)).collect();
+        let cache_key = key.as_ref().map(|k| (decl, args, k.clone()));
+        let active_key = key.map(|k| (decl, k));
+        if let (Some(ck), Some(ak)) = (&cache_key, &active_key) {
+            let generation = self.cx.out.types.rollbacks();
+            if self.inf.equality_generation != generation {
+                self.inf.equality_normals.clear();
+                self.inf.equality_max = 0;
+                self.inf.equality_generation = generation;
+            }
+            if let Some(&(t, pick)) = self.inf.equality_normals.get(ck) {
+                return match self
+                    .inf
+                    .unify(T::canon(t), value, &self.cx.out.types)
+                    .is_ok()
+                    && self.equality_binders((&p, NONE), pick)
+                {
+                    true => Outcome::Proved,
+                    false => Outcome::Failed,
+                };
+            }
+            if self.active.contains(ak) {
+                return Outcome::Ambiguous;
+            }
+            self.active.push(ak.clone());
+        }
         let outer = self.projection_pick.take();
         let normal = self.normalize_one(&p);
         let pick = std::mem::replace(&mut self.projection_pick, outer);
+        if let Some(ck) = cache_key {
+            self.active.pop();
+            if let Some(c) = normal.and_then(|t| self.complete(t))
+                && (!self.cx.semantics || !self.cx.out.types.has_regions(c))
+                && self.inf.equality_generation == self.cx.out.types.rollbacks()
+            {
+                let most = ck.2.iter().fold(c, |m, &t| m.max(t));
+                self.inf.equality_max = self.inf.equality_max.max(most);
+                self.inf
+                    .equality_normals
+                    .insert(ck, (c, pick.as_ref().map(|picked| picked.0)));
+            }
+        }
         match normal {
             Some(t)
                 if self.inf.unify(t, value, &self.cx.out.types).is_ok()
