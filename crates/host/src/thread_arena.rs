@@ -109,11 +109,18 @@ struct Seat {
     vacant: *mut Seat,
 }
 
-/// The region's start and length; zero until it is reserved.
+/// The region's start and length; zero until it is reserved. They lie side by
+/// side, as every block that is returned is compared with both.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-static BASE: AtomicUsize = AtomicUsize::new(0);
+struct Region {
+    base: AtomicUsize,
+    span: AtomicUsize,
+}
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-static SPAN: AtomicUsize = AtomicUsize::new(0);
+static REGION: Region = Region {
+    base: AtomicUsize::new(0),
+    span: AtomicUsize::new(0),
+};
 
 /// On WASI threads, `READY` enables per-thread seating and `OWNED_PAGES`
 /// marks every 64 KiB Wasm page owned by this arena (65,536 pages = 8 KiB).
@@ -155,7 +162,7 @@ thread_local! {
 fn is_ready() -> bool {
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     {
-        SPAN.load(Ordering::Relaxed) != 0
+        REGION.span.load(Ordering::Relaxed) != 0
     }
     #[cfg(all(target_arch = "wasm32", target_os = "wasi", feature = "wasi-threads"))]
     {
@@ -168,7 +175,9 @@ fn is_ready() -> bool {
 fn in_region(block: *mut u8) -> bool {
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     {
-        (block as usize).wrapping_sub(BASE.load(Ordering::Relaxed)) < SPAN.load(Ordering::Relaxed)
+        let region = &REGION;
+        (block as usize).wrapping_sub(region.base.load(Ordering::Relaxed))
+            < region.span.load(Ordering::Relaxed)
     }
     #[cfg(all(target_arch = "wasm32", target_os = "wasi", feature = "wasi-threads"))]
     {
@@ -177,10 +186,11 @@ fn in_region(block: *mut u8) -> bool {
     }
 }
 
-/// The class of a block of `size` bytes, at least one.
+/// The class of a block of `size` bytes, at least one and at most
+/// [`LARGEST`].
 #[inline(always)]
 fn class(size: usize) -> usize {
-    size.div_ceil(GRAIN)
+    (size + (GRAIN - 1)) >> GRAIN.ilog2()
 }
 
 /// Runs `work` as a compiler thread: its small allocations come from the
@@ -251,8 +261,8 @@ fn reserve() {
     let base = unsafe { mmap(null_mut(), span, NO_ACCESS, PRIVATE_UNBACKED, -1, 0) };
     if span != 0 && base as usize != usize::MAX && !base.is_null() {
         common().unclaimed = base as usize;
-        BASE.store(base as usize, Ordering::Relaxed);
-        SPAN.store(span, Ordering::Relaxed);
+        REGION.base.store(base as usize, Ordering::Relaxed);
+        REGION.span.store(span, Ordering::Relaxed);
     }
 }
 
@@ -268,7 +278,7 @@ fn reserve() {
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn claim(common: &mut Common) -> usize {
     let at = common.unclaimed;
-    if at + STEP > BASE.load(Ordering::Relaxed) + SPAN.load(Ordering::Relaxed) {
+    if at + STEP > REGION.base.load(Ordering::Relaxed) + REGION.span.load(Ordering::Relaxed) {
         return 0;
     }
     // SAFETY: the part lies in the region this module reserved, and no seat
@@ -344,8 +354,8 @@ fn span() -> usize {
 #[inline(never)]
 fn give_back() -> bool {
     let common = common();
-    let base = BASE.load(Ordering::Relaxed);
-    let unused = (base + SPAN.load(Ordering::Relaxed)).saturating_sub(common.unclaimed);
+    let base = REGION.base.load(Ordering::Relaxed);
+    let unused = (base + REGION.span.load(Ordering::Relaxed)).saturating_sub(common.unclaimed);
     if unused == 0 {
         return false;
     }
@@ -354,7 +364,9 @@ fn give_back() -> bool {
     if unsafe { munmap(common.unclaimed as *mut c_void, unused) } != 0 {
         return false;
     }
-    SPAN.store(common.unclaimed - base, Ordering::Relaxed);
+    REGION
+        .span
+        .store(common.unclaimed - base, Ordering::Relaxed);
     true
 }
 
@@ -371,7 +383,7 @@ fn give_back() -> bool {
 /// # Safety
 ///
 /// `GlobalAlloc::alloc`'s contract for `layout`.
-#[inline]
+#[inline(never)]
 unsafe fn system(layout: Layout) -> *mut u8 {
     // SAFETY: the caller's contract.
     unsafe {
@@ -381,6 +393,32 @@ unsafe fn system(layout: Layout) -> *mut u8 {
         }
         block
     }
+}
+
+/// A block for `layout`, of a class without a free one, from the unused rest
+/// of `seat`'s part, a further part, or the system allocator.
+///
+/// # Safety
+///
+/// `GlobalAlloc::alloc`'s contract for `layout`, which the region serves, and
+/// this thread holds `seat`.
+#[inline(never)]
+unsafe fn unused(seat: *mut Seat, layout: Layout) -> *mut u8 {
+    // SAFETY: a seat is live for good, and this thread, which holds it, is its
+    // only user; no call below reaches it again.
+    let seat = unsafe { &mut *seat };
+    let bytes = class(layout.size()) * GRAIN;
+    let (block, end) = (seat.next, seat.next + bytes);
+    if end <= seat.usable {
+        seat.next = end;
+        return block as *mut u8;
+    }
+    let block = seat.extend(bytes);
+    if block.is_null() {
+        // SAFETY: the caller's contract for `layout`.
+        return unsafe { system(layout) };
+    }
+    block
 }
 
 impl Seat {
@@ -410,35 +448,32 @@ impl Seat {
 // returned, or the system allocator's; a block is returned to the
 // allocator it came from, told apart by its address.
 unsafe impl GlobalAlloc for Arena {
+    /// (What is not served by a free block is another function's: a call
+    /// whose block is at hand saves no register.)
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let size = layout.size();
-        let seat = SEAT.get();
-        if size <= LARGEST && layout.align() <= GRAIN && !seat.is_null() {
-            // SAFETY: a seat is live for good, and this thread, which holds
-            // it, is its only user; no call below reaches it again.
-            let seat = unsafe { &mut *seat };
-            let class = class(size);
-            let first = seat.free[class];
-            if !first.is_null() {
-                // SAFETY: a free block's first word is the next free
-                // block of its class.
-                seat.free[class] = unsafe { first.cast::<*mut u8>().read() };
-                return first;
-            }
-            let bytes = class * GRAIN;
-            let (block, end) = (seat.next, seat.next + bytes);
-            if end <= seat.usable {
-                seat.next = end;
-                return block as *mut u8;
-            }
-            let block = seat.extend(bytes);
-            if !block.is_null() {
-                return block;
-            }
+        if size > LARGEST || layout.align() > GRAIN {
+            // SAFETY: the caller's contract for `layout`.
+            return unsafe { system(layout) };
         }
-        // SAFETY: the caller's contract for `layout`.
-        unsafe { system(layout) }
+        let seat = SEAT.get();
+        if seat.is_null() {
+            // SAFETY: as above.
+            return unsafe { system(layout) };
+        }
+        // SAFETY: a seat is live for good, and this thread, which holds it,
+        // is its only user; no call below reaches it through this borrow.
+        let free = unsafe { &mut (*seat).free[class(size)] };
+        let first = *free;
+        if first.is_null() {
+            // SAFETY: the caller's contract for `layout`, and as above.
+            return unsafe { unused(seat, layout) };
+        }
+        // SAFETY: a free block's first word is the next free block of its
+        // class.
+        *free = unsafe { first.cast::<*mut u8>().read() };
+        first
     }
 
     #[inline]
@@ -450,11 +485,13 @@ unsafe impl GlobalAlloc for Arena {
         let seat = SEAT.get();
         if !seat.is_null() {
             // SAFETY: this thread, which holds the seat, is its only user,
-            // and the block has room for a word and is no longer in use.
+            // and the block has room for a word and is no longer in use. The
+            // region's blocks are of at most `LARGEST` bytes, so there is a
+            // list of its class.
             unsafe {
-                let class = class(layout.size());
-                block.cast::<*mut u8>().write((*seat).free[class]);
-                (*seat).free[class] = block;
+                let free = (*seat).free.get_unchecked_mut(class(layout.size()));
+                block.cast::<*mut u8>().write(*free);
+                *free = block;
             }
         }
     }
