@@ -38,6 +38,8 @@ mod report;
 mod reuse;
 mod root;
 mod staticlib;
+#[cfg(any(unix, windows))]
+mod statics;
 mod sysroot;
 mod unit;
 mod windows;

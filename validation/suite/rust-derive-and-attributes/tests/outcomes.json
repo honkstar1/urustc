@@ -133,6 +133,11 @@
       "edition": "2021"
     },
     {
+      "name": "ledger",
+      "package": "tests/macros/ledger",
+      "edition": "2021"
+    },
+    {
       "name": "steps",
       "package": "tests/macros/steps",
       "edition": "2021"
@@ -373,6 +378,13 @@
       "name": "returned-module",
       "macros": [
         "probe"
+      ],
+      "status": 0
+    },
+    {
+      "name": "derives-in-turn",
+      "macros": [
+        "ledger"
       ],
       "status": 0
     },

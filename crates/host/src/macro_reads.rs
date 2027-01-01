@@ -10,6 +10,11 @@
 //! What a macro writes does not count. A system call that is not made by one
 //! of these functions is not seen.
 //!
+//! A host may also run macros ahead of their turn, which only works for those
+//! that keep to themselves. So before such a macro reaches a file, changes
+//! the environment or starts something, its host ends. The macro then runs in
+//! its turn.
+//!
 //! This is for Linux. On another system the macros of a compilation may have
 //! read anything.
 
@@ -21,14 +26,17 @@ use super::wire::{Access, Message, Writer};
 
 /// Whether macros run, for a compilation that asks what they read.
 static WATCHES: AtomicBool = AtomicBool::new(false);
+/// Whether they run ahead of their turn.
+static AHEAD: AtomicBool = AtomicBool::new(false);
 /// All that was noted, and what the compilation was not told yet.
 static NOTED: Mutex<(BTreeSet<Read>, Vec<Read>)> = Mutex::new((BTreeSet::new(), Vec::new()));
 
 /// How something was read, and its name.
 type Read = (Access, String);
 
-pub fn watch() {
+pub fn watch(ahead: bool) {
     WATCHES.store(true, Ordering::Relaxed);
+    AHEAD.store(ahead, Ordering::Relaxed);
     if !cfg!(target_os = "linux") {
         beyond("runs on a system that does not tell what it reads");
     }
@@ -57,6 +65,9 @@ fn note(access: Access, name: &[u8]) {
     if !WATCHES.load(Ordering::Relaxed) {
         return;
     }
+    if access != Access::Variable {
+        reach();
+    }
     let read = match std::str::from_utf8(name) {
         Ok(name) => (access, name.to_owned()),
         Err(_) => (Access::Beyond, "uses a name that is not Unicode".to_owned()),
@@ -65,6 +76,17 @@ fn note(access: Access, name: &[u8]) {
     if !noted.0.contains(&read) {
         noted.0.insert(read.clone());
         noted.1.push(read);
+    }
+}
+
+/// Ends a host that runs macros ahead of their turn, one of which reaches for
+/// something outside. Nothing is written or cleaned up.
+fn reach() {
+    if AHEAD.load(Ordering::Relaxed) {
+        #[cfg(target_os = "linux")]
+        library::end();
+        #[cfg(not(target_os = "linux"))]
+        std::process::abort();
     }
 }
 
@@ -79,7 +101,7 @@ mod library {
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
-    use super::{Access, WATCHES, beyond, note};
+    use super::{Access, WATCHES, beyond, note, reach};
 
     /// A text of a caller, which ends in a zero.
     type Text = *const c_char;
@@ -90,12 +112,20 @@ mod library {
     const HERE: c_int = -100;
     const NO_FOLLOW: c_int = 0x100;
     const WRITE_ONLY: c_int = 1;
+    /// To create a file, and to remove what one has.
+    const CREATE: c_int = 0o100;
+    const TRUNCATE: c_int = 0o1000;
     const ACCESS_MODE: c_int = 3;
     const DIRECTORY: c_int = if cfg!(target_arch = "aarch64") {
         0o40000
     } else {
         0o200000
     };
+
+    pub fn end() -> ! {
+        // SAFETY: it has no conditions.
+        unsafe { _exit(1) }
+    }
 
     /// Notes the path at `path`, which is relative to the open folder `folder`.
     fn note_path(access: Access, folder: c_int, path: Text) {
@@ -129,6 +159,9 @@ mod library {
             let access = if listed { Access::Folder } else { Access::File };
             note_path(access, folder, path);
         }
+        if flags & (ACCESS_MODE | CREATE | TRUNCATE) != 0 {
+            reach();
+        }
     }
 
     fn note_entry(folder: c_int, path: Text, flags: c_int) {
@@ -153,6 +186,10 @@ mod library {
         // SAFETY: a mode has at least one character.
         if unsafe { *mode } as u8 == b'r' {
             note_path(Access::File, HERE, path);
+        }
+        // SAFETY: as above, and a text ends in a zero.
+        if unsafe { CStr::from_ptr(mode) }.to_bytes() != b"r" {
+            reach();
         }
     }
 
@@ -180,6 +217,7 @@ mod library {
     const MOVES: &str = "changes its folder";
 
     unsafe extern "C" {
+        fn _exit(status: c_int) -> !;
         fn dlsym(library: Any, name: Text) -> Any;
         fn syscall(number: c_long, ...) -> c_long;
         static environ: *const Text;
@@ -263,6 +301,33 @@ mod library {
         chdir(path: Text) -> c_int, beyond(MOVES);
         fchdir(folder: c_int) -> c_int, beyond(MOVES);
         dlopen(path: Text, flags: c_int) -> Any, beyond("loads a library");
+
+        setenv(name: Text, value: Text, replaces: c_int) -> c_int, reach();
+        unsetenv(name: Text) -> c_int, reach();
+        putenv(variable: Text) -> c_int, reach();
+        clearenv() -> c_int, reach();
+        pthread_create(thread: Any, about: Any, start: Any, argument: Any) -> c_int, reach();
+        mkdir(path: Text, mode: u32) -> c_int, reach();
+        mkdtemp(path: Text) -> Any, reach();
+        mkstemp(path: Text) -> c_int, reach();
+        mkstemp64(path: Text) -> c_int, reach();
+        truncate(path: Text, size: c_long) -> c_int, reach();
+        truncate64(path: Text, size: c_long) -> c_int, reach();
+        mkdirat(folder: c_int, path: Text, mode: u32) -> c_int, reach();
+        creat(path: Text, mode: u32) -> c_int, reach();
+        creat64(path: Text, mode: u32) -> c_int, reach();
+        rmdir(path: Text) -> c_int, reach();
+        unlink(path: Text) -> c_int, reach();
+        unlinkat(folder: c_int, path: Text, flags: c_int) -> c_int, reach();
+        remove(path: Text) -> c_int, reach();
+        rename(path: Text, to: Text) -> c_int, reach();
+        renameat(folder: c_int, path: Text, into: c_int, to: Text) -> c_int, reach();
+        renameat2(folder: c_int, path: Text, into: c_int, to: Text, flags: u32) -> c_int, reach();
+        link(path: Text, to: Text) -> c_int, reach();
+        linkat(folder: c_int, path: Text, into: c_int, to: Text, flags: c_int) -> c_int, reach();
+        symlink(path: Text, to: Text) -> c_int, reach();
+        symlinkat(path: Text, into: c_int, to: Text) -> c_int, reach();
+        chmod(path: Text, mode: u32) -> c_int, reach();
     }
 
     /// Defines the functions that ask for a `stat`. Before glibc 2.33 no shared

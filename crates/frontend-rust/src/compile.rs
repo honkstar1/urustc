@@ -15,6 +15,7 @@ mod typed;
 mod view;
 mod views;
 
+pub use crate::lower::symbol_prefix;
 pub use view::View;
 
 use crate::configuration::{CfgOption, Platform};

@@ -1,6 +1,10 @@
 //! One macro crate's host, as expansion uses it: started at the crate's
 //! first invocation, kept for the whole compilation (its statics persist),
 //! and asked to quit when expansion ends. The driver runs its process.
+//!
+//! Other hosts of the crate may run entries ahead of their turn. What they
+//! make counts only if the entries leave nothing behind ([`MacroHost::left`]),
+//! so that each finds what it would find in its turn.
 
 use std::io;
 use std::path::Path;
@@ -67,7 +71,7 @@ pub trait Server {
 }
 
 /// A running host.
-pub trait MacroHost {
+pub trait MacroHost: Send + Sync {
     /// Runs one entry: `request` is the whole [`super::wire::Message::Run`]
     /// frame. What the host asks goes to `server` until its output arrives.
     fn run(
@@ -76,6 +80,19 @@ pub trait MacroHost {
         timeout: Duration,
         server: &mut dyn Server,
     ) -> Result<Outcome, Failure>;
+
+    /// Starts another host of the same crate, to run entries ahead of their
+    /// turn. It ends before one of them reaches for anything outside.
+    fn another(&self, _timeout: Duration) -> Result<Box<dyn MacroHost>, Failure> {
+        Err(Failure::Start("a crate has one host here".into()))
+    }
+
+    /// What the entries so far have left in the host: the bytes of its
+    /// statics. There is no answer if they may have left more than that, or
+    /// if one that ran ahead of its turn has printed.
+    fn left(&mut self, _timeout: Duration) -> Option<Vec<u8>> {
+        None
+    }
 
     /// Asks the host to exit, then makes sure it has.
     fn quit(self: Box<Self>);

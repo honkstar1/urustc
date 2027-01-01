@@ -35,7 +35,7 @@ mod refused {
     use urc_frontend_rust::expand::procedural::host::{Failure, MacroHost};
     use urc_frontend_rust::expand::procedural::wire::Access;
 
-    pub type Reads = Box<dyn FnMut(Access, String)>;
+    pub type Reads = std::sync::Arc<dyn Fn(Access, String) + Send + Sync>;
 
     /// In place of the start of a macro crate's host.
     pub fn start_macro_host(

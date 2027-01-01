@@ -1906,6 +1906,7 @@ impl Session<'_> {
     /// macros after all of them: when the calls are collected, their place
     /// is taken by these `turns`.
     fn place_derives(&mut self, w: &AttrWork, derive_id: u32, entries: &[(u32, Span)]) {
+        self.run_derives_ahead(w, entries);
         let file = w.ctx.file;
         for &(mac, path) in entries {
             let (k, state) = self.parts();

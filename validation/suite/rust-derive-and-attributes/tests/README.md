@@ -9,7 +9,7 @@ declared outcome. Never edit an oracle by hand.
 
 | Folder | Family | Contents |
 | --- | --- | --- |
-| `macros/` | derive and attribute hosts | `steps`: entries of all kinds that write down when they run. `probe`: `Describe`, a derive with a `describe` helper, and the attribute macros `stamp` (keeps the item), `replace` (replaces it), `nest` (emits an item with a derive of its own) and `again` (emits another attribute). Each reports the tokens it receives: a group's delimiters, `$(`…`)$` for an invisible one, and `~` after a joint punctuation. `herald`: a function-like macro whose own crate derives and stamps through `relay`, so `probe`'s host expands it before its own host is built |
+| `macros/` | derive and attribute hosts | `ledger`: derives that remember their items. `steps`: entries of all kinds that write down when they run. `probe`: `Describe`, a derive with a `describe` helper, and the attribute macros `stamp` (keeps the item), `replace` (replaces it), `nest` (emits an item with a derive of its own) and `again` (emits another attribute). Each reports the tokens it receives: a group's delimiters, `$(`…`)$` for an invisible one, and `~` after a joint punctuation. `herald`: a function-like macro whose own crate derives and stamps through `relay`, so `probe`'s host expands it before its own host is built |
 | `libraries/` | re-exported entries | `relay`: re-exports `probe`'s `Describe`, its `stamp` renamed `label`, and every entry through the module `all`, using `probe` as its own macro crate |
 | `expansion/` | attribute order, arguments, configuration, delimiter-none groups, a macro crate built with macros, failures | One crate per case. A success defines constants the rustc-built program prints |
 | `native/` | derive output, nested expansion, helper scope, re-exported entries, serde_derive integration | Programs built through the LowIR pipeline and run |
@@ -47,6 +47,9 @@ checked against their locked SHA-256s.
 - `attribute-crate-marker`: a `$crate` that a `macro_rules!` body wrote is one
   identifier in the attributed item, and still names its crate in the returned
   item. In a macro definition that the item itself contains, it is two tokens.
+- `derives-in-turn`: thirty-five types for each of three derives. `Measured` leaves
+  nothing, `Numbered` counts in a static and `Chained` keeps names in a
+  thread-local one. All of them make what they make one after another.
 - `expansion-order`: entries of every kind write down when they run, among them
   some whose names become known late.
 - `helper-scope`: a helper is inert only inside the item whose derive

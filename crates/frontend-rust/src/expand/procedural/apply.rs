@@ -167,26 +167,31 @@ impl Session<'_> {
         };
         self.check_deprecated(&w.pending(), mac, path.lo)?;
         let id = self.record_derive(w, mac, turn.inside);
-        self.begin_expansion(file, path, id);
-        let ast = &mut self.c.krate.files[file as usize].ast;
-        let installed = *ast.node(w.outer);
-        ast.set_node(w.outer, turn.original);
-        let item = self.item_input(w, true);
-        let ast = &mut self.c.krate.files[file as usize].ast;
-        ast.set_node(w.outer, installed);
-        let item = self.wire(&item?);
-        let mut request = Writer::new(Message::Run);
-        request.word(entry);
-        request.byte(EntryKind::Derive as u8);
-        request.word(DEF_SITE);
-        request.word(CALL_SITE);
-        request.word(MIXED_SITE);
-        request.stream(&item);
-        drop(item);
-        let output = match self.run_entry(krate, request) {
-            Ok(output) => output,
-            Err(message) => {
-                return Err(self.expansion_error(id, file, path.lo, message.into()));
+        let key = (file, w.outer.index(), path.lo, mac);
+        let output = if let Some(output) = self.procedural.take_made(key, id) {
+            output
+        } else {
+            self.begin_expansion(file, path, id);
+            let ast = &mut self.c.krate.files[file as usize].ast;
+            let installed = *ast.node(w.outer);
+            ast.set_node(w.outer, turn.original);
+            let item = self.item_input(w, true);
+            let ast = &mut self.c.krate.files[file as usize].ast;
+            ast.set_node(w.outer, installed);
+            let item = self.wire(&item?);
+            let mut request = Writer::new(Message::Run);
+            request.word(entry);
+            request.byte(EntryKind::Derive as u8);
+            request.word(DEF_SITE);
+            request.word(CALL_SITE);
+            request.word(MIXED_SITE);
+            request.stream(&item);
+            drop(item);
+            match self.run_entry(krate, request) {
+                Ok(output) => output,
+                Err(message) => {
+                    return Err(self.expansion_error(id, file, path.lo, message.into()));
+                }
             }
         };
         let start = self.c.krate.files[file as usize].text.len() as u32;
@@ -227,7 +232,11 @@ impl Session<'_> {
     /// attributes in order (a selected `cfg_attr`'s each framed as its
     /// own `#[...]`), then the item's tokens. `configured` (a derive's
     /// input) applies the item's configuration to its entries.
-    pub(super) fn item_input(&mut self, w: &AttrWork, configured: bool) -> Result<Vec<TT>, ExpandError> {
+    pub(super) fn item_input(
+        &mut self,
+        w: &AttrWork,
+        configured: bool,
+    ) -> Result<Vec<TT>, ExpandError> {
         let file = w.ctx.file;
         let result: Result<(Vec<TT>, Option<u32>), crate::diagnostics::SourceError> = {
             let Session { c, procedural, .. } = self;

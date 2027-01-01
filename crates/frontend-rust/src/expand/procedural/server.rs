@@ -35,10 +35,27 @@ pub struct ProcCrate {
     pub name: String,
     pub interface: Interface,
     pub host_path: Option<PathBuf>,
-    host: Option<Box<dyn MacroHost>>,
+    pub(super) host: Option<Box<dyn MacroHost>>,
+    /// While derives of the crate that ran ahead wait for their turn
+    /// ([`super::ahead`]), what its host had in its statics before, and how
+    /// many they are.
+    pub(super) waiting: Option<(Vec<u8>, usize)>,
+    /// Whether the crate's entries have to run in turn: one of them leaves
+    /// something that a later one could find.
+    pub(super) in_turn: bool,
+    /// How many of its derives run in turn before the next look for more.
+    pub(super) pause: usize,
     /// The failure that ended the crate's host, reported again at later
     /// invocations.
-    failed: Option<String>,
+    pub(super) failed: Option<String>,
+}
+
+/// What a derive that ran ahead of its turn made.
+pub(super) struct Made {
+    pub(super) krate: u32,
+    pub(super) output: Vec<TT>,
+    pub(super) spans: Vec<SpanRec>,
+    pub(super) captures: Vec<(u32, u32, bool)>,
 }
 
 /// A span the host names by its index: a range of a unit (possibly of an
@@ -71,11 +88,14 @@ impl SpanRec {
 #[derive(Default)]
 pub struct Runtime {
     pub crates: Vec<ProcCrate>,
-    timeout: Duration,
+    pub(super) timeout: Duration,
     pub(super) spans: Vec<SpanRec>,
     /// The image ranges of the substituted fragments the input holds,
     /// and of its substituted lifetimes (`true`, rustc's `NtLifetime`).
     pub(super) captures: Vec<(u32, u32, bool)>,
+    /// The outputs that wait for their derive's turn: that of the item at a
+    /// node of a file, where the list names the macro, and which it is.
+    pub(super) made: crate::names::FxMap<(u32, u32, u32, u32), Made>,
 }
 
 impl Drop for Runtime {
@@ -92,13 +112,16 @@ impl Drop for Runtime {
 pub(super) const CALL_SITE: u32 = 0;
 pub(super) const MIXED_SITE: u32 = 1;
 pub(super) const DEF_SITE: u32 = 2;
+/// The context of a derive that runs ahead of its turn, which alone says
+/// what number its expansion has.
+pub(super) const UNNUMBERED: u32 = 0x3fff_ffff;
 /// The context of call-site spans (rustc's transparent mark of the
 /// expansion): the hygiene of the call site's own location, but a
 /// context of its own to `join`, `parent` and `source`.
-const CALL: u32 = 1 << 30;
+pub(super) const CALL: u32 = 1 << 30;
 /// The bit of a span's context that marks def-site hygiene: the
 /// expansion's context, opaque to items as well as locals.
-const OPAQUE: u32 = 1 << 31;
+pub(super) const OPAQUE: u32 = 1 << 31;
 
 fn plain(message: String) -> ExpandError {
     ExpandError {
@@ -160,6 +183,9 @@ impl Runtime {
             interface,
             host_path,
             host: None,
+            waiting: None,
+            in_turn: false,
+            pause: 0,
             failed: None,
         });
         self.crates.len() as u32 - 1
@@ -387,9 +413,16 @@ impl Session<'_> {
             spans: &mut runtime.spans,
             metavar_spans,
             errors: &mut errors,
+            ahead: None,
         };
         let host = proc_crate.host.as_mut().expect("a started host");
         let outcome = host.run(request, timeout, &mut server);
+        if let Some((left, _)) = &proc_crate.waiting
+            && host.left(timeout).as_ref() != Some(left)
+        {
+            runtime.give_up(krate);
+        }
+        let proc_crate = &mut runtime.crates[krate as usize];
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(failure) => {
@@ -1311,17 +1344,21 @@ fn token_kind(tok: &Tok, text: &str) -> Option<TokenKind> {
 }
 
 /// The compilation's answers to one expansion's callbacks.
-struct Callbacks<'a> {
-    k: &'a Crate,
-    state: &'a State,
+pub(super) struct Callbacks<'a> {
+    pub(super) k: &'a Crate,
+    pub(super) state: &'a State,
     /// The macro crate's edition: that of the spans the expansion makes.
-    macro_edition: crate::edition::Edition,
-    spans: &'a mut Vec<SpanRec>,
+    pub(super) macro_edition: crate::edition::Edition,
+    pub(super) spans: &'a mut Vec<SpanRec>,
     /// rustc's metavariable span table (`fragments::Recorder`).
-    metavar_spans: &'a crate::names::FxMap<[u32; 4], [u32; 4]>,
+    pub(super) metavar_spans: &'a crate::names::FxMap<[u32; 4], [u32; 4]>,
     /// Errors the expansion reported (a `from_str` that does not lex, an
     /// error diagnostic).
-    errors: &'a mut Vec<String>,
+    pub(super) errors: &'a mut Vec<String>,
+    /// For an entry that runs ahead of its turn, whether it has to run again
+    /// in its turn: it asked for the number of its expansion, or said
+    /// something that the compilation notes in order.
+    pub(super) ahead: Option<bool>,
 }
 
 /// The spacing rustc's lexer gives the token at `lo..hi` of unit `file`:
@@ -1457,6 +1494,13 @@ impl Callbacks<'_> {
         let inv = match ctxt {
             0 => return None,
             CALL => {
+                let call = self.spans[CALL_SITE as usize];
+                return Some(SpanRec {
+                    context: INHERIT,
+                    ..call
+                });
+            }
+            ctxt if (ctxt & !OPAQUE) == UNNUMBERED => {
                 let call = self.spans[CALL_SITE as usize];
                 return Some(SpanRec {
                     context: INHERIT,
@@ -1739,13 +1783,12 @@ impl Server for Callbacks<'_> {
             }
             Question::Describe => {
                 let rec = self.read_span(request)?;
+                let ctxt = self.context(rec) & !OPAQUE;
+                if ctxt == UNNUMBERED {
+                    self.again();
+                }
                 let at = self.located(rec);
-                reply.text(&format!(
-                    "#{} bytes({}..{})",
-                    self.context(rec) & !OPAQUE,
-                    at.lo,
-                    at.hi
-                ));
+                reply.text(&format!("#{} bytes({}..{})", ctxt, at.lo, at.hi));
             }
             Question::Parent => {
                 let rec = self.read_span(request)?;
@@ -1836,10 +1879,12 @@ impl Server for Callbacks<'_> {
                 self.errors.extend(error);
             }
             Remark::Variable => {
+                self.again();
                 request.text()?;
                 request.optional_text()?;
             }
             Remark::File => {
+                self.again();
                 request.text()?;
             }
         }
@@ -1848,6 +1893,13 @@ impl Server for Callbacks<'_> {
 }
 
 impl Callbacks<'_> {
+    /// An entry that runs ahead has to run again in its turn.
+    fn again(&mut self) {
+        if let Some(again) = &mut self.ahead {
+            *again = true;
+        }
+    }
+
     /// Reads one diagnostic nested `depth` deep; an error's message.
     fn diagnostic(&mut self, request: &mut Reader, depth: u32) -> io::Result<Option<String>> {
         if depth > MAX_DEPTH {

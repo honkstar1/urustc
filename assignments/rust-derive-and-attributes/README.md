@@ -109,6 +109,10 @@ jointness across host token conversions.
   output after it, in list order. The derive sees the item configured: a field
   or variant whose `cfg` fails is gone with its comma, and nested `cfg_attr`s
   are expanded. An attribute macro sees nested attributes as written.
+  A macro crate keeps its statics for the whole compilation. You may run several
+  derives at the same time only if none can find what another left behind, as
+  [derives that count](../../validation/suite/rust-derive-and-attributes/tests/native/derives-in-turn.rs)
+  do. The output must not depend on the number of threads.
   A deprecated item can have derives: `deprecated` is quiet
   [where a derive names it](../../validation/suite/rust-cargo-builds/tests/direct/deprecated_derive_user.rs).
   The span of the name decides. One that the derive made is the derive's, even if

@@ -22,7 +22,7 @@ pub struct Memory {
 }
 
 impl Memory {
-    fn new(files: &[(&str, &str)]) -> Memory {
+    pub(in crate::expand) fn new(files: &[(&str, &str)]) -> Memory {
         Memory {
             files: files
                 .iter()

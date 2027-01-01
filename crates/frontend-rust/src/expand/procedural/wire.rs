@@ -10,6 +10,8 @@
 //! [`Message::Ask`] for what only the compilation knows (its spans, lexer and
 //! printer) and wait for the [`Message::Answer`], or [`Message::Remark`] on
 //! something that needs none. [`Message::Reads`] says what an entry read.
+//! Between two entries the compilation may ask for the host's
+//! [`Message::State`], which tells whether the first has left anything.
 //!
 //! A frame is its length, four bytes little-endian, and as many bytes: the
 //! message and its fields. A number is a base-128 varint, a text its length
@@ -19,7 +21,7 @@ use std::io::{self, Read, Write};
 use std::rc::Rc;
 
 /// Both ends state it: raised with any change of this file's format.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The longest frame, beyond any token stream a crate can hold.
 const MAX_FRAME: usize = 1 << 30;
 /// The deepest nesting of groups and of diagnostics: each is read and
@@ -76,6 +78,12 @@ one_byte! {
         Panicked,
         /// Compilation: there is no more to run.
         Quit,
+        /// Compilation: where the host has a static of each thread, `MARK`,
+        /// among those, then the start and the end of each range of the
+        /// host's own statics, first of the shared ones and then of those
+        /// that each thread has. Host: their bytes, if there are only numbers
+        /// in them and addresses in the program itself.
+        State,
     }
 }
 
@@ -272,6 +280,7 @@ const CAPTURED: u8 = 1 << 6;
 const OWN: u8 = 1 << 7;
 
 /// A frame to send.
+#[derive(Clone)]
 pub struct Writer {
     bytes: Vec<u8>,
 }
@@ -307,6 +316,11 @@ impl Writer {
     pub fn text(&mut self, value: &str) {
         self.size(value.len());
         self.bytes.extend_from_slice(value.as_bytes());
+    }
+
+    pub fn bytes(&mut self, value: &[u8]) {
+        self.size(value.len());
+        self.bytes.extend_from_slice(value);
     }
 
     pub fn optional_text(&mut self, value: Option<&str>) {
@@ -480,6 +494,13 @@ impl Reader {
         self.at += length;
         let text = std::str::from_utf8(bytes).map_err(|_| invalid("a text is not UTF-8"))?;
         Ok(text.to_owned())
+    }
+
+    pub fn bytes(&mut self) -> io::Result<Vec<u8>> {
+        let length = self.length()?;
+        let bytes = self.bytes[self.at..self.at + length].to_vec();
+        self.at += length;
+        Ok(bytes)
     }
 
     pub fn optional_text(&mut self) -> io::Result<Option<String>> {

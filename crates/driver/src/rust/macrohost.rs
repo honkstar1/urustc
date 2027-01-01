@@ -2,11 +2,14 @@
 //! names, greets it and runs one entry per request, asking back for what
 //! needs the compilation's sources, lexer, printer or spans.
 //! Its standard output goes to the compilation's standard error, so that
-//! it never mixes with a view.
+//! it never mixes with a view. A host that runs entries ahead of their turn
+//! prints into a file, and ends before an entry reaches anything else.
 
+use std::fs::File;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use urc_frontend_rust::expand::procedural::host::{Failure, MacroHost, Outcome, Server};
@@ -14,16 +17,28 @@ use urc_frontend_rust::expand::procedural::wire::{
     Access, Message, Question, Reader, Remark, VERSION, Writer,
 };
 
+use super::statics;
 use connection::{Listener, Stream};
 
 /// Takes what macros read without telling, each once.
-pub type Reads = Box<dyn FnMut(Access, String)>;
+pub type Reads = Arc<dyn Fn(Access, String) + Send + Sync>;
+
+/// What a macro crate's hosts are started with.
+struct Origin {
+    executable: PathBuf,
+    identity: String,
+    reads: Option<Reads>,
+    /// Where its macros can leave something, if that is all they can change.
+    statics: OnceLock<Option<statics::Statics>>,
+}
 
 /// One running host.
 struct Host {
     child: Child,
     connection: Stream,
-    reads: Option<Reads>,
+    origin: Arc<Origin>,
+    /// What one that runs entries ahead of their turn has printed.
+    printed: Option<File>,
 }
 
 /// A Unix-domain socket in a private folder.
@@ -95,6 +110,11 @@ mod connection {
             self.folder.0.join("socket").into()
         }
 
+        /// A file for what the host prints.
+        pub fn paper(&self) -> io::Result<std::fs::File> {
+            std::fs::File::create_new(self.folder.0.join("printed"))
+        }
+
         /// The host's connection, or that it is not there yet.
         pub fn accept(&self) -> io::Result<Stream> {
             let (connection, _) = self.socket.accept()?;
@@ -162,6 +182,11 @@ mod connection {
             format!("{}/{}", address.unwrap_or_default(), self.word).into()
         }
 
+        /// Entries do not run ahead of their turn here.
+        pub fn paper(&self) -> io::Result<std::fs::File> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
         /// The host's connection, or that it is not there yet.
         pub fn accept(&self) -> io::Result<Stream> {
             let (mut connection, _) = self.socket.accept()?;
@@ -197,24 +222,35 @@ pub fn start(
     timeout: Duration,
     reads: Option<Reads>,
 ) -> Result<Box<dyn MacroHost>, Failure> {
-    let host = Host::start(executable, identity, timeout, reads)?;
-    Ok(Box::new(host))
+    let origin = Origin {
+        executable: executable.to_owned(),
+        identity: identity.to_owned(),
+        reads,
+        statics: OnceLock::new(),
+    };
+    Ok(Box::new(Host::start(Arc::new(origin), false, timeout)?))
 }
 
 impl Host {
-    fn start(
-        executable: &Path,
-        identity: &str,
-        timeout: Duration,
-        reads: Option<Reads>,
-    ) -> Result<Host, Failure> {
+    fn start(origin: Arc<Origin>, ahead: bool, timeout: Duration) -> Result<Host, Failure> {
         let listener = Listener::new().map_err(start_error)?;
-        let spawned = Command::new(executable)
+        let mut command = Command::new(&origin.executable);
+        command
             .arg(listener.place())
-            .args(reads.is_some().then_some("reads"))
+            .args(origin.reads.is_some().then_some("reads"))
+            .args(ahead.then_some("ahead"))
             .stdin(Stdio::null())
-            .stdout(Stdio::from(io::stderr()))
-            .spawn();
+            .stdout(Stdio::from(io::stderr()));
+        let printed = match ahead {
+            true => {
+                let paper = listener.paper().map_err(start_error)?;
+                let end = || paper.try_clone().map(Stdio::from).map_err(start_error);
+                command.stdout(end()?).stderr(end()?);
+                Some(paper)
+            }
+            false => None,
+        };
+        let spawned = command.spawn();
         let mut child = spawned.map_err(start_error)?;
         let deadline = Instant::now() + timeout;
         let accepted = loop {
@@ -245,7 +281,8 @@ impl Host {
         let mut host = Host {
             child,
             connection,
-            reads,
+            origin,
+            printed,
         };
         let (frame, mut hello) = host.receive(deadline)?;
         if frame != Message::Hello {
@@ -261,7 +298,7 @@ impl Host {
             Ok((version, _)) if version != VERSION => Err(Failure::Protocol(format!(
                 "protocol version {version}, expected {VERSION}"
             ))),
-            Ok((_, key)) if key != identity => Err(Failure::Identity),
+            Ok((_, key)) if key != host.origin.identity => Err(Failure::Identity),
             Ok(_) => Ok(host),
             Err(error) => Err(Failure::Protocol(error.to_string())),
         }
@@ -354,7 +391,7 @@ impl MacroHost for Host {
                         let access = fields.byte().and_then(Access::from_byte);
                         let access = access.map_err(protocol)?;
                         let name = fields.text().map_err(protocol)?;
-                        if let Some(reads) = &mut self.reads {
+                        if let Some(reads) = &self.origin.reads {
                             reads(access, name);
                         }
                     }
@@ -377,6 +414,38 @@ impl MacroHost for Host {
                 _ => return Err(Failure::Protocol("an unexpected message".into())),
             }
         }
+    }
+
+    fn another(&self, timeout: Duration) -> Result<Box<dyn MacroHost>, Failure> {
+        let host = Host::start(Arc::clone(&self.origin), true, timeout)?;
+        Ok(Box::new(host))
+    }
+
+    fn left(&mut self, timeout: Duration) -> Option<Vec<u8>> {
+        let statics = &self.origin.statics;
+        let statics = statics.get_or_init(|| statics::of(&self.origin.executable));
+        let statics = statics.as_ref()?;
+        let mut question = Writer::new(Message::State);
+        question.size(statics.mark as usize);
+        for ranges in [&statics.shared, &statics.local] {
+            question.size(ranges.len());
+            for range in ranges {
+                question.size(range.start as usize);
+                question.size(range.end as usize);
+            }
+        }
+        let deadline = Instant::now() + timeout;
+        self.send(question, deadline).ok()?;
+        let (message, mut state) = self.receive(deadline).ok()?;
+        let told = message == Message::State && state.flag().ok()?;
+        let bytes = state.bytes().ok()?;
+        state.end().ok()?;
+        // The host has written what it had to print before it answered.
+        let silent = match &self.printed {
+            Some(paper) => paper.metadata().ok()?.len() == 0,
+            None => true,
+        };
+        (told && silent).then_some(bytes)
     }
 
     fn quit(mut self: Box<Self>) {
@@ -453,6 +522,15 @@ impl Drop for Host {
 mod tests {
     use super::*;
 
+    fn origin(executable: &Path) -> Arc<Origin> {
+        Arc::new(Origin {
+            executable: executable.to_owned(),
+            identity: String::from("identity"),
+            reads: None,
+            statics: OnceLock::new(),
+        })
+    }
+
     /// A process that ends at once.
     fn ended() -> Child {
         let mut command = Command::new(if cfg!(windows) { "cmd" } else { "true" });
@@ -482,7 +560,8 @@ mod tests {
         let mut host = Host {
             child: ended(),
             connection,
-            reads: None,
+            origin: origin(Path::new("host")),
+            printed: None,
         };
         let time = Duration::from_millis(500);
         let outcome = host.run(Writer::new(Message::Run), time, &mut NoAnswers);
@@ -533,7 +612,7 @@ mod tests {
     #[test]
     fn a_program_that_is_missing_did_not_start() {
         let place = std::env::temp_dir().join("urustc-no-such-host");
-        let missing = Host::start(&place, "identity", Duration::from_secs(1), None);
+        let missing = Host::start(origin(&place), false, Duration::from_secs(1));
         assert!(matches!(missing.err(), Some(Failure::Start(_))));
     }
 
@@ -579,7 +658,7 @@ mod tests {
                 .arg(&path)
                 .status();
             assert!(written.expect("a shell").success());
-            Host::start(&path, "identity", limit, None).err()
+            Host::start(origin(&path), false, limit).err()
         };
         assert!(matches!(
             start("#!/bin/sh\nexit 3\n", Duration::from_secs(60)),

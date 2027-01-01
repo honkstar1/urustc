@@ -158,7 +158,7 @@ pub struct Sources {
     /// Kept for a unit that may be used again.
     trace: Option<RefCell<Trace>>,
     /// What its macros read, and when the first of them started.
-    macros: RefCell<BTreeSet<(Access, String)>>,
+    macros: std::sync::Arc<std::sync::Mutex<BTreeSet<(Access, String)>>>,
     started: Cell<Option<SystemTime>>,
 }
 
@@ -183,7 +183,11 @@ impl Sources {
     pub fn trace(&self) -> Option<Trace> {
         let mut trace = self.trace.as_ref()?.borrow().clone();
         if let Some(started) = self.started.get() {
-            macros::settle(&mut trace, &self.macros.borrow(), started);
+            let guard = self
+                .macros
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            macros::settle(&mut trace, &guard, started);
         }
         Some(trace)
     }
@@ -409,9 +413,12 @@ impl ExpandProvider for Files<'_> {
             });
             let started = sources.started.get().unwrap_or_else(SystemTime::now);
             sources.started.set(Some(started));
-            let sources = Rc::clone(sources);
-            Box::new(move |access, name| {
-                sources.macros.borrow_mut().insert((access, name));
+            let macros = std::sync::Arc::clone(&sources.macros);
+            std::sync::Arc::new(move |access, name| {
+                macros
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert((access, name));
             })
         });
         platform::start_macro_host(host, identity, timeout, reads)

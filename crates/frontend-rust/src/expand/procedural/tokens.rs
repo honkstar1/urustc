@@ -5,6 +5,7 @@
 //! character, and the spacing the compilation recorded as marks it only
 //! carries back ([`marks`]).
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::wire::{Delimiter, LitKind, Literal, Spaced, Tree, marks};
 use crate::lexer::{Lexer, Punct, TokenKind};
@@ -27,7 +28,7 @@ pub enum Tok {
     /// Punctuation, glued: `::`, `+=`, `..=`.
     Op(&'static str),
     Ident {
-        sym: Rc<str>,
+        sym: Arc<str>,
         raw: bool,
         /// An identifier a `$x:ident` substitution made (rustc's `NtIdent`
         /// in a stream the macro has not rebuilt): printing spaces it from
@@ -36,11 +37,11 @@ pub enum Tok {
         nt: bool,
     },
     /// A lifetime; `sym` lacks the quote.
-    Lifetime { sym: Rc<str>, raw: bool },
+    Lifetime { sym: Arc<str>, raw: bool },
     Lit {
         kind: LitKind,
-        symbol: Rc<str>,
-        suffix: Option<Rc<str>>,
+        symbol: Arc<str>,
+        suffix: Option<Arc<str>>,
     },
     /// A documentation comment; `data` is its text after `///`, `//!`,
     /// `/**` or `/*!` (before `*/`).
@@ -202,7 +203,7 @@ pub fn from_wire(stream: &[Spaced]) -> Vec<TT> {
                 &mut out,
                 TT::Token {
                     tok: Tok::Ident {
-                        sym: sym.clone(),
+                        sym: Arc::from(sym.as_ref()),
                         raw: *raw,
                         nt: spaced.marks & marks::OPEN != 0,
                     },
@@ -241,8 +242,8 @@ pub fn from_wire(stream: &[Spaced]) -> Vec<TT> {
 fn literal_trees(out: &mut Vec<TT>, literal: &Literal, spacing: Spacing) {
     let numeric = matches!(literal.kind, LitKind::Integer | LitKind::Float);
     let (minus, symbol) = match literal.symbol.strip_prefix('-') {
-        Some(rest) if numeric => (true, rest.into()),
-        _ => (false, literal.symbol.clone()),
+        Some(rest) if numeric => (true, Arc::from(rest)),
+        _ => (false, Arc::from(literal.symbol.as_ref())),
     };
     if minus {
         push_tree(
@@ -258,7 +259,7 @@ fn literal_trees(out: &mut Vec<TT>, literal: &Literal, spacing: Spacing) {
         tok: Tok::Lit {
             kind: literal.kind,
             symbol,
-            suffix: literal.suffix.clone(),
+            suffix: literal.suffix.as_deref().map(Arc::from),
         },
         span: literal.span,
         spacing,
@@ -370,7 +371,7 @@ pub fn to_wire(stream: &[TT], split: &mut dyn FnMut(u32, usize, usize) -> u32) -
                     }
                     Tok::Ident { sym, raw, nt } => out.push(Spaced {
                         tree: Tree::Ident {
-                            sym: sym.clone(),
+                            sym: Rc::from(sym.as_ref()),
                             raw: *raw,
                             span,
                         },
@@ -381,7 +382,7 @@ pub fn to_wire(stream: &[TT], split: &mut dyn FnMut(u32, usize, usize) -> u32) -
                         out.push(punct(b'\'', true, span, marks::JOINT));
                         out.push(Spaced {
                             tree: Tree::Ident {
-                                sym: sym.clone(),
+                                sym: Rc::from(sym.as_ref()),
                                 raw: *raw,
                                 span,
                             },
@@ -396,8 +397,8 @@ pub fn to_wire(stream: &[TT], split: &mut dyn FnMut(u32, usize, usize) -> u32) -
                     } => out.push(Spaced {
                         tree: Tree::Literal(Literal {
                             kind: *kind,
-                            symbol: symbol.clone(),
-                            suffix: suffix.clone(),
+                            symbol: Rc::from(symbol.as_ref()),
+                            suffix: suffix.as_deref().map(Rc::from),
                             span,
                         }),
                         marks: flag,
@@ -715,7 +716,7 @@ pub fn token_of(kind: TokenKind, text: &str) -> Option<Tok> {
             Tok::Lit {
                 kind,
                 symbol: symbol.into(),
-                suffix: suffix.map(Rc::from),
+                suffix: suffix.map(Arc::from),
             }
         }
     })

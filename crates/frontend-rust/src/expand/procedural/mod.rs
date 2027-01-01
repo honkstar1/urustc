@@ -17,6 +17,9 @@
 //! returned trees are spelled into the invocation's unit and parsed by the
 //! ordinary expansion pipeline.
 
+mod ahead;
+#[cfg(test)]
+mod ahead_tests;
 mod apply;
 pub(in crate::expand) mod fragments;
 pub mod host;

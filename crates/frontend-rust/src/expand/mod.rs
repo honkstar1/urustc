@@ -2553,7 +2553,13 @@ impl Session<'_> {
         let rest = self.queue.iter().take_while(|work| inside(work)).count();
         let rest = self.queue.drain(..rest);
         // If nothing has run, what waits goes on from here.
-        let started = self.c.pa8.as_ref().expect("expansion state").invocations.len() as u32;
+        let started = self
+            .c
+            .pa8
+            .as_ref()
+            .expect("expansion state")
+            .invocations
+            .len() as u32;
         if started == id + builtins {
             self.undetermined.extend(rest.rev());
             self.undetermined.push(Work::Invocation(pending));

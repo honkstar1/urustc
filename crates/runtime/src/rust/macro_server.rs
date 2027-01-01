@@ -7,13 +7,18 @@
 //! module `reads` notes what macros read. The driver appends both to this
 //! file.
 
-#![feature(proc_macro_internals, proc_macro_diagnostic, panic_can_unwind)]
+#![feature(
+    proc_macro_internals,
+    proc_macro_diagnostic,
+    panic_can_unwind,
+    thread_local
+)]
 #![allow(internal_features, dead_code)]
 
 extern crate proc_macro;
 
 use std::collections::HashMap;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::ops::{Bound, Range};
 use std::panic;
 use std::process::ExitCode;
@@ -65,7 +70,8 @@ static OUTPUT: Mutex<Option<Stream>> = Mutex::new(None);
 const ABORTS: bool = cfg!(panic = "abort");
 
 /// Serves the macros in `entries` to the compilation that the first argument
-/// says how to reach, which hears what they read if there is a second one.
+/// says how to reach. It hears what they read if one more is `reads`, and they
+/// run ahead of their turn if one is `ahead`.
 /// `identity` is that of the build, which the compilation compares with the
 /// interface it read.
 pub fn serve(entries: &[Client], identity: &str) -> ExitCode {
@@ -80,8 +86,9 @@ pub fn serve(entries: &[Client], identity: &str) -> ExitCode {
         hello.word(wire::VERSION);
         hello.text(identity);
         send(hello)?;
-        if std::env::args_os().len() > 2 {
-            reads::watch();
+        let wants = |what: &str| std::env::args_os().skip(2).any(|wanted| wanted == what);
+        if wants("reads") || wants("ahead") {
+            reads::watch(wants("ahead"));
         }
         requests(entries, &mut BufReader::new(connection))
     });
@@ -91,12 +98,92 @@ pub fn serve(entries: &[Client], identity: &str) -> ExitCode {
     }
 }
 
+/// One of the statics that each thread has. The compilation knows how far the
+/// others are from it.
+#[thread_local]
+static MARK: u8 = 0;
+
+/// The start and the end of some of this program's statics in memory.
+type Ranges = Vec<(u64, u64)>;
+
+/// The bytes at `shared`, which counts from where this program begins, and at
+/// `local`. The compilation compares them with those of another host, so an
+/// address in the program counts from there as well. The address of other
+/// memory leads to what is not compared, so there is no answer then, nor on a
+/// system that does not show a program its memory.
+fn statics(shared: Ranges, local: Ranges) -> Option<Vec<u8>> {
+    // What is not written yet would be lost with a host that only ran ahead.
+    io::stdout().flush().ok()?;
+    let own = std::fs::read_link("/proc/self/exe").ok()?;
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    let mut mapped = Vec::new();
+    let (mut start, mut end) = (u64::MAX, 0);
+    for line in maps.lines() {
+        let (from, rest) = line.split_once('-')?;
+        let from = u64::from_str_radix(from, 16).ok()?;
+        let to = u64::from_str_radix(rest.split_once(' ')?.0, 16).ok()?;
+        if line.ends_with(own.to_str()?) {
+            (start, end) = (start.min(from), end.max(to));
+        }
+        mapped.push(from..to);
+    }
+    let mut memory = std::fs::File::open("/proc/self/mem").ok()?;
+    let mut all = Vec::new();
+    let shared = shared
+        .into_iter()
+        .map(|(from, to)| (start + from, start + to));
+    for (from, to) in shared.chain(local) {
+        let at = all.len();
+        all.resize(at + to.checked_sub(from)? as usize, 0);
+        memory.seek(SeekFrom::Start(from)).ok()?;
+        memory.read_exact(&mut all[at..]).ok()?;
+        // An address is at a multiple of its size.
+        let first = at + (from.next_multiple_of(8) - from) as usize;
+        for word in all
+            .get_mut(first..)
+            .into_iter()
+            .flat_map(|bytes| bytes.chunks_exact_mut(8))
+        {
+            let value = u64::from_le_bytes(word.try_into().ok()?);
+            if (start..end).contains(&value) {
+                word.copy_from_slice(&(value - start).to_le_bytes());
+            } else if mapped.iter().any(|known| known.contains(&value)) {
+                return None;
+            }
+        }
+    }
+    Some(all)
+}
+
+/// Answers a compilation that asks for the statics at the ranges in `request`.
+fn state(mut request: Reader) -> io::Result<()> {
+    let first = (&raw const MARK as u64).wrapping_sub(request.size()? as u64);
+    let mut ranges = [Vec::new(), Vec::new()];
+    for (ranges, first) in ranges.iter_mut().zip([0, first]) {
+        for _ in 0..request.size()? {
+            let (from, to) = (request.size()? as u64, request.size()? as u64);
+            ranges.push((first.wrapping_add(from), first.wrapping_add(to)));
+        }
+    }
+    request.end()?;
+    let [shared, local] = ranges;
+    let bytes = statics(shared, local);
+    let mut reply = Writer::new(Message::State);
+    reply.flag(bytes.is_some());
+    reply.bytes(&bytes.unwrap_or_default());
+    send(reply)
+}
+
 /// Runs one entry after another until there are no more to run.
 fn requests(entries: &[Client], input: &mut BufReader<Stream>) -> io::Result<()> {
     loop {
         let (message, mut request) = Reader::receive(input)?;
         match message {
             Message::Quit => return Ok(()),
+            Message::State => {
+                state(request)?;
+                continue;
+            }
             Message::Run => {}
             _ => return Err(wire::invalid("a compilation can only run an entry")),
         }
