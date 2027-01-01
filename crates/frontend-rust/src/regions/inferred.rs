@@ -15,10 +15,10 @@
 //! As in rustc only a parameter bound counts (`&'static T` infers
 //! nothing: `infer_static_outlives_requirements` is a nightly feature),
 //! a region bound by a function pointer or trait object inside the field
-//! is no component, and a projection naming one is skipped. Course limit:
-//! the trait predicates of trait objects and projections (rustc's
-//! `check_explicit_predicates` of their traits) are not inferred. The
-//! predicates are a monotone
+//! is no component, and a projection naming one is skipped. A projection
+//! brings the predicates its trait states (`F::Out` under `F: Pick<'a, T>`
+//! of `trait Pick<'a, T: 'a>` has `T: 'a`), an object those of its
+//! principal that do not name `Self`. The predicates are a monotone
 //! fixed point over the aggregates, run as a worklist from the
 //! aggregates their fields name ([`dependency_worklist`]): an aggregate
 //! is revisited only when one its fields name changed after it.
@@ -235,6 +235,11 @@ impl Rx<'_> {
                 }
                 _ => {}
             }
+            if let Some((of, regions, targs, inner)) = self.named_trait(ty, depth) {
+                let object = matches!(self.rt.kind(ty), TyKind::Dynamic { .. });
+                let preds = self.trait_facts(of, object);
+                self.applied_facts(&preds, (&regions, targs), inner, &mut found);
+            }
             self.children(ty, depth, &mut |t, d| stack.push((t, d)));
         }
         let node = &mut nodes[at as usize];
@@ -245,6 +250,70 @@ impl Rx<'_> {
             }
         }
         node.facts.len() != before
+    }
+
+    /// The trait whose predicates projection or object `ty` (`depth` binders
+    /// down) brings, the lifetimes and types of its application (an object's
+    /// `Self` being the object), and their binder depth.
+    fn named_trait(
+        &mut self,
+        ty: RTy,
+        depth: u32,
+    ) -> Option<(u32, Vec<Region>, crate::types::ty::List, u32)> {
+        let regions = |rx: &Self, args| -> Vec<Region> {
+            let raws = rx.rt.list(args).iter();
+            raws.map(|&raw| Region::from_raw(raw)).collect()
+        };
+        match self.rt.kind(ty) {
+            TyKind::Projection {
+                def, args, targs, ..
+            } => {
+                let traits = &self.typed.traits;
+                let of = traits.decls[*traits.assoc_of.get(&def)? as usize].def;
+                Some((of, regions(self, args), targs, depth))
+            }
+            TyKind::Dynamic {
+                shape, args, targs, ..
+            } => {
+                let inner = depth + self.rt.t.object_level(self.rt.list(shape));
+                let shape = self.rt.t.dyn_shape(shape);
+                let (of, bindings) = (shape.principal, shape.assoc.len());
+                if of == crate::names::NONE {
+                    return None;
+                }
+                let items = self.rt.list(targs);
+                let mut applied = vec![ty];
+                applied.extend_from_slice(&items[..items.len().saturating_sub(bindings)]);
+                let targs = self.rt.t.intern_list(&applied);
+                Some((of, regions(self, args), targs, inner))
+            }
+            _ => None,
+        }
+    }
+
+    /// The predicates that trait `of` states whose bound is a parameter, for
+    /// an object those that do not name its `Self`.
+    fn trait_facts(&mut self, of: u32, object: bool) -> Vec<Fact> {
+        let typed = self.typed;
+        let stated = match typed.header_outlives.get(&of) {
+            Some(stated) => stated,
+            None => typed.generics_of(of).1,
+        };
+        let mut facts = Vec::new();
+        for p in stated {
+            let Some(k) = param(p.bound, 0) else {
+                continue;
+            };
+            match p.subject {
+                Subject::Region(r) => facts.push((Ok(r), k)),
+                Subject::Type(t)
+                    if object && crate::types::adt::mentions_param(&typed.types, t, 0) => {}
+                Subject::Type(t) => {
+                    facts.push((Err(self.rt.import_same(&typed.types, t)), k));
+                }
+            }
+        }
+        facts
     }
 
     /// Pushes a field aggregate's predicates `preds` under its arguments

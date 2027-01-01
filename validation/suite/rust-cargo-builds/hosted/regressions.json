@@ -1684,6 +1684,7 @@
     "pa22/tests/hosted-written-unsize-bounds.json",
     "pa23/tests/hosted-clauses-of-object-traits.json",
     "pa23/tests/hosted-clauses-on-results-of-objects.json",
+    "pa23/tests/hosted-clauses-that-fields-bring.json",
     "pa23/tests/hosted-clauses-that-name-self.json",
     "pa23/tests/hosted-joins-of-objects.json",
     "pa23/tests/hosted-lifetimes-of-projected-supertraits.json",
