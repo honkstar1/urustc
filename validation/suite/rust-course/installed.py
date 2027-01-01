@@ -135,6 +135,18 @@ def prune(folder):
             shutil.rmtree(root, ignore_errors=True)
 
 
+def move(built, root):
+    """Names a folder that was just written. Windows refuses that while a scanner still reads a file of it."""
+    for wait in (1, 2, 4, 8, 16):
+        try:
+            return built.rename(root)
+        except PermissionError:
+            if not WINDOWS:
+                raise
+            time.sleep(wait)
+    return built.rename(root)
+
+
 def install(compiler, last=None, folder=None):
     """The path of `compiler` in a sysroot that it built, up to the library `last`."""
     library, folder = rust_library(), folder or work_folder() / 'toolchains'
@@ -163,7 +175,7 @@ def install(compiler, last=None, folder=None):
                               f'{shown(result.stderr)}')
             (built / 'used').touch()
             if not root.exists():
-                built.rename(root)
+                move(built, root)
     (root / 'used').touch()
     return driver
 
@@ -184,7 +196,7 @@ def install_for(compiler, target, folder=None):
                               f'{shown(result.stderr)}')
             # Another suite may have been faster.
             with contextlib.suppress(OSError):
-                (built / target.name).rename(libraries)
+                move(built / target.name, libraries)
     return driver
 
 
