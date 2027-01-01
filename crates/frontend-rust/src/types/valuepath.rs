@@ -373,8 +373,12 @@ impl<'c, 'a> Body<'c, 'a> {
                     let (def, targs) = self.self_ctor(node)?;
                     (def, Some(targs))
                 }
+                // (A type's own function `drop` is not its destructor.)
                 None if self.cx.is_destructor_path(self.file, node) => {
-                    return Err(self.error(node, super::drops::EXPLICIT_CALL));
+                    match self.inherent_member(node)? {
+                        Some((def, targs)) => (def, Some(targs)),
+                        None => return Err(self.error(node, super::drops::EXPLICIT_CALL)),
+                    }
                 }
                 // `T::Out::f`: a member of the projection, not of `T`.
                 None if self.cx.multi_associated(self.file, node) => {

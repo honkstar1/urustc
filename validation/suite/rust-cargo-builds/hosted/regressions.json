@@ -1317,6 +1317,7 @@
     "pa19/tests/hosted-lifetimes-beside-late-bound.json",
     "pa19/tests/hosted-lifetimes-given-to-methods.json",
     "pa19/tests/hosted-overlap-of-arrays.json",
+    "pa19/tests/hosted-own-functions-named-drop.json",
     "pa21/tests/hosted-family-reborrows.json",
     "pa21/tests/hosted-nested-opaque-capture-reject.json",
     "pa21/tests/hosted-nested-opaque-results.json",
