@@ -578,7 +578,9 @@ impl Cx<'_> {
             // A clause of the function, its impl or its trait may size what
             // its signature leaves open; the predicates are recorded after
             // these checks, so a signature that needs one waits for them.
-            if s.item || !self.awaits_sizes(s.def, &s.types) {
+            let used = s.nominal.iter().flat_map(|(_, args)| args.iter().copied());
+            let named: Vec<TyId> = s.types.iter().copied().chain(used).collect();
+            if s.item || !self.awaits_sizes(s.def, &named) {
                 return Err(self.error(s.file, NodeId::from_index(s.node), message));
             }
             if let Some(error) = receivers.remove(&s.def) {

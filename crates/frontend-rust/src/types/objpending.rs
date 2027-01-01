@@ -158,6 +158,12 @@ impl Body<'_, '_> {
                 continue;
             }
             let (subject, inputs, result) = (items[0], items[1], items[2]);
+            // (As the object's own are: `Fn(&G) -> <G as Ctx>::T`.)
+            let [inputs, result] =
+                [inputs, result].map(|t| match self.cx.out.types.has_projections(t) {
+                    true => self.cx.normalize_keeping(t, &env),
+                    false => t,
+                });
             self.inf.probe();
             let ok = self
                 .inf

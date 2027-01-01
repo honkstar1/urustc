@@ -381,6 +381,11 @@ a reference to a freed value. In a trait's supertraits, as in `trait Lasting:
 Load<Out: 'static>`, check the constraint at each impl. The bound `T: Lasting`
 then implies it.
 
+A constraint can also say that an associated type is sized. In
+[`impl<T: Handle<Entity: Sized>> Resolve<T> for Arena<T::Entity>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-headers-sized-by-constraints/main.rs),
+only the impl's own bound allows `T::Entity` as an argument of `Arena`. Read all
+bounds of an item before you check the sizes of the types in its header.
+
 A bound cannot imply it for a type that it states itself. For
 [`T: Lasting<Out = V>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-constraints-of-supertraits/main.rs),
 the body may assume `V: 'static`, but `T: Lasting<Out = &'x str>` needs `'x:
