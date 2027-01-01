@@ -20,7 +20,7 @@
 
 urustc is a fast, self-hosting compiler for Rust, C, and C++ written in Rust, with no LLVM dependency.
 
-- **Drivers.** `urustc` accepts `rustc` flags, `urc` is the unified GCC/Clang-style driver for Rust, C, and C++, and `cargo urc` runs Cargo with interface-based incremental reuse.
+- **Drivers.** `urustc` accepts `rustc` flags, `urc` is the unified GCC/Clang-style driver for Rust, C, and C++ (with `cppgm` shipped as a compatibility binary for C and C++), and `cargo urc` runs Cargo with interface-based incremental reuse.
 - **Rust 1.101.0.** Compiles Rust for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WebAssembly (WASI), builds its own standard library from `rust-src`, and acts as a drop-in compiler for Cargo.
 - **C and C++.** Compiles C and C++ (`urc`) for Linux, macOS, and WebAssembly (WASI) through the same typed LowIR backend (x86-64, AArch64, and Wasm).
 - **Compliance & lessons.** Ships with [component lessons](assignments/), a 51-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
