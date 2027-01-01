@@ -1094,6 +1094,9 @@ Decide this before you normalize. In `impl<T> Marked for Vec<T>`, whose `Mark` i
 [a clause of `T`](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-of-generic-impls/main.rs),
 which each use of the method has to prove. The same clause in an implementation
 for `u8` names no parameter and is an error.
+The same holds of what a clause with a parameter implies: if `FormatTo<T, W>` has
+the supertrait `Format<T>`, `where Long: FormatTo<u8, W>` needs `Long: Format<u8>`
+where it is written.
 
 A clause such as `for<'a> &'a Shelf: Source` names no type parameter, but it
 [names a lifetime](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-on-borrowed-known-types/main.rs)
@@ -1101,6 +1104,10 @@ and decides like one that does: `<&'s Shelf as Source>::Item` stays as it is,
 though an implementation says what it is. Normalize the function's other
 clauses under it too. Otherwise the input of `F: FnMut(<&'s Shelf as
 Source>::Item)` is another type than that of the value given to `F`.
+`'static` is [no such lifetime](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-over-static/main.rs).
+`where Short: Format<Name<'static>>` says nothing that the implementations do not
+say, and hides none of them: a call for `Name<'a>` and the value of an associated
+type come from the implementation.
 
 In [the projected implementation](../../validation/suite/rust-trait-solving/tests/spec/assoc-bounds/projected-supertrait-valid.rs),
 the trait argument determines the owner of the projection. Check that

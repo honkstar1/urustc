@@ -2170,6 +2170,22 @@ impl Cx<'_> {
             }
             if matched {
                 if self.proofs.needs.is_some() {
+                    if !self.semantics && self.out.types.is_closed_with_lifetimes(&clause) {
+                        // An implementation comes before a global clause:
+                        // it may hold for the goal's own lifetimes.
+                        let others: Vec<TraitRef> =
+                            env.iter().copied().filter(|e| *e != clause).collect();
+                        let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                        self.proofs.exact_families = exact;
+                        self.proofs.condition = condition;
+                        let goal = (trait_def, raw);
+                        if self.proves_normal(&others, goal.0, goal.1, regions, depth, at)? {
+                            return Ok(true);
+                        }
+                        if let Some(needs) = &mut self.proofs.needs {
+                            needs.truncate(before);
+                        }
+                    }
                     let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
                     self.assumption_needs(a, raw, regions, (deep, 0));
                     if self.proofs.assumed_free

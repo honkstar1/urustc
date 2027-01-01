@@ -1737,8 +1737,23 @@ impl Types {
     /// but `'static`. Its where-clause does not shadow the impls.
     pub fn is_global(&self, args: List, targs: List) -> bool {
         let fixed = |&raw: &u32| Region::from_raw(raw) == Region::STATIC;
+        // (An aggregate's `'static` argument sets the flag too.)
+        let free = |t: TyId| {
+            let mut free = false;
+            super::declbindings::visit_regions(self, t, &mut |r, _| free |= r != Region::STATIC);
+            free
+        };
         self.list(args).iter().all(fixed)
-            && !(self.list(targs).iter()).any(|&t| self.has_params(t) || self.has_regions(t))
+            && !(self.list(targs).iter())
+                .any(|&t| self.has_params(t) || self.has_regions(t) && free(t))
+    }
+
+    /// Whether assumption `a` is global ([`Self::is_global`]) and names
+    /// `'static`.
+    pub(super) fn is_closed_with_lifetimes(&self, a: &super::traits::TraitRef) -> bool {
+        self.is_global(a.args, a.targs)
+            && (a.args != List::EMPTY
+                || (self.list(a.targs).iter()).any(|&t| self.mentions_region(t)))
     }
 
     /// Whether the type names any region, `'static` included: a
