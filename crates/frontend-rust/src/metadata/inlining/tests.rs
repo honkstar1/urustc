@@ -77,6 +77,7 @@ fn only_a_body_that_can_be_expanded_is_worth_another_encoding() {
         inherits: vec![false; count],
         checks: false,
         staged: false,
+        promoted: &Default::default(),
     };
     let expected = |_: &crate::types::Typed, at: usize| {
         let at = at as u32;
@@ -163,6 +164,7 @@ pub const fn entry_assoc<T: HasConst>(take: bool) -> usize { let x = T::VAL; if 
         inherits: vec![false; count],
         checks: false,
         staged: false,
+        promoted: &Default::default(),
     };
     let _expansion = Expansion::new((k, &mut typed), (&bodies, &into), request, |_, _| true);
     assert!(!into.get(function("safe_add")).expect("safe_add").trusts);

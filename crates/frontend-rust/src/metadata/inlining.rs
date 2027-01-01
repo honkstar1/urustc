@@ -39,6 +39,7 @@
 
 mod decide;
 mod draft;
+mod promoted;
 mod reduce;
 mod splice;
 #[cfg(test)]
@@ -166,6 +167,8 @@ pub struct Request<'a> {
     pub checks: bool,
     /// Whether the crate is a staged standard library crate (`#![feature(staged_api)]`).
     pub staged: bool,
+    /// The promoted borrows, by node key.
+    pub promoted: &'a FxMap<u64, ()>,
 }
 
 /// The body that calls are expanded in.
@@ -692,6 +695,9 @@ impl Pass<'_> {
             return None;
         }
         let limit = self.limit(def)?;
+        if self.typed.is_promotable(self.k, def) && draft.promotes(v, self.request.promoted) {
+            return None;
+        }
         let body = self.body(def, caller.time)?;
         // Do not splice a trusted standard library body that contains unsafe
         // operations or skipped associated constants into a non-library
