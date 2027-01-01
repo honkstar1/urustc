@@ -226,6 +226,10 @@ impl definitions. A projection retains its declaring trait/member, complete Self
 and trait inputs, and separate family arguments. Validate arity, parameter kinds,
 visibility, result bounds and each family's where clauses, including unused impls.
 A definition cannot strengthen the declared application requirements.
+A type has to [write the family's lifetimes](../../validation/suite/rust-generic-bounds/tests/spec/hosted-families-write-their-lifetimes/main.rs),
+if only as `T::Words<'_>`. `T::Words` is an error there, although a struct may
+leave its lifetimes out. In the path of a value, `T::Words::new(text)`, a family
+may leave out all of its arguments, but not some of them.
 
 Check each [family's result bounds](../../validation/suite/rust-generic-bounds/tests/spec/families/member-bounds/)
 under its own parameter bounds and where clauses. For example,
