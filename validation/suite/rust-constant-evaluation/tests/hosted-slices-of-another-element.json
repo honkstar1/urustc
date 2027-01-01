@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-slices-of-another-element/main.rs": "a98a0656b36d2e8269f4e3fc72cb657793019800dbf3755958275a0e5560e541",
+    "spec/hosted-slices-of-another-element/words.rs": "13c6ee2c8e927aa059b80187b5201f3e1b5225ac17982f41f5c9e227ec6d5cfa"
+  },
+  "guests": [
+    {
+      "name": "words",
+      "edition": "2024",
+      "source": "spec/hosted-slices-of-another-element/words.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-slices-of-another-element/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "other_element",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "signed none\nhello with nul\ntrue false true\ntrue false 3 7\n"
+}

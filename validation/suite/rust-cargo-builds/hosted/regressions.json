@@ -1785,6 +1785,7 @@
     "pa25/tests/hosted-promoted-shifts.json",
     "pa25/tests/hosted-raw-slice-elements.json",
     "pa25/tests/hosted-required-constants.json",
+    "pa25/tests/hosted-slices-of-another-element.json",
     "pa25/tests/hosted-trait-constants-of-generic-self.json",
     "pa25/tests/hosted-imported-constant-of-many.json",
     "pa25/tests/hosted-tables-of-later-statics.json",

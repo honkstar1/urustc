@@ -791,6 +791,11 @@ impl Eval<'_, '_> {
                         .text_of(value, place, storage)
                         .map_err(|e| self.layout_error(file, node, e, false));
                 }
+                if let Some(elem) = self.slice_element(access) {
+                    return self
+                        .slice_of(value, place, storage, elem)
+                        .map_err(|e| self.layout_error(file, node, e, false));
+                }
                 self.reinterpret_read_at(file, node, value, storage, access, place.offset)
             }
             _ => Ok(value),
@@ -815,6 +820,28 @@ impl Eval<'_, '_> {
         start.checked_add(len).ok_or(NOT_CONSTANT)?;
         arena.bytes.extend_from_slice(bytes);
         Ok(Value::Str(start, len))
+    }
+
+    /// The elements of type `elem` at `place` of type `storage`, as many as
+    /// slice `value` has (`CStr::to_bytes_with_nul`: an `[i8]` read as a
+    /// `[u8]`).
+    fn slice_of(
+        &self,
+        value: Value,
+        place: Place,
+        storage: MTy,
+        elem: MTy,
+    ) -> Result<Value, super::constlayout::LErr> {
+        let len = super::constptr::length(value).filter(|_| place.wide && place.offset == 0);
+        let len = u32::try_from(len.ok_or(NOT_CONSTANT)?).map_err(|_| NOT_CONSTANT)?;
+        let stride = self.layout(elem, 0)?.size;
+        let size = stride.checked_mul(u64::from(len)).ok_or(NOT_CONSTANT)?;
+        let image = self.slice_storage_image(value, storage, 0, size)?;
+        let mut items = Vec::with_capacity(len as usize);
+        for at in 0..u64::from(len) {
+            items.push(self.decode(elem, &image, at * stride, 0)?);
+        }
+        Ok(Value::Array(self.push_all(&items), len))
     }
 
     /// Stores `value` of type `access` into `place`.
