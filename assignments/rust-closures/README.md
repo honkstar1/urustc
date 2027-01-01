@@ -103,6 +103,10 @@ LowIR instances.
   if the original borrow outlives it. Reject an unrelated lifetime.
   The result's type may be known only [after the closure is checked](../../validation/suite/rust-closures/tests/spec/hosted-late-decided-results/main.rs).
   Its lifetimes are then inferred like those of a known type.
+  So are those of a result whose type [an earlier argument decided](../../validation/suite/rust-closures/tests/spec/hosted-result-shorter-than-an-argument/main.rs).
+  In `step("", |_| text)` with `F: Fn(&T) -> T`, the literal makes `T` a `&str`,
+  but the closure may give one that lives shorter. Only a lifetime that the bound
+  itself writes, as in `Fn(&u8) -> &'static str`, is a demand.
   When a callback returns [an opaque reader](../../validation/suite/rust-closures/tests/spec/callback-results/token.rs)
   or [a choice of readers](../../validation/suite/rust-closures/tests/spec/callback-results/choice.rs), use
   the caller's input type to check the reader's result. Keep the

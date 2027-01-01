@@ -263,30 +263,6 @@ pub struct Pending {
 }
 
 impl Body<'_, '_> {
-    /// Whether `t` is written with an inference variable, decided or not.
-    fn names_var(&mut self, t: T) -> bool {
-        let mut stack = crate::short::Short::<T, 8>::of(&[t], t);
-        while let Some(t) = stack.pop() {
-            if t.as_canon().is_some() {
-                continue;
-            }
-            if self.inf.shallow(t) != t {
-                return true;
-            }
-            let types = &self.cx.out.types;
-            match self.inf.view(t, types) {
-                View::Tuple(c) | View::Adt(_, c) => {
-                    let parts = 0..self.inf.child_count(c, types);
-                    stack.extend(parts.map(|at| self.inf.child(c, types, at)));
-                }
-                View::Reference(_, _, t) | View::Pointer(_, t) | View::Slice(t) => stack.push(t),
-                _ if self.has_vars(t) => return true,
-                _ => {}
-            }
-        }
-        false
-    }
-
     /// Types closure expression `node`.
     pub(super) fn closure_expr(&mut self, node: NodeId, expect: Expect) -> TResult<T> {
         let ast = self.ast;
@@ -455,9 +431,8 @@ impl Body<'_, '_> {
         let open_result = matches!(self.view(result), View::Var(_))
             && !(from_goal && self.pending_projection_for(result).is_some());
         self.cx.out.closures.recs[id as usize].open_result = open_result;
-        // A bound's result keeps the variable of the use a decided one is.
-        let inferred_result =
-            ret.is_none() && (self.has_vars(result) || from_goal && self.names_var(result));
+        // A bound's result is the use's to relate, whatever it met already.
+        let inferred_result = ret.is_none() && (from_goal || self.has_vars(result));
         self.cx.out.closures.recs[id as usize].inferred_result = inferred_result;
         self.cx.out.closures.recs[id as usize].stated_result = self.states_result(result);
         self.cx.out.closures.recs[id as usize].unexpected = exp_sig.is_none();

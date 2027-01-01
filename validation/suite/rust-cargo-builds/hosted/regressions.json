@@ -188,6 +188,7 @@
     "pa24/tests/hosted-parameter-object-output-reject.json",
     "pa24/tests/hosted-repeated-closure-reject.json",
     "pa24/tests/hosted-repeated-closures.json",
+    "pa24/tests/hosted-result-shorter-than-an-argument.json",
     "pa24/tests/hosted-results-a-body-settles.json",
     "pa24/tests/hosted-results-that-callables-project.json",
     "pa24/tests/hosted-returned-callable-lifetimes.json",
