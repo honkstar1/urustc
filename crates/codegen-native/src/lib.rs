@@ -352,6 +352,10 @@ pub mod native_asm_forms_h;
 pub mod native_asm_functions_cpp;
 #[path = "native/asm/functions.rs"]
 pub mod native_asm_functions_h;
+#[path = "native/asm/gather_forms/encoding.rs"]
+pub mod native_asm_gather_forms_cpp;
+#[path = "native/asm/gather_forms.rs"]
+pub mod native_asm_gather_forms_h;
 #[path = "native/asm/inline_module.rs"]
 pub mod native_asm_inline_module_h;
 #[path = "native/asm/integer_forms/encoding.rs"]

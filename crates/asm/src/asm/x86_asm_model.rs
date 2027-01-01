@@ -7,7 +7,10 @@ pub use vex::{
 
 #[path = "x86_evex_model.rs"]
 mod evex;
-pub use evex::{MaskForm, MaskOperands, mask_forms, wide_evex_forms};
+pub use evex::{
+    MaskForm, MaskOperands, mask_forms, rounded_instructions, suppressed_instructions,
+    wide_evex_forms,
+};
 
 #[derive(Clone, Copy)]
 pub struct Branch {

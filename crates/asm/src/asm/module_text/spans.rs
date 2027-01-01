@@ -411,6 +411,19 @@ impl ModuleCursor<'_> {
         self.position_ < text.len() && text[self.position_] == b'"'
     }
 
+    /// The word that a statement begins with: a label's name, a directive or
+    /// an instruction, behind the encoding that `{evex}` asks for.
+    pub fn statement(&mut self) -> Result<ByteString, ModuleError> {
+        self.space();
+        if self.current(0) == b'{' {
+            let rest = &self.source_[self.position_..];
+            let end = rest.iter().position(|&c| c == b'}');
+            self.advance(end.map_or(0, |end| end as u32 + 1));
+            self.space();
+        }
+        self.word()
+    }
+
     /// The name at the cursor: an identifier, or any name in quotes.
     pub fn word(&mut self) -> Result<ByteString, ModuleError> {
         if self.quoted_start() {

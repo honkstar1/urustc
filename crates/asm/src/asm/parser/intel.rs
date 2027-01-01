@@ -584,10 +584,27 @@ impl Parser<'_, '_, '_> {
         value: Register,
         scale: Option<u64>,
     ) -> Result<(), ModuleError> {
-        self.address_register(address, &value)?;
         if scale.is_some_and(|scale| !matches!(scale, 1 | 2 | 4 | 8)) {
             return self.fail(b"assembly address scale must be 1, 2, 4 or 8");
         }
+        if value.bank == RegisterBank::Vector {
+            self.address_index(address, &value)?;
+            address.index = value;
+            address.has_index = true;
+            address.scale = scale.unwrap_or(1) as u8;
+            return Ok(());
+        }
+        if address.has_index && address.index.bank == RegisterBank::Vector {
+            if address.has_base || scale.is_some() {
+                return self.fail(b"invalid or repeated assembly address index");
+            }
+            address.has_index = false;
+            self.address_register(address, &value)?;
+            (address.has_index, address.has_base) = (true, true);
+            address.base = value;
+            return Ok(());
+        }
+        self.address_register(address, &value)?;
         let stack = |reg: &Register| reg.bank == RegisterBank::Gpr && reg.number == 4;
         if scale.is_none() && !address.has_base {
             address.base = value;

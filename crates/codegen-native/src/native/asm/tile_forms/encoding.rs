@@ -70,8 +70,8 @@ fn tile(operand: &Operand, inst: &Instruction) -> Result<u32, Error> {
 }
 
 fn memory(operand: &Operand, inst: &Instruction) -> Result<RM, Error> {
-    if operand.kind != OperandKind::Memory || operand.bits != 0 {
-        return fail(inst, b"invalid tile memory operand or explicit width");
+    if operand.kind != OperandKind::Memory {
+        return fail(inst, b"invalid tile memory operand");
     }
     rm(operand, inst)
 }

@@ -361,6 +361,18 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         Ok(())
     }
 
+    /// Checks the index of an address, which is a vector in the instructions
+    /// that gather or scatter.
+    fn address_index(&self, address: &Address, reg: &Register) -> Result<(), ModuleError> {
+        match reg.bank {
+            RegisterBank::Vector if address.rip || address.has_index => {
+                self.fail(b"invalid or repeated assembly address index")
+            }
+            RegisterBank::Vector => Ok(()),
+            _ => self.address_register(address, reg),
+        }
+    }
+
     fn att_memory(&mut self, displacement: i64) -> Result<Operand, ModuleError> {
         let mut result = Operand::default();
         result.kind = OperandKind::Memory;
@@ -376,8 +388,8 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         }
         if self.take(b',') {
             result.address.index = self.reg()?;
-            self.address_register(&result.address, &result.address.index)?;
-            if result.address.index.number == 4 {
+            self.address_index(&result.address, &result.address.index)?;
+            if result.address.index.number == 4 && result.address.index.bank == RegisterBank::Gpr {
                 return self.fail(b"rsp cannot be an assembly address index");
             }
             result.address.has_index = true;
@@ -542,6 +554,31 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
             self.expect(b'}')?;
         }
         Ok(())
+    }
+
+    /// Reads `{rn-sae}` or its like, which stands in the place of an operand.
+    fn rounding(&mut self) -> Result<Option<Rounding>, ModuleError> {
+        self.space();
+        if self.current() != b'{' {
+            return Ok(None);
+        }
+        self.step();
+        let name = self.word(true)?;
+        let rounding = match name.as_bytes() {
+            b"rn" => Rounding::Nearest,
+            b"rd" => Rounding::Down,
+            b"ru" => Rounding::Up,
+            b"rz" => Rounding::Zero,
+            b"sae" => Rounding::Suppressed,
+            _ => return self.fail(b"unknown assembly rounding mode"),
+        };
+        if rounding != Rounding::Suppressed
+            && (!self.take(b'-') || self.word(true)?.as_bytes() != b"sae")
+        {
+            return self.fail(b"unknown assembly rounding mode");
+        }
+        self.expect(b'}')?;
+        Ok(Some(rounding))
     }
 
     fn rip_register(&mut self, address: &mut Address) -> Result<bool, ModuleError> {
@@ -1270,6 +1307,16 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
                 inst.code_bits = state.code_bits;
                 inst.code16gcc = state.code16gcc;
             }
+            if self.current() == b'{' {
+                self.step();
+                inst.encoding = match self.word(true)?.as_bytes() {
+                    b"vex" => Encoding::Vex,
+                    b"evex" => Encoding::Evex,
+                    _ => return self.fail(b"unknown assembly encoding prefix"),
+                };
+                self.expect(b'}')?;
+                self.space();
+            }
             let definition_first = self.pos_;
             let quoted = self.quoted_name()?;
             let named = quoted.is_some();
@@ -1280,6 +1327,11 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
             self.space();
             if named && self.current() != b':' {
                 return self.fail(b"expected assembly identifier");
+            }
+            if inst.encoding != Encoding::Shortest
+                && (self.current() == b':' || !takes_encoding(&inst))
+            {
+                return self.fail(b"only an instruction of AVX has this assembly encoding prefix");
             }
             if self.take(b':') {
                 if pending_prefix != 0 || pending_segment != 0 {
@@ -1374,8 +1426,19 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
                 || mnemonic.starts_with(b"loop")
                 || mnemonic == b"xbegin";
             let far_branch = mnemonic.starts_with(b"lcall") || mnemonic.starts_with(b"ljmp");
+            let mut rounding = None;
             if !matches!(self.current(), b'\n' | b';' | b'#') && self.pos_ != self.source_.len() {
                 loop {
+                    if let Some(mode) = self.rounding()? {
+                        if rounding.is_some() {
+                            return self.fail(b"repeated assembly rounding mode");
+                        }
+                        rounding = Some((mode, inst.operands.len()));
+                        if !self.take(b',') {
+                            break;
+                        }
+                        continue;
+                    }
                     let indirect =
                         (branch || far_branch) && self.dialect_ == Dialect::Att && self.take(b'*');
                     let mut value = if branch && !indirect {
@@ -1407,6 +1470,21 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
                     vector::push(&mut result, place)?;
                 }
             }
+            if let Some((mode, before)) = rounding {
+                // It follows the vectors. An integer or an immediate is last.
+                let behind = inst.operands.last().is_some_and(|last| {
+                    last.kind == OperandKind::Immediate
+                        || last.kind == OperandKind::Register && last.reg.bank == RegisterBank::Gpr
+                });
+                let count = match self.dialect_ {
+                    Dialect::Att => before,
+                    _ => inst.operands.len() - before,
+                };
+                if count != usize::from(behind) {
+                    return self.fail(b"misplaced assembly rounding mode");
+                }
+                inst.rounding = mode;
+            }
             comparisons::number(&mut inst)?;
             vector::push_with(&mut result, || inst.copy())?;
         }
@@ -1420,6 +1498,19 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         }
         Ok(result)
     }
+}
+
+/// Whether `{vex}` or `{evex}`, whichever `inst` has, may precede its name:
+/// VEX also begins the instructions on masks and some on integers.
+fn takes_encoding(inst: &Instruction) -> bool {
+    const INTEGERS: [&[u8]; 11] = [
+        b"andn", b"bextr", b"bls", b"bzhi", b"mulx", b"pdep", b"pext", b"rorx", b"sarx", b"shlx",
+        b"shrx",
+    ];
+    let name = inst.mnemonic.as_bytes().to_ascii_lowercase();
+    name.starts_with(b"v")
+        || (inst.encoding == Encoding::Vex
+            && (name.starts_with(b"k") || INTEGERS.iter().any(|it| name.starts_with(it))))
 }
 
 /// Refers the operands that are relative to `.` to the label `here`, which

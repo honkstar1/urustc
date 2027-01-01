@@ -263,7 +263,7 @@ impl ModuleExpander {
                 ));
             }
             let mut cursor = ModuleCursor::new(line);
-            let name = cursor.word()?;
+            let name = cursor.statement()?;
             match name.as_bytes() {
                 kind if kind == b".macro" || r#loop(kind) => {
                     let end = module_block_end(input, i, last)?;

@@ -91,6 +91,9 @@ pub fn rm(op: &Operand, inst: &Instruction) -> Result<RM, Error> {
     }
     // The pinned host evaluates the index argument before the base argument.
     let index = if address.has_index {
+        if address.index.bank != RegisterBank::Gpr {
+            return fail(inst, b"only a gather or scatter has a vector as its index");
+        }
         physical(&address.index, inst)?
     } else {
         kNoReg
