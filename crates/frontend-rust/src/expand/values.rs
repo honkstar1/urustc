@@ -48,7 +48,7 @@ pub(super) struct ValueWork {
 /// Whether `concat` and `stringify` are the prelude's where the last value
 /// looked at stands: most of a macro's output is beside each other.
 #[derive(Default)]
-struct Prelude {
+pub(super) struct Prelude {
     /// The unit, what wrote the names, and the scope, module and textual scope.
     of: (u32, u32, u32, u32, u32),
     known: [Option<bool>; 2],
@@ -173,13 +173,13 @@ impl State {
                     .any(|name| item.path.is_word(forest, src, name))
                 && !(after == first + 1 && self.is_literal(ctx.file, ast, src, first))
             {
-                self.found_values.push(ValueWork {
+                self.found.push(super::Found::Value(ValueWork {
                     ctx,
                     first,
                     after,
                     textual,
                     unread: item.path.is_word(forest, src, "doc"),
-                });
+                }));
             }
         }
         Ok(())
@@ -263,13 +263,13 @@ impl State {
         while let Kind::Attributed { owned, .. } = ast.node(node).kind {
             for effect in self.effective_attrs(ast, src, ctx.file, node)?.iter() {
                 if let Some((first, after)) = expanding(forest, src, &effect.attr) {
-                    self.found_values.push(ValueWork {
+                    self.found.push(super::Found::Value(ValueWork {
                         ctx,
                         first,
                         after,
                         textual,
                         unread: false,
-                    });
+                    }));
                 }
             }
             node = owned;
@@ -408,21 +408,21 @@ impl Session<'_> {
         (self.state()).hold_lint(p.ctx.lint, lint, (p.ctx.file, span.lo), message.into());
     }
 
-    /// Parses the values the last collection listed and adds their macro
-    /// calls to the invocations it found.
+    /// Parses value `work`, and adds it to what collection found if it is a
+    /// macro call. `own` has the answers for the names beside the last value.
     #[cold]
     #[inline(never)]
-    pub(super) fn parse_values(&mut self) -> Result<(), ExpandError> {
-        let mut own = Prelude::default();
-        for work in std::mem::take(&mut self.state().found_values) {
-            if work.unread && self.is_plain_text(&work, &mut own) {
-                let key = node_key(work.ctx.file, work.first);
-                self.state().unread_values.insert(key, ());
-            } else {
-                self.parse_value(work)?;
-            }
+    pub(super) fn take_value(
+        &mut self,
+        work: ValueWork,
+        own: &mut Prelude,
+    ) -> Result<(), ExpandError> {
+        if work.unread && self.is_plain_text(&work, own) {
+            let key = node_key(work.ctx.file, work.first);
+            self.state().unread_values.insert(key, ());
+            return Ok(());
         }
-        Ok(())
+        self.parse_value(work)
     }
 
     /// Whether value `work` is a `concat!` or `stringify!` that cannot fail,

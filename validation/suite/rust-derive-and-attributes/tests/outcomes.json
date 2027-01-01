@@ -133,6 +133,11 @@
       "edition": "2021"
     },
     {
+      "name": "steps",
+      "package": "tests/macros/steps",
+      "edition": "2021"
+    },
+    {
       "name": "herald",
       "package": "tests/macros/herald",
       "edition": "2021",
@@ -368,6 +373,13 @@
       "name": "returned-module",
       "macros": [
         "probe"
+      ],
+      "status": 0
+    },
+    {
+      "name": "expansion-order",
+      "macros": [
+        "steps"
       ],
       "status": 0
     }

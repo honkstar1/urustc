@@ -130,6 +130,10 @@ impl Session<'_> {
             if self.importing.contains(&id) || !self.imports_for(id, user) {
                 continue;
             }
+            if id >= self.settled.0 {
+                self.unsettled = true;
+                return None;
+            }
             self.importing.push(id);
             let found = self.import_module(id, blocked);
             self.importing.pop();
@@ -145,6 +149,10 @@ impl Session<'_> {
                 || self.importing.contains(&id)
                 || !self.imports_for(id, user)
             {
+                continue;
+            }
+            if id >= self.settled.0 {
+                *blocked = true;
                 continue;
             }
             self.importing.push(id);

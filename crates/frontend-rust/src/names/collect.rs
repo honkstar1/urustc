@@ -93,7 +93,7 @@ enum Task {
     Leave(u32),
     /// The end of the items that the attributes of a node are written for,
     /// a crate or module: its attributes' values are listed.
-    Values(Ctx, NodeId),
+    Values(Ctx, NodeId, usize),
     /// A macro invocation in item or statement position.
     Invocation(Ctx, NodeId, InvPos),
 }
@@ -659,7 +659,7 @@ impl Collector {
                 }
                 Task::ModuleBody(ctx, body) => self.module_body(ctx, body)?,
                 Task::Leave(textual) => self.textual = textual,
-                Task::Values(ctx, outer) => self.open_values(ctx, outer, true)?,
+                Task::Values(ctx, outer, at) => self.open_values(ctx, outer, Some(at))?,
                 Task::Invocation(ctx, node, pos) => self.invocation(ctx, node, pos),
             }
         }
@@ -860,18 +860,24 @@ impl Collector {
     /// Lists the values of the attributes of crate or module `outer`, whose
     /// inside is `ctx`, once the items pushed next are collected.
     fn push_values(&mut self, ctx: Ctx, outer: NodeId) {
-        if (self.pa8.as_deref()).is_some_and(|state| state.config.session.is_some())
+        if let Some(state) = self.pa8.as_deref()
+            && state.config.session.is_some()
             && crate::expand::values::has_open(self.ast(ctx.file), outer)
         {
-            self.push(Task::Values(ctx, outer));
+            self.push(Task::Values(ctx, outer, state.found_count()));
         }
     }
 
     /// Lists the values of attributed node `outer`'s attributes that are to
     /// become literals, for a rustc command line. Macro calls on a crate or
-    /// module are resolved at the end of its inside, so they wait until
-    /// `ended`.
-    fn open_values(&mut self, ctx: Ctx, outer: NodeId, ended: bool) -> Result<(), NameError> {
+    /// module are resolved at the end of its inside, which is when `before`
+    /// is the number of what was found before it: they expand next.
+    fn open_values(
+        &mut self,
+        ctx: Ctx,
+        outer: NodeId,
+        before: Option<usize>,
+    ) -> Result<(), NameError> {
         if !(self.pa8.as_deref()).is_some_and(|state| state.config.session.is_some()) {
             return Ok(());
         }
@@ -890,17 +896,20 @@ impl Collector {
             Kind::Item(id) => matches!(ast.item(id).kind, ItemKind::Module { .. }),
             kind => matches!(kind, Kind::Crate(_)),
         };
-        if inside != ended {
+        if inside != before.is_some() {
             return Ok(());
         }
-        let textual = if ended {
-            state.module_end(textual)
-        } else {
-            textual
+        let textual = match before {
+            Some(_) => state.module_end(textual),
+            None => textual,
         };
+        let end = state.found_count();
         let mut listed = state.open_values((ast, text), ctx, (outer, textual));
-        if ended && listed.is_ok() {
-            listed = state.attribute_values(ast, text, ctx, (outer, textual));
+        if let Some(before) = before {
+            if listed.is_ok() {
+                listed = state.attribute_values(ast, text, ctx, (outer, textual));
+            }
+            state.move_found(end, before);
         }
         listed.map_err(|error| NameError::new(ctx.file, error.offset, error.message))
     }
@@ -910,7 +919,7 @@ impl Collector {
     /// a node's attributes as collection reaches it, and the first error
     /// by attribute is reported.
     fn attributed(&mut self, ctx: Ctx, outer: NodeId) -> Result<Ctx, NameError> {
-        self.open_values(ctx, outer, false)?;
+        self.open_values(ctx, outer, None)?;
         if let Some(state) = self.pa8.as_deref() {
             use crate::lints::lintattrs;
             use crate::sysroot::deprecation;

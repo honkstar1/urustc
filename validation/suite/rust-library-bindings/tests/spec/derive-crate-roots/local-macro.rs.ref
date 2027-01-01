@@ -6,10 +6,10 @@ function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$f$4_7
     store ptr %p1, $s1
     %t0 = load ptr $s0
     %t1 = load ptr $s1
-    %t2 = call i1 @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.41.i5(%t0, %t1)
+    %t2 = call i1 @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.48.i5(%t0, %t1)
     return i1 %t2
 }
-function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.41.i5(%p0 : ptr, %p1 : ptr) -> i1 [binding=internal, inline_hint=yes] {
+function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.48.i5(%p0 : ptr, %p1 : ptr) -> i1 [binding=internal, inline_hint=yes] {
   slot $s0 : ptr
   slot $s1 : ptr
   slot $s2 : i1
@@ -18,7 +18,7 @@ function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$inter
     store ptr %p1, $s1
     %t0 = load ptr $s0
     %t1 = load ptr $s1
-    %t2 = call i1 @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.48(%t0, %t1)
+    %t2 = call i1 @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.41(%t0, %t1)
     branch %t2, ^b1, ^b2
   block ^b2:
     store i1 %t2, $s2
@@ -35,7 +35,7 @@ function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$inter
     %t8 = load i1 $s2
     return i1 %t8
 }
-function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.48(%p0 : ptr, %p1 : ptr) -> i1 [inline_hint=yes] {
+function @rgc$4_62617365$23_706133315f6465726976655f726f6f74735f6c6f63616c$internal$rg.41(%p0 : ptr, %p1 : ptr) -> i1 [inline_hint=yes] {
   slot $s0 : ptr
   slot $s1 : ptr
   block ^b0:

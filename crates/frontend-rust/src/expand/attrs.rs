@@ -752,7 +752,7 @@ impl State {
             parent => parent,
         };
         work.depth = self.depth;
-        self.found_attrs.push(work);
+        self.found.push(super::Found::Attr(work));
         text_node
     }
 }
@@ -901,6 +901,7 @@ impl Session<'_> {
             .map(|node| (node.span, false))
             .collect();
         self.want = Want::Attr;
+        self.unsettled = false;
         let mut blocked = false;
         let found = match segments.as_slice() {
             _ if absolute => {
@@ -919,6 +920,9 @@ impl Session<'_> {
             _ => self.module_path_macro(file, w.ctx.module, w.ctx.scope, &segments, &mut blocked),
         };
         self.want = Want::Bang;
+        if self.unsettled {
+            return Ok(Resolved::Undetermined);
+        }
         // A macro the module may not name is not there.
         let found = found.filter(|&(_, access)| self.c.krate.accessible(access, w.ctx.module));
         if let ([(name, _)], false) = (segments.as_slice(), blocked && !force)
@@ -927,7 +931,14 @@ impl Session<'_> {
             return Ok(helper);
         }
         match found {
-            Some((mac, _)) => Ok(Resolved::Macro(mac)),
+            Some((mac, _)) => {
+                let declared = self.state().declared.get(&mac).map(|d| d.0);
+                let derive = matches!(declared, Some(Declared::Derive | Declared::DeriveConst));
+                Ok(match derive && !force && self.derive_waits(w) {
+                    true => Resolved::Undetermined,
+                    false => Resolved::Macro(mac),
+                })
+            }
             None if blocked && !force => Ok(Resolved::Undetermined),
             // At the attribute (an expanded `cfg_attr`'s span is its
             // outermost source attribute's), as the reference reports it.

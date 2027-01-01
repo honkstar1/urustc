@@ -453,12 +453,25 @@ struct Pending {
 }
 
 /// One item of the expansion worklist.
-enum Work {
+pub(in crate::expand) enum Work {
     Invocation(Pending),
     /// An eager builtin whose arguments are expanded.
     Finish(u32),
+    /// An eager builtin with an argument that waited for a name.
+    Again(u32),
     /// An item's attribute-macro candidate.
     Attr(AttrWork),
+    /// A procedural derive of an item whose attribute is expanded, and where
+    /// its output goes.
+    Derive(Box<derive::Turn>, Pending),
+}
+
+/// What collection finds, in the order of the source.
+enum Found {
+    Invocation(Pending),
+    Attr(AttrWork),
+    /// An attribute's value to expand.
+    Value(values::ValueWork),
 }
 
 /// What the invocations in a syntax are expanded for.
@@ -504,7 +517,7 @@ pub struct State {
     /// definitions, `(unit, offset)` in compile order: the lint is
     /// reported after expansion at the crate root's levels.
     pub or_patterns: Vec<(u32, u32)>,
-    found: Vec<Pending>,
+    found: Vec<Found>,
     /// The outputs a listed crate collected, and the current one.
     outputs: Vec<order::Output>,
     output: u32,
@@ -513,16 +526,13 @@ pub struct State {
     pub(crate) marked: Vec<(Ctx, NodeId)>,
     /// Whether the crate can name a procedural macro.
     procedural: bool,
-    /// The attribute-macro candidates the current collection finds.
-    found_attrs: Vec<AttrWork>,
-    /// The attribute values to expand the current collection finds, and
-    /// every such value's expression, by unit and first token node.
-    found_values: Vec<values::ValueWork>,
     /// The textual scopes that attributes of a crate or module are in, each
     /// one of its own, in ascending order ([`State::module_end`]).
     module_ends: Vec<u32>,
     /// Kept attributes whose feature the crate must enable.
     gated: Vec<gates::GatedAttr>,
+    /// Every expanded attribute value's expression, by unit and first token
+    /// node.
     attribute_values: FxMap<u64, NodeId>,
     /// The values, by their first nodes, that are some text and that nothing
     /// reads, so they did not expand ([`State::is_text`]).
@@ -1060,7 +1070,7 @@ impl State {
         } else {
             cause_context(&self.files, ctx.file, lo)
         };
-        self.found.push(Pending {
+        self.found.push(Found::Invocation(Pending {
             ctx,
             node,
             pos,
@@ -1070,12 +1080,24 @@ impl State {
             depth: self.depth,
             waiter: self.waiter,
             found: self.mark(k),
-        });
+        }));
         if text_node == NONE {
             textual
         } else {
             text_node
         }
+    }
+
+    /// How much the current collection has found.
+    pub(crate) fn found_count(&self) -> usize {
+        self.found.len()
+    }
+
+    /// Moves what collection found since it had found `from` to before what
+    /// it found since `to`.
+    pub(crate) fn move_found(&mut self, from: usize, to: usize) {
+        let moved = self.found.len() - from;
+        self.found[to..].rotate_right(moved);
     }
 
     /// A `use` leaf reached by collection at textual scope `textual`:
@@ -1620,10 +1642,21 @@ struct Session<'p> {
     c: Collector,
     provider: &'p mut dyn ExpandProvider,
     threads: urc_common::compat::threads::Threads,
-    /// The expansion worklist, first in first out: invocations, and eager
-    /// builtins whose arguments are ready.
+    /// The expansion worklist, what comes next first: rustc expands depth
+    /// first, in the order of the source.
     queue: std::collections::VecDeque<Work>,
+    /// What waits for a name. After everything else it is tried again, the
+    /// last first.
     undetermined: Vec<Work>,
+    /// The derives for which the installed output ends in calls.
+    turns: Vec<derive::Turn>,
+    /// How many `use` leaves and expansions there were when the worklist last
+    /// ran empty. Until it does again, later leaves give no name, and a leaf
+    /// of one name no macro that a later expansion made: rustc resolves the
+    /// imports of a crate at those times.
+    settled: (u32, u32),
+    /// Whether the lookup met a `use` leaf of the name that is not settled.
+    unsettled: bool,
     eagers: Vec<Eager>,
     recursion_limit: u32,
     crate_name: String,
@@ -1847,8 +1880,6 @@ pub fn expand_crate_with_threads(
         output: 0,
         marked: Vec::new(),
         procedural: false,
-        found_attrs: Vec::new(),
-        found_values: Vec::new(),
         module_ends: Vec::new(),
         gated: Vec::new(),
         attribute_values: FxMap::default(),
@@ -1939,6 +1970,9 @@ pub fn expand_crate_with_threads(
         threads,
         queue: std::collections::VecDeque::new(),
         undetermined: Vec::new(),
+        turns: Vec::new(),
+        settled: (NONE, NONE),
+        unsettled: false,
         eagers: Vec::new(),
         recursion_limit,
         crate_name,
@@ -1992,7 +2026,6 @@ impl Expanded {
         self.state.import_next = Vec::new();
         self.state.def_epoch = FxMap::default();
         self.state.found = Vec::new();
-        self.state.found_attrs = Vec::new();
         self.state.unexpanded = Vec::new();
         self.state.reached = Vec::new();
         self.state.include_identity = FxMap::default();
@@ -2357,40 +2390,67 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Queues what collection found before everything queued.
     fn take_found(&mut self) -> Result<(), ExpandError> {
-        self.queue_found(false)
-    }
-
-    /// Queues what collection found: with `next` before everything queued,
-    /// else after it.
-    fn queue_found(&mut self, next: bool) -> Result<(), ExpandError> {
         let mut found = std::mem::take(&mut self.state().found);
-        let mut attrs = std::mem::take(&mut self.state().found_attrs);
+        let mut prelude = values::Prelude::default();
+        let mut waiting = 0;
+        // Each value is replaced by the call that it is, or gone.
+        let mut kept = 0;
+        for at in 0..found.len() {
+            match found[at] {
+                Found::Invocation(_) => waiting += 1,
+                Found::Attr(_) => {}
+                Found::Value(value) => {
+                    self.take_value(value, &mut prelude)?;
+                    match self.state().found.pop() {
+                        Some(call) => found[at] = call,
+                        None => continue,
+                    }
+                }
+            }
+            found.swap(kept, at);
+            kept += 1;
+        }
+        found.truncate(kept);
         let waiter = self.state().waiter;
         if waiter != NONE {
-            self.eagers[waiter as usize].remaining += found.len() as u32;
+            self.eagers[waiter as usize].remaining += waiting;
         }
-        if !self.state().found_values.is_empty() {
-            self.parse_values()?;
-            found.append(&mut self.state().found);
+        let mut turns = std::mem::take(&mut self.turns);
+        let places = found.split_off(found.len() - turns.len());
+        for work in found.drain(..).rev() {
+            self.queue.push_front(match work {
+                Found::Invocation(work) => Work::Invocation(work),
+                Found::Attr(work) => Work::Attr(work),
+                Found::Value(_) => unreachable!("values are replaced"),
+            });
         }
-        if next {
-            for work in attrs.drain(..).rev() {
-                self.queue.push_front(Work::Attr(work));
-            }
-            for work in found.drain(..).rev() {
-                self.queue.push_front(Work::Invocation(work));
-            }
-        } else {
-            self.queue.extend(found.drain(..).map(Work::Invocation));
-            self.queue.extend(attrs.drain(..).map(Work::Attr));
+        for (turn, place) in turns.drain(..).zip(places).rev() {
+            let Found::Invocation(place) = place else {
+                unreachable!("the calls for derives are last");
+            };
+            self.queue.push_front(Work::Derive(Box::new(turn), place));
         }
+        self.turns = turns;
         self.state().found = found;
-        self.state().found_attrs = attrs;
         Ok(())
     }
 
+    /// Lets every `use` leaf and macro there is give its name.
+    fn settle_imports(&mut self) {
+        let imports = self.c.krate.imports.len() as u32;
+        self.settled = (imports, self.state().invocations.len() as u32);
+    }
+
     fn run(&mut self) -> Result<(), ExpandError> {
+        self.settle_imports();
+        let expanded = self.expand_found();
+        self.settled = (NONE, NONE);
+        expanded
+    }
+
+    fn expand_found(&mut self) -> Result<(), ExpandError> {
         let mut progress = false;
         let mut force = false;
         loop {
@@ -2401,7 +2461,21 @@ impl Session<'_> {
                     self.finish_eager(waiter)?;
                     continue;
                 }
+                Some(Work::Again(waiter)) => {
+                    let eager = &self.eagers[waiter as usize];
+                    let (p, id, awaited) = (eager.pending, eager.id, eager.awaited);
+                    self.wait_eager(p, id, awaited)?;
+                    continue;
+                }
+                Some(Work::Derive(turn, place)) => {
+                    self.run_derive(&turn, &place)?;
+                    continue;
+                }
                 Some(Work::Attr(work)) if self.is_course_derive(&work) => {
+                    if !force && self.derive_waits(&work) {
+                        self.undetermined.push(Work::Attr(work));
+                        continue;
+                    }
                     progress = true;
                     self.apply_course_derive(&work)?;
                     continue;
@@ -2426,14 +2500,18 @@ impl Session<'_> {
                 }
                 None if self.undetermined.is_empty() => break,
                 None => {
-                    self.queue.extend(self.undetermined.drain(..));
+                    self.queue.extend(self.undetermined.drain(..).rev());
                     force = !progress;
                     progress = false;
+                    match force {
+                        true => self.settled = (NONE, NONE),
+                        false => self.settle_imports(),
+                    }
                     continue;
                 }
             };
             match self.resolve(&pending, force)? {
-                Resolved::Undetermined => self.undetermined.push(Work::Invocation(pending)),
+                Resolved::Undetermined => self.wait(pending),
                 Resolved::Missing | Resolved::Helper(_) => {
                     unreachable!("only attributes may be missing or a derive's")
                 }
@@ -2447,6 +2525,42 @@ impl Session<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Lets invocation `pending`, whose name is not known yet, wait. rustc
+    /// expands an eager builtin with such an argument again as a whole, once
+    /// it has waited: also the arguments that were expanded before this one.
+    fn wait(&mut self, pending: Pending) {
+        let mut around = None;
+        let (mut waiter, mut builtins) = (pending.waiter, 0);
+        while let Some(eager) = self.eagers.get(waiter as usize)
+            && !matches!(eager.awaited, Awaited::Value)
+        {
+            around = Some((waiter, eager.id));
+            waiter = eager.pending.waiter;
+            builtins += 1;
+        }
+        let Some((outermost, id)) = around else {
+            return self.undetermined.push(Work::Invocation(pending));
+        };
+        // (A builtin among the arguments started after the one around it.)
+        let inside = |work: &Work| match work {
+            Work::Invocation(Pending { waiter, .. }) | Work::Finish(waiter) => {
+                *waiter != NONE && *waiter >= outermost
+            }
+            _ => false,
+        };
+        let rest = self.queue.iter().take_while(|work| inside(work)).count();
+        let rest = self.queue.drain(..rest);
+        // If nothing has run, what waits goes on from here.
+        let started = self.c.pa8.as_ref().expect("expansion state").invocations.len() as u32;
+        if started == id + builtins {
+            self.undetermined.extend(rest.rev());
+            self.undetermined.push(Work::Invocation(pending));
+        } else {
+            drop(rest);
+            self.undetermined.push(Work::Again(outermost));
+        }
     }
 
     /// Reports the first active item that breaks its owner's definition
@@ -2524,11 +2638,13 @@ impl Session<'_> {
         };
         let mut blocked = false;
         self.disputed = false;
+        self.unsettled = false;
         if absolute {
             // A `::`-rooted macro path names a macro of an extern prelude
             // crate, or of the crate root before edition 2018.
             let at = (p.ctx.module, p.ctx.scope);
             return match self.rooted_path_macro(p.ctx.file, at, true, &segments, &mut blocked) {
+                _ if self.unsettled => Ok(Resolved::Undetermined),
                 Some((mac, access)) if self.c.krate.accessible(access, p.ctx.module) => {
                     self.check_export_path((p.ctx.file, p.ctx.lint), at, (true, &segments), mac);
                     self.note_disputed(p.ctx.file, segments.last().map(|s| s.0));
@@ -2600,6 +2716,7 @@ impl Session<'_> {
             found
         };
         match found {
+            _ if self.unsettled => Ok(Resolved::Undetermined),
             Some(mac) => {
                 self.note_disputed(p.ctx.file, segments.last().map(|s| s.0));
                 Ok(Resolved::Macro(mac))
@@ -2818,9 +2935,17 @@ impl Session<'_> {
             let id = at;
             at = self.state().import_next[id as usize];
             let mark = self.macro_search.mark();
+            if id >= self.settled.0 && self.imports_for(id, viewer) {
+                self.unsettled = true;
+                return None;
+            }
             if let Some(mac) = self.single_import(id, blocked)
                 && self.kind_fits(mac)
             {
+                if self.state().macros[mac as usize].introduction > self.settled.1 {
+                    self.unsettled = true;
+                    return None;
+                }
                 if !self.imports_for(id, viewer) {
                     self.macro_search.forget_partial(mark);
                     return None;
@@ -2835,6 +2960,10 @@ impl Session<'_> {
             at = self.state().import_next[id as usize];
             // The `#[prelude_import]` binds nothing in its scope.
             if id == self.c.krate.prelude_import || !self.imports_for(id, viewer) {
+                continue;
+            }
+            if id >= self.settled.0 {
+                *blocked = true;
                 continue;
             }
             if let Some(found) = self.glob_import(id, name, viewer, blocked) {
@@ -3514,11 +3643,7 @@ impl Session<'_> {
             }
             state.unexpanded[p.ctx.module as usize] -= 1;
         }
-        // A `macro_rules!` output's invocations are expanded next, as
-        // rustc expands them; what a builtin's output holds waits.
-        let mac = state.invocations[context as usize - 1].mac;
-        let next = matches!(state.macros[mac as usize].kind, MacroKind::Rules { .. });
-        self.queue_found(next)?;
+        self.take_found()?;
         let state = self.state();
         state.waiter = NONE;
         self.finished(p.waiter)

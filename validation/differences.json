@@ -822,15 +822,15 @@
     "test": "rust-library-bindings/tests/spec/derive-crate-roots/local-macro.rs",
     "path": "rust-library-bindings/tests/spec/derive-crate-roots/local-macro.rs.ref",
     "before": "5dd14ab35e7ee318396fbfbeed8b5a4372326018",
-    "after": "94bde7f305cbb724f582b3c414dc16722b23aea3",
-    "reason": "A derived `eq` compares `self.0 == other.0` as written source would. RustGM called `<u8 as PartialEq>::eq` through two more slots for each field, though it compares a handwritten `self.0 == other.0` directly."
+    "after": "47d26d510742e16f5bb283707eb50b8cd89bc4b1",
+    "reason": "A derived `eq` compares `self.0 == other.0` as written source would. RustGM called `<u8 as PartialEq>::eq` through two more slots for each field, though it compares a handwritten `self.0 == other.0` directly. Derives are expanded in the order of the source together with the calls of macros, as in rustc, which numbers the implementations in that order too."
   },
   {
     "test": "rust-library-bindings/tests/spec/derive-crate-roots/client.rs",
     "path": "rust-library-bindings/tests/spec/derive-crate-roots/client.rs.ref",
     "before": "7677db8a875dacc4932de4b123958d721691e6c5",
-    "after": "f55019c7dd533351b9c173b6851e88c746d747d9",
-    "reason": "A derived `eq` compares `self.0 == other.0` as written source would. RustGM called `<u8 as PartialEq>::eq` through two more slots for each field, though it compares a handwritten `self.0 == other.0` directly."
+    "after": "d8dc7d8b2ef3c4fa7c08a072b559856890301db3",
+    "reason": "A derived `eq` compares `self.0 == other.0` as written source would. RustGM called `<u8 as PartialEq>::eq` through two more slots for each field, though it compares a handwritten `self.0 == other.0` directly. Derives are expanded in the order of the source together with the calls of macros, as in rustc, which numbers the implementations in that order too."
   },
   {
     "test": "rust-panic-unwinding/tests/spec/native-unwind/drop-branch.rs",
@@ -906,22 +906,22 @@
     "test": "rust-derive-and-attributes/tests/native/attribute-crate-marker.rs",
     "path": "rust-derive-and-attributes/tests/README.md",
     "before": "4e7b9f727a0afc5f305e03e25f7e6edf9cd5bbae",
-    "after": "294ff82e086b69e3d437161d482871158a41f762",
-    "reason": "Describes the added case for `$crate` in an attributed item."
+    "after": "da67e4d96397d6e2ac3ed975683aa5edb17525c6",
+    "reason": "Describes the added case for `$crate` in an attributed item and the one for the order of expansion."
   },
   {
     "test": "rust-derive-and-attributes/tests/native/attribute-crate-marker.rs",
     "path": "rust-derive-and-attributes/tests/outcomes.json",
     "before": "7835b2205c41b9426e98774d1fa5dee6c7d0a15f",
-    "after": "6662aa29f7ede5b89fa9c72013b8a97e5759de64",
-    "reason": "Declares the added case `attribute-crate-marker`. The other cases are the same."
+    "after": "f5175b490dc525f872cf1bc62ec989e00a468f62",
+    "reason": "Declares the added cases `attribute-crate-marker` and `expansion-order`, and the macro crate `steps`. The other cases are the same."
   },
   {
     "test": "rust-derive-and-attributes/tests/native/attribute-crate-marker.rs",
     "path": "rust-derive-and-attributes/tests/oracles.json",
     "before": "ccb7172c9b3633d4404bc6bb4e9f3982df08cac2",
-    "after": "e204813fb9c512bc9cd7e1586984be32736bd056",
-    "reason": "Adds the hash of the result that rustc 1.98.0 gives for the added case, and the hash of the extended outcomes.json. The other results are the same."
+    "after": "d2ab1d3789bc185a0e44fd3168f0497032247a2d",
+    "reason": "Adds the hashes of the results that rustc 1.98.0 gives for the two added cases, and the hash of the extended outcomes.json. The other results are the same."
   },
   {
     "test": "rust-proc-macro-host/tests/native/located-names.rs",
@@ -2812,5 +2812,19 @@
     "before": "a24f3e0e77374c5a000b1c51716dc113ba27f898",
     "after": "ba130bc9282f1b4cb5e6c4d53dd53e79ae396845",
     "reason": "The index describes the added program, which casts the object that a call returns to the object of a supertrait."
+  },
+  {
+    "test": "rust-macro-expansion/tests/spec/include/cached-scopes/lib.rs",
+    "path": "rust-macro-expansion/tests/spec/include/cached-scopes/lib.rs.ref",
+    "before": "0949f676401d52e5d669a453d4c6e7536ed5eb23",
+    "after": "e01aa404545a156283c0da935d4908b0b24a010e",
+    "reason": "rustc expands depth first: what an invocation leaves comes before what follows it. The call in the first included source therefore has a lower number than the second `include!`. The listing is the same otherwise."
+  },
+  {
+    "test": "rust-macro-expansion/tests/spec/include/resources/lib.rs",
+    "path": "rust-macro-expansion/tests/spec/include/resources/lib.rs.ref",
+    "before": "ac85feb38c2559adee478f8870d9a6a7e68f3c6c",
+    "after": "9883186861f68f0946c61e2039a50a757e30054d",
+    "reason": "rustc expands depth first: what an invocation leaves comes before what follows it. The `concat!` in the argument of `include_str!` therefore has a lower number than the `include_bytes!` after it. The listing is the same otherwise."
   }
 ]

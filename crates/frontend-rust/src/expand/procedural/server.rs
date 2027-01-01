@@ -302,7 +302,7 @@ impl Session<'_> {
             Ok(output) => output,
             Err(message) => return Err(self.expansion_error(id, file, call.lo, message.into())),
         };
-        self.spell_output(&p, id, &output, false)?;
+        self.spell_output(&p, id, &output)?;
         self.install(&p, id, p.pos.grammar())
             .map_err(|error| ExpandError {
                 message: format!("procedural macro output does not parse: {}", error.message)
@@ -446,18 +446,14 @@ impl Session<'_> {
         p: &Pending,
         id: u32,
         output: &[TT],
-        append: bool,
     ) -> Result<(), ExpandError> {
         let file = p.ctx.file;
         let mut toks = std::mem::take(&mut self.toks);
         let mut image = std::mem::take(&mut self.image);
         let mut origins = std::mem::take(&mut self.origins);
         let mut refs = std::mem::take(&mut self.opaque_refs);
-        if !append {
-            toks.clear();
-            refs.clear();
-        }
-        let refs_before = refs.len();
+        toks.clear();
+        refs.clear();
         image.clear();
         origins.clear();
         let Session { c, procedural, .. } = self;
@@ -518,7 +514,7 @@ impl Session<'_> {
         );
         let info = &mut state.files[file as usize];
         info.origins.extend_from_slice(&origins);
-        info.opaques.extend_from_slice(&refs[refs_before..]);
+        info.opaques.extend_from_slice(&refs);
         info.def_site.extend_from_slice(&def_site);
         info.apart.extend_from_slice(&apart);
         info.note_made(own, edition);

@@ -1379,6 +1379,19 @@ fn target(
     })
 }
 
+/// A procedural derive that is next once those before it in its list, and
+/// what they made, are expanded.
+pub(in crate::expand) struct Turn {
+    pub(in crate::expand) w: AttrWork,
+    /// The item's node before the attribute was expanded there.
+    pub(in crate::expand) original: crate::syntax::Node,
+    pub(in crate::expand) mac: u32,
+    /// Its path in the list, rustc's call site.
+    pub(in crate::expand) path: Span,
+    /// The expansion of the attribute.
+    pub(in crate::expand) inside: u32,
+}
+
 impl Session<'_> {
     /// Applies `#[derive(..)]`, bound to source-declared `derive` macro
     /// `mac`, to the entry candidate `w` removed.
@@ -1490,7 +1503,7 @@ impl Session<'_> {
         let copy = self.append_derived_spelled(w, item, (&impls, false));
         let default = derives.iter().any(|&(d, ..)| d == Derivable::Default);
         self.scope_helpers(w, (&entries, default), copy);
-        self.run_procedural_derives(w, derive_id, &entries)?;
+        self.place_derives(w, derive_id, &entries);
         let p = Pending {
             ctx: w.ctx,
             node: w.outer,
@@ -1564,7 +1577,7 @@ impl Session<'_> {
         let kept = copy.0 + (at - entry_lo);
         self.state().course_derived.push((file, kept));
         self.scope_helpers(w, (&entries, false), copy);
-        self.run_procedural_derives(w, derive_id, &entries)?;
+        self.place_derives(w, derive_id, &entries);
         let p = Pending {
             ctx: w.ctx,
             node: w.outer,
@@ -1584,14 +1597,33 @@ impl Session<'_> {
 
     /// The macro and access derive path `segments` (`absolute`: rooted)
     /// names in the derive sub-namespace at derive `w`.
-    pub(super) fn derive_macro(
+    pub(in crate::expand) fn derive_macro(
         &mut self,
         w: &AttrWork,
         absolute: bool,
         segments: &[Span],
     ) -> Option<(u32, u32)> {
+        self.settled_derive(w, absolute, segments).ok().flatten()
+    }
+
+    /// Whether derive attribute `w` lists a name that an expansion may still
+    /// define.
+    pub(super) fn derive_waits(&mut self, w: &AttrWork) -> bool {
+        let paths = self.derive_paths(w).unwrap_or_default();
+        (paths.iter()).any(|(absolute, path)| self.settled_derive(w, *absolute, path).is_err())
+    }
+
+    /// [`Session::derive_macro`], or an error if an expansion may still
+    /// define the name.
+    fn settled_derive(
+        &mut self,
+        w: &AttrWork,
+        absolute: bool,
+        segments: &[Span],
+    ) -> Result<Option<(u32, u32)>, ()> {
         let file = w.ctx.file;
         let mut blocked = false;
+        self.unsettled = false;
         self.want = Want::Derive;
         let found = match segments {
             _ if absolute => {
@@ -1615,7 +1647,10 @@ impl Session<'_> {
             }
         };
         self.want = Want::Bang;
-        found
+        match found.is_none() && blocked || self.unsettled {
+            true => Err(()),
+            false => Ok(found),
+        }
     }
 
     /// Whether candidate `w` is a course crate's derive, which only a
@@ -1680,7 +1715,7 @@ impl Session<'_> {
     /// `None` unless it is a parenthesized list of paths.
     /// The comma-separated paths of a `derive` attribute, each with
     /// whether it is `::`-rooted.
-    pub(super) fn derive_paths(&self, w: &AttrWork) -> Option<Vec<(bool, Vec<Span>)>> {
+    pub(in crate::expand) fn derive_paths(&self, w: &AttrWork) -> Option<Vec<(bool, Vec<Span>)>> {
         let AttrKind::Normal(item) = w.attr.kind else {
             return None;
         };
@@ -1863,6 +1898,40 @@ impl Session<'_> {
             self.state().dollar_sites.insert((file, lo), site);
         }
         range
+    }
+
+    /// Appends a macro call for each of the procedural derives `entries` of
+    /// attribute `w` after the item prepared for installation. rustc expands
+    /// what one derive made before it runs the next, and the item's own
+    /// macros after all of them: when the calls are collected, their place
+    /// is taken by these `turns`.
+    fn place_derives(&mut self, w: &AttrWork, derive_id: u32, entries: &[(u32, Span)]) {
+        let file = w.ctx.file;
+        for &(mac, path) in entries {
+            let (k, state) = self.parts();
+            let source = &mut k.files[file as usize];
+            source.text.push('\n');
+            let lo = source.text.len() as u32;
+            source.text.push_str("derive!{}");
+            state.files[file as usize].origins.push(OriginRec {
+                lo,
+                hi: source.text.len() as u32,
+                file,
+                src_lo: path.lo,
+                src_hi: path.hi,
+                context: derive_id + 1,
+            });
+            let original = *source.ast.node(w.outer);
+            let text = &self.c.krate.files[file as usize].text;
+            lex_derived(text, lo, lo, &[], &mut self.toks);
+            self.turns.push(Turn {
+                w: *w,
+                original,
+                mac,
+                path,
+                inside: derive_id,
+            });
+        }
     }
 
     /// Copies and remaps opaque fragment references from `copied_ranges`

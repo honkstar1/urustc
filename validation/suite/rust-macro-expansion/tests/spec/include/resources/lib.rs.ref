@@ -1,52 +1,52 @@
 expanded-crate 1
 macro 0 name=1 module=0 context=0 introduction=0 source=builtin builtin=include_str
-macro 1 name=2 module=0 context=0 introduction=0 source=builtin builtin=include_bytes
-macro 2 name=9 module=0 context=0 introduction=0 source=builtin builtin=concat
-invocation 0 context=1 parent=0 macro=0 source=0:2 original=13:49 generated=118:144 rule=builtin parser-calls=1
-invocation 1 context=2 parent=0 macro=1 source=0:6 original=56:82 generated=86:106 rule=builtin parser-calls=1
-invocation 2 context=3 parent=1 macro=2 source=0:12 original=26:48 generated=107:117 rule=builtin parser-calls=1
+macro 1 name=9 module=0 context=0 introduction=0 source=builtin builtin=concat
+macro 2 name=2 module=0 context=0 introduction=0 source=builtin builtin=include_bytes
+invocation 0 context=1 parent=0 macro=0 source=0:2 original=13:49 generated=97:123 rule=builtin parser-calls=1
+invocation 1 context=2 parent=1 macro=1 source=0:12 original=26:48 generated=86:96 rule=builtin parser-calls=1
+invocation 2 context=3 parent=0 macro=2 source=0:6 original=56:82 generated=124:144 rule=builtin parser-calls=1
 file 0
 active [0,2,3,4,6,7,8,9,10]
 node 0 11 12 wildcard
 node 1 13 24 name "include_str"
-node 2 118 144 literal 5
-value 5 string 118 144 16 "\xef\xbb\xbfhello\r\nworld\r"
+node 2 97 123 literal 3
+value 3 string 97 123 16 "\xef\xbb\xbfhello\r\nworld\r"
 node 3 7 50 let 0 - 2 -
 node 4 54 55 wildcard
 node 5 56 69 name "include_bytes"
-node 6 86 106 literal 3
-value 3 byte-string 86 106 6 "\x00\xff\r\n\x80A"
+node 6 124 144 literal 5
+value 5 byte-string 124 144 6 "\x00\xff\r\n\x80A"
 node 7 50 83 let 4 - 6 -
 node 8 6 84 block Plain [3,7] -
 node 9 0 84 item 0
 item 0 "f" private [] [] function false false false false - [] - 8
 node 10 0 84 crate [9]
 node 11 26 32 name "concat"
-node 12 107 117 literal 4
-value 4 string 107 117 8 "text.txt"
+node 12 86 96 literal 2
+value 2 string 86 96 8 "text.txt"
 node 13 26 48 expansion [12] tail=-
-node 14 71 81 literal 0
-value 0 string 71 81 8 "data.bin"
-node 15 71 81 expansion [14] tail=-
-node 16 34 40 literal 1
-value 1 string 34 40 4 "text"
-node 17 41 47 literal 2
-value 2 string 41 47 4 ".txt"
-node 18 34 47 expansion [16,17] tail=-
-node 19 86 106 literal 3
-value 3 byte-string 86 106 6 "\x00\xff\r\n\x80A"
-node 20 107 117 literal 4
-value 4 string 107 117 8 "text.txt"
-node 21 118 144 literal 5
-value 5 string 118 144 16 "\xef\xbb\xbfhello\r\nworld\r"
+node 14 34 40 literal 0
+value 0 string 34 40 4 "text"
+node 15 41 47 literal 1
+value 1 string 41 47 4 ".txt"
+node 16 34 47 expansion [14,15] tail=-
+node 17 86 96 literal 2
+value 2 string 86 96 8 "text.txt"
+node 18 97 123 literal 3
+value 3 string 97 123 16 "\xef\xbb\xbfhello\r\nworld\r"
+node 19 71 81 literal 4
+value 4 string 71 81 8 "data.bin"
+node 20 71 81 expansion [19] tail=-
+node 21 124 144 literal 5
+value 5 byte-string 124 144 6 "\x00\xff\r\n\x80A"
 capture 0 25 49 7 "(concat!(\"text\",\".txt\"))"
 capture 1 70 82 2 "(\"data.bin\")"
 capture 2 33 48 4 "(\"text\",\".txt\")"
 root 10
 eof 144
-origin 86:106 source=0:56:82 context=2
-origin 107:117 source=0:26:48 context=3
-origin 118:144 source=0:13:49 context=1
+origin 86:96 source=0:26:48 context=2
+origin 97:123 source=0:13:49 context=1
+origin 124:144 source=0:56:82 context=3
 end-file 0
 name 0 "crate"
 name 1 "include_str"

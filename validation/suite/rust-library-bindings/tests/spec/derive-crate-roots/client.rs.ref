@@ -6,21 +6,10 @@ function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74
     store ptr %p1, $s1
     %t0 = load ptr $s0
     %t1 = load ptr $s1
-    %t2 = call i1 @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.59(%t0, %t1)
-    return i1 %t2
-}
-function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$f$5_657175616c$(%p0 : ptr, %p1 : ptr) -> i1 {
-  slot $s0 : ptr
-  slot $s1 : ptr
-  block ^b0:
-    store ptr %p0, $s0
-    store ptr %p1, $s1
-    %t0 = load ptr $s0
-    %t1 = load ptr $s1
     %t2 = call i1 @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.66(%t0, %t1)
     return i1 %t2
 }
-function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.59(%p0 : ptr, %p1 : ptr) -> i1 [inline_hint=yes] {
+function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$f$5_657175616c$(%p0 : ptr, %p1 : ptr) -> i1 {
   slot $s0 : ptr
   slot $s1 : ptr
   block ^b0:
@@ -39,10 +28,21 @@ function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74
     store ptr %p1, $s1
     %t0 = load ptr $s0
     %t1 = load ptr $s1
-    %t2 = call i1 @rgc$4_62617365$17_706133315f6465726976655f726f6f7473$b$2$d$31.i11(%t0, %t1)
+    %t2 = call i1 @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.59(%t0, %t1)
     return i1 %t2
 }
 function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.73(%p0 : ptr, %p1 : ptr) -> i1 [inline_hint=yes] {
+  slot $s0 : ptr
+  slot $s1 : ptr
+  block ^b0:
+    store ptr %p0, $s0
+    store ptr %p1, $s1
+    %t0 = load ptr $s0
+    %t1 = load ptr $s1
+    %t2 = call i1 @rgc$4_62617365$17_706133315f6465726976655f726f6f7473$b$2$d$31.i11(%t0, %t1)
+    return i1 %t2
+}
+function @rgc$6_636c69656e74$24_706133315f6465726976655f726f6f74735f636c69656e74$internal$rg.59(%p0 : ptr, %p1 : ptr) -> i1 [inline_hint=yes] {
   slot $s0 : ptr
   slot $s1 : ptr
   block ^b0:

@@ -438,11 +438,11 @@ impl Session<'_> {
             first_lo,
         });
         if found.is_empty() {
-            self.queue.push_back(super::Work::Finish(waiter));
+            self.queue.push_front(super::Work::Finish(waiter));
             return Ok(());
         }
-        for &node in found.iter() {
-            self.queue.push_back(super::Work::Invocation(Pending {
+        for &node in found.iter().rev() {
+            self.queue.push_front(super::Work::Invocation(Pending {
                 ctx: p.ctx,
                 node,
                 pos: super::InvPos::Expr,

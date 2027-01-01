@@ -20,6 +20,16 @@ attributes and append the items emitted by derives. Preserve nested
 expansion order, source provenance, delimiter-none groups, and punctuation
 jointness across host token conversions.
 
+- **Order.** A macro may find what an earlier one left in a static, so the
+  [order of expansion](../../validation/suite/rust-derive-and-attributes/tests/native/expansion-order.rs)
+  is part of the language you implement. It is depth first: calls, attributes and
+  derives expand in the order of the source, and what one leaves comes before
+  what follows it. A derive's output expands before the next derive runs, and the
+  macros inside the item after all of its derives. What names a macro that is not
+  known yet waits. Once everything else has expanded, what waited is tried again,
+  the last first. Only then does an import that a macro made give its names. If
+  an argument of an eager builtin such as `concat!` has to wait, the whole call
+  waits, and all its arguments expand again.
 - **Attribute macros.** An attribute macro receives its arguments and the item
   with every other outer attribute still on it. Its output replaces the item
   in the same item list and expands next, so a later attribute reaches the

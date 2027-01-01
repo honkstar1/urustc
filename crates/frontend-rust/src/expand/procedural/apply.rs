@@ -27,9 +27,9 @@ use crate::attr::{AttrInput, AttrItem, AttrKind};
 use crate::configuration::{AttrEffect, Effect};
 use crate::expand::attrs::{AttrWork, peek_name};
 use crate::expand::declared::Declared;
-use crate::expand::derive::{unwrapped, unwrapped_entry};
-use crate::expand::{ExpandError, INHERIT, MacroKind, Session, State, find_origin};
-use crate::lexer::{Punct, Span};
+use crate::expand::derive::{Turn, unwrapped, unwrapped_entry};
+use crate::expand::{ExpandError, INHERIT, MacroKind, Pending, Session, State, find_origin};
+use crate::lexer::Punct;
 use crate::names::{NONE, NameError};
 use crate::syntax::{Ast, AttrCapture, ItemKind, Kind, NodeId};
 use crate::tree::Style;
@@ -131,7 +131,7 @@ impl Session<'_> {
         };
         let p = w.pending();
         let lo = self.c.krate.files[file as usize].text.len() as u32 + 1;
-        self.spell_output(&p, id, &output, false)?;
+        self.spell_output(&p, id, &output)?;
         // Derive helpers in scope at the attribute stay in scope in its
         // output (rustc's `Scope::DeriveHelpers` through attribute
         // expansions), not in a bang macro's or a derive's.
@@ -152,49 +152,49 @@ impl Session<'_> {
             })
     }
 
-    /// Runs derive entries `entries` (each a macro with its path in the
-    /// list, rustc's call site) on the item derive attribute `w` applies
-    /// to, inside expansion `derive_id`, and spells their outputs after
-    /// the tokens already prepared for installation, in list order.
-    pub(in crate::expand) fn run_procedural_derives(
+    /// Runs the derive whose turn it is on its item and installs the output
+    /// at `place`.
+    pub(in crate::expand) fn run_derive(
         &mut self,
-        w: &AttrWork,
-        derive_id: u32,
-        entries: &[(u32, Span)],
+        turn: &Turn,
+        place: &Pending,
     ) -> Result<(), ExpandError> {
+        let (w, mac, path) = (&turn.w, turn.mac, turn.path);
         let file = w.ctx.file;
-        let p = w.pending();
-        for &(mac, path) in entries {
-            let MacroKind::Procedural { krate, entry, .. } = self.state().macros[mac as usize].kind
-            else {
-                unreachable!("a derive entry is a procedural macro");
-            };
-            self.check_deprecated(&p, mac, path.lo)?;
-            let id = self.record_derive(w, mac, derive_id);
-            self.begin_expansion(file, path, id);
-            let item = self.item_input(w, true)?;
-            let item = self.wire(&item);
-            let mut request = Writer::new(Message::Run);
-            request.word(entry);
-            request.byte(EntryKind::Derive as u8);
-            request.word(DEF_SITE);
-            request.word(CALL_SITE);
-            request.word(MIXED_SITE);
-            request.stream(&item);
-            drop(item);
-            let output = match self.run_entry(krate, request) {
-                Ok(output) => output,
-                Err(message) => {
-                    return Err(self.expansion_error(id, file, path.lo, message.into()));
-                }
-            };
-            let start = self.c.krate.files[file as usize].text.len() as u32;
-            self.spell_output(&p, id, &output, true)?;
-            let end = self.c.krate.files[file as usize].text.len() as u32;
-            let outputs = self.state().derived_output.entry(file).or_default();
-            outputs.push(start..end);
-        }
-        Ok(())
+        let MacroKind::Procedural { krate, entry, .. } = self.state().macros[mac as usize].kind
+        else {
+            unreachable!("a derive entry is a procedural macro");
+        };
+        self.check_deprecated(&w.pending(), mac, path.lo)?;
+        let id = self.record_derive(w, mac, turn.inside);
+        self.begin_expansion(file, path, id);
+        let ast = &mut self.c.krate.files[file as usize].ast;
+        let installed = *ast.node(w.outer);
+        ast.set_node(w.outer, turn.original);
+        let item = self.item_input(w, true);
+        let ast = &mut self.c.krate.files[file as usize].ast;
+        ast.set_node(w.outer, installed);
+        let item = self.wire(&item?);
+        let mut request = Writer::new(Message::Run);
+        request.word(entry);
+        request.byte(EntryKind::Derive as u8);
+        request.word(DEF_SITE);
+        request.word(CALL_SITE);
+        request.word(MIXED_SITE);
+        request.stream(&item);
+        drop(item);
+        let output = match self.run_entry(krate, request) {
+            Ok(output) => output,
+            Err(message) => {
+                return Err(self.expansion_error(id, file, path.lo, message.into()));
+            }
+        };
+        let start = self.c.krate.files[file as usize].text.len() as u32;
+        self.spell_output(place, id, &output)?;
+        let end = self.c.krate.files[file as usize].text.len() as u32;
+        let outputs = self.state().derived_output.entry(file).or_default();
+        outputs.push(start..end);
+        self.install(place, id, place.pos.grammar())
     }
 
     /// The tokens inside the delimiters of attribute `w`'s arguments.
@@ -227,7 +227,7 @@ impl Session<'_> {
     /// attributes in order (a selected `cfg_attr`'s each framed as its
     /// own `#[...]`), then the item's tokens. `configured` (a derive's
     /// input) applies the item's configuration to its entries.
-    fn item_input(&mut self, w: &AttrWork, configured: bool) -> Result<Vec<TT>, ExpandError> {
+    pub(super) fn item_input(&mut self, w: &AttrWork, configured: bool) -> Result<Vec<TT>, ExpandError> {
         let file = w.ctx.file;
         let result: Result<(Vec<TT>, Option<u32>), crate::diagnostics::SourceError> = {
             let Session { c, procedural, .. } = self;

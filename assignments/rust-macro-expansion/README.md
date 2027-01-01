@@ -167,7 +167,10 @@ end-expanded-crate files COUNT modules COUNT macros COUNT invocations COUNT capt
 ```
 
 The two macro forms distinguish declarative definitions from builtins. Macro and
-invocation IDs follow creation/expansion order. Context 0 denotes physical source;
+invocation IDs follow creation/expansion order, which is depth first: what an
+invocation leaves is expanded before what follows it in the source. An eager
+builtin's arguments [come right after it](../../validation/suite/rust-macro-expansion/tests/spec/include/resources/lib.rs).
+Context 0 denotes physical source;
 context N identifies invocation N−1. Introduction/parent contexts record expansion
 ancestry, while token origins retain syntax hygiene independently. Builtins have
 no invented source definition node or matcher rule. `parser-calls` counts ordinary
