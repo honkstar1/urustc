@@ -2177,7 +2177,7 @@ impl Cx<'_> {
         if self.semantics || !self.out.traits.all_indexed {
             return Ok(false);
         }
-        let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         for (bit, lang) in [
             (COPY, super::traits::Lang::Copy),
             (CLONE, super::traits::Lang::Clone),

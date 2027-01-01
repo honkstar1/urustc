@@ -364,7 +364,7 @@ impl Cx<'_> {
             self.type_goal(SIZED, subject),
             goal,
         ];
-        let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let limit = self.out.types.recursion_limit;
         let mut source = Prover { cx: self, env, at };
         let held = Search {

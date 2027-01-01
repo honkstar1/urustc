@@ -667,7 +667,7 @@ impl Cx<'_> {
                     // trait's impls on demand, as a signature's does.
                     let signature = std::mem::replace(&mut self.ready.signature, true);
                     self.proofs.site = (file, node.index(), super::declregions::ARGUMENT_LIFETIME);
-                    let outer = self.proofs.needs.replace(Vec::new());
+                    let outer = self.proofs.needs.replace(super::needs::Needs::default());
                     let mut held = self.proves(&[], sync, &[ty], &[], 0, file, node);
                     // A selected impl's bounds name traits whose impls are
                     // not ready yet (core's `unsafe impl<T:

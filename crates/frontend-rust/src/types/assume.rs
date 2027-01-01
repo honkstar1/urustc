@@ -2179,7 +2179,7 @@ impl Cx<'_> {
             return (uses.iter()).try_for_each(|u| self.body_obligation(owner, file, node, u));
         }
         use super::declregions::{IMPL_OUTLIVES, RNode, chained};
-        self.proofs.needs = Some(Vec::new());
+        self.proofs.needs = Some(super::needs::Needs::default());
         self.proofs.annotation = true;
         // A family application under function pointer binders owes its
         // contract at its projection, against the owner's assumptions
@@ -2190,7 +2190,7 @@ impl Cx<'_> {
         // blamed where it is written, as a type's is; an aggregate's bound
         // that equates lifetimes at the body.
         for u in uses {
-            let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+            let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
             checked = self.body_obligation(owner, file, node, &u);
             if checked.is_err() {
                 break;

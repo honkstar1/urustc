@@ -162,7 +162,7 @@ pub struct DeclProofs {
     pub(super) work: u64,
     /// While an owner is checked, the lifetime requirements its proofs
     /// record ([`super::declregions`]).
-    pub needs: Option<Vec<Need>>,
+    pub needs: Option<super::needs::Needs>,
     /// The source and message a recorded requirement reports.
     pub site: (u32, u32, &'static str),
     /// Whether the proofs replay a body use's selection
@@ -1052,7 +1052,7 @@ impl Cx<'_> {
         // A proof's scratch types are not the crate's (the type table is
         // printed), but for one a requirement still to be checked names.
         let mark = self.out.types.mark();
-        let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let mut held = self.use_holds(owner, file, node, u);
         if callable && matches!(held, Ok(true)) {
             let env = self.assumptions(owner);
@@ -1634,7 +1634,10 @@ impl Cx<'_> {
             let node = NodeId::from_index(u.node);
             let regions = !u.nominal.regions.is_empty()
                 || (u.nominal.targs.iter()).any(|&t| self.out.types.has_regions(t));
-            let outside = std::mem::replace(&mut self.proofs.needs, regions.then(Vec::new));
+            let outside = std::mem::replace(
+                &mut self.proofs.needs,
+                regions.then(super::needs::Needs::default),
+            );
             let site = self.impl_projection_site(at, &u);
             let site = std::mem::replace(&mut self.proofs.site, site);
             let mut held = self.projection_use_holds(self_def, env, u.file, node, &u.nominal);
@@ -1802,7 +1805,7 @@ impl Cx<'_> {
                 None => (at.0, at.1, ARGUMENT_LIFETIME),
             };
             let site = self.proofs.site.1;
-            self.proofs.needs = Some(Vec::new());
+            self.proofs.needs = Some(super::needs::Needs::default());
             self.proofs.owner = Some(owner);
             if next < queue.len() && queue[next].owner == owner {
                 let env = self.assumptions(owner);
@@ -1929,7 +1932,7 @@ impl Cx<'_> {
             let d = self.k.defs[owner as usize];
             let saved = (self.proofs.site, self.family_lifetime.take());
             self.proofs.site = (d.file, d.node, ARGUMENT_LIFETIME);
-            self.proofs.needs = Some(Vec::new());
+            self.proofs.needs = Some(super::needs::Needs::default());
             self.proofs.owner = Some(owner);
             let env = self.assumptions(owner);
             self.proofs.env = Some((owner, env));
@@ -1939,10 +1942,10 @@ impl Cx<'_> {
                 .enumerate()
                 .filter(|(_, u)| u.nominal.projection != NONE)
             {
-                let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
                 match self.nominal_traits(owner, u.file, NodeId::from_index(u.node), &u.nominal) {
                     Ok(()) => {
-                        let after = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                        let after = self.proofs.needs.as_ref().map_or(0, |n| n.len());
                         settled[first + at] = after == before && self.family_lifetime.is_none();
                     }
                     Err(e) if e.message == PROJECTION_IMPL => {
@@ -2048,7 +2051,7 @@ impl Cx<'_> {
         }
         let search = &mut self.proofs.provisional;
         (search.mixed, search.crossed) = (false, false);
-        let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let held = self.proves_normal(env, trait_def, raw, regions, depth, (file, node))?;
         if !self.asks_fulfillment(held, raw) {
             return Ok(held);
@@ -2224,7 +2227,7 @@ impl Cx<'_> {
                         // it may hold for the goal's own lifetimes.
                         let others: Vec<TraitRef> =
                             env.iter().copied().filter(|e| *e != clause).collect();
-                        let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                        let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
                         self.proofs.exact_families = exact;
                         self.proofs.condition = condition;
                         let goal = (trait_def, raw);
@@ -2235,7 +2238,7 @@ impl Cx<'_> {
                             needs.truncate(before);
                         }
                     }
-                    let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                    let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
                     self.assumption_needs(a, raw, regions, (deep, 0));
                     if self.proofs.assumed_free
                         && matches!(
@@ -2318,11 +2321,7 @@ impl Cx<'_> {
             return Ok(held);
         }
         let auto = self.out.traits.is_auto(trait_def);
-        if auto
-            && self.proofs.step.is_none()
-            && self.auto_proved(env, trait_def, raw[0])
-            && !self.asks_captures(raw[0])
-        {
+        if auto && self.proofs.step.is_none() && self.auto_proved(env, trait_def, raw[0]) {
             return Ok(true);
         }
         if let Some(at) = self
@@ -2438,16 +2437,24 @@ impl Cx<'_> {
 
     /// Whether auto trait `trait_def` of `ty` is proved, or proved leaning
     /// on a goal still on the stack ([`super::provisional`]), which an
-    /// ordinary trait may use.
+    /// ordinary trait may use, and what it requires of lifetimes is recorded
+    /// if that is asked.
     fn auto_proved(&mut self, env: &[TraitRef], trait_def: u32, ty: TyId) -> bool {
         self.forget_rolled();
-        if self.settled_auto(env, trait_def, ty) {
+        let goal = (trait_def, ty);
+        let recorded = self.proofs.needs.as_ref().and_then(|n| n.known(goal));
+        if recorded == Some(true)
+            || self.settled_auto(env, trait_def, ty) && !self.asks_captures(ty)
+        {
             return true;
         }
         let generation = self.out.types.rollbacks();
-        let Some(at) = (self.proofs.provisional).leans_on((trait_def, ty), generation) else {
+        let Some(at) = (self.proofs.provisional).leans_on(goal, generation) else {
             return false;
         };
+        if recorded.is_none() && self.asks_captures(ty) {
+            return false;
+        }
         let traits = &self.out.traits;
         if !self.proofs.stack[at..].iter().all(|g| traits.is_auto(g.0)) {
             self.proofs.provisional.crossed = true;
@@ -2479,7 +2486,7 @@ impl Cx<'_> {
         } else {
             self.normalize_assuming(field, env)
         };
-        let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let res = self.proves(env, copy, &[norm], &[], 0, file, node);
         let held = matches!(res, Ok(true));
         if !held && let Some(needs) = self.proofs.needs.as_mut() {
@@ -2504,7 +2511,7 @@ impl Cx<'_> {
         (
             self.leaks.found.len(),
             self.closure_owed.waits,
-            self.proofs.needs.as_ref().map_or(0, Vec::len),
+            self.proofs.needs.as_ref().map_or(0, |n| n.len()),
         )
     }
 
@@ -2529,10 +2536,29 @@ impl Cx<'_> {
         let mark = (self.proofs.provisional)
             .mark(self.out.types.rollbacks())
             .min(entered.mark);
-        let plain = held && self.proofs.step.is_none() && self.proof_waits() == entered.waits;
+        let waits = self.proof_waits();
+        let done = held
+            && self.proofs.step.is_none()
+            && (waits.0, waits.1) == (entered.waits.0, entered.waits.1);
+        let plain = done && waits.2 == entered.waits.2;
+        let meets = done && !self.semantics && self.lifetimes_seen() == Some(Lifetimes::Used);
         match (goal, leaned) {
             (Some(goal), Some(lowest)) if plain && !self.out.types.has_regions(goal.1) => {
                 self.proofs.provisional.keep(mark, goal, lowest);
+            }
+            // Its requirements stay recorded, for what asks it again.
+            (Some(goal), Some(lowest)) if meets => {
+                self.proofs.provisional.keep(mark, goal, lowest);
+                self.proofs
+                    .needs
+                    .iter_mut()
+                    .for_each(|n| n.meet(goal, false));
+            }
+            (_, None) if meets && !plain => {
+                let mut settled: Vec<(u32, TyId)> = goal.into_iter().collect();
+                (self.proofs.provisional).settle(mark, |goal| settled.push(goal));
+                let needs = self.proofs.needs.iter_mut();
+                needs.for_each(|n| settled.iter().for_each(|&goal| n.meet(goal, true)));
             }
             (_, None) if plain => {
                 let types = &self.out.types;
@@ -2540,9 +2566,12 @@ impl Cx<'_> {
                     !types.has_params(t) && !types.has_regions(t) && !types.has_projections(t)
                 };
                 let mut settled: Vec<(u32, TyId)> = Vec::new();
+                let mut met = self.proofs.needs.as_mut().filter(|_| meets);
                 let mut settle = |(def, ty): (u32, TyId)| {
                     if global(ty) {
                         settled.push((def, ty));
+                    } else if let Some(needs) = &mut met {
+                        needs.meet((def, ty), true);
                     }
                 };
                 goal.into_iter().for_each(&mut settle);
@@ -2650,8 +2679,10 @@ impl Cx<'_> {
             let plain = parent.is_empty() && !items.iter().any(|&t| types.has_regions(t));
             let key = (owner, items.as_slice().into());
             if !(plain && self.alias_proved(env).contains_key(&key)) {
-                let (recorded, cycles) =
-                    (self.proofs.needs.as_ref().map(Vec::len), self.proofs.cycles);
+                let (recorded, cycles) = (
+                    self.proofs.needs.as_ref().map(|n| n.len()),
+                    self.proofs.cycles,
+                );
                 if !self.proves_normal(
                     env,
                     owner,
@@ -2675,7 +2706,7 @@ impl Cx<'_> {
                 // unfinished goal holds wherever these assumptions do.
                 if plain
                     && recorded.is_some()
-                    && self.proofs.needs.as_ref().map(Vec::len) == recorded
+                    && self.proofs.needs.as_ref().map(|n| n.len()) == recorded
                     && self.proofs.cycles == cycles
                 {
                     self.alias_proved(env).insert(key, ());
@@ -3165,7 +3196,7 @@ impl Cx<'_> {
                 }
                 continue;
             }
-            let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+            let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
             // The impl's parameters take the goal's types and regions.
             let count = self.impl_lifetime_count(self_def) as usize;
             let mut types = Short::<TyId, 16>::new(NONE);
@@ -3285,7 +3316,7 @@ impl Cx<'_> {
         params: &[u32],
         count: usize,
     ) {
-        let end = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let end = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let mut types = vec![NONE; params.len()];
         let mut slots: Vec<Option<Region>> = vec![None; count];
         let items: Vec<TyId> = self.out.types.list(written).to_vec();
@@ -3623,7 +3654,7 @@ impl Cx<'_> {
                 return Ok(false);
             }
             self.proofs.condition = true;
-            let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+            let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
             let mark = (recorded, self.proofs.existentials);
             if !self.proves(env, p.def, &goal, &args, depth + 1, file, node)? {
                 return Ok(false);
@@ -3719,7 +3750,7 @@ impl Cx<'_> {
         // T` proves `U: A<'b>` only with `U: 'b`:
         // `declaration-drop-type-outlives-missing`); an impl lifetime
         // the target does not name is unconstrained.
-        let saved = self.proofs.needs.replace(Vec::new());
+        let saved = self.proofs.needs.replace(super::needs::Needs::default());
         for p in own.iter().chain(&method_preds) {
             if !self.holds_under(&implied, *p, &identity, node, file)? {
                 self.proofs.needs = saved;
@@ -3749,7 +3780,7 @@ impl Cx<'_> {
         let (mfile, mnode, _) = self.item_of(method);
         let env = self.assumptions(method);
         self.proofs.site = (mfile, mnode.index(), ARGUMENT_LIFETIME);
-        self.proofs.needs = Some(Vec::new());
+        self.proofs.needs = Some(super::needs::Needs::default());
         let mut held = Ok(true);
         for p in declared {
             held = self.holds_under(&env, p, &identity, mnode, mfile);

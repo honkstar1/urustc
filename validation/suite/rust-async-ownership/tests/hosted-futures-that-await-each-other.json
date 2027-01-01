@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-futures-that-await-each-other/main.rs",
+  "source_sha256": "01a4ea884cebcabb56d742439eecb33c862efef7bfc8aeb99dff38c615fec743",
+  "opponents": [
+    {
+      "cfg": "counted",
+      "oracle": "`opaque return of sum` cannot be sent between threads safely"
+    },
+    {
+      "cfg": "lasting",
+      "oracle": "implementation of an auto trait is not general enough"
+    }
+  ],
+  "stdout": "70\n175\n35\n"
+}

@@ -933,7 +933,10 @@ impl Cx<'_> {
         let at = self.proofs.components.met((trait_def, ty))?;
         let traits = &self.out.traits;
         let autos = self.proofs.stack[at..].iter().all(|g| traits.is_auto(g.0));
-        (autos && self.proofs.step.is_none() && !self.asks_captures(ty)).then_some(at)
+        // What a future above needs is recorded where it was met.
+        let recorded =
+            (self.proofs.needs.as_ref()).is_some_and(|n| n.covers(at) && !self.semantics);
+        (autos && self.proofs.step.is_none() && (recorded || !self.asks_captures(ty))).then_some(at)
     }
 
     /// [`Cx::auto_proves`]' walk. A component overflows rustc's
@@ -990,8 +993,9 @@ impl Cx<'_> {
             }
             if seen.insert(t, ()).is_some()
                 || self.proofs.step.is_none()
-                    && self.settled_auto(env, trait_def, t)
-                    && !self.asks_captures(t)
+                    && ((self.proofs.needs.as_ref())
+                        .is_some_and(|n| n.known((trait_def, t)) == Some(true))
+                        || self.settled_auto(env, trait_def, t) && !self.asks_captures(t))
             {
                 continue;
             }

@@ -866,7 +866,7 @@ impl Cx<'_> {
         let dispatch = self.proofs.dispatch.take();
         let mut selected = 0..0;
         let mut needs = self.recorded_needs((file, node), |cx| {
-            let recorded = |cx: &Self| cx.proofs.needs.as_ref().map_or(0, Vec::len);
+            let recorded = |cx: &Self| cx.proofs.needs.as_ref().map_or(0, |n| n.len());
             for (at, p) in preds.into_iter().enumerate() {
                 cx.proofs.dispatch = (dispatch == Some(at)).then_some(at);
                 let from = recorded(cx);
@@ -898,7 +898,7 @@ impl Cx<'_> {
         (def, goal, regions): (u32, &[TyId], &[Region]),
         (file, node): (u32, NodeId),
     ) -> bool {
-        let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         let marker = self.proofs.site.2;
         if self.out.traits.is_auto(def) {
             self.proofs.site.2 = super::declregions::AUTO_TRAIT;
@@ -920,8 +920,9 @@ impl Cx<'_> {
         (file, node): (u32, NodeId),
         f: impl FnOnce(&mut Self),
     ) -> Vec<(RNode, RNode, u8)> {
+        let recording = super::needs::Needs::below(self.proofs.stack.len());
         let saved = (
-            self.proofs.needs.replace(Vec::new()),
+            self.proofs.needs.replace(recording),
             self.proofs.site,
             self.proofs.use_site,
         );

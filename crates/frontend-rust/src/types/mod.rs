@@ -179,6 +179,7 @@ mod itempreds;
 mod itemview;
 mod knownpick;
 pub mod layout;
+mod needs;
 mod negevidence;
 pub use cmplib::CmpBody;
 mod clonelib;
@@ -3211,7 +3212,7 @@ impl Cx<'_> {
         let (file, node, _) = self.item_of(main);
         let mark = self.out.types.mark();
         self.proofs.site = (file, node.index(), declregions::ARGUMENT_LIFETIME);
-        let outer = self.proofs.needs.replace(Vec::new());
+        let outer = self.proofs.needs.replace(needs::Needs::default());
         self.goal_needs(&[], (termination, &[result], &[]), (file, node));
         let needs = std::mem::replace(&mut self.proofs.needs, outer);
         let held = self.check_needs(main, &needs.unwrap_or_default());

@@ -544,7 +544,7 @@ impl Body<'_, '_> {
             let mut uses = super::elab::applications(&self.cx.out.types, &[ty], 0);
             let types = &self.cx.out.types;
             uses.retain(|u| !u.targs.iter().any(|&t| types.unstated_closure(t)));
-            let outer = self.cx.proofs.needs.replace(Vec::new());
+            let outer = self.cx.proofs.needs.replace(super::needs::Needs::default());
             let checked = (uses.iter())
                 .try_for_each(|u| self.cx.body_obligation(self.def, self.file, site, u));
             self.cx.proofs.needs = outer;
