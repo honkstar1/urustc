@@ -242,6 +242,10 @@ as `type W = R<1, 2>;` fixes every argument and takes none, so `W::f::<0>()`
 passes 0 to `f` (`tests/spec/qualified-methods/alias-*-argument*.rs`).
 
 An applicable inherent method precedes trait fallback for a type-qualified path.
+So a type with a destructor can have
+[its own function `drop`](../../validation/suite/rust-traits/tests/spec/hosted-own-functions-named-drop/main.rs),
+which its path names and which may be called. Look for it before you report a
+call of the destructor.
 Parameter-bound trait methods precede lexical candidates. Consume resolved trait
 bindings, including aliases, anonymous imports, globs and macro call-site scopes.
 Use the pinned compiler's retained glob contribution for method eligibility;
