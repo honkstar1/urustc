@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-families-under-implied-lifetimes/main.rs",
+  "source_sha256": "5286346d86ce922b5b0e4f61e7a7801042b32e9aa63f42249cba3d9cc011a01d",
+  "opponents": [
+    {
+      "cfg": "unbounded",
+      "oracle": "trait argument lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "2 3\n'b'\n"
+}
