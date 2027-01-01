@@ -376,7 +376,11 @@ impl Body<'_, '_> {
             Some(_) => return None,
             None => return self.inf.is_local_opaque(t).then_some(true),
         };
-        let refs = self.cx.out.opaque_refs(c);
+        let mut refs = self.cx.out.opaque_refs(c);
+        let env = self.env();
+        if let Some(normal) = self.normal_bounds(p, &refs, &env) {
+            refs = normal;
+        }
         let mut named = false;
         for r in &refs {
             let items = self.cx.out.types.list(r.targs);
