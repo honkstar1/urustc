@@ -136,13 +136,12 @@ Unit>` needs `T: Unit`. An argument of the clause that
 [names one of its quantified lifetimes](../../validation/suite/rust-generic-bounds/tests/spec/hosted-arguments-under-quantified-lifetimes/main.rs)
 is not checked there. The inputs of `Fn` are one argument, a tuple, so `F:
 Fn(&u8, Batch<T>)` is accepted without `T: Unit`. The inputs of a closure and the
-arguments of a call through `F` are checked instead.
-A tuple needs sized parts. In a trait, `F: FnOnce(Self, T)` is therefore an error
-unless [the method's clauses make `Self` sized](../../validation/suite/rust-generic-bounds/tests/spec/hosted-sized-self-in-clauses/main.rs),
-as `Self: Sized` or `Self: Copy` does. It may stand after the clause that needs it.
 arguments of a call through `F` are checked instead. A clause may rely on the
 other bounds of its item. Those of a [tuple struct](../../validation/suite/rust-generic-bounds/tests/spec/hosted-clauses-of-tuple-structs/main.rs),
 written after its fields, hold for its constructor as well.
+A tuple needs sized parts. In a trait, `F: FnOnce(Self, T)` is therefore an error
+unless [the method's clauses make `Self` sized](../../validation/suite/rust-generic-bounds/tests/spec/hosted-sized-self-in-clauses/main.rs),
+as `Self: Sized` or `Self: Copy` does. It may stand after the clause that needs it.
 
 A [supertrait](../../validation/suite/rust-generic-bounds/tests/spec/contracts/projected-supertrait-inputs/) can
 supply `for<'a> Accept<&'a Self::Input>`. When an inherited equality
@@ -316,6 +315,10 @@ generic function. The family's clauses are then obligations of the body: with
 `type Rule<F: Fn(u8) -> u32>`, the clause gives a closure its signature.
 A [struct literal or pattern](../../validation/suite/rust-generic-bounds/tests/spec/hosted-literals-of-family-members/main.rs)
 such as `Self::Entry { key, value }` leaves them to its fields in the same way.
+The region check infers what such a path leaves out as well. In
+`let mut queue = F::Queue::new();` [both arguments of `Queue<'f, T>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-paths-infer-lifetimes/main.rs)
+get fresh lifetimes, also those within an inferred `T = &str`, and the later
+uses of `queue` constrain them.
 
 An argument of a family can tell a [type parameter of the call](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-arguments-of-stores/main.rs).
 For `fn store<P: Place, S>(_: &mut P::Store<S>, _: S)`, a first argument of type
@@ -328,10 +331,6 @@ A clause can determine whose family is meant. If a call needs
 compare the two projections argument by argument. Do so only for a projection
 that names a lifetime of the binder. Any other may have a value that says
 nothing of its owner, so `S: Stores<B::Flat>` leaves the `X` of `X::Flat` open.
-The region check infers what such a path leaves out as well. In
-`let mut queue = F::Queue::new();` [both arguments of `Queue<'f, T>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-paths-infer-lifetimes/main.rs)
-get fresh lifetimes, also those within an inferred `T = &str`, and the later
-uses of `queue` constrain them.
 
 A struct literal or a pattern can
 [name its struct by an associated type](../../validation/suite/rust-generic-bounds/tests/spec/hosted-literals-of-named-families/main.rs)
@@ -473,7 +472,10 @@ A family application's declared bounds hold wherever its
 application requirements do, without becoming premises of the scope. Like
 premises, they take precedence over impl headers: a blanket impl whose header
 also matches the rigid application does not normalize the outputs of a trait
-those bounds already implement. An unused generic definition still has to
+those bounds already implement. They also say what the application's methods
+take: under `type Queue<T>: Push<T>`, an `S::Queue<&str>` takes a `&str` and
+[a `&String` coerces to it](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-bounds-convert-inputs/main.rs).
+An unused generic definition still has to
 establish its result contract. Associated type defaults and inherent associated
 types remain outside the pinned stable profile. See
 [associated types](../../validation/suite/rust-course/reference/src/items/associated-items.md#associated-types).
@@ -544,8 +546,13 @@ that implementation's parameters. A clause may be all that determines one of
 them, as `U` in `impl<U, F: FnOnce() -> U> Source for Made<F>`. Bind it
 [from the clause](../../validation/suite/rust-generic-bounds/tests/spec/hosted-trait-results-under-clauses/main.rs)
 before you use the result.
+A parameter bound in this way may also be a projection of an opaque type.
+`impl<R, I: Walk<Rest = R>> Steps for Checked<I>` applies to an
+[`impl Walk<Entry = u8>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-impls-over-opaque-projections/main.rs),
+although nothing says what its `Rest` is. The projection is in normal form
+then. Bind `R` to it, and prove of it only what the bounds say.
 
-The result also names lifetimes of the implementation's method. Match them with
+A trait method's opaque result also names lifetimes of the implementation's method. Match them with
 those of the trait's method
 [by their places in the two lists](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-of-trait-method-results/main.rs),
 early ones with early ones and late ones with late ones. In
@@ -553,11 +560,6 @@ early ones with early ones and late ones with late ones. In
 `'shelf` is declared first. If the two trade places, the result borrows the keys
 [in place of the shelf](../../validation/suite/rust-generic-bounds/tests/spec/hosted-trait-results-keep-the-receiver/main.rs), and safe
 code can read a text after the end of its shelf.
-A parameter bound in this way may also be a projection of an opaque type.
-`impl<R, I: Walk<Rest = R>> Steps for Checked<I>` applies to an
-[`impl Walk<Entry = u8>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-impls-over-opaque-projections/main.rs),
-although nothing says what its `Rest` is. The projection is in normal form
-then. Bind `R` to it, and prove of it only what the bounds say.
 
 An opaque type has the auto traits of its hidden type, under
 [the lifetimes that a use gives](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-of-hidden-types/main.rs).
