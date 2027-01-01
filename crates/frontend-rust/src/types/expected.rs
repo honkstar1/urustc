@@ -22,6 +22,7 @@ impl Body<'_, '_> {
         (result, expected): (T, T),
         params: &[T],
     ) -> TResult<Vec<Option<T>>> {
+        self.decide_expected(result, expected)?;
         let inputs = self.expected_inputs(result, expected, params);
         // (A result still a projection relates no input to it.)
         if self.goals.is_empty()
@@ -43,6 +44,28 @@ impl Body<'_, '_> {
             true => self.expected_inputs(result, expected, params),
             false => inputs,
         })
+    }
+
+    /// Lets the pending goals decide `expected`, the type that a call with the
+    /// open result `result` is expected to give, where it is a variable:
+    /// `serve(Echo, Request(Box::new("body")))` takes `Request<Box<dyn
+    /// Body>>` of the one implementation that `Echo: Service<_>` has (rustc
+    /// resolves the obligations as it reads the expectation).
+    pub(super) fn decide_expected(&mut self, result: T, expected: T) -> TResult<()> {
+        if self.goals.is_empty() || !self.cx.k.hosted {
+            return Ok(());
+        }
+        let expected = self.inf.shallow(expected);
+        match self.view(expected) {
+            View::Var(var)
+                if self.inf.var_kind(var) == VarKind::General
+                    && result.as_canon().is_none()
+                    && !matches!(self.view(result), View::Var(_)) =>
+            {
+                self.progress_goals_for(expected)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Whether expectation `expected` holds a type an argument coerces to:
