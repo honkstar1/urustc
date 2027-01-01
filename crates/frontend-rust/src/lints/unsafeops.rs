@@ -48,6 +48,12 @@ pub fn report(
         BodyLint::FfiUnwind(true) => (Lint::FfiUnwindCalls, FFI_FOREIGN),
         BodyLint::FfiUnwind(false) => (Lint::FfiUnwindCalls, FFI_POINTER),
     };
+    // (`Counter::wrapper(..)` with the caller's `Counter` is the macro's call.)
+    let ast = &linter.k.files[lint.file as usize].ast;
+    let span = ast.node(NodeId::from_index(lint.node)).span;
+    if linter.is_foreign_item(code, lint.file, span) {
+        return Ok(());
+    }
     let levels = site_levels(linter, bodies, lint)?;
     linter.report(
         &levels,
