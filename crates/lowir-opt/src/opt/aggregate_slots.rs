@@ -4,6 +4,8 @@ mod halves;
 mod packed;
 #[path = "aggregate_slots/split_copies.rs"]
 mod split_copies;
+#[path = "aggregate_slots/way_out.rs"]
+mod way_out;
 use super::function_ir_h::*;
 use super::loops_cpp::{find_loops, index_upper_bound};
 use super::loops_h::LoopForest;
@@ -86,8 +88,17 @@ struct SlotFacts {
     /// The words whose two halves are fields of their own, also where nothing
     /// but a copy moves them.
     halved: u128,
+    /// Whether something but the way out of a panic keeps the object whole.
+    held: Cell<bool>,
+    /// Whether anything but that way out reads or writes it.
+    here: bool,
 }
 impl SlotFacts {
+    /// Keeps the object whole.
+    fn hold(&self) {
+        self.candidate.set(false);
+        self.held.set(true);
+    }
     /// Whether only the fields that a loop carries are taken out of an object
     /// of `size` bytes that is copied whole: it is too large for all of them,
     /// or it is large and an index reaches into it, or it is large and goes on
@@ -126,6 +137,8 @@ impl Default for SlotFacts {
             loose: 0,
             forced: 0,
             halved: 0,
+            held: Cell::new(false),
+            here: false,
         }
     }
 }
@@ -157,6 +170,8 @@ impl SlotFacts {
         self.loose = 0;
         self.forced = 0;
         self.halved = 0;
+        self.held.set(false);
+        self.here = false;
     }
     /// The size of the piece at `gap` that only copies move.
     fn filler_bytes(&self, gap: u64) -> u64 {
@@ -501,6 +516,8 @@ struct SlotAnalysis {
     idle: Vec<SlotFacts>,
     extent: Vec<u64>,
     address: Vec<SlotAddress>,
+    /// Which blocks run only after a panic; empty if there are none.
+    away: Vec<bool>,
     partial_copy: bool,
 }
 
@@ -552,13 +569,13 @@ fn escape<'t, 's>(
     address: DenseSlice<'t, '_, SlotAddress>,
     facts: DenseSlice<'s, '_, SlotFacts>,
     v: Value,
+    away: bool,
 ) {
-    if v.is(ValueKind::Slot) {
-        facts[slots.expect(v.index)].candidate.set(false);
-    } else if v.is(ValueKind::Temp) {
-        let addr = address[tmps.expect(v.index)];
-        if addr.slot != kNoId {
-            facts[slots.expect(addr.slot)].candidate.set(false);
+    if let Some(addr) = address_of(tmps, address, v) {
+        let facts = &facts[slots.expect(addr.slot)];
+        facts.candidate.set(false);
+        if !away {
+            facts.held.set(true);
         }
     }
 }
@@ -572,7 +589,7 @@ fn record_access(
     flags: u8,
 ) -> Result<(), BadAlloc> {
     if r#type.is_object() || offset < 0 {
-        facts.candidate.set(false);
+        facts.hold();
         return Ok(());
     }
     if extent != 0 {
@@ -580,7 +597,7 @@ fn record_access(
             .wrapping_add(extent)
             .wrapping_add(storage_bytes(r#type));
         if end > storage_bytes(slot_type) {
-            facts.candidate.set(false);
+            facts.hold();
         } else {
             crate::compat::cpp_try!(vector::push(&mut facts.indexed, (offset as u64, end)));
         }
@@ -620,7 +637,7 @@ fn record_span(
     read: bool,
 ) -> Result<(), BadAlloc> {
     if offset < 0 || extent != 0 {
-        facts.candidate.set(false);
+        facts.hold();
         return Ok(());
     }
     let s = (offset as u64, (offset as u64).wrapping_add(bytes));
@@ -655,6 +672,7 @@ impl SlotAnalysis {
     fn new() -> Self {
         Self {
             address: Vec::new(),
+            away: Vec::new(),
             extent: Vec::new(),
             facts: Vec::new(),
             idle: KEPT.take(),
@@ -705,6 +723,7 @@ impl SlotAnalysis {
                 let mut address_d = tmps.slice_mut(&mut self.address);
                 let mut facts_d = slots.slice_mut(&mut self.facts);
                 for &block in layout_d {
+                    let away = (self.away.get(block.usize())).copied().unwrap_or(false);
                     self.filled.clear();
                     let mut i = blocks_d[block].first;
                     while let Some(iid) = insts.next_link(i) {
@@ -795,6 +814,7 @@ impl SlotAnalysis {
                                         address_of(tmps, address_d.as_ref(), inst.ops[0])
                                     {
                                         let sid = slots.expect(a.slot);
+                                        facts_d[sid].here |= !away;
                                         if !self.filled.contains(&a.slot) {
                                             facts_d[sid].read_apart = true;
                                         }
@@ -823,9 +843,11 @@ impl SlotAnalysis {
                                         address_d.as_ref(),
                                         facts_d.as_ref(),
                                         inst.ops[0],
+                                        away,
                                     );
                                     if let Some(a) = dest_addr {
                                         let sid = slots.expect(a.slot);
+                                        facts_d[sid].here |= !away;
                                         let ext = extent_of(&self.extent, inst.ops[1]);
                                         crate::compat::cpp_try!(record_access(
                                             &mut facts_d[sid],
@@ -849,7 +871,7 @@ impl SlotAnalysis {
                                 {
                                     if inst.ops[0].index < b.parameter_count {
                                         if let Some(to) = to_addr {
-                                            facts_d[slots.expect(to.slot)].candidate.set(false);
+                                            facts_d[slots.expect(to.slot)].hold();
                                         }
                                     } else if let Some(to) = to_addr {
                                         let sid = slots.expect(to.slot);
@@ -983,6 +1005,7 @@ impl SlotAnalysis {
                                     (tmps, &address_d),
                                     (slots, slots_d, &mut facts_d),
                                     (&self.extent, &mut self.filled),
+                                    away,
                                 )?;
                                 next_instruction!();
                             }
@@ -992,7 +1015,7 @@ impl SlotAnalysis {
                             self.filled.clear();
                         }
                         let Ok(()) = for_each_operand_const(b, inst, |v| {
-                            escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), *v);
+                            escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), *v, away);
                             Ok::<(), Infallible>(())
                         });
                         i = inst.next;
@@ -1008,7 +1031,7 @@ impl SlotAnalysis {
                             break;
                         }
                         let Ok(()) = for_each_operand_const(b, inst, |v| {
-                            escape(tmps, slots, address_s, facts_s, *v);
+                            escape(tmps, slots, address_s, facts_s, *v, false);
                             Ok::<(), Infallible>(())
                         });
                         i = inst.next;
@@ -1030,6 +1053,7 @@ impl SlotAnalysis {
             &mut DenseSliceMut<'s, '_, SlotFacts>,
         ),
         (extent, filled): (&[u64], &mut Vec<SlotId>),
+        away: bool,
     ) -> Result<(), BadAlloc> {
         let program = context.program();
         let sig = program
@@ -1037,7 +1061,7 @@ impl SlotAnalysis {
             .filter(|sig| !program.parameter_address_is_null(sig));
         filled.clear();
         for &op in &inst.ops[..3] {
-            escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), op);
+            escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), op, away);
         }
         let mut read = |k, v: Value| -> Result<(), BadAlloc> {
             let is_indirect_result = sig.is_some_and(|sig| {
@@ -1067,10 +1091,10 @@ impl SlotAnalysis {
                         bytes
                     ));
                 } else {
-                    facts_d[sid].candidate.set(false);
+                    facts_d[sid].hold();
                 }
             } else {
-                escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), v);
+                escape(tmps, slots, address_d.as_ref(), facts_d.as_ref(), v, away);
             }
             Ok(())
         };
@@ -2930,6 +2954,11 @@ pub fn split_aggregate_slots(context: &mut FunctionContext) -> Result<bool, BadA
     let mut pass = AggregateSlots::new(context);
     pass.run()
 }
+
+/// Takes apart the objects that only the way out of a panic keeps in memory.
+pub static PART_WAY_OUT: PassFunction = PassFunction {
+    run: |context| AggregateSlots::new(context).part_way_out(),
+};
 
 #[test]
 fn wide_copy_fills_keep_vector_pieces_but_never_widen_the_tail() {

@@ -907,6 +907,19 @@ What a call writes, and each copy of that, is best written where it goes
 (`827-wasm-result-staging-and-nrvo`). Two loads or stores that end up side by
 side can become one again.
 
+An object that is put together and copied to where it goes needs no memory, but
+a cleanup that destroys it takes its address. In
+`854-an-object-for-the-way-out` (`tests/regression/o3`), give the cleanup an
+object of its own, copied where the cleanup begins (`hand_on`). The first object
+then has stores and copies only, and its values can go straight to their place.
+Otherwise the copy reads in large pieces what was just stored in small ones, and
+a processor has to wait for all of them. The cleanup of an inlined function can
+go on to the one of its caller (`through`). The copy is right there as long as
+nothing on the way has used the object, but not after a cleanup that wrote to it
+(`changed`). If an index that varies led to an address before the exception, the
+offset in the new object is not a constant either (`indexed`): leave such an
+object as it is.
+
 In `675-slot-sharing-cold-traps-and-wide-literals`, propagate `cold=yes`
 across wrappers of cold callees (`cold_wrapper`) without marking warm
 callers (`warm_caller`), merge duplicate cold `abort()` tail blocks
