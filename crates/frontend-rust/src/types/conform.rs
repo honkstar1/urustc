@@ -160,6 +160,14 @@ impl Cx<'_> {
         if !same {
             return Err(self.error(file, node, super::INCOMPATIBLE));
         }
+        // So may they what a result nested in a trait result is.
+        if !self.out.traits.all_indexed
+            && (self.trait_results(declared).into_iter())
+                .any(|id| !self.out.nested_opaques(id).is_empty())
+        {
+            self.ready.late_signatures.push((declared, own, tref));
+            return Ok(());
+        }
         let args = self.trait_to_impl(own, tref);
         self.promised_trait_projections(declared, own, tref);
         self.intern_conformance_views(declared, own, tref, &args);

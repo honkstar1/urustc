@@ -210,7 +210,7 @@ impl Cx<'_> {
         self.refine_trait_results(theirs, mine, &ids, &mut found, 0);
         self.out.types.rollback(mark);
         let at = self.out.traits.impl_member[&own];
-        self.refine_nested_results(&args, at, &mut found);
+        self.refine_nested_results(&args, (at, own), &mut found);
         // The trait's lifetimes are the implementation's parent regions
         // (`impl-parent-lifetime`: none for `impl<'a> Make for S<'a>`).
         let self_def = self.out.traits.impls[at as usize].self_def;
@@ -282,7 +282,16 @@ impl Cx<'_> {
     /// the bounds of those there: for `impl Iterator<Item = impl Debug>`
     /// implemented by `Iter<'_, u8>` the inner one's is that iterator's
     /// `Item`. `args` are impl `at`'s types for the trait method's.
-    fn refine_nested_results(&mut self, args: &[TyId], at: u32, found: &mut Vec<(u32, TyId)>) {
+    /// It may come from an implementation for every type that meets a trait
+    /// (`impl<F: Future> Named for F` and the future of `own`, `at`'s method),
+    /// which only the assumptions could keep from deciding.
+    fn refine_nested_results(
+        &mut self,
+        args: &[TyId],
+        (at, own): (u32, u32),
+        found: &mut Vec<(u32, TyId)>,
+    ) {
+        let mut assumed: Option<Vec<TraitRef>> = None;
         let mut next = 0;
         while let Some(&(id, part)) = found.get(next) {
             next += 1;
@@ -308,7 +317,18 @@ impl Cx<'_> {
                 if self.out.types.has_opaques(value) {
                     self.ready_projections(projection);
                     self.map_selected(projection);
-                    let mine = self.with_records(|out| out.normalize_kept(projection, Some(at)));
+                    let env = match &assumed {
+                        Some(env) => env,
+                        None => {
+                            let self_def = self.out.traits.impls[at as usize].self_def;
+                            let own = self.out.traits.preds_of(own);
+                            let clauses = self.out.traits.preds_of(self_def).iter().chain(own);
+                            let clauses = clauses.map(|p| p.tref).collect();
+                            assumed.insert(self.close_supers(clauses))
+                        }
+                    };
+                    let mine = self
+                        .with_records(|out| out.normalize_kept_under(projection, Some(at), env));
                     self.refine_trait_results(value, mine, &nested, found, 0);
                 }
             }
