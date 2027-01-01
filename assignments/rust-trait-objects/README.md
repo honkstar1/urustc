@@ -33,6 +33,11 @@ existing LowIR backend contract.
   arguments of the supertrait name it too. With `trait Items<T>: Iterator<Item =
   T>`, reject [`dyn for<'x> Items<&'x str>`](../../validation/suite/rust-trait-objects/tests/spec/hosted-object-supertrait-lifetimes/main.rs)
   as you would `dyn for<'x> Iterator<Item = &'x str>`.
+  [In a field](../../validation/suite/rust-trait-objects/tests/spec/hosted-clauses-that-fields-bring/main.rs)
+  they do count: a struct with a field of type `Box<dyn Plan<'a, T>>` has the
+  clause `T: 'a` if `trait Plan<'a, T: 'a>` states it. The same is true for a
+  field `F::Step` with `F: Plan<'a, T>`. Structs that contain each other get the
+  clauses of all of them. A clause that asks for `'static` has to be written.
   A value that names `Self`, as in `trait Plain: Gauge<Reading = <Self as Unit>::Of>`,
   isn't known of an object. Its type
   [has to state it](../../validation/suite/rust-trait-objects/tests/spec/hosted-supertrait-equalities/main.rs),

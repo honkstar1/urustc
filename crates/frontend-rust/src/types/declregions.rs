@@ -806,21 +806,29 @@ impl Cx<'_> {
     /// parameters in its own terms (rustc's `inferred_outlives_of`: a
     /// field `&'a T` makes `T: 'a`), computed once. The aggregates its
     /// fields name are computed first, post-order on an explicit stack
-    /// (a 100000-deep nesting costs no host stack); one reached again
-    /// while open contributes nothing.
+    /// (a 100000-deep nesting costs no host stack); those that name each
+    /// other are computed anew until nothing is added (in `struct A<'a,
+    /// T>(Option<Box<B<'a, T>>>); struct B<'a, T>(A<'a, T>, &'a T)` both have
+    /// `T: 'a`).
     pub(super) fn field_outlives(&mut self, def: u32) -> std::sync::Arc<Vec<Predicate>> {
         if let Some(p) = self.proofs.field_outlives.get(&def) {
             return p.clone();
         }
+        // How often the predicates of aggregates that name each other may
+        // grow here: the region check reports those without an end.
+        const ROUNDS: u32 = 64;
         let empty = std::sync::Arc::new(Vec::new());
         let mut stack: Vec<(u32, bool)> = vec![(def, false)];
+        let (mut done, mut cyclic): (Vec<u32>, bool) = (Vec::new(), false);
         while let Some((d, expanded)) = stack.pop() {
             if expanded {
                 let preds = std::sync::Arc::new(self.own_field_outlives(d));
                 self.proofs.field_outlives.insert(d, preds);
+                done.push(d);
                 continue;
             }
             if self.proofs.field_outlives.contains_key(&d) {
+                cyclic = true;
                 continue;
             }
             // Open: a recursive use reads this placeholder.
@@ -829,6 +837,22 @@ impl Cx<'_> {
             for nested in self.field_aggregates(d) {
                 if !self.proofs.field_outlives.contains_key(&nested) {
                     stack.push((nested, false));
+                } else {
+                    cyclic |= stack.contains(&(nested, true));
+                }
+            }
+        }
+        for _ in 0..ROUNDS {
+            if !std::mem::take(&mut cyclic) {
+                break;
+            }
+            for &d in &done {
+                let preds = self.own_field_outlives(d);
+                let known = self.proofs.field_outlives.get(&d);
+                if known.is_none_or(|known| known.len() < preds.len()) {
+                    cyclic = true;
+                    let preds = std::sync::Arc::new(preds);
+                    self.proofs.field_outlives.insert(d, preds);
                 }
             }
         }
@@ -887,6 +911,13 @@ impl Cx<'_> {
         // `type Out<'a> where Self: 'a` must state `T: 'a`.)
         for ty in self.field_types(def) {
             self.wf_pairs_of(ty, 0, false, &mut pairs);
+            let from = pairs.len();
+            self.projection_pairs(ty, true, &mut pairs);
+            let mut at = 0;
+            pairs.retain(|&(_, short)| {
+                at += 1;
+                at <= from || short != RNode::Region(Region::STATIC)
+            });
         }
         let mut preds: Vec<Predicate> = Vec::new();
         let mut seen: FxMap<(RNode, RNode), ()> = FxMap::default();
@@ -929,6 +960,7 @@ impl Cx<'_> {
             let mut needs: Vec<(RNode, RNode)> = Vec::new();
             for ty in self.field_types(def) {
                 self.wf_pairs_of(ty, 0, false, &mut needs);
+                self.projection_pairs(ty, false, &mut needs);
             }
             needs.retain(|&(long, short)| {
                 (short == RNode::Region(Region::STATIC) || local_node(short))
@@ -1184,7 +1216,7 @@ impl Cx<'_> {
             // nothing.)
             let normal = self.normal_implied(owner, t);
             self.wf_pairs(normal, 0, &mut pairs);
-            self.projection_pairs(normal, &mut pairs);
+            self.projection_pairs(normal, false, &mut pairs);
         }
         let mut env = RegionEnv::default();
         for (long, short) in pairs {
@@ -1213,12 +1245,14 @@ impl Cx<'_> {
     /// well formed only where their trait's lifetime clauses hold: a result
     /// `I::Out` under `I: Pick<'a, T>` of `trait Pick<'a, T: 'a>` implies
     /// `T: 'a`, and one under `I: Keep<T>` of `trait Keep<T: 'static>` `T:
-    /// 'static`.
-    fn projection_pairs(&mut self, ty: TyId, out: &mut Vec<(RNode, RNode)>) {
+    /// 'static`. With `objects`, also what the clauses of an object's trait
+    /// that do not name `Self` say of its arguments (only a field's type
+    /// implies that).
+    fn projection_pairs(&mut self, ty: TyId, objects: bool, out: &mut Vec<(RNode, RNode)>) {
         let mut stack = vec![(ty, 0)];
         while let Some((t, depth)) = stack.pop() {
             let types = &self.out.types;
-            if !types.has_projections(t) {
+            if !objects && !types.has_projections(t) {
                 continue;
             }
             match types.kind(t) {
@@ -1242,9 +1276,28 @@ impl Cx<'_> {
                     stack.extend(types.list(params).iter().map(|&p| (p, depth + 1)));
                     stack.push((result, depth + 1));
                 }
-                TyKind::Dynamic { shape, targs, .. } => {
+                TyKind::Dynamic {
+                    shape, args, targs, ..
+                } => {
                     let inner = depth + types.object_level(types.list(shape));
-                    stack.extend(types.list(targs).iter().map(|&t| (t, inner)));
+                    let items = types.list(targs).to_vec();
+                    stack.extend(items.iter().map(|&t| (t, inner)));
+                    let shape = types.dyn_shape(shape);
+                    let (of, bindings) = (shape.principal, shape.assoc.len());
+                    if !objects || of == NONE {
+                        continue;
+                    }
+                    let regions = types.list(args).iter().map(|&raw| Region::from_raw(raw));
+                    let regions: Vec<Region> = regions.collect();
+                    let mut applied = vec![t];
+                    applied.extend_from_slice(&items[..items.len().saturating_sub(bindings)]);
+                    let mut stated = self.owner_outlives(of);
+                    let types = &self.out.types;
+                    stated.retain(|p| match p.subject {
+                        Subject::Type(t) => !super::adt::mentions_param(types, t, 0),
+                        Subject::Region(_) => true,
+                    });
+                    self.predicate_pairs(&stated, &regions, &applied, inner, out);
                 }
                 _ => {
                     let mut parts = Vec::new();
@@ -1301,7 +1354,7 @@ impl Cx<'_> {
                 self.wf_pairs(t, 0, &mut pairs);
             }
             let normal = self.normal_implied(def, t);
-            self.projection_pairs(normal, &mut of_traits);
+            self.projection_pairs(normal, false, &mut of_traits);
         }
         for (long, short) in of_traits {
             let RNode::Region(bound) = short else {

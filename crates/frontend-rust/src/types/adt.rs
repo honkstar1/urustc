@@ -2752,7 +2752,7 @@ fn list_items<'s>(
 
 /// Whether type `ty` names type or const parameter `index` of its
 /// definition, an array's length included.
-pub(super) fn mentions_param(types: &Types, ty: TyId, index: u32) -> bool {
+pub(crate) fn mentions_param(types: &Types, ty: TyId, index: u32) -> bool {
     let mut stack = Short::<TyId, 16>::new(NONE);
     stack.push(ty);
     while let Some(t) = stack.pop() {

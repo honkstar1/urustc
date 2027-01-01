@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-that-fields-bring/main.rs",
+  "source_sha256": "edf45e05af3b0dfa2634dc9818a77f73a904b40bfe905ee23ab3dd33dea65357",
+  "opponents": [
+    {
+      "cfg": "no_static",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "unmet",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "[\"a\", \"c\", \"e\"]\n[\"d\", \"e\"]\n5\nSome((8, 2))\n5\n"
+}
