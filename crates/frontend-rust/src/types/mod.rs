@@ -1916,6 +1916,8 @@ pub(crate) struct Cx<'a> {
     /// Per aggregate, whether its storage names a projection
     /// ([`body::Body::storage_projected`], memoized).
     pub storage_projected: FxMap<u32, bool>,
+    /// The lists of [`body::Body::held_types`]' walk, kept for the next.
+    calm_lists: (Vec<TyId>, Vec<TyId>),
     /// Whether an aggregate's lifetime clauses name associated types
     /// (memoized).
     pub clauses_projected: FxMap<u32, bool>,
@@ -2109,7 +2111,7 @@ census!(Cx<'_> {
     carried: refs next_region pattern_ranges pattern_consts operand_consts place_borrows
         transmute_uses deprecated;
     dropped: ahead k transmute_name expansion fact_hint def_at features policies comptime
-        auto_frontiers tail_memo env_direct pin_memo privacy storage_projected clauses_projected
+        auto_frontiers tail_memo env_direct pin_memo privacy storage_projected clauses_projected calm_lists
         scope_traits
         lazy_glob_traits impl_crates underscore_traits trait_value_names;
     views: application_sweep valued_storage annotation_regions assoc_wheres projected_fields
@@ -2514,6 +2516,7 @@ impl<'a> Cx<'a> {
             assign_typed: 0,
             projected_fields: None,
             storage_projected: FxMap::default(),
+            calm_lists: Default::default(),
             clauses_projected: FxMap::default(),
             projected_literals: FxMap::default(),
             names_projection: FxMap::default(),

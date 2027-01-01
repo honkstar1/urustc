@@ -1249,6 +1249,9 @@ impl Cx<'_> {
     /// that do not name `Self` say of its arguments (only a field's type
     /// implies that).
     fn projection_pairs(&mut self, ty: TyId, objects: bool, out: &mut Vec<(RNode, RNode)>) {
+        if !objects && !self.out.types.has_projections(ty) {
+            return;
+        }
         let mut stack = vec![(ty, 0)];
         while let Some((t, depth)) = stack.pop() {
             let types = &self.out.types;

@@ -196,11 +196,27 @@ impl Body<'_, '_> {
     /// an associated type, itself or through what it is made of. A crate's
     /// bodies share most of their types, so the answer is kept by type
     /// ([`super::ty::Types::calm`]).
-    fn calms(&mut self, ty: TyId) -> bool {
-        if let Some(known) = self.cx.out.types.calm(ty) {
-            return known;
+    fn calms(&mut self, mut ty: TyId) -> bool {
+        // What a reference or a list refers to says it all.
+        loop {
+            let types = &self.cx.out.types;
+            if let Some(known) = types.calm(ty) {
+                return known;
+            }
+            ty = match types.kind(ty) {
+                TyKind::Reference { referent: t, .. }
+                | TyKind::Pointer { pointee: t, .. }
+                | TyKind::Array { elem: t, .. }
+                | TyKind::Slice(t) => t,
+                _ => break,
+            };
         }
-        let (mut met, mut stack) = (Vec::new(), vec![ty]);
+        // (The lists are kept: most types are one body's own, and have a
+        // part or two.)
+        let (mut met, mut stack) = std::mem::take(&mut self.cx.calm_lists);
+        met.clear();
+        stack.clear();
+        stack.push(ty);
         let mut calm = true;
         while let Some(t) = stack.pop() {
             match self.cx.out.types.calm(t) {
@@ -229,11 +245,12 @@ impl Body<'_, '_> {
             self.cx.out.types.push_parts(t, &mut stack);
         }
         if !calm {
-            for t in met {
+            for &t in &met {
                 self.cx.out.types.set_calm(t, None);
             }
             self.cx.out.types.set_calm(ty, Some(false));
         }
+        self.cx.calm_lists = (met, stack);
         calm
     }
 
@@ -246,10 +263,15 @@ impl Body<'_, '_> {
         let known = out.traits.all_indexed;
         let loud = |ty: TyId| !known || out.types.calm(ty) != Some(true);
         let written = &out.node_types[self.file as usize];
-        let mut values: Vec<TyId> = (self.nodes.iter())
-            .filter_map(|&(node, _)| written.get(node as usize).copied())
-            .filter(|&ty| ty != NONE && loud(ty))
-            .collect();
+        let mut values: Vec<TyId> = Vec::new();
+        for &(node, _) in self.nodes.iter() {
+            if let Some(&ty) = written.get(node as usize)
+                && loud(ty)
+                && ty != NONE
+            {
+                values.push(ty);
+            }
+        }
         values.sort_unstable();
         values.dedup();
         let mut locals: Vec<(u32, T)> = (self.locals.iter())

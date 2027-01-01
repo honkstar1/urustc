@@ -1129,6 +1129,11 @@ impl super::body::Body<'_, '_> {
     /// Batch>::Item<'a>>` is about `B`. (Any other is a variable, which
     /// tells nothing of what it is projected from.)
     pub(super) fn meets_clause(&mut self, list: super::ty::List, targs: &[T]) -> bool {
+        // (No variable becomes a projection of an assumption that has none.)
+        let types = &self.cx.out.types;
+        if !types.list(list).iter().any(|&t| types.has_projections(t)) {
+            return self.unify_list(list, targs);
+        }
         let mut open = Vec::new();
         for &t in targs {
             self.unbound_vars(t, &mut open);
