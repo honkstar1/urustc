@@ -43,34 +43,47 @@ impl Cx<'_> {
     /// project ([`super::adt::Adts::nested_bounds`]). No environment states
     /// `Copy` and `Clone` for a generic one's applications.
     pub(super) fn note_nested_bounds(&mut self, def: u32) {
-        let (traits, types) = (&self.out.traits, &self.out.types);
-        let nested = &mut self.out.records.nested_bounds;
+        let traits = &self.out.traits;
         for p in traits.preds_of(def) {
-            let flag = copies_stated(traits, p.tref);
-            if let Some((d, subject)) = projected(types, p.tref)
+            if let Some((d, subject)) = projected(&self.out.types, p.tref)
                 && d != def
             {
+                let flag = self.bits_stated(p.tref);
+                let nested = &mut self.out.records.nested_bounds;
                 nested.entry(d).or_default().push((subject, flag));
             }
         }
     }
 
     /// Notes which of its associated types opaque declaration `id` says
-    /// are `Copy` or `Clone` (`impl Iterator<Item: Copy>`), as
+    /// are `Copy`, `Clone` or `Sized` (`impl Iterator<Item: Copy>`), as
     /// [`Cx::note_nested_bounds`] does an associated type's.
     pub(super) fn note_result_bounds(&mut self, id: u32) {
-        let (traits, types) = (&self.out.traits, &self.out.types);
-        let nested = &mut self.out.records.nested_bounds;
         for &r in &self.out.opaques.decls[id as usize].refs {
-            let flag = copies_stated(traits, r);
-            if flag != 0
-                && let Some((d, subject)) = projected(types, r)
+            if let Some((d, subject)) = projected(&self.out.types, r)
+                && let flag = self.bits_stated(r)
+                && flag != 0
             {
+                let nested = &mut self.out.records.nested_bounds;
                 let noted = nested.entry(d).or_default();
                 if !noted.contains(&(subject, flag)) {
                     noted.push((subject, flag));
                 }
             }
+        }
+    }
+
+    /// The built-in bits trait application `r` states of its subject.
+    fn bits_stated(&self, r: TraitRef) -> u8 {
+        let sized = match self.sized_self(r.def) {
+            true => SIZED_BOUND,
+            false => 0,
+        };
+        match self.out.traits.lang_of(r.def) {
+            Some(Lang::Copy) => COPY | CLONE | SIZED_BOUND,
+            Some(Lang::Clone) => CLONE | SIZED_BOUND,
+            Some(Lang::Sized) => SIZED_BOUND,
+            _ => sized,
         }
     }
 
@@ -224,15 +237,6 @@ impl Cx<'_> {
                 member.push((param, flag));
             }
         }
-    }
-}
-
-/// The built-in bits trait application `r` states of its subject.
-fn copies_stated(traits: &super::traits::Traits, r: TraitRef) -> u8 {
-    match traits.lang_of(r.def) {
-        Some(Lang::Copy) => COPY | CLONE,
-        Some(Lang::Clone) => CLONE,
-        _ => 0,
     }
 }
 

@@ -105,6 +105,7 @@
     "pa22/tests/hosted-members-sized-by-bounds.json",
     "pa22/tests/hosted-overlaps-with-unsized-structs.json",
     "pa22/tests/hosted-sized-self-in-bodies.json",
+    "pa22/tests/hosted-sized-targets-of-smart-pointers.json",
     "pa22/tests/hosted-sizes-from-families-and-clauses.json",
     "pa22/tests/hosted-slices-assumed-sized.json",
     "pa22/tests/hosted-tails-decided-by-impls.json",

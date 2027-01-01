@@ -34,6 +34,10 @@ Support the following storage tails and conversions.
   `T::Out: Sized`; prove it there, not at the generic nominal's own field.
   A bound on the member, a supertrait or an equality
   [can give its size](../../validation/suite/rust-unsized-types/tests/spec/hosted-members-sized-by-bounds/main.rs) as well.
+  So can a [bound within the bound](../../validation/suite/rust-unsized-types/tests/spec/hosted-sized-targets-of-smart-pointers/main.rs)
+  of another associated type or of an `impl Trait`. With `type Guard<'a>:
+  Deref<Target: Sized>`, `*store.open()` has a size. `Copy`, `Clone` and any
+  trait with the supertrait `Sized` say it too.
   When an impl decides [a projected last field](../../validation/suite/rust-unsized-types/tests/spec/hosted-tails-decided-by-impls/main.rs),
   the struct has the size, the metadata and the casts of the selected type.
   The impl can be generic. If the one for `Owned<N>` gives an array, a signature

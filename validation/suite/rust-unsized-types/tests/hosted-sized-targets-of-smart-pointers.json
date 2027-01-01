@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-sized-targets-of-smart-pointers/main.rs",
+  "source_sha256": "3550a634808560653540f1fbc745b2c8667a446a3764fac23ff196abceb070cb",
+  "opponents": [
+    {
+      "cfg": "unsized_target",
+      "oracle": "generic argument must be sized"
+    },
+    {
+      "cfg": "text",
+      "oracle": "generic type argument must be sized"
+    }
+  ],
+  "stdout": "(6, 3) (6, 3)\n1 (6, 3)\n(6, 3) (6, 3) 4\n"
+}

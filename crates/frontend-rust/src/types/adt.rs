@@ -903,6 +903,17 @@ impl Adts {
         given.fold(0, |bits, &(_, flag)| bits | flag)
     }
 
+    /// Whether the bounds of an associated type or opaque type that `ty`
+    /// projects from make it `Sized`.
+    pub(super) fn sized_within(&self, types: &Types, ty: TyId) -> bool {
+        match types.kind(ty) {
+            TyKind::Projection { def, .. } => {
+                self.nested_bits(types, def, ty) & super::generics::SIZED_BOUND != 0
+            }
+            _ => false,
+        }
+    }
+
     /// Whether rigid projection `ty` of declaration `def` implements
     /// `flag` by a declared bound.
     pub fn projection_implements(&self, types: &Types, def: u32, ty: TyId, flag: u8) -> bool {

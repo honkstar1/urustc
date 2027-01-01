@@ -338,11 +338,13 @@ impl Adts {
     }
 
     /// Whether a where-clause assumes the unsized composite `ty` Sized, or
-    /// the part that sizes it (`(u8, [T])` where `[T]: Sized`).
+    /// the part that sizes it (`(u8, [T])` where `[T]: Sized`), or the
+    /// bounds of the associated type it projects from do (`type S<'a>:
+    /// Deref<Target: Sized>`).
     pub fn sized_assumed(&self, types: &Types, ty: TyId) -> bool {
         let mut part = Some(ty);
         while let Some(t) = part {
-            if self.assumed(types, t, SIZED_BOUND, &[]) {
+            if self.assumed(types, t, SIZED_BOUND, &[]) || self.sized_within(types, t) {
                 return true;
             }
             part = types.sizing_part(t);
