@@ -431,7 +431,7 @@ fn appended_items_complete_nothing() {
     let edition = crate::edition::Edition::default();
     let appended = |own: &str| {
         let text = format!("{own}\n#[macro_use]\nextern crate std;\n");
-        let ast = parse_crate_appended(&text, own.len(), edition, false);
+        let ast = parse_crate_appended(&text, own.len(), edition, (false, None));
         (text, ast)
     };
     // After a whole crate they are items as any others.

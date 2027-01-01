@@ -1594,8 +1594,10 @@ impl Typed {
 
     /// The type and const parameters of `def` in declaration order.
     pub fn params_of(&self, def: u32) -> &[generics::ParamDecl] {
-        let g = self.generics.get(&def).copied().unwrap_or_default();
-        &self.params[g.params.0 as usize..g.params.1 as usize]
+        match self.generics.get(&def) {
+            Some(g) => &self.params[g.params.0 as usize..g.params.1 as usize],
+            None => &[],
+        }
     }
 
     /// An aggregate's parameter variances in index order.

@@ -15,7 +15,7 @@
 use std::ops::Range;
 
 use crate::diagnostics::SourceError;
-use crate::lexer::{Keyword, Punct, Span, keyword};
+use crate::lexer::{Keyword, Punct, Span, TokenKind, keyword};
 use crate::tree::{Delim, Forest, Node, NodeKind, Style, doc_comment, ident_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,7 +97,19 @@ impl AttrPath {
 
     /// Whether the path is the single relative segment `name` (raw or not).
     pub fn is_word(self, forest: &Forest, src: &str, name: &str) -> bool {
-        self.word(forest, src) == Some(name)
+        if self.hi != self.lo + 1 {
+            return false;
+        }
+        // (Most are some other word, which the length tells.)
+        let node = forest.node(self.lo);
+        let prefix = match node.kind {
+            NodeKind::Token(TokenKind::Ident) => 0,
+            NodeKind::Token(TokenKind::RawIdent) => 2,
+            _ => return false,
+        };
+        let lo = node.span.lo as usize + prefix;
+        node.span.hi as usize == lo + name.len()
+            && src.as_bytes()[lo..lo + name.len()] == *name.as_bytes()
     }
 }
 

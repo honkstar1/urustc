@@ -549,8 +549,8 @@ impl Loader<'_> {
         let id = self.files.len() as u32;
         let own = own.unwrap_or(text.len());
         let (edition, skip_docs) = (self.config.edition, self.config.skip_docs);
-        let mut ast =
-            syntax::parse_crate_appended(&text, own, edition, skip_docs).map_err(|error| {
+        let mut ast = syntax::parse_crate_appended(&text, own, edition, (skip_docs, None))
+            .map_err(|error| {
                 let error: crate::diagnostics::SourceError = error.into();
                 NameError::new(id, error.offset, error.message)
             })?;
@@ -805,9 +805,11 @@ impl Loader<'_> {
         let config: &Config = &self.config;
         let (edition, skip_docs) = (config.edition, config.skip_docs);
         let parse_one = |bytes: Vec<u8>| -> Result<SourceFile, PreparseError> {
-            let text = crate::source::normalize(bytes).map_err(|_| PreparseError::NotUtf8)?;
+            let (text, has_cr) =
+                crate::source::normalize_noting(bytes).map_err(|_| PreparseError::NotUtf8)?;
             let own = text.len();
-            let mut ast = syntax::parse_crate_appended(&text, own, edition, skip_docs)
+            let docs = (skip_docs, Some(has_cr));
+            let mut ast = syntax::parse_crate_appended(&text, own, edition, docs)
                 .map_err(|error| PreparseError::Source(error.into()))?;
             let configured = syntax::config::configure(&mut ast, &text, config)
                 .map_err(PreparseError::Source)?;

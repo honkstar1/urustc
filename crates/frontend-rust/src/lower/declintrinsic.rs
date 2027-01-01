@@ -92,17 +92,18 @@ fn bodiless_intrinsic(k: &Crate, def: u32) -> bool {
     if k.imported.contains(def) {
         return k.imported.intrinsic(def);
     }
-    if !k.no_core || d.file == NONE || k.foreign.contains_key(&def) || !super::module_level(k, def)
-    {
+    if !k.no_core || d.file == NONE {
         return false;
     }
+    // (Its item says most: nearly every function has a body.)
     let ast = &k.files[d.file as usize].ast;
-    match ast.node(crate::syntax::NodeId::from_index(d.node)).kind {
+    let bodiless = match ast.node(crate::syntax::NodeId::from_index(d.node)).kind {
         crate::syntax::Kind::Item(id) => {
             matches!(ast.item(id).kind, crate::syntax::ItemKind::Function(sig) if sig.body.is_none())
         }
         _ => false,
-    }
+    };
+    bodiless && !k.foreign.contains_key(&def) && super::module_level(k, def)
 }
 
 /// Whether function `def` is a source core's declared intrinsic, bodiless

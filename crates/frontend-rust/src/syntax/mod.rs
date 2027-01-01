@@ -2156,7 +2156,7 @@ pub fn parse_crate_with_docs(
     edition: crate::edition::Edition,
     skip_docs: bool,
 ) -> Result<Ast, ParseError> {
-    parse_crate_appended(src, src.len(), edition, skip_docs)
+    parse_crate_appended(src, src.len(), edition, (skip_docs, None))
 }
 
 /// The crate of the inner attributes `src` starts with, which has no item:
@@ -2170,18 +2170,20 @@ pub fn parse_crate_head(src: &str, edition: crate::edition::Edition) -> Result<A
 /// [`parse_crate_with_docs`] of a source of `own` bytes to which items were
 /// appended. The source is a crate by itself: an item or attribute it leaves
 /// open is an error at its end, not one that the appended text completes.
+/// `has_cr` is whether the text has a CR, if that is known.
 pub fn parse_crate_appended(
     src: &str,
     own: usize,
     edition: crate::edition::Edition,
-    skip_docs: bool,
+    (skip_docs, has_cr): (bool, Option<bool>),
 ) -> Result<Ast, ParseError> {
     let mut parser = parser::Parser::new_crate(&src[..own]);
     parser.cursor.set_edition(edition);
     parser.appended = (own < src.len()).then_some((src, edition));
     parser.skip_docs = skip_docs;
     if skip_docs {
-        parser.has_cr = crate::source::find_byte(src.as_bytes(), 0, b'\r').is_some();
+        parser.has_cr =
+            has_cr.unwrap_or_else(|| crate::source::find_byte(src.as_bytes(), 0, b'\r').is_some());
     }
     parser.crate_root()
 }
