@@ -27,12 +27,12 @@ existing LowIR backend contract.
   An object also keeps the equalities that its principal's supertraits bind
   for `Self`. Their results' outlives requirements are the object's own:
   required where its type is written and implied by a signature that names it.
-  The trait's own where-clauses are neither; see
-  `tests/spec/lifetimes/supertrait-bindings/`.
   A lifetime of the object's `for` may stand in such an equality only if the
   arguments of the supertrait name it too. With `trait Items<T>: Iterator<Item =
   T>`, reject [`dyn for<'x> Items<&'x str>`](../../validation/suite/rust-trait-objects/tests/spec/hosted-object-supertrait-lifetimes/main.rs)
   as you would `dyn for<'x> Iterator<Item = &'x str>`.
+  The trait's own where-clauses are neither; see
+  `tests/spec/lifetimes/supertrait-bindings/`.
   [In a field](../../validation/suite/rust-trait-objects/tests/spec/hosted-clauses-that-fields-bring/main.rs)
   they do count: a struct with a field of type `Box<dyn Plan<'a, T>>` has the
   clause `T: 'a` if `trait Plan<'a, T: 'a>` states it. The same is true for a
@@ -140,6 +140,10 @@ existing LowIR backend contract.
   A [local upcast](../../validation/suite/rust-trait-objects/tests/spec/upcasts/inferred-equality/inherited.rs)
   may omit the associated result. Infer it from the source object's
   own or inherited equality before checking the full conversion.
+  Relate the two principals [under their binders](../../validation/suite/rust-trait-objects/tests/spec/hosted-upcasts-under-binders/main.rs):
+  the target's own lifetimes are placeholders, those of the source and of a
+  quantified supertrait are variables. Otherwise a `Box<dyn for<'a> Take<&'a
+  &'x str> + Send>` becomes a taker of references to texts of any lifetime.
 - The source of a coercion can have an [open type](../../validation/suite/rust-trait-objects/tests/spec/hosted-objects-of-open-types/main.rs),
   as in `let x = Default::default(); let y: &dyn Debug = &x;`. Record the
   conversion with the variable. Choose the vtable and prove the bounds once a

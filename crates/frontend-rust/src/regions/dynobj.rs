@@ -13,7 +13,9 @@
 use super::relate::Variance;
 use super::rty::{self, RTy, Src};
 use super::{Rg, Rx};
+use crate::names::FxMap;
 use crate::types::callobj::callable_object;
+use crate::types::quantified::local_slot;
 use crate::types::traits::{Lang, adt_head, head_key};
 use crate::types::ty::{Region, Subst, TyId, TyKind};
 
@@ -129,23 +131,13 @@ impl Rx<'_> {
     /// application of `b`'s principal in `a`'s supertrait closure at `a`'s
     /// arguments, and each equality `b` writes with `a`'s value of it
     /// (rustc's upcast `Unsize` equates the trait references: `dyn B<'a>`
-    /// as `dyn A<'b>` for `trait B<'a>: A<'a>` needs `'a == 'b`). A
-    /// quantified supertrait's own regions stay bound and relate nothing.
+    /// as `dyn A<'b>` for `trait B<'a>: A<'a>` needs `'a == 'b`). The
+    /// lifetimes of the two objects' binders open as [`Rx::object_sub`]'s
+    /// do, and a quantified supertrait's own are existentials too (`dyn B` as
+    /// `dyn A<'b>` for `trait B: for<'a> A<'a>`).
     pub(super) fn relate_principals(&mut self, a: RTy, b: RTy, v: Variance, source: u32) {
-        let (
-            TyKind::Dynamic {
-                shape: s1,
-                args: x,
-                targs: tx,
-                ..
-            },
-            TyKind::Dynamic {
-                shape: s2,
-                args: y,
-                targs: ty,
-                ..
-            },
-        ) = (self.rt.kind(a), self.rt.kind(b))
+        let (TyKind::Dynamic { shape: s1, .. }, TyKind::Dynamic { shape: s2, .. }) =
+            (self.rt.kind(a), self.rt.kind(b))
         else {
             return;
         };
@@ -170,30 +162,30 @@ impl Rx<'_> {
         let Some(closure) = typed.object_closures.get(&p1).cloned() else {
             return;
         };
-        let apps = closure.apps.iter().filter(|ap| ap.def == p2);
-        let apps: Vec<_> = apps.copied().collect();
-        let own: Vec<Region> = self
-            .rt
-            .list(x)
-            .iter()
-            .map(|&raw| Region::from_raw(raw))
-            .collect();
+        let apps = closure.apps.iter().copied().enumerate();
+        let apps: Vec<_> = apps.filter(|(_, ap)| ap.def == p2).collect();
+        self.universe += 1;
         // `a`'s trait arguments (`Self` first) instantiate the closure.
-        let items: Vec<RTy> = self.rt.list(tx).to_vec();
+        let (own, items) = self.open_object(a, false);
         let mut subject = vec![a];
         subject.extend_from_slice(&items[..items.len() - assoc1.len()]);
-        let at_object = |this: &mut Self, t: crate::types::ty::TyId| -> RTy {
-            let free = |r: Region| r.as_bound().is_none();
-            let t = this
-                .rt
-                .import(&typed.types, t, &mut |r, depth| match r.as_bound() {
-                    Some((d, k)) if d == depth => own
-                        .get(k as usize)
-                        .copied()
-                        .filter(|&o| free(o))
-                        .unwrap_or(r),
-                    _ => r,
-                });
+        // The lifetimes of each quantified supertrait, by their slots.
+        let universe = self.universe;
+        let slots: std::cell::RefCell<FxMap<(u32, u32), Region>> = Default::default();
+        let free = |g: &mut super::Graph, of: u32, slot: u32| -> Region {
+            *(slots.borrow_mut().entry((of, slot)))
+                .or_insert_with(|| rty::region(g.hidden(universe, false)))
+        };
+        let at_object = |this: &mut Self, of: u32, t: crate::types::ty::TyId| -> RTy {
+            let g = &mut this.g;
+            let t = this.rt.import(&typed.types, t, &mut |r, depth| match (
+                r.as_bound(),
+                local_slot(r, depth),
+            ) {
+                (_, Some(slot)) => free(g, of, slot),
+                (Some((d, k)), _) if d == depth => own.get(k as usize).copied().unwrap_or(r),
+                _ => r,
+            });
             this.rt.t.subst(
                 t,
                 Subst {
@@ -205,51 +197,50 @@ impl Rx<'_> {
         // A principal applied more than once (`trait Sub: Su<u8> +
         // Su<u16>`) is met by the application of the target's arguments
         // up to their regions, as the typer chose it.
-        let wants: Vec<RTy> = self.rt.list(ty).to_vec();
+        let (want, wants) = self.open_object(b, true);
         let n2 = wants.len() - assoc2.len();
-        let app = apps.iter().find(|app| {
+        let app = apps.iter().find(|(at, app)| {
             let targs = typed.types.list(app.targs).to_vec();
             targs.into_iter().skip(1).zip(&wants[..n2]).all(|(t, &w)| {
-                let h = at_object(self, t);
+                let h = at_object(self, *at as u32, t);
                 crate::types::quantified::same_but_regions(&self.rt.t, h, w)
                     && crate::types::binders_differ(&self.rt.t, h, w).is_none()
             })
         });
-        let Some(app) = app.or(apps.first()) else {
+        let Some(&(at, app)) = app.or(apps.first()) else {
             return;
         };
+        let at = at as u32;
         let have: Vec<Region> = typed
             .types
             .list(app.args)
             .iter()
             .map(|&raw| Region::from_raw(raw))
             .collect();
-        let want: Vec<Region> = self
-            .rt
-            .list(y)
-            .iter()
-            .map(|&raw| Region::from_raw(raw))
-            .collect();
         for (h, w) in have.into_iter().zip(want) {
-            let h = match h.as_bound() {
-                Some((0, k)) => own.get(k as usize).copied().unwrap_or(h),
+            let h = match (h.as_bound(), local_slot(h, 0)) {
+                (_, Some(slot)) => free(&mut self.g, at, slot),
+                (Some((0, k)), _) => own.get(k as usize).copied().unwrap_or(h),
                 _ => h,
             };
             self.regions(h, w, Variance::Inv, source);
         }
         let app_targs: Vec<crate::types::ty::TyId> = typed.types.list(app.targs).to_vec();
         for (k, &t) in app_targs.iter().skip(1).enumerate().take(n2) {
-            let h = at_object(self, t);
+            let h = at_object(self, at, t);
             self.relate(h, wants[k], Variance::Inv, source);
         }
         let n1 = items.len() - assoc1.len();
         for (k, decl) in assoc2.into_iter().enumerate() {
             let h = match assoc1.iter().position(|&d| d == decl) {
                 Some(i) => items[n1 + i],
-                None => match closure.fixed.iter().find(|&&(d, _, _)| d == decl) {
-                    Some(&(_, _, v)) => at_object(self, v),
-                    None => continue,
-                },
+                None => {
+                    let fixed = || closure.fixed.iter().filter(|&&(d, ..)| d == decl);
+                    match fixed().find(|f| f.1 == at).or(fixed().next()) {
+                        Some(&(_, of, v)) => at_object(self, of, v),
+                        None => continue,
+                    }
+                }
             };
             self.relate(h, wants[n2 + k], Variance::Inv, source);
         }
@@ -998,7 +989,13 @@ impl Rx<'_> {
             },
         ) = (self.rt.kind(a), self.rt.kind(b))
         else {
-            return self.relate_coerced(a, b, source, Unsized::at(source));
+            let at = Unsized::at(source);
+            let object = |t: RTy| matches!(self.rt.kind(t), TyKind::Dynamic { .. });
+            // An object behind the struct as one behind a reference.
+            return match object(a) && object(b) {
+                true => self.relate_unsized(a, b, Variance::Inv, at),
+                false => self.relate_coerced(a, b, source, at),
+            };
         };
         if def != d {
             return self.relate_coerced(a, b, source, Unsized::at(source));
