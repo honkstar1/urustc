@@ -1890,6 +1890,10 @@ impl Cx<'_> {
     }
 }
 
+/// An impl whose header matches a goal, its arguments ([`NONE`] for those that
+/// the header does not tell) and the parts left to compare.
+type Header = (u32, Vec<TyId>, Vec<(TyId, TyId)>);
+
 /// A canonical normalization's work: its remaining budget (projection
 /// nodes visited) and the types it already normalized.
 struct Work {
@@ -2695,6 +2699,42 @@ impl super::Typed {
         items
     }
 
+    /// The impls of trait `owner` whose headers match `goal`, whose lifetimes
+    /// `erased` leaves out, each with its arguments as far as the header tells
+    /// them and the parts of the header that it leaves to compare.
+    fn matching_headers(&mut self, owner: u32, goal: &[TyId], erased: &[TyId]) -> Vec<Header> {
+        let impls = self.traits.candidates(&self.types, owner, goal[0]);
+        let mut headers = Vec::new();
+        for candidate in impls {
+            let (self_def, tref) = {
+                let i = &self.traits.impls[candidate as usize];
+                (i.self_def, i.tref)
+            };
+            let mut params = Short::<u32, 16>::new(NONE);
+            params.extend(self.params_of(self_def).iter().map(|p| p.def));
+            let mut out = Short::<TyId, 16>::new(NONE);
+            out.extend(std::iter::repeat_n(NONE, params.len()));
+            let templates = Short::<TyId, 16>::of(self.types.list(tref.targs), NONE);
+            let mut deferred = Vec::new();
+            if templates.len() != goal.len()
+                || !templates.iter().zip(erased.iter()).all(|(&tpl, &g)| {
+                    super::traits::match_deferring(
+                        &mut self.types,
+                        tpl,
+                        g,
+                        &params,
+                        &mut out,
+                        &mut deferred,
+                    )
+                })
+            {
+                continue;
+            }
+            headers.push((candidate, out.to_vec(), deferred));
+        }
+        headers
+    }
+
     /// The definition of associated type `def` of trait `owner` that the
     /// impl matching `targs` gives, its parameters substituted (regions
     /// erased); `None` when no single impl header matches, or the match
@@ -2866,35 +2906,7 @@ impl super::Typed {
                 self.open_header(candidate);
             }
         }
-        let impls = self.traits.candidates(&self.types, owner, self_ty);
-        let mut headers = Vec::new();
-        for candidate in impls {
-            let (self_def, tref) = {
-                let i = &self.traits.impls[candidate as usize];
-                (i.self_def, i.tref)
-            };
-            let mut params = Short::<u32, 16>::new(NONE);
-            params.extend(self.params_of(self_def).iter().map(|p| p.def));
-            let mut out = Short::<TyId, 16>::new(NONE);
-            out.extend(std::iter::repeat_n(NONE, params.len()));
-            let templates = Short::<TyId, 16>::of(self.types.list(tref.targs), NONE);
-            let mut deferred = Vec::new();
-            if templates.len() != goal.len()
-                || !templates.iter().zip(erased.iter()).all(|(&tpl, &g)| {
-                    super::traits::match_deferring(
-                        &mut self.types,
-                        tpl,
-                        g,
-                        &params,
-                        &mut out,
-                        &mut deferred,
-                    )
-                })
-            {
-                continue;
-            }
-            headers.push((candidate, out.to_vec(), deferred));
-        }
+        let mut headers = self.matching_headers(owner, &goal, &erased);
         // Drop candidates whose already-bound callable bounds cannot hold
         // before deciding whether several headers compete (e.g. a blanket
         // `impl<F: FnMut(..)> Parser for F` beside a struct combinator impl).
@@ -3205,9 +3217,9 @@ impl super::Typed {
     /// `owner` gives through its own published equalities, `Some(None)`
     /// when an opaque one whose bounds name the trait has none (the
     /// projection stays rigid); `None` for any other `Self`, which impl
-    /// selection decides. An object's equality has its arguments `normal`:
-    /// `dyn B<X>` with `trait B<X: Own>: A<X::In>` is an `A<u16>` where `X:
-    /// Own<In = u16>`.
+    /// selection decides. The equalities have their arguments `normal`: `dyn
+    /// B<X>` with `trait B<X: Own>: A<X::In>` is an `A<u16>` where `X: Own<In
+    /// = u16>`, and so is `impl A<X::In>`.
     fn self_equality_value(
         &mut self,
         (def, owner): (u32, u32),
@@ -3223,6 +3235,15 @@ impl super::Typed {
             let n = self.types.list(targs).len();
             let refs = self.opaque_refs(s);
             for a in refs.iter().filter(|a| a.def == def) {
+                let mut a = *a;
+                let inputs = self.types.list(a.targs).get(1..n).unwrap_or_default();
+                if inputs.iter().any(|&t| self.types.has_projections(t)) {
+                    let mut items = self.types.list(a.targs).to_vec();
+                    for t in &mut items[1..n] {
+                        *t = normal(self, *t);
+                    }
+                    a.targs = self.types.intern_list(&items);
+                }
                 let (x, y) = (self.types.list(a.targs), self.types.list(targs));
                 if x.len() == n + 1
                     && x[..n]
@@ -3233,7 +3254,7 @@ impl super::Typed {
                     // A quantified one is instantiated at the goal
                     // (`gat-result`: `<opaque as Get>::V<'1>` is `&'1
                     // u8`).
-                    if super::quantified::ref_has_local(&self.types, a) {
+                    if super::quantified::ref_has_local(&self.types, &a) {
                         let goal: Vec<TyId> = y.to_vec();
                         let regions: Vec<Region> = self
                             .types
@@ -3242,7 +3263,7 @@ impl super::Typed {
                             .map(|&r| Region::from_raw(r))
                             .collect();
                         let inst =
-                            super::quantified::instantiate_in(&mut self.types, *a, &goal, &regions);
+                            super::quantified::instantiate_in(&mut self.types, a, &goal, &regions);
                         return Some(Some(self.types.list(inst.targs)[n]));
                     }
                     return Some(Some(x[n]));

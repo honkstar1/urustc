@@ -118,7 +118,8 @@ impl Body<'_, '_> {
             }
             // The lifetimes of an aggregate's or object's output are its
             // implementation's or supertrait's to tell, as at any use of
-            // the trait's method.
+            // the trait's method; those of an `impl Fn(D::Key) -> D::Key`
+            // are in what `D::Key` is at the call.
             if !is_async && self.answers_by_trait(subject) {
                 let step = super::useneeds::RegionUse::Step(item, super::STEP_INVOKE);
                 self.region_uses.push((node, step));
@@ -147,10 +148,13 @@ impl Body<'_, '_> {
         Ok(None)
     }
 
-    /// Whether callee `t`, or what it boxes, is an aggregate or an object
-    /// of a trait that is not callable itself.
+    /// Whether callee `t`, or what it boxes, is an aggregate, an opaque type
+    /// or an object of a trait that is not callable itself.
     fn answers_by_trait(&mut self, mut t: T) -> bool {
         loop {
+            if self.inf.is_opaque(t, &self.cx.out.types) {
+                return true;
+            }
             t = match self.view(t) {
                 View::Adt(def, args) if def == self.cx.k.owned_box_def() => {
                     self.inf.child(args, &self.cx.out.types, 0)

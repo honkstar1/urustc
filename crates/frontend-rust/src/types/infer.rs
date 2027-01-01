@@ -1168,6 +1168,14 @@ impl Infer {
             && matches!(self.shapes[(t.0 & !LOCAL) as usize], Shape::Opaque { .. })
     }
 
+    /// Whether `t` is (bound to) an opaque application.
+    pub fn is_opaque(&mut self, t: T, types: &Types) -> bool {
+        match self.shallow(t).as_canon() {
+            Some(c) => matches!(types.kind(c), TyKind::Opaque { .. }),
+            None => self.is_local_opaque(t),
+        }
+    }
+
     /// A local function item type.
     pub fn fn_item(&mut self, def: u32, sig: T, args: List, targs: &[T]) -> T {
         let start = self.children.len() as u32;

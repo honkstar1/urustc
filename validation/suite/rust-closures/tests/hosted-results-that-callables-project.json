@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-results-that-callables-project/main.rs",
+  "source_sha256": "0907dc7362cebd28d337d1c41eb906fae2b770e833cae328bcfb2fe8e6faa5ef",
+  "opponents": [
+    {
+      "cfg": "returned",
+      "oracle": "access conflicts with a live reference loan"
+    },
+    {
+      "cfg": "taken",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "keys borrow their text\nSome(\"borrow\")\ntrue false\n"
+}
