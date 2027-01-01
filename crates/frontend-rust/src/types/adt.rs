@@ -3076,6 +3076,19 @@ fn match_template(types: &Types, tpl: TyId, ty: TyId, binds: &mut Short<(u32, Ty
         ) => m == n && match_template(types, x, y, binds),
         (TyKind::Slice(x), TyKind::Slice(y)) => match_template(types, x, y, binds),
         (
+            TyKind::Opaque {
+                id: a, targs: x, ..
+            },
+            TyKind::Opaque {
+                id: b, targs: y, ..
+            },
+        ) => {
+            let (x, y) = (types.list(x), types.list(y));
+            a == b
+                && x.len() == y.len()
+                && (x.iter().zip(y)).all(|(&p, &q)| match_template(types, p, q, binds))
+        }
+        (
             TyKind::Array {
                 elem: x,
                 len_lo: a,

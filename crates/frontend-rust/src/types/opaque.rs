@@ -1122,6 +1122,11 @@ impl Cx<'_> {
     /// declared), and their bounds' equalities from the equated counts
     /// ([`super::traits::Traits::equated`]; each counted once as pushed).
     fn withdraw_opaques(&mut self, from: u32) {
+        for at in from as usize..self.out.opaques.decls.len() {
+            let refs = std::mem::take(&mut self.out.opaques.decls[at].refs);
+            self.forget_result_bounds(&refs);
+            self.out.opaques.decls[at].refs = refs;
+        }
         let opaques = &mut self.out.opaques;
         let traits = &mut *self.out.traits;
         for decl in opaques.decls.drain(from as usize..) {
@@ -1517,6 +1522,7 @@ impl Cx<'_> {
             self.out.opaques.decls[id as usize].bounds.push(row);
         }
         self.out.opaques.decls[id as usize].refs.extend(refs);
+        self.note_result_bounds(id);
         Ok(())
     }
 
