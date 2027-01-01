@@ -1,0 +1,84 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "a.h",
+    "-o",
+    "a.h.pch"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-c",
+    "a.cpp",
+    "-o",
+    "pch.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "pch.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-c",
+    "bad.cpp",
+    "-o",
+    "bad.obj"
+   ],
+   "status": 1,
+   "says": [
+    "a.h:23:3: static assertion failed"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-c",
+    "bad.cpp",
+    "-o",
+    "bad.obj"
+   ],
+   "status": 1,
+   "says": [
+    "a.h:23:3: static assertion failed"
+   ],
+   "silent": [
+    "not used"
+   ]
+  }
+ ]
+}

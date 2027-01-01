@@ -1,0 +1,2 @@
+﻿-DVALUE=7 '-DTEXT="a b"'
+-c v\.cpp -o gnu.obj

@@ -43,6 +43,14 @@ Bash, run the checker from this directory:
 perl ../scripts/check_x86_64_windows.pl /path/to/urc tests/abi/100-class-results.t
 ```
 
+On a Windows host, one script links and runs every check, several at once. It
+finds the installed LLVM (or `LLVM_BIN`), MSVC and Windows SDK and sets the
+variables above that are not set. CI runs it on every push and pull request:
+
+```sh
+python validation/suite/scripts/run_x86_64_windows.py /path/to/urc.exe
+```
+
 ## Add a test
 
 Put these files in `tests/<area>/`:
@@ -68,4 +76,25 @@ No list of tests needs to change. The expectation accepts these keys:
 | `caller` | `"clang"` if only Clang can build the caller half |
 | `lacks` | Texts that urc's objects must not hold, such as the name of a symbol or a section that is not needed |
 | `precompiled` | A header that both halves include first. On Windows the halves are also compiled with it saved by `-x c++-header`, which has to lead to the same objects |
+| `steps` | A list of commands and checks, run in place of the halves (see below) |
+| `host` | `"windows"` skips the fixture on other hosts |
 | `refuse` | The source must fail to compile with exit status 1 and an error that contains this text. Refusal tests end in `-bad` and have no `.ref` |
+
+### Steps
+
+A fixture with `steps` tests what one compile cannot show: saved headers, driver
+options, response and dependency files, and equal or different bytes. Its `.t`
+holds only the comment. The files of the folder `NNN-name.d/` are copied to a
+temporary folder, and the steps run there in order. Each step is one of:
+
+| Step | Meaning |
+| --- | --- |
+| `{"urc": [...]}` | Runs the compiler. `status` (0), `says` and `silent` (texts the output must and must not hold), `env`, `in` (folder to run in), `program` (a copy made by an earlier step) |
+| `{"write": f, "text": t}`, `{"append": f, "text": t}` | Writes a file |
+| `{"copy": [from, to]}` | Copies a file; `"$urc"` names the compiler |
+| `{"folder": f}`, `{"remove": f}` | Makes a folder, removes a file |
+| `{"cut": [f, bytes]}` | Truncates a file |
+| `{"redate": f}` | Moves a file's date back an hour |
+| `{"same": [a, b]}`, `{"differ": [a, b]}` | Compares two files |
+| `{"holds": [f, text, ...]}`, `{"lacks": [f, text, ...]}` | The file holds all, or none, of the texts |
+| `{"absent": f}` | There is no such file |

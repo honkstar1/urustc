@@ -1,0 +1,657 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "folder": "inc"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "-Iinc",
+    "a.h",
+    "-o",
+    "a.h.pch"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "pch.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "pch.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-w",
+    "-Wall",
+    "-c",
+    "a.cpp",
+    "-o",
+    "w.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "w.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-MD",
+    "-MF",
+    "a.d",
+    "-c",
+    "a.cpp",
+    "-o",
+    "m.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "holds": [
+    "a.d",
+    "a.h",
+    "inner.h"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-fsyntax-only",
+    "a.cpp"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-DEXTRA=1",
+    "-c",
+    "a.cpp",
+    "-o",
+    "d.obj"
+   ],
+   "says": [
+    "precompiled header a.h.pch not used",
+    "the options differ in -DEXTRA=1"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-DEXTRA=1",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "same": [
+    "d.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-O2",
+    "-c",
+    "a.cpp",
+    "-o",
+    "o.obj"
+   ],
+   "says": [
+    "precompiled header a.h.pch not used",
+    "the options differ in -O2"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-O2",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "same": [
+    "o.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-fexceptions",
+    "-c",
+    "a.cpp",
+    "-o",
+    "f.obj"
+   ],
+   "says": [
+    "precompiled header a.h.pch not used",
+    "the options differ in -fexceptions"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-fexceptions",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "same": [
+    "f.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "redate": "inner.h"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "date.obj"
+   ],
+   "says": [
+    "precompiled header a.h.pch not used",
+    "inner.h changed"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "same": [
+    "date.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "-Iinc",
+    "a.h",
+    "-o",
+    "a.h.pch"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "pch.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "copy": [
+    "changed.h",
+    "inner.h"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "new.obj"
+   ],
+   "says": [
+    "precompiled header a.h.pch not used",
+    "inner.h changed"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include",
+    "a.h",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "text.obj"
+   ]
+  },
+  {
+   "same": [
+    "new.obj",
+    "text.obj"
+   ]
+  },
+  {
+   "differ": [
+    "new.obj",
+    "pch.obj"
+   ]
+  },
+  {
+   "write": "a.h",
+   "text": "#include <inner.h>\n#define TWICE(x) ((x) * 2)\ntemplate<class T> T sum(T a, T b) { return a + b; }\n"
+  },
+  {
+   "folder": "first"
+  },
+  {
+   "folder": "second"
+  },
+  {
+   "copy": [
+    "inner.h",
+    "second/inner.h"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "-Ifirst",
+    "-Isecond",
+    "a.h",
+    "-o",
+    "a.h.pch"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Ifirst",
+    "-Isecond",
+    "-c",
+    "a.cpp",
+    "-o",
+    "two.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "write": "first/inner.h",
+   "text": "inline constexpr int base = 7;\n"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Ifirst",
+    "-Isecond",
+    "-c",
+    "a.cpp",
+    "-o",
+    "first.obj"
+   ],
+   "says": [
+    "not used"
+   ]
+  },
+  {
+   "differ": [
+    "first.obj",
+    "two.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "-Iinc",
+    "a.h",
+    "-o",
+    "a.h.pch"
+   ]
+  },
+  {
+   "copy": [
+    "$urc",
+    "other.exe"
+   ]
+  },
+  {
+   "append": "other.exe",
+   "text": "x"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "x.obj"
+   ],
+   "program": "other.exe",
+   "says": [
+    "saved by another executable"
+   ]
+  },
+  {
+   "cut": [
+    "a.h.pch",
+    200000
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "x.obj"
+   ],
+   "says": [
+    "the file is cut off"
+   ]
+  },
+  {
+   "cut": [
+    "a.h.pch",
+    8
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "x.obj"
+   ],
+   "says": [
+    "the file is cut off"
+   ]
+  },
+  {
+   "write": "a.h.pch",
+   "text": "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "x.obj"
+   ],
+   "says": [
+    "not a saved file"
+   ]
+  },
+  {
+   "remove": "a.h.pch"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "a.h.pch",
+    "-Iinc",
+    "-c",
+    "a.cpp",
+    "-o",
+    "x.obj"
+   ],
+   "says": [
+    "no saved file"
+   ]
+  },
+  {
+   "write": "b.pch.bin",
+   "text": "junk"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-include-pch",
+    "b.pch.bin",
+    "-c",
+    "a.cpp",
+    "-o",
+    "y.obj"
+   ],
+   "status": 1,
+   "says": [
+    "cannot use precompiled header b.pch.bin"
+   ]
+  },
+  {
+   "write": "embed.h",
+   "text": "static const char raw[] = {\n#embed \"inner.h\"\n};\n"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c23",
+    "-x",
+    "c-header",
+    "embed.h"
+   ],
+   "status": 1,
+   "says": [
+    "cannot use #embed"
+   ]
+  },
+  {
+   "absent": "embed.h.pch"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "a.h",
+    "-E"
+   ],
+   "status": 1,
+   "says": [
+    "only writes a precompiled header"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "a.h",
+    "-fsyntax-only"
+   ],
+   "status": 1,
+   "says": [
+    "only writes a precompiled header"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "a.h",
+    "inner.h"
+   ],
+   "status": 1,
+   "says": [
+    "a precompiled header has one input"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-linux-gnu",
+    "-x",
+    "c++-header",
+    "a.h"
+   ],
+   "status": 1,
+   "says": [
+    "precompiled headers need --target=x86_64-pc-windows-msvc"
+   ]
+  },
+  {
+   "write": "bad.h",
+   "text": "int broken = missing_name;\n"
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-x",
+    "c++-header",
+    "bad.h"
+   ],
+   "status": 1,
+   "says": [
+    "undeclared name"
+   ]
+  },
+  {
+   "absent": "bad.h.pch"
+  }
+ ]
+}

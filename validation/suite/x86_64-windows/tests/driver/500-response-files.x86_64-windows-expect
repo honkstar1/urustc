@@ -1,0 +1,98 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "folder": "dir with space"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "@outer.rsp"
+   ]
+  },
+  {
+   "holds": [
+    "dir with space/out.obj",
+    "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "@utf16le.rsp"
+   ]
+  },
+  {
+   "holds": [
+    "le.obj",
+    "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "@utf16be.rsp"
+   ]
+  },
+  {
+   "same": [
+    "le.obj",
+    "be.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "@gnu.rsp"
+   ]
+  },
+  {
+   "holds": [
+    "gnu.obj",
+    "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "@self.rsp"
+   ],
+   "status": 1,
+   "says": [
+    "recursive expansion of response file @self.rsp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "@a.rsp"
+   ],
+   "status": 1,
+   "says": [
+    "recursive expansion of response file"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "@odd.rsp"
+   ],
+   "status": 1,
+   "says": [
+    "invalid UTF-16"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "@no-such-file.rsp"
+   ],
+   "status": 1,
+   "says": [
+    "@no-such-file.rsp"
+   ]
+  }
+ ]
+}

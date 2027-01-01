@@ -1,0 +1,136 @@
+{
+ "steps": [
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-fexceptions",
+    "-frtti",
+    "-fms-extensions",
+    "-O0",
+    "-c",
+    "u.cpp",
+    "-o",
+    "one0.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-fexceptions",
+    "-frtti",
+    "-fms-extensions",
+    "-O0",
+    "-c",
+    "u.cpp",
+    "-o",
+    "two0.obj"
+   ]
+  },
+  {
+   "same": [
+    "one0.obj",
+    "two0.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-fexceptions",
+    "-frtti",
+    "-fms-extensions",
+    "-O2",
+    "-c",
+    "u.cpp",
+    "-o",
+    "one2.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-fexceptions",
+    "-frtti",
+    "-fms-extensions",
+    "-O2",
+    "-c",
+    "u.cpp",
+    "-o",
+    "two2.obj"
+   ]
+  },
+  {
+   "same": [
+    "one2.obj",
+    "two2.obj"
+   ]
+  },
+  {
+   "folder": "elsewhere"
+  },
+  {
+   "copy": [
+    "u.cpp",
+    "elsewhere/u.cpp"
+   ]
+  },
+  {
+   "copy": [
+    "h.h",
+    "elsewhere/h.h"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-pc-windows-msvc",
+    "-std=c++20",
+    "-fexceptions",
+    "-frtti",
+    "-fms-extensions",
+    "-O2",
+    "-c",
+    "u.cpp",
+    "-o",
+    "moved.obj"
+   ],
+   "in": "elsewhere"
+  },
+  {
+   "same": [
+    "one2.obj",
+    "elsewhere/moved.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/O2",
+    "/EHsc",
+    "u.cpp",
+    "/Foa.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/O2",
+    "/EHsc",
+    "u.cpp",
+    "/Fob.obj"
+   ]
+  },
+  {
+   "same": [
+    "a.obj",
+    "b.obj"
+   ]
+  }
+ ]
+}

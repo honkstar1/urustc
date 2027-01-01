@@ -5,6 +5,7 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
+use File::Copy qw(copy);
 use File::Spec;
 use File::Temp qw(tempdir);
 use FindBin;
@@ -29,7 +30,7 @@ my $expect = backend_expectation($test, $target);
 for my $key (keys %$expect)
 {
 	die "$test: unknown expectation '$key'\n"
-		unless $key =~ /\A(?:language|flags|peer_flags|refuse|run|exit|caller|lacks|precompiled)\z/;
+		unless $key =~ /\A(?:language|flags|peer_flags|refuse|run|exit|caller|lacks|precompiled|steps|host)\z/;
 }
 my $c = ($expect->{language} // 'c++') eq 'c';
 my @language = $c ? ('-x', 'c') : ('-x', 'c++', '-std=c++20');
@@ -53,6 +54,121 @@ sub run
 	die "@args: expected exit $expected, got $status\n$stdout$stderr"
 		if $status != $expected || $outcome{signal} || $outcome{timed_out};
 	return ($stdout, $stderr);
+}
+
+my $on_windows = $^O =~ /\A(?:msys|cygwin|MSWin32)\z/;
+if (($expect->{host} // '') eq 'windows' && !$on_windows)
+{
+	print "x86_64-windows control skipped (needs a Windows host)\n";
+	exit 0;
+}
+
+sub write_bytes
+{
+	my ($mode, $path, $bytes) = @_;
+	open(my $file, "$mode:raw", $path) or die "write $path: $!\n";
+	print {$file} $bytes;
+	close($file) or die "close $path: $!\n";
+}
+
+# A sequence of commands and checks, in a copy of the folder beside the fixture.
+sub steps
+{
+	opendir(my $folder, "$base.d") or die "$base.d: $!\n";
+	for my $name (grep { -f "$base.d/$_" } readdir($folder))
+	{
+		copy("$base.d/$name", "$directory/$name") or die "copy $name: $!\n";
+	}
+	closedir($folder);
+	my $start = getcwd();
+	chdir($directory) or die "chdir $directory: $!\n";
+	# Git Bash would rewrite options that start with "/" as if they were paths.
+	local $ENV{MSYS2_ARG_CONV_EXCL} = '*';
+	my $number = 0;
+	for my $step (@{$expect->{steps}})
+	{
+		my $where = "$test: step " . ++$number;
+		if (my $args = $step->{urc})
+		{
+			local @ENV{keys %{$step->{env} // {}}} = values %{$step->{env} // {}};
+			my $program = defined($step->{program}) ? "./$step->{program}" : $compiler;
+			my $here = getcwd();
+			chdir($step->{in} // '.') or die "$where: $step->{in}: $!\n";
+			my $output = join('', run($step->{status} // 0, $program, @$args));
+			chdir($here) or die "chdir $here: $!\n";
+			for my $text (@{$step->{says} // []})
+			{
+				die "$where: the output does not say '$text':\n$output" if index($output, $text) < 0;
+			}
+			for my $text (@{$step->{silent} // []})
+			{
+				die "$where: the output says '$text':\n$output" if index($output, $text) >= 0;
+			}
+		}
+		elsif (defined($step->{write}))
+		{
+			write_bytes('>', $step->{write}, $step->{text});
+		}
+		elsif (defined($step->{append}))
+		{
+			write_bytes('>>', $step->{append}, $step->{text});
+		}
+		elsif (my $pair = $step->{copy})
+		{
+			my ($from, $to) = @$pair;
+			copy($from eq '$urc' ? $compiler : $from, $to) or die "$where: copy $from: $!\n";
+			chmod(0755, $to);
+		}
+		elsif (defined($step->{folder}))
+		{
+			mkdir($step->{folder}) or die "$where: $step->{folder}: $!\n";
+		}
+		elsif (defined($step->{remove}))
+		{
+			unlink($step->{remove}) or die "$where: remove $step->{remove}: $!\n";
+		}
+		elsif (my $cut = $step->{cut})
+		{
+			truncate($cut->[0], $cut->[1]) or die "$where: truncate $cut->[0]: $!\n";
+		}
+		elsif (defined($step->{redate}))
+		{
+			my $time = (stat($step->{redate}))[9] - 3600;
+			utime($time, $time, $step->{redate}) or die "$where: $step->{redate}: $!\n";
+		}
+		elsif ($pair = $step->{same} // $step->{differ})
+		{
+			my $equal = read_bytes($pair->[0]) eq read_bytes($pair->[1]);
+			die "$where: @$pair " . ($equal ? 'are the same' : 'differ') . "\n"
+				if $equal != defined($step->{same});
+		}
+		elsif (my $list = $step->{holds} // $step->{lacks})
+		{
+			my ($file, @texts) = @$list;
+			my $bytes = read_bytes($file);
+			for my $text (@texts)
+			{
+				die "$where: $file " . (defined($step->{holds}) ? 'does not hold' : 'holds') . " '$text'\n"
+					if (index($bytes, $text) >= 0) != defined($step->{holds});
+			}
+		}
+		elsif (defined($step->{absent}))
+		{
+			die "$where: $step->{absent} exists\n" if -e $step->{absent};
+		}
+		else
+		{
+			die "$where: unknown step\n";
+		}
+	}
+	chdir($start) or die "chdir $start: $!\n";
+}
+
+if (defined($expect->{steps}))
+{
+	steps();
+	print "x86_64-windows steps passed\n";
+	exit 0;
 }
 
 if (defined($expect->{refuse}))
@@ -96,7 +212,6 @@ for my $level (0, 2)
 
 # The saved header must lead to the same object as its text, and must not be
 # used under options that change its meaning. Only urc for Windows saves one.
-my $on_windows = $^O =~ /\A(?:msys|cygwin|MSWin32)\z/;
 if (defined($header) && $on_windows)
 {
 	my @plain = @{$expect->{flags} // []};
@@ -122,6 +237,28 @@ if (defined($header) && $on_windows)
 				if $used != !@{$halves{$half}};
 		}
 	}
+	# A trusted file serves although the header is now another one, which the
+	# source includes again.
+	my $copy = "$directory/trusted.h";
+	my $write = sub
+	{
+		unlink $copy;
+		open my $out, '>:raw', $copy or die "$copy: $!\n";
+		print $out "#pragma once\n", @_;
+		close $out or die "$copy: $!\n";
+	};
+	my @options = (@triple, '-fms-extensions', '-fno-exceptions', '-fno-rtti', @plain, '-O2');
+	my @unit = ('-include-pch', "$copy.pch", '-include', $copy, @options, @language,
+		'-c', $source, '-o', "$directory/trusted.obj");
+	$write->(read_bytes($header));
+	run(0, $compiler, @options, '-x', 'c++-header', '-std=c++20', $copy, '-o', "$copy.pch");
+	$write->("#error changed\n");
+	my (undef, $stderr) = run(0, $compiler, '-Xclang', '-fno-validate-pch', @unit);
+	die "$test: the trusted header was not used\n" if index($stderr, 'not used') >= 0;
+	die "$test: the trusted header leads to another object\n"
+		if read_bytes("$directory/trusted.obj") ne read_bytes("$directory/urc2.caller.obj");
+	(undef, $stderr) = run(1, $compiler, @unit);
+	die "$test: the changed header was not noticed\n" if index($stderr, 'changed; reading') < 0;
 }
 
 my $linker = $ENV{CPPGM_WINDOWS_LD} // '';

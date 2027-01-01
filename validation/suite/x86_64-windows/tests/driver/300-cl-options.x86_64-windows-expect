@@ -1,0 +1,1060 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/DCASE_STD17",
+    "/DCASE_STATIC",
+    "/DCASE_NOEH",
+    "/DCASE_OD",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++20",
+    "/DCASE_STD20",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "-std:c++14",
+    "/DCASE_STD14",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++latest",
+    "/DCASE_LATEST",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++23preview",
+    "/DCASE_LATEST",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c11",
+    "/DCASE_STD17",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "-std=c++20",
+    "/DCASE_STD20",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/J",
+    "/DCASE_J",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/MD",
+    "/DCASE_DLL",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/MDd",
+    "/DCASE_DLL",
+    "/DCASE_DEBUG",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/MT",
+    "/DCASE_STATIC",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/MTd",
+    "/DCASE_STATIC",
+    "/DCASE_DEBUG",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/LDd",
+    "/DCASE_DEBUG",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/MDd",
+    "/LD",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/Zl",
+    "/MDd",
+    "/DCASE_NODEFAULT",
+    "/DCASE_DLL",
+    "/DCASE_DEBUG",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/EHsc",
+    "/DCASE_EH",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/EHa",
+    "/DCASE_EH",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/GX",
+    "/DCASE_EH",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/GX",
+    "/GX-",
+    "/DCASE_NOEH",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/EHsc",
+    "/EHs-",
+    "/DCASE_NOEH",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/GR",
+    "/DCASE_RTTI",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/GR-",
+    "/DCASE_RTTI",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/O2",
+    "/DCASE_O",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/Ox",
+    "/DCASE_O",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/Og",
+    "/DCASE_O",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/O1",
+    "/DCASE_O",
+    "/DCASE_SIZE",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/O2",
+    "/Os",
+    "/DCASE_SIZE",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/O1",
+    "/Ot",
+    "/Oi",
+    "/Oy-",
+    "/Ob2",
+    "/DCASE_O",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/O2",
+    "/Od",
+    "/DCASE_OD",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/DUNDEFINED_AGAIN",
+    "/UUNDEFINED_AGAIN",
+    "/DCASE_UNDEF",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/D",
+    "WORD#5",
+    "/DCASE_DEFINE",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "-fms-compatibility-version=19.40.33100",
+    "/DCASE_VERSION",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "-fms-compatibility-version=19.50",
+    "checks.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/nologo",
+    "/utf-8",
+    "/permissive-",
+    "/Brepro",
+    "/bigobj",
+    "/FS",
+    "/Gy",
+    "/Gw",
+    "/GF",
+    "/GS-",
+    "/Zi",
+    "/Z7",
+    "-gline-tables-only",
+    "/Zc:__cplusplus",
+    "/fp:fast",
+    "/arch:AVX2",
+    "/external:W0",
+    "/diagnostics:column",
+    "/errorReport:prompt",
+    "/Fdx.pdb",
+    "/MP8",
+    "/Zm200",
+    "/wd4100",
+    "/we4101",
+    "/W4",
+    "/WX",
+    "-Werror",
+    "-v",
+    "/winsysroot",
+    "nowhere",
+    "/vctoolsdirnowhere",
+    "/DCASE_STD17",
+    "checks.cpp"
+   ],
+   "silent": [
+    "warning",
+    "error"
+   ]
+  },
+  {
+   "copy": [
+    "check.obj",
+    "plain-options.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/DCASE_STD17",
+    "checks.cpp"
+   ]
+  },
+  {
+   "same": [
+    "check.obj",
+    "plain-options.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "-unknown-option",
+    "checks.cpp"
+   ],
+   "says": [
+    "unknown argument ignored in clang-cl: '-unknown-option'"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/unknown-option",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported input in the cl driver mode: /unknown-option"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/E",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /E"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/EP",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /EP"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/P",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /P"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/u",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /u"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/vmg",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /vmg"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/vmv",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /vmv"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Gv",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /Gv"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Gh",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /Gh"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/showIncludes",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /showIncludes"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/showIncludes:user",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /showIncludes:user"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/openmp",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /openmp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/kernel",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /kernel"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/volatile:ms",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /volatile:ms"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/clr",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /clr"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Zp4",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /Zp4"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/FAs",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /FAs"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Faout.asm",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /Faout.asm"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Fiout.i",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /Fiout.i"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/sourceDependencies",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /sourceDependencies"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/headerUnit",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /headerUnit"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/interface",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /interface"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/internalPartition",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /internalPartition"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/ifcOutput",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported option in the cl driver mode: /ifcOutput"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "does not link"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c"
+   ],
+   "status": 1,
+   "says": [
+    "no input files"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Foone.obj",
+    "checks.cpp",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "/Fo names one file"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++98",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported language standard: c++98"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-Xclang",
+    "-ast-dump",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported -Xclang option: -ast-dump"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-Xclang",
+    "-include-pch"
+   ],
+   "status": 1,
+   "says": [
+    "missing argument after -Xclang"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "checks.cpp",
+    "/I"
+   ],
+   "status": 1,
+   "says": [
+    "missing argument after /I"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "checks.cpp",
+    "/o"
+   ],
+   "status": 1,
+   "says": [
+    "missing argument after /o"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "checks.cpp",
+    "-isystem"
+   ],
+   "status": 1,
+   "says": [
+    "missing argument after -isystem"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-fms-compatibility-version=x",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "invalid version"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-x",
+    "assembler",
+    "checks.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported language: assembler"
+   ]
+  },
+  {
+   "write": "data.bin",
+   "text": "x"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "data.bin"
+   ],
+   "status": 1,
+   "says": [
+    "unsupported input in the cl driver mode: data.bin"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/Zs",
+    "checks.cpp",
+    "/Fosyntax.obj"
+   ]
+  },
+  {
+   "absent": "syntax.obj"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "checks.cpp"
+   ]
+  },
+  {
+   "holds": [
+    "checks.obj",
+    "marker"
+   ]
+  },
+  {
+   "folder": "objects"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Foobjects\\",
+    "checks.cpp",
+    "/Tp",
+    "second.inc"
+   ]
+  },
+  {
+   "holds": [
+    "objects/checks.obj",
+    "marker"
+   ]
+  },
+  {
+   "holds": [
+    "objects/second.obj",
+    "second_marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-o",
+    "by-o",
+    "checks.cpp"
+   ]
+  },
+  {
+   "holds": [
+    "by-o.obj",
+    "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Fo:colon.obj",
+    "checks.cpp",
+    "/link",
+    "/anything",
+    "nothing.lib"
+   ]
+  },
+  {
+   "holds": [
+    "colon.obj",
+    "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "lang.c",
+    "/Fol1.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/TP",
+    "lang.c",
+    "/Fol2.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/TC",
+    "lang.cpp",
+    "/Fol3.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Tc",
+    "lang.cpp",
+    "/Fol4.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-x",
+    "c",
+    "lang.cpp",
+    "/Fol5.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Tp",
+    "lang.c",
+    "/Fol6.obj"
+   ]
+  },
+  {
+   "holds": [
+    "l1.obj",
+    "name_of_c"
+   ]
+  },
+  {
+   "holds": [
+    "l2.obj",
+    "?name_of_c@@YAXXZ"
+   ]
+  },
+  {
+   "holds": [
+    "l3.obj",
+    "name_of_cpp"
+   ]
+  },
+  {
+   "lacks": [
+    "l3.obj",
+    "?name_of_cpp"
+   ]
+  },
+  {
+   "lacks": [
+    "l4.obj",
+    "?name_of_cpp"
+   ]
+  },
+  {
+   "lacks": [
+    "l5.obj",
+    "?name_of_cpp"
+   ]
+  },
+  {
+   "holds": [
+    "l6.obj",
+    "?name_of_c@@"
+   ]
+  },
+  {
+   "copy": [
+    "$urc",
+    "urc-cl.exe"
+   ]
+  },
+  {
+   "urc": [
+    "/c",
+    "/Fobyname.obj",
+    "checks.cpp"
+   ],
+   "program": "urc-cl.exe"
+  },
+  {
+   "holds": [
+    "byname.obj",
+    "marker"
+   ]
+  }
+ ]
+}

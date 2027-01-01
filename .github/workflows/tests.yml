@@ -235,6 +235,68 @@ jobs:
           -p urc-host -p urc-memory -p urc-machine -p urc-common -p urc-asm -p urc-lowir -p urc-lowir-opt
           -p urc-codegen-native -p urc-codegen-wasm -p urc-runtime -p urc-frontend-rust -p urc-driver -p urc-c-api
 
+  windows-cpp:
+    name: C and C++ for Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+      CARGO_BUILD_JOBS: 4
+    steps:
+      # The sources are compared byte for byte, and some of the lessons' are links.
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global core.protectNTFS false
+      # Windows cannot have two of the C lesson's files: a backslash is in their names.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/validation/suite/c-frontend/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/rust
+      # The checks pair urc's objects with Clang's, whose vftables hold vector
+      # deleting destructors from LLVM 21 on, so the image's LLVM 20 will not do.
+      - name: Install LLVM
+        run: |
+          version=23.1.7
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.exe" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
+          MSYS2_ARG_CONV_EXCL='*' "$RUNNER_TEMP/llvm.exe" /S
+          "/c/Program Files/LLVM/bin/clang.exe" --version | grep -F "$version"
+      # urc for Windows builds with the GNU toolchain. LLVM's Clang names the
+      # macros of the host.
+      - name: Build urc
+        run: |
+          rustup toolchain install 1.101.0-x86_64-pc-windows-gnu --profile minimal
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          clang --version
+          export CPPGM_BUILD_HOST_CXX="clang++ --target=x86_64-pc-windows-msvc"
+          cargo +1.101.0-x86_64-pc-windows-gnu build --release --locked -p urc-c-api \
+            --no-default-features --features cpp --bins
+      - name: Link and run the Windows programs
+        run: python validation/suite/scripts/run_x86_64_windows.py target/release/urc.exe
+      - name: Run the unit tests of the C++ compiler's crates
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          export CPPGM_BUILD_HOST_CXX="clang++ --target=x86_64-pc-windows-msvc"
+          # Stored pointers have 32 bits on Windows: the memory crate's tests and
+          # the record tests find what a compiled program may hide.
+          cargo +1.101.0-x86_64-pc-windows-gnu test --release --locked --no-fail-fast --tests \
+            -p urc-memory -p urc-host -p urc-frontend-cpp
+          cargo +1.101.0-x86_64-pc-windows-gnu test --release --locked --no-fail-fast --lib \
+            --no-default-features --features urc-driver/cpp,urc-c-api/cpp \
+            -p urc-codegen-native -p urc-driver -p urc-c-api
+
   strict:
     name: Compliance / Ubuntu ${{ matrix.ubuntu }} / ${{ matrix.host }}
     runs-on: ubuntu-24.04
@@ -309,6 +371,10 @@ jobs:
           path: target/tested
           if-no-files-found: error
           retention-days: 14
+      # Compiles and refusals; linking and running is the Windows job's.
+      - name: Compile the Windows target's checks
+        working-directory: target/validation
+        run: make -C x86_64-windows test CPPGM_TEST_APP=../dev/cppgm
       - name: Debug info and target features
         working-directory: target/validation
         run: make test-debuginfo-nobuild test-target-features-nobuild

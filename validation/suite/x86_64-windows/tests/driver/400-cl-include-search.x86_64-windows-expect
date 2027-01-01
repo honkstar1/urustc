@@ -1,0 +1,296 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "folder": "i"
+  },
+  {
+   "folder": "s"
+  },
+  {
+   "folder": "e"
+  },
+  {
+   "folder": "r"
+  },
+  {
+   "folder": "r/include"
+  },
+  {
+   "copy": [
+    "i.h",
+    "i/which.h"
+   ]
+  },
+  {
+   "copy": [
+    "s.h",
+    "s/which.h"
+   ]
+  },
+  {
+   "copy": [
+    "e.h",
+    "e/which.h"
+   ]
+  },
+  {
+   "copy": [
+    "r.h",
+    "r/include/which.h"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Ii",
+    "/imsvcs",
+    "/DEXPECTED=1",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/imsvc",
+    "s",
+    "/I",
+    "i",
+    "/DEXPECTED=1",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/imsvcs",
+    "/DEXPECTED=2",
+    "main.cpp"
+   ],
+   "env": {
+    "INCLUDE": "e"
+   }
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/external:Is",
+    "/DEXPECTED=2",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/external:I",
+    "s",
+    "/DEXPECTED=2",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-isystem",
+    "s",
+    "/DEXPECTED=2",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/DEXPECTED=3",
+    "main.cpp"
+   ],
+   "env": {
+    "INCLUDE": ";e;s"
+   }
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/X",
+    "/DEXPECTED=3",
+    "main.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "include file not found"
+   ],
+   "env": {
+    "INCLUDE": "e"
+   }
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-resource-dir=r",
+    "/DEXPECTED=4",
+    "main.cpp"
+   ],
+   "env": {
+    "INCLUDE": "e"
+   }
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-resource-dir",
+    "r",
+    "/DEXPECTED=4",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/FIf.h",
+    "forced.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "-include",
+    "f.h",
+    "forced.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/FI",
+    "f.h",
+    "forced.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Ii",
+    "/DEXPECTED=1",
+    "/clang:-MD",
+    "main.cpp",
+    "/Fodeps.obj"
+   ]
+  },
+  {
+   "holds": [
+    "main.d",
+    "deps.obj:",
+    "which.h",
+    "own.h"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Ii",
+    "/DEXPECTED=1",
+    "/clang:-MD",
+    "/clang:-MFother.d",
+    "main.cpp"
+   ]
+  },
+  {
+   "holds": [
+    "other.d",
+    "main.o:",
+    "own.h"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Ii",
+    "/DEXPECTED=1",
+    "/clang:-MD",
+    "/clang:-MF",
+    "/clang:spaced.d",
+    "/clang:-MT",
+    "/clang:target",
+    "/clang:-MP",
+    "main.cpp"
+   ]
+  },
+  {
+   "holds": [
+    "spaced.d",
+    "target:",
+    "own.h:"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Ii",
+    "/DEXPECTED=1",
+    "/clang:-MD",
+    "/clang:-MQq",
+    "main.cpp",
+    "/Fomm.obj"
+   ]
+  },
+  {
+   "holds": [
+    "main.d",
+    "q:",
+    "own.h"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/DEXPECTED=2",
+    "/imsvc",
+    "s",
+    "/clang:-MMD",
+    "main.cpp",
+    "/Fomm2.obj"
+   ]
+  },
+  {
+   "holds": [
+    "main.d",
+    "own.h"
+   ]
+  },
+  {
+   "lacks": [
+    "main.d",
+    "which.h"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "main.cpp",
+    "/clang:-MF"
+   ],
+   "status": 1,
+   "says": [
+    "missing argument after -MF"
+   ]
+  }
+ ]
+}

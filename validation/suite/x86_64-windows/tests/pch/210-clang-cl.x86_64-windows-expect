@@ -1,0 +1,332 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Y-",
+    "/FIp.h",
+    "a.cpp",
+    "/Fotext.obj"
+   ]
+  },
+  {
+   "absent": "p.pch"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Ycp.h",
+    "a.cpp",
+    "/Foyc.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "holds": [
+    "p.pch",
+    "urcheap"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "a.cpp",
+    "/Foyu.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "a.cpp",
+    "/Fofi.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "yc.obj",
+    "yu.obj"
+   ]
+  },
+  {
+   "same": [
+    "fi.obj",
+    "yu.obj"
+   ]
+  },
+  {
+   "folder": "out"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Ycp.h",
+    "/Fpout/named",
+    "a.cpp",
+    "/Foout/"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "holds": [
+    "out/named.pch",
+    "urcheap"
+   ]
+  },
+  {
+   "same": [
+    "out/a.obj",
+    "yc.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/Fp:out/named.pch",
+    "/FIp.h",
+    "b.cpp",
+    "/Fob.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Y-",
+    "/FIp.h",
+    "b.cpp",
+    "/Fobtext.obj"
+   ]
+  },
+  {
+   "same": [
+    "b.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Ycp.h",
+    "/Fpp.h.pch",
+    "a.cpp",
+    "/Foyc2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/FIp.h",
+    "b.cpp",
+    "/Fobeside.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "beside.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "-Xclang",
+    "-include-pch",
+    "-Xclang",
+    "p.h.pch",
+    "/FIp.h",
+    "b.cpp",
+    "/Foxclang.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "xclang.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/DOTHER",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "/Fodiff.obj"
+   ],
+   "says": [
+    "precompiled header p.pch not used: the options differ in -DOTHER"
+   ]
+  },
+  {
+   "redate": "p.h"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "/Foredate.obj"
+   ],
+   "says": [
+    "not used: p.h changed"
+   ]
+  },
+  {
+   "same": [
+    "redate.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "remove": "p.pch"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "/Fogone.obj"
+   ],
+   "says": [
+    "not used: no saved file"
+   ]
+  },
+  {
+   "same": [
+    "gone.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Ycp.h",
+    "a.cpp",
+    "/Fotrust.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "write": "p.h",
+   "text": "#error changed\n"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "-Xclang",
+    "-fno-validate-pch",
+    "/Fotrusted.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "trusted.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "-fno-validate-pch",
+    "/Fotrusted2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "trusted2.obj",
+    "btext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Yup.h",
+    "/FIp.h",
+    "b.cpp",
+    "/Fountrusted.obj"
+   ],
+   "status": 1,
+   "says": [
+    "not used: p.h changed",
+    "changed"
+   ]
+  }
+ ]
+}
