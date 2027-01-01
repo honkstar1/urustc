@@ -1513,12 +1513,19 @@ impl<'c, 'a> Body<'c, 'a> {
         let saved = self.projection_pick.take();
         let mut at = mark;
         let mut agrees = true;
-        let last = mark + self.cx.out.types.recursion_limit as usize;
-        while at < self.inf.projections.len() && at < last {
-            let p = self.inf.projections[at].clone();
-            if let Some(t) = self.normalize_one(&p) {
-                agrees &= self.inf.unify(p.var, t, &self.cx.out.types).is_ok();
-                self.inf.finish_projection(at);
+        // How deep each stands in the normal forms that named it: typenum's
+        // numbers name hundreds, none of them deep.
+        let limit = self.cx.out.types.recursion_limit;
+        let mut levels = vec![0; self.inf.projections.len().saturating_sub(mark)];
+        while at < self.inf.projections.len() && at - mark < super::solve::MAX_WORK as usize {
+            let level = levels[at - mark];
+            if level < limit {
+                let p = self.inf.projections[at].clone();
+                if let Some(t) = self.normalize_one(&p) {
+                    agrees &= self.inf.unify(p.var, t, &self.cx.out.types).is_ok();
+                    self.inf.finish_projection(at);
+                }
+                levels.resize(self.inf.projections.len() - mark, level + 1);
             }
             at += 1;
         }
