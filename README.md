@@ -25,7 +25,7 @@ urustc is a fast, self-hosting compiler for Rust, C, and C++ written in Rust, wi
 - **C and C++.** Compiles C and C++ (`urc`) for Linux, macOS, and WebAssembly (WASI) through the same typed LowIR backend (x86-64, AArch64, and Wasm).
 - **Compliance & lessons.** Ships with [component lessons](assignments/), a 51-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
 
-[Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
+[urustc.com](https://urustc.com) · [Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
 
 ## Quick start
 
