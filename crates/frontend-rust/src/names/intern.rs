@@ -150,8 +150,14 @@ impl Interner {
     /// Interns an identifier's spelling: removes a raw prefix and a
     /// leading quote, then normalizes to NFC.
     pub fn intern_ident(&mut self, spelling: &str) -> NameId {
-        let text = spelling.strip_prefix('\'').unwrap_or(spelling);
-        let text = text.strip_prefix("r#").unwrap_or(text);
+        let text = match spelling.as_bytes() {
+            [b'\'', ..] => &spelling[1..],
+            _ => spelling,
+        };
+        let text = match text.as_bytes() {
+            [b'r', b'#', ..] => &text[2..],
+            _ => text,
+        };
         if text.is_ascii() {
             return self.intern_str(text);
         }
