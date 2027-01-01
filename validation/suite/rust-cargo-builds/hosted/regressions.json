@@ -1262,6 +1262,7 @@
     "pa44/tests/hosted-many-async-closures.json",
     "pa44/tests/hosted-parameters-of-async-bodies.json",
     "pa44/tests/hosted-results-of-borrowing-tasks.json",
+    "pa44/tests/hosted-services-from-async-functions.json",
     "pa6/tests/hosted-crate-before-globs.json",
     "pa6/tests/hosted-crate-or-glob-reject.json",
     "pa6/tests/hosted-crates-named-core-and-std.json",
