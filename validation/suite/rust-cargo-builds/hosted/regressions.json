@@ -1352,6 +1352,7 @@
     "pa23/tests/hosted-unwind-safe-pointee-reject.json",
     "pa23/tests/hosted-upcast-decides-open-objects.json",
     "pa23/tests/hosted-upcast-lifetimes-behind-boxes.json",
+    "pa23/tests/hosted-upcasts-under-binders.json",
     "pa23/tests/hosted-variables-over-shorter-objects.json",
     "pa23/tests/hosted-default-bodies-for-objects.json",
     "pa23/tests/hosted-objects-of-open-types.json",
