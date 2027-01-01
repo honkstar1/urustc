@@ -3184,8 +3184,9 @@ impl Walk<'_> {
     }
 }
 
-/// Replaces every opaque type of every body's types by its hidden type
-/// ([`Typed::reveal`]) once the ownership checks are done, before the
+/// Replaces every opaque type of every body's types by its hidden type, and
+/// what a where-clause without type parameters kept as written by what it is
+/// ([`Typed::reveal`]), once the ownership checks are done, before the
 /// destruction plan: the locals, values, call signatures, associated
 /// constant arguments, projections and each body's result and signature;
 /// the new types are laid out. Identities keep them unrevealed. The
@@ -3196,7 +3197,7 @@ pub fn reveal_crate(k: &Crate, typed: &mut Typed, b: &mut Bodies, exported: &[u3
     }
     // The instances of a crate that names no opaque type may still call
     // functions with one: those are revealed as they are imported.
-    if typed.opaques.decls.is_empty() {
+    if !typed.settle_assumed(k) && typed.opaques.decls.is_empty() {
         return Ok(());
     }
     exported.clone_into(&mut typed.opaques.exported);
