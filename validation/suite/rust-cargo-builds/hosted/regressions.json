@@ -1560,6 +1560,7 @@
     "pa9/tests/hosted-control-that-left.json",
     "pa9/tests/hosted-expected-unsized-arguments.json",
     "pa9/tests/hosted-joins-move-their-own-type.json",
+    "pa9/tests/hosted-labels-of-for-loops.json",
     "pa9/tests/hosted-later-elements-decide.json",
     "pa9/tests/hosted-later-patterns-decide.json",
     "pa9/tests/hosted-pointers-from-addresses.json",

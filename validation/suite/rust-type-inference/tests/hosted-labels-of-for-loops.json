@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-labels-of-for-loops/main.rs",
+  "source_sha256": "281f113a697ee6de2d397133cb3706be778c5c2c0bee4ab835600544e891b8d5",
+  "opponents": [
+    {
+      "cfg": "in_source",
+      "oracle": "construct is outside the type profile"
+    }
+  ],
+  "stdout": "33 18\n4 7\n3\n"
+}
