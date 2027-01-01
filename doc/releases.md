@@ -163,4 +163,4 @@ git checkout
 
 ### Maintainer releases
 
-Rehearse a release without publishing via `gh workflow run release.yml --ref main` (artifacts upload to `verified-downloads`). To publish a prerelease, bump the version in `Cargo.toml`, refresh `Cargo.lock`, rehearse the commit, and push a matching `vX.Y.Z` tag; see [release.yml](../.github/workflows/release.yml) for the full verification pipeline.
+Rehearse a release without publishing via `gh workflow run release.yml --ref main` (artifacts upload to `verified-downloads`). To publish a release, bump the version in `Cargo.toml`, refresh `Cargo.lock`, rehearse the commit, and push a matching `vX.Y.Z` tag; see [release.yml](../.github/workflows/release.yml) for the full verification pipeline.

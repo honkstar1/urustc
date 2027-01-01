@@ -115,7 +115,7 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 - Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64; Rust-only, no `urc` C/C++), and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
 - `-C debuginfo` is currently accepted as a no-op (no Rust debug info is emitted yet); see [Known limits](doc/rust-integration.md#known-limits) for flag, proc-macro, and per-platform threading caveats.
 - C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library.
-- `urustc` is pre-release software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
+- `urustc` is beta software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
 
 ## Documentation
 
