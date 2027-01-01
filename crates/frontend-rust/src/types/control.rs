@@ -191,7 +191,9 @@ impl Body<'_, '_> {
         // The source first (the reference's order), then a source core's
         // protocol, else the library's. It is `into_iter`'s argument, whose
         // goals decide what its type leaves open: the body's statements try
-        // no older goal (`for v in [a, b].concat() { show(&v); }`).
+        // no older goal (`for v in [a, b].concat() { show(&v); }`). A label
+        // is the loop's, not that of a block or loop in the source.
+        let label = self.pending_label.take();
         let goals = self.inf.goal_serial;
         let source = self.expr(iter, Expect::None)?;
         self.decide_stored(source, goals)?;
@@ -262,6 +264,7 @@ impl Body<'_, '_> {
         }
         self.bind_pattern(pat, item, true, None)?;
         let unit = T::canon(ty::UNIT);
+        self.pending_label = label;
         self.push_frame(node, FrameKind::For, Some(unit));
         self.optional = inner.index();
         self.expr_coerce(inner, unit)?;

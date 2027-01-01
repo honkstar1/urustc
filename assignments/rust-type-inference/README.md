@@ -67,10 +67,12 @@ labeled block's own breaks. Ask of every construct whether
 [control has left it](../../validation/suite/rust-type-inference/tests/spec/hosted-control-that-left/main.rs).
 `break return 1` breaks nothing, so its loop never ends. A guard that leaves ends
 its arm. A `for` loop evaluates its iterator before anything else, and a
-destructuring assignment its value. A constant block is a body of its own: that
-it panics says nothing about the code around it. This transient analysis does
-not enlarge retained node facts or replace the expression types consumed by
-later phases.
+destructuring assignment its value. The iterator stands outside the loop, so a
+[label](../../validation/suite/rust-type-inference/tests/spec/hosted-labels-of-for-loops/main.rs)
+before `for` belongs to no `if` or block in it. A constant block is a body of its
+own: that it panics says nothing about the code around it. This transient
+analysis does not enlarge retained node facts or replace the expression types
+consumed by later phases.
 
 Local annotations may contain `_`; item signatures may not. Concrete local
 annotations share declaration elaboration, while incomplete shapes become
