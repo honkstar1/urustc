@@ -197,7 +197,9 @@ borrowed call argument whose referent can dereference coerces to an open input,
 or to a reference with an open referent, only after the pending goals have had
 the chance to settle it, so `&&u8` dereferences to a selected `&u8`. With the
 reflexive `impl<T> Lend<T> for T` as the only candidate, `A: Lend<K>` settles
-`K = A` before `&&A` coerces to `&K`.
+`K = A` before `&&A` coerces to `&K`. A [field of a tuple](../../validation/suite/rust-traits/tests/spec/hosted-goals-decide-tuple-elements/main.rs)
+gives them that chance as well: in `[(1, title.as_ref()), (2, &name)]`, the only
+`AsRef` impl of `title` makes the second `&name` a `&str`.
 
 A candidate condition can repeat an enclosing goal with fresh variables. For
 example, `V: Get<A>` under `impl<A, B> Get<(A, B)> for V` repeats `V: Get<?T>`.

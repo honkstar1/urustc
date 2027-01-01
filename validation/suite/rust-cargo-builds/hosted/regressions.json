@@ -1315,6 +1315,7 @@
     "pa16/tests/hosted-targets-replaced-in-a-loop.json",
     "pa18/tests/hosted-aliases-of-unsized-parameters.json",
     "pa19/tests/hosted-copy-without-clone-reject.json",
+    "pa19/tests/hosted-goals-decide-tuple-elements.json",
     "pa19/tests/hosted-impl-method-clauses.json",
     "pa19/tests/hosted-lifetimes-beside-late-bound.json",
     "pa19/tests/hosted-lifetimes-given-to-methods.json",
