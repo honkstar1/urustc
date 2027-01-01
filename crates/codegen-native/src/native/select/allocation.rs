@@ -426,14 +426,19 @@ impl<'q> Selecting<'q> {
                     bytes = super::operands_cpp::spare_word_room(bytes);
                     self.state_.slot_room_[s] = bytes;
                 }
-                self.state_.slot_offset_[s] = crate::compat::cpp_try!(self.frame_alloc(
-                    bytes,
-                    if leads {
-                        shared_align[s]
-                    } else {
-                        slot_align(ty)?
-                    }
-                ));
+                let align = if leads {
+                    shared_align[s]
+                } else {
+                    slot_align(ty)?
+                };
+                // A large object is copied in vectors.
+                let align = if self.state_.level_ >= 3 && bytes >= 256 {
+                    align.max(16)
+                } else {
+                    align
+                };
+                self.state_.slot_offset_[s] =
+                    crate::compat::cpp_try!(self.frame_alloc(bytes, align));
             }
             crate::compat::cpp_try!(self.add_binding(
                 BindingKind::Slot,

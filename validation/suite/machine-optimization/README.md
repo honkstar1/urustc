@@ -374,6 +374,11 @@ reads it (`far`, `loaded`), so make the test at the branch and keep the number
 until then. A 32-bit `and` clears the upper half of its register: its zero flag
 also answers a test of the whole word (`other_block`), but its sign flag does not.
 
+Large objects are copied with vectors. In `546-a-large-object-in-the-frame`
+(`tests/o3`), start every object of 256 bytes or more at a multiple of sixteen,
+even if its type only asks for eight. This takes at most eight bytes of the
+frame, and a vector of sixteen bytes then never crosses a cache line.
+
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
 `544-longer-comparisons-of-16-bits` (`tests/o3`) the numbers were loaded, so they

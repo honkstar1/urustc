@@ -1,0 +1,116 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+global @sum
+  storage scalar i64
+  init i64 0
+
+function @past_sixteen
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    zext.i32 rax, rdi
+    and rax, 15
+    load.i64 rcx, @sum
+    add rcx, [rdi]
+    store.i64 @sum, rcx
+    ret rax
+
+function @one
+  abi
+    param %from -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    slot $word -> [rbp-<off0>] : i64
+    slot $large -> [rbp-<off1>] : obj<1160x8>
+
+  block ^entry
+    mov rax, rdi
+    store.i64 [rbp-<off0>], 3
+    copy_bytes 1160x8, [rbp-<off1>], rax
+    lea rdi, [rbp-<off1>]
+    call @past_sixteen [args=(rdi)]
+    load.i64 rcx, [rbp-<off0>]
+    sub rcx, 3
+    add rax, rcx
+    ret rax
+
+function @several
+  abi
+    param %from -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2>
+    slot $first -> [rbp-<off2>] : obj<264x8>
+    slot $word -> [rbp-<off0>] : i64
+    slot $second -> [rbp-<off3>] : obj<1160x8>
+    slot $third -> [rbp-<off4>] : obj<1000x8>
+
+  block ^entry
+    mov rax, rdi
+    store.i64 [rbp-<off0>], 3
+    copy_bytes 264x8, [rbp-<off2>], rax
+    copy_bytes 1160x8, [rbp-<off3>], rax
+    copy_bytes 1000x8, [rbp-<off4>], rax
+    lea rdi, [rbp-<off2>]
+    call @past_sixteen [args=(rdi)]
+    mov <gpr0>, rax
+    lea rdi, [rbp-<off3>]
+    call @past_sixteen [args=(rdi)]
+    mov <gpr1>, rax
+    lea rdi, [rbp-<off4>]
+    call @past_sixteen [args=(rdi)]
+    mov <gpr2>, rax
+    lea rdi, [rbp-<off2>]
+    call @past_sixteen [args=(rdi)]
+    load.i64 rcx, [rbp-<off0>]
+    sub rcx, 3
+    add <gpr0>, <gpr1>
+    add <gpr2>, rax
+    lea rax, [<gpr0>+<gpr2>]
+    add rax, rcx
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0>
+    slot $from -> [rbp-<off1>] : obj<1160x8>
+
+  block ^entry
+    zero_bytes 1160x8, [rbp-<off1>]
+    store.i64 [rbp-<off1>], 2
+    lea rdi, [rbp-<off1>]
+    call @one [args=(rdi)]
+    zext.i32 <gpr0>, rax
+    lea rdi, [rbp-<off1>]
+    call @several [args=(rdi)]
+    load.u32 rcx, @sum
+    sub.u32 rcx, 10
+    add.u32 rax, <gpr0>
+    add.u32 rax, rcx
+    ret rax
