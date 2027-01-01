@@ -3009,37 +3009,48 @@ impl super::Typed {
     /// Whether a source impl of `trait_def` that is still to be indexed may
     /// match `goal`.
     fn awaits_impl(&mut self, trait_def: u32, goal: &[TyId]) -> bool {
-        let Some(head) = super::traits::head_key(&self.types, goal[0]) else {
+        let head_key = super::traits::head_key;
+        let Some(head) = head_key(&self.types, goal[0]) else {
             return false;
         };
         for head in [Some(head), None] {
-            let stated = self.traits.stated.get(&(trait_def, head));
-            for at in stated.cloned().unwrap_or_default() {
-                let indexed = self.traits.by_trait.get(&trait_def);
-                if indexed.is_some_and(|impls| impls.binary_search(&at).is_ok())
+            let Some(stated) = self.traits.stated.get(&(trait_def, head)) else {
+                continue;
+            };
+            let indexed = self.traits.by_trait.get(&trait_def);
+            for &at in stated {
+                let imp = &self.traits.impls[at as usize];
+                let header = self.types.list(imp.tref.targs);
+                // (One with another head somewhere, as most of a trait with
+                // arguments have, needs no closer look.)
+                let apart = |(&template, &actual): (&TyId, &TyId)| {
+                    let template = head_key(&self.types, template);
+                    template.is_some_and(|x| {
+                        head_key(&self.types, actual).is_some_and(|actual| actual != x)
+                    })
+                };
+                if header.len() != goal.len()
+                    || header.iter().zip(goal).any(apart)
+                    || indexed.is_some_and(|impls| impls.binary_search(&at).is_ok())
                     || self.traits.negative.contains_key(&at)
                     || self.traits.reserved.contains_key(&at)
                 {
                     continue;
                 }
-                let imp = &self.traits.impls[at as usize];
-                let (self_def, targs) = (imp.self_def, imp.tref.targs);
-                let params: Vec<u32> = self.params_of(self_def).iter().map(|p| p.def).collect();
-                let header = self.types.list(targs).to_vec();
+                let header = header.to_vec();
+                let params = self.params_of(imp.self_def).iter().map(|p| p.def);
+                let params: Vec<u32> = params.collect();
                 let (mut out, mut deferred) = (vec![NONE; params.len()], Vec::new());
-                let erased: Vec<TyId> = goal.iter().map(|&t| self.types.erase_regions(t)).collect();
-                if header.len() == goal.len()
-                    && header.iter().zip(&erased).all(|(&template, &actual)| {
-                        super::traits::match_deferring(
-                            &mut self.types,
-                            template,
-                            actual,
-                            &params,
-                            &mut out,
-                            &mut deferred,
-                        )
-                    })
-                {
+                if header.iter().zip(goal).all(|(&template, &actual)| {
+                    super::traits::match_deferring(
+                        &mut self.types,
+                        template,
+                        actual,
+                        &params,
+                        &mut out,
+                        &mut deferred,
+                    )
+                }) {
                     return true;
                 }
             }

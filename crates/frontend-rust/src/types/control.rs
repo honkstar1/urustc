@@ -1812,7 +1812,16 @@ impl Body<'_, '_> {
                     View::Reference(_, _, r) if self.cx.semantics => self.inf.is_var(r),
                     _ => self.has_vars(t),
                 };
-                if open {
+                // (A place has the type it has, whatever is expected.)
+                let place = matches!(
+                    self.ast.node(self.ungrouped(operand)).kind,
+                    Kind::Name
+                        | Kind::Path { .. }
+                        | Kind::Qualified { .. }
+                        | Kind::Field { .. }
+                        | Kind::Index { .. }
+                );
+                if open && !place {
                     self.progress_goals_for(t)?;
                 }
                 let t = self.inf.shallow(t);
