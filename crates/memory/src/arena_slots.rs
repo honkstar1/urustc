@@ -270,7 +270,7 @@ mod tests {
     fn retained_byte_records_keep_scope_and_reset_mark() {
         assert_eq!(size_of::<ArenaTextRecord>(), 16);
         assert_eq!(align_of::<ArenaTextRecord>(), 8);
-        assert_eq!(size_of::<ArenaTextRecords>(), 80);
+        assert_eq!(size_of::<ArenaTextRecords>(), 104);
         let mut a = ArenaTextRecords::new();
         let mut b = ArenaTextRecords::new();
         a.start().unwrap();

@@ -9,6 +9,8 @@ pub struct Arena {
     pub(super) next_: *mut u8,
     pub(super) limit_: *mut u8,
     pub(super) bytes_reserved_: usize,
+    /// Start and end of every block below `head_`, by address.
+    pub(super) older_: Vec<(usize, usize)>,
 }
 
 #[repr(C)]
@@ -50,6 +52,7 @@ impl Arena {
             next_: ptr::null_mut(),
             limit_: ptr::null_mut(),
             bytes_reserved_: 0,
+            older_: Vec::new(),
         }
     }
 
@@ -60,6 +63,7 @@ impl Arena {
             next_: ptr::null_mut(),
             limit_: ptr::without_provenance_mut(1),
             bytes_reserved_: 0,
+            older_: Vec::new(),
         }
     }
 

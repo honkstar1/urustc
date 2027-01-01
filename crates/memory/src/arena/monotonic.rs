@@ -960,29 +960,11 @@ impl<'id> MonotonicArena<'id> {
             ref_outside_arena();
         }
         // SAFETY: `self.arena` is a live monotonic Arena for `'id` (and not
-        // mutably borrowed during this call). Walking `(*head).next` reads only
-        // each older slab's immutable `Block` header (`next`, `size`); it never
-        // creates references into slab payload bytes.
-        let found = unsafe {
-            let arena_ref = &*self.arena.as_ptr();
-            let head = arena_ref.head_;
-            let mut block = if head.is_null() {
-                ptr::null_mut()
-            } else {
-                (*head).next
-            };
-            let mut found = false;
-            while !block.is_null() {
-                let start = block.add(1).addr();
-                let limit = block.addr().wrapping_add((*block).size);
-                if addr >= start && end <= limit {
-                    found = true;
-                    break;
-                }
-                block = (*block).next;
-            }
-            found
-        };
+        // mutably borrowed during this call). Only the arena's own index of its
+        // older slabs is read.
+        let older = unsafe { &(*self.arena.as_ptr()).older_ };
+        let at = older.partition_point(|&(start, _)| start <= addr);
+        let found = at != 0 && end <= older[at - 1].1;
         if !found {
             ref_outside_arena();
         }

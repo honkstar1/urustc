@@ -9,7 +9,7 @@ fn lowir_name_table_failure_unwinds_index_entries_and_arena_in_order() {
     // Layouts on the pinned 64-bit host. An owned arena's storage is requested
     // before either vector. A borrowed table makes no such request.
     let expected: [(&str, &str); 4] = [
-        ("32/8", "-32/8"),
+        ("56/8", "-56/8"),
         ("4096/4", "-4096/4"),
         ("8192/8", "-8192/8"),
         ("16384/16", "-16384/16"),

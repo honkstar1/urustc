@@ -54,23 +54,15 @@ pub const kSttTls: u8 = 6;
 pub const kSttGnuIfunc: u8 = 10;
 
 pub fn put16(out: &mut Vec<u8>, value: u64) -> Result<(), BadAlloc> {
-    vector::push(out, value as u8)?;
-    vector::push(out, (value >> 8) as u8)?;
-    Ok(())
+    vector::insert_copy(out, &(value as u16).to_le_bytes())
 }
 
 pub fn put32(out: &mut Vec<u8>, value: u64) -> Result<(), BadAlloc> {
-    for k in 0..4 {
-        vector::push(out, (value >> (8 * k)) as u8)?;
-    }
-    Ok(())
+    vector::insert_copy(out, &(value as u32).to_le_bytes())
 }
 
 pub fn put64(out: &mut Vec<u8>, value: u64) -> Result<(), BadAlloc> {
-    for k in 0..8 {
-        vector::push(out, (value >> (8 * k)) as u8)?;
-    }
-    Ok(())
+    vector::insert_copy(out, &value.to_le_bytes())
 }
 
 pub fn put_elf_ident(out: &mut Vec<u8>, elf_class: u8) -> Result<(), BadAlloc> {

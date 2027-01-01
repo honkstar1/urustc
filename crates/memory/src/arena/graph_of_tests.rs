@@ -39,3 +39,34 @@ fn graph_of_rejects_reference_outside_arena() {
     arena.alloc_node(1u64).unwrap();
     let _ = arena.graph_of(&OUTSIDE);
 }
+
+#[test]
+fn own_ref_finds_older_slabs_across_a_rewind() {
+    let mut storage = MonotonicArenaStorage::new();
+    let arena = storage.monotonic();
+    let mut early = Vec::new();
+    for i in 0..20_000u64 {
+        early.push(arena.alloc_node(i).unwrap());
+    }
+    {
+        let mut scoped = arena.as_discard_arena();
+        scoped
+            .discard_scope::<(), ()>(|scope| {
+                for i in 0..20_000u64 {
+                    scope
+                        .arena
+                        .alloc_draft(crate::node::DraftVal::from_copy(i))
+                        .unwrap();
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+    for i in 0..20_000u64 {
+        early.push(arena.alloc_node(i).unwrap());
+    }
+    for node in &early {
+        let plain: &u64 = node.as_ref();
+        let _ = arena.own_ref(plain);
+    }
+}

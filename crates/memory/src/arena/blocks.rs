@@ -57,6 +57,9 @@ impl Arena {
             std::hint::cold_path();
             return Err(BadAlloc);
         };
+        if !self.head_.is_null() && self.older_.try_reserve(1).is_err() {
+            return Err(BadAlloc);
+        }
         // SAFETY: layout is nonzero and valid. Allocation has malloc-equivalent
         // alignment on the pinned host; null is checked before any access.
         let block = unsafe { alloc(layout).cast::<Block>() };
@@ -67,6 +70,12 @@ impl Arena {
         // references. All cursor arithmetic stays in this allocation, whose
         // ownership is transferred to head_ until rewind or Drop frees it.
         unsafe {
+            if !self.head_.is_null() {
+                let start = self.head_.add(1).addr();
+                let end = self.head_.addr().wrapping_add((*self.head_).size);
+                let at = self.older_.partition_point(|&(other, _)| other < start);
+                self.older_.insert(at, (start, end));
+            }
             block.write(Block {
                 next: self.head_,
                 size: block_size,
@@ -95,6 +104,11 @@ impl Arena {
                     Layout::from_size_align_unchecked((*self.head_).size, align_of::<u128>());
                 dealloc(self.head_.cast::<u8>(), layout);
                 self.head_ = next;
+                if !next.is_null() {
+                    let start = next.add(1).addr();
+                    let at = self.older_.partition_point(|&(other, _)| other < start);
+                    self.older_.remove(at);
+                }
             }
         }
         self.next_ = mark.next;

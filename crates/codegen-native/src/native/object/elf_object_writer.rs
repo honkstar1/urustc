@@ -370,8 +370,8 @@ impl<'a, const ELF32: bool> Encoder<'a, ELF32> {
             ));
             for relocation in &from.relocations {
                 let index = self.symbol_index_[relocation.symbol as usize];
-                Self::put_word(&mut section.built, relocation.offset)?;
                 if ELF32 {
+                    Self::put_word(&mut section.built, relocation.offset)?;
                     if index > 0xffffff {
                         return Err(BackendError::from_cstr(
                             c"i386 relocation symbol index exceeds 24 bits",
@@ -389,11 +389,12 @@ impl<'a, const ELF32: bool> Encoder<'a, ELF32> {
                         )?
                         .into());
                     }
-                    put64(
-                        &mut section.built,
-                        ((index as u64) << 32) | relocation.r#type as u64,
-                    )?;
-                    put64(&mut section.built, relocation.addend as u64)?;
+                    let info = ((index as u64) << 32) | relocation.r#type as u64;
+                    let mut record = [0; kRelaBytes as usize];
+                    record[..8].copy_from_slice(&relocation.offset.to_le_bytes());
+                    record[8..16].copy_from_slice(&info.to_le_bytes());
+                    record[16..].copy_from_slice(&relocation.addend.to_le_bytes());
+                    vector::insert_copy(&mut section.built, &record)?;
                 }
             }
             crate::compat::cpp_try!(vector::push(&mut self.sections_, section));
@@ -447,8 +448,10 @@ impl<'a, const ELF32: bool> Encoder<'a, ELF32> {
                 index = self.content_index_[index as usize];
                 escaped = index >= kShnLoreserve;
             }
-            crate::compat::cpp_try!(put32(&mut table.built, symbol.name as u64));
+            let info = (binding_code(symbol.binding) << 4) | type_code(symbol.r#type);
+            let section = if escaped { kShnXindex } else { index } as u16;
             if ELF32 {
+                crate::compat::cpp_try!(put32(&mut table.built, symbol.name as u64));
                 Self::put_word(
                     &mut table.built,
                     if index == kShnAbs {
@@ -458,19 +461,17 @@ impl<'a, const ELF32: bool> Encoder<'a, ELF32> {
                     },
                 )?;
                 Self::put_word(&mut table.built, symbol.size)?;
-            }
-            crate::compat::cpp_try!(vector::push(
-                &mut table.built,
-                (binding_code(symbol.binding) << 4) | type_code(symbol.r#type),
-            ));
-            crate::compat::cpp_try!(vector::push(&mut table.built, symbol.visibility as u8,));
-            crate::compat::cpp_try!(put16(
-                &mut table.built,
-                if escaped { kShnXindex } else { index } as u64,
-            ));
-            if !ELF32 {
-                put64(&mut table.built, symbol.value)?;
-                put64(&mut table.built, symbol.size)?;
+                vector::insert_copy(&mut table.built, &[info, symbol.visibility as u8])?;
+                put16(&mut table.built, section as u64)?;
+            } else {
+                let mut record = [0; kSymbolBytes as usize];
+                record[..4].copy_from_slice(&symbol.name.to_le_bytes());
+                record[4] = info;
+                record[5] = symbol.visibility as u8;
+                record[6..8].copy_from_slice(&section.to_le_bytes());
+                record[8..16].copy_from_slice(&symbol.value.to_le_bytes());
+                record[16..].copy_from_slice(&symbol.size.to_le_bytes());
+                vector::insert_copy(&mut table.built, &record)?;
             }
             if self.extended_ {
                 crate::compat::cpp_try!(put32(
