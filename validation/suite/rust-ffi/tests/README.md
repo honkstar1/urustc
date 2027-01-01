@@ -27,6 +27,10 @@ The [weak callback test](hosted-weak-callback.json) calls the C library's
 `abs` through a weak import and checks a missing callback in the same
 program. Run both installed optimization levels to exercise symbol folding.
 
+The [verbatim link names test](hosted-verbatim-link-names.json) checks LLVM's
+leading `\x01` literal-symbol marker on `#[link_name]` and `#[export_name]`
+across crate boundaries, together with a duplicate-symbol collision opponent.
+
 A program that imports C symbols names its host providers in
 `native.providers`. The native check compiles each one with
 `cc -std=c11 -O0 -c` and links the same objects into the rustc executable and
