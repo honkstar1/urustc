@@ -194,6 +194,10 @@ Local RIP-relative addresses can refer to embedded data.
 
 Support named and numeric local labels, forward/backward numeric references,
 GNU `%=` labels, and direct `jmp`/condition-code branches within one template.
+A [name in quotes](tests/source/200-module-quoted-names.t) may hold any
+character, `:` and spaces too, and stands wherever a name does: as a label, in an
+address and in data. The quotes are not part of it, so `"end"` and `end` are one
+label.
 Keep label identities distinct when optimization clones or inlines a template.
 Support GNU `asm goto`, named/numeric outgoing label references, outputs on
 outgoing edges and normal C++ scope-exit cleanup. Numeric label references

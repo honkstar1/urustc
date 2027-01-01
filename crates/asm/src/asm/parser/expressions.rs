@@ -176,6 +176,26 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         Ok(result)
     }
 
+    /// The name in quotes at the cursor, if one is there.
+    fn quoted_name(&mut self) -> Result<Option<ByteString>, ModuleError> {
+        self.space();
+        if self.current() != b'"' {
+            return Ok(None);
+        }
+        let mut cursor = ModuleCursor::from_source(
+            self.source_,
+            self.pos_ as u32,
+            self.line_,
+            self.column_,
+            None,
+        );
+        let name = cursor.quoted()?;
+        while self.pos_ < cursor.position() as usize {
+            self.step();
+        }
+        Ok(Some(name))
+    }
+
     fn integer(&mut self) -> Result<u64, ModuleError> {
         let mut cursor = ModuleCursor::from_source(
             self.source_,
@@ -661,6 +681,15 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
             for _ in 0..found.count {
                 self.step();
             }
+        } else if let Some(name) = self.quoted_name()? {
+            match &mut self.lookup_ {
+                Some(lookup) => {
+                    if !lookup.lookup(&name, &mut reference)? {
+                        return self.fail(b"unknown assembly symbol");
+                    }
+                }
+                None => operand.address.local.assign(name.as_bytes())?,
+            }
         } else {
             let begin = self.pos_;
             let mut end = begin;
@@ -865,7 +894,10 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         if intel && self.intel_leads_with_number() {
             return self.intel_direct();
         }
-        result.target = self.word(false)?;
+        result.target = match self.quoted_name()? {
+            Some(name) => name,
+            None => self.word(false)?,
+        };
         if intel && result.target.as_bytes() == b"." {
             return self.fail(b"`.` names no address in Intel syntax");
         }
@@ -1239,8 +1271,16 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
                 inst.code16gcc = state.code16gcc;
             }
             let definition_first = self.pos_;
-            inst.mnemonic = self.word(false)?;
+            let quoted = self.quoted_name()?;
+            let named = quoted.is_some();
+            inst.mnemonic = match quoted {
+                Some(name) => name,
+                None => self.word(false)?,
+            };
             self.space();
+            if named && self.current() != b':' {
+                return self.fail(b"expected assembly identifier");
+            }
             if self.take(b':') {
                 if pending_prefix != 0 || pending_segment != 0 {
                     return self.fail(b"assembly prefix cannot precede a label");
