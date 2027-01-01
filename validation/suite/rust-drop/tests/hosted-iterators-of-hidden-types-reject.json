@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "source": "spec/hosted-iterators-of-hidden-types-reject/main.rs",
+  "source_sha256": "03289830b77214717789882b8d95fa88b1b36e5fabc4f77c4c57774c3f2309e3",
+  "compile_error": {
+    "rustc_status": 1,
+    "rustgm": "access conflicts with a live reference loan"
+  }
+}

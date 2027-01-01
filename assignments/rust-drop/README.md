@@ -195,6 +195,11 @@ it hides. In `steps(item)?`, the
 come from one expression, as do the result of `source(&5).steps(3)` and the
 receiver that `steps(self, ..)` takes. Find the recipe, and a generic
 destructor's instance, by the hidden type, never by the opaque type alone.
+The borrow checker goes by the opaque type. For it a value of an unknown type is
+destroyed at the end of its scope, and so is [what such a value makes](../../validation/suite/rust-drop/tests/spec/hosted-iterators-of-hidden-types/main.rs):
+with `fn bytes(of: &[u8]) -> impl IntoIterator`, the iterator of `bytes(&list)`
+[borrows `list` until then](../../validation/suite/rust-drop/tests/spec/hosted-iterators-of-hidden-types-reject/main.rs),
+also if the hidden iterator has no destructor.
 
 Earlier type and body inspection modes may expose pending destructor facts.
 The rust-moves–rust-borrow-checking ownership, region and loan inspection modes retain their explicit
