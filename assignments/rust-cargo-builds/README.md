@@ -325,6 +325,10 @@ because Cargo and build scripts parse them.
   `-C target-feature=+avx2,-fma` changes its features. Tell `cfg(target_feature)`, and
   [compile for them](../rust-target-features/README.md#features-of-a-whole-crate). They
   decide a unit's result, so a rebuild for another processor can't use the old unit.
+- **Relocation model.** `-C relocation-model=pic` asks for the position-independent
+  code that you write anyway, so accept it, and `default` too. The last of several
+  settings counts. Refuse `static` by its name: a program that asks for it may
+  rely on fixed addresses. On WebAssembly, `static` is the default.
 - **Static programs.** `-C target-feature=+crt-static` puts the
   [C library into the program](../../validation/suite/rust-cargo-builds/tests/direct/static_libc.rs):
   link with `-static-pie`. The standard library names `gcc_s` or `gcc_eh` by a `cfg(..)` in

@@ -934,14 +934,14 @@
     "test": "rust-cargo-builds/tests/direct/configured_out_harness.rs",
     "path": "rust-cargo-builds/tests/README.md",
     "before": "786224a6e863e2bb3750aafb316d3ba145c22c44",
-    "after": "78da7fcc1bd908f8defeaf258f39023965e185e9",
+    "after": "c10bf1ad767bf9f41dfe7cd54bd13bef96f5f93a",
     "reason": "Describes the added harness cases, the cases on lints in macro output and the case on clashing symbols. Describes the added case `compiled-private-path`. Count the options of Rust 1.101 and describe the renamed paths, the macro crates and the checked constants. Count the options of Rust 1.101 and describe the renamed paths, the macro crates, the checked constants, static libraries for C and the modifiers of `-l` and `#[link]`."
   },
   {
     "test": "rust-cargo-builds/tests/direct/configured_out_harness.rs",
     "path": "rust-cargo-builds/tests/outcomes.json",
     "before": "345570bf45bf4b89558ac364be78e3ef73d707ce",
-    "after": "d906121ce07af7411935d12ddd9036df6457c735",
+    "after": "bfba3ab08ef87cd64c3842dd1a32ffd09cead2d9",
     "reason": "Declares the added cases `test-harness-configured-out`, `test-harness-repeated`, `test-harness-raw-names`, `macro-item-lints`, `macro-item-lints-own`, `compiled-edition2015-test`, `compiled-cross-crate-const-cell`, `compiled-cross-crate-const-cell-reject`, `compiled-extern-format-check`, `compiled-extern-format-reject`, `compiled-macro-crate-and-unused-extern`, `compiled-dylib-duplicate-std-reject`, `compiled-clashing-symbols`, `compiled-clashing-symbols-optimized`, `compiled-cdylib-shared-static` and `transmute-sizes`. The other cases are the same. Declares the added case `compiled-private-path`. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, and constants of a checked program. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, constants of a checked program, static libraries, and C libraries with modifiers."
   },
   {

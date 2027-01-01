@@ -64,7 +64,7 @@ pub const CODEGEN: &[(&str, Class)] = &[
     ("profile-generate", Rejected),
     ("profile-sample-use", Rejected),
     ("profile-use", Rejected),
-    ("relocation-model", Rejected),
+    ("relocation-model", Accepted),
     ("relro-level", Rejected),
     ("remark", Rejected),
     ("rpath", Accepted),
