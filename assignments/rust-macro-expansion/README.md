@@ -32,7 +32,8 @@ output syntax and recursion limits without repeatedly scanning the whole crate.
 [Each name](../../validation/suite/rust-macro-expansion/tests/spec/hosted-macro-use-names/main.rs)
 must be a macro at the root of that crate, exported or re-exported there. A
 function, a macro without `#[macro_export]` and one in a module are errors, even
-if nothing calls them.
+if nothing calls them. The macros are in scope in the whole crate, so such an
+item has to stand [at the crate's root](../../validation/suite/rust-macro-expansion/tests/spec/hosted-macro-crates-at-the-root/main.rs).
 
 The attributes of a crate or module are read [at the end](../../validation/suite/rust-macro-expansion/tests/spec/hosted-macros-after-module-attributes/main.rs)
 of its items. A call in one, as in `#![doc = text!()]`, therefore finds the last

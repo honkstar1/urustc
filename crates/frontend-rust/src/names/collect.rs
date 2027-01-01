@@ -44,6 +44,7 @@ const EXTERN_TYPE_GATE: &str = "foreign type requires extern_types or exact toke
 const UNSAFE_MODULE: &str = "module cannot be declared unsafe";
 const DEFAULT_VALUE: &str = "default associated value specialization semantics are not implemented";
 const DEFAULT_IMPL: &str = "default impl specialization graph semantics are not implemented";
+const MACRO_USE_BELOW_ROOT: &str = "an `extern crate` loading macros must be at the crate root";
 const DEFAULT_BODY: &str = "default function requires its actual defining body";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1569,10 +1570,7 @@ impl Collector {
             }
             ItemKind::ExternCrate { alias } => {
                 self.extern_crate(ctx, node, item, alias, access)?;
-                if self.krate.is_root_scope(ctx.module, ctx.scope)
-                    && outer != node
-                    && self.pa8.is_some()
-                {
+                if outer != node && self.pa8.is_some() {
                     self.macro_use_extern(ctx, outer, item)?;
                 }
             }
@@ -2056,8 +2054,8 @@ impl Collector {
         })
     }
 
-    /// `#[macro_use]` on a root `extern crate`: the macros it takes from
-    /// the crate join the macro-use prelude.
+    /// `#[macro_use]` on an `extern crate`, which stands at the crate's root:
+    /// the macros it takes from the crate join the macro-use prelude.
     fn macro_use_extern(
         &mut self,
         ctx: Ctx,
@@ -2075,6 +2073,12 @@ impl Collector {
             return Ok(());
         }
         let (k, state) = self.state();
+        if !k.is_root_scope(ctx.module, ctx.scope) {
+            return match state.macro_use_of(k, ctx.file, outer) {
+                MacroUse::None => Ok(()),
+                _ => Err(NameError::new(ctx.file, span.lo, MACRO_USE_BELOW_ROOT)),
+            };
+        }
         let named = match state.macro_use_of(k, ctx.file, outer) {
             MacroUse::None => return Ok(()),
             MacroUse::All => None,
