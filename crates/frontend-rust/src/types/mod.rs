@@ -1082,7 +1082,7 @@ pub struct Typed {
     /// The semantic view's retained proofs in insertion order.
     pub proofs: Vec<proofrows::Proof>,
     /// Per file, the type of each syntax node or [`NONE`].
-    pub node_types: Vec<Arc<Vec<TyId>>>,
+    pub node_types: Vec<NodeTypes>,
     /// Sparse node facts keyed by `node_key(file, node)`.
     pub facts: Vec<(u64, Fact)>,
     /// Expansion's resolved references: `(file, node, namespace)` to
@@ -1368,7 +1368,8 @@ pub struct Typed {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Typed {
-    carried: hidden_needs functions initializers const_uses regions node_types facts use_needs use_sigs openings;
+    carried: hidden_needs functions initializers const_uses regions node_types facts use_needs use_sigs openings
+        field_norms field_norm_sets settled_fields clause_norms object_needs copy_needs annotation_norms;
     dropped: object_refs decoding origin hosts inhabited_memo region_heads deferred_templates;
     views: def_types self_rows destructor_rows proofs semantic assoc constants;
     nested: unsafety item_bounds param_names callers suspension library_types types closures objects inherent value_regions adts records layouts patterns traits
@@ -1384,8 +1385,8 @@ census!(Typed {
         use_callables async_fns va_lists async_drop const_regions lifetime_anons refs early_order
         impl_callables fn_callables callable_members revealed operand_ints
         inline_sites inline_types body_needs implied_outlives header_outlives directives
-        object_needs capture_needs capture_copies copy_needs local_needs
-        use_callable_sigs field_norms field_norm_sets settled_fields clause_norms use_outlives annotation_norms
+        capture_needs capture_copies local_needs
+        use_callable_sigs use_outlives
         inherent_headers inherent_impls trait_segments on_move callable_rows callable_objects
         normalize_overflow open_questions equality_probe selections semantic_values region_eqs region_impls
         fresh_base fresh_family bound_owner fresh_quiet open_candidates unassumed closure_outputs
@@ -2248,13 +2249,84 @@ fn index_refs(k: &Crate, inherent_types: bool) -> RefIndex {
     x
 }
 
+/// Per-file syntax node types stored in fixed-size 4 KiB copy-on-write pages
+/// so ahead-of-turn worker snapshots and writes copy only modified pages
+/// instead of the entire file's type table.
+#[derive(Clone, Debug, Default)]
+pub struct NodeTypes {
+    pages: Vec<Arc<Vec<TyId>>>,
+    len: usize,
+}
+
+impl NodeTypes {
+    const SHIFT: usize = 10;
+    const PAGE: usize = 1 << Self::SHIFT;
+    const MASK: usize = Self::PAGE - 1;
+
+    pub fn filled(len: usize, value: TyId) -> Self {
+        let mut pages = Vec::with_capacity(len.div_ceil(Self::PAGE));
+        let mut rem = len;
+        while rem > 0 {
+            let n = rem.min(Self::PAGE);
+            pages.push(Arc::new(vec![value; n]));
+            rem -= n;
+        }
+        Self { pages, len }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<&TyId> {
+        self.pages
+            .get(index >> Self::SHIFT)?
+            .get(index & Self::MASK)
+    }
+
+    #[inline]
+    pub fn set(&mut self, index: usize, value: TyId) {
+        Arc::make_mut(&mut self.pages[index >> Self::SHIFT])[index & Self::MASK] = value;
+    }
+
+    pub fn to_vec(&self) -> Vec<TyId> {
+        let mut out = Vec::with_capacity(self.len);
+        for page in &self.pages {
+            out.extend_from_slice(page);
+        }
+        out
+    }
+}
+
+impl std::ops::Index<usize> for NodeTypes {
+    type Output = TyId;
+
+    #[inline]
+    fn index(&self, index: usize) -> &TyId {
+        &self.pages[index >> Self::SHIFT][index & Self::MASK]
+    }
+}
+
+impl extent::Extent for NodeTypes {
+    fn extent(&self) -> u64 {
+        self.len as u64
+    }
+}
+
 impl Typed {
     /// The empty typed facts of crate `k`: no type of any syntax node yet.
     fn new(k: &Crate, platform: Platform) -> Typed {
         let node_types = k
             .files
             .iter()
-            .map(|file| Arc::new(vec![NONE; file.ast.nodes().len()]))
+            .map(|file| NodeTypes::filled(file.ast.nodes().len(), NONE))
             .collect();
         Typed::over(k, platform, node_types)
     }
@@ -2265,7 +2337,7 @@ impl Typed {
         Typed::over(k, platform, Vec::new())
     }
 
-    fn over(k: &Crate, platform: Platform, node_types: Vec<Arc<Vec<TyId>>>) -> Typed {
+    fn over(k: &Crate, platform: Platform, node_types: Vec<NodeTypes>) -> Typed {
         let mut types = Types::new();
         types.platform = platform;
         types.fn_traits = k.library.fn_traits;
@@ -2691,10 +2763,33 @@ impl<'a> Cx<'a> {
     }
 
     pub fn set_node_type(&mut self, file: u32, node: NodeId, ty: TyId) {
-        Arc::make_mut(&mut self.out.node_types[file as usize])[node.index() as usize] = ty;
+        self.out.node_types[file as usize].set(node.index() as usize, ty);
         if let Some(notes) = &mut self.ahead {
             notes.nodes.push((file, node.index()));
         }
+    }
+
+    /// Like [`Self::clone_for_ahead`], additionally stripping `out.facts`,
+    /// `anon.early`, and the carried arenas of `out.patterns` for body-typing
+    /// workers (any worker that tries to read them during const-eval refuses
+    /// and defers that body to its turn on the main thread).
+    pub(super) fn clone_for_body_ahead(&mut self) -> Self {
+        let facts = std::mem::take(&mut self.out.facts);
+        let early = self.anon.early.take();
+        let slim_patterns = extent::SharedBox::new(select::Patterns {
+            texts: self.out.patterns.texts.clone(),
+            text_bytes: self.out.patterns.text_bytes.clone(),
+            text_uses: self.out.patterns.text_uses.clone(),
+            irrefutable_else: self.out.patterns.irrefutable_else.clone(),
+            chains: self.out.patterns.chains,
+            ..Default::default()
+        });
+        let patterns = std::mem::replace(&mut self.out.patterns, slim_patterns);
+        let snap = self.clone_for_ahead();
+        self.out.patterns = patterns;
+        self.anon.early = early;
+        self.out.facts = facts;
+        snap
     }
 
     /// Clones this context for ahead-of-turn worker threads, omitting

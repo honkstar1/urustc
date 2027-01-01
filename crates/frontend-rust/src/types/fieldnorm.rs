@@ -208,6 +208,7 @@ impl Body<'_, '_> {
         if set != NONE {
             let key = crate::names::node_key(self.file, node.index());
             self.cx.out.field_norms.insert(key, set);
+            self.cx.note(|notes| notes.field_norms.push(key));
         }
     }
 
@@ -292,6 +293,7 @@ impl Body<'_, '_> {
                         let norm = self.cx.field_norm(&env, def, targs);
                         let settled = SettledFields { fields, norm };
                         self.cx.out.settled_fields.insert(key, settled);
+                        self.cx.note(|notes| notes.settled_fields.push(key));
                     }
                 }
                 _ => {}

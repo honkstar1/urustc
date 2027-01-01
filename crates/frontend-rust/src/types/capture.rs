@@ -179,7 +179,7 @@ pub struct Owed {
     /// bounds met one ([`super::autotraits::Leaks::results`]), checked
     /// again with the goals, at each step.
     pub results: Vec<(u32, u32, u32)>,
-    keys: FxMap<(u32, u32, Box<[TyId]>), ()>,
+    pub(super) keys: FxMap<(u32, u32, Box<[TyId]>), ()>,
     /// The traits that uses need of closures' captures, by closure
     /// ([`super::captureneeds`]).
     pub asked: Vec<(u32, u32)>,
@@ -192,26 +192,27 @@ pub struct Owed {
     pub owing: bool,
     /// The Copy or Clone needs of the use being checked that waited.
     pub scratch: Vec<(TyId, u8)>,
-    copies: Vec<OwedCopy>,
+    pub(super) copies: Vec<OwedCopy>,
 }
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Owed {
-    carried: opaques;
-    guarded: waits goals held results promises keys asked owing scratch copies;
+    carried: opaques goals asked copies;
+    dropped: waits keys;
+    guarded: held results promises owing scratch;
 });
 
 /// A Copy or Clone need of a use that waited on a closure's environment.
 #[derive(Clone)]
-struct OwedCopy {
-    ty: TyId,
+pub(super) struct OwedCopy {
+    pub(super) ty: TyId,
     need: u8,
     /// A repeated array element's failure, `None` for a generic argument's.
     failure: Option<&'static str>,
     body: u32,
     file: u32,
     node: NodeId,
-    aliases: Vec<Region>,
+    pub(super) aliases: Vec<Region>,
 }
 
 impl Owed {

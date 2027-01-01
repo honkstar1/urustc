@@ -171,6 +171,9 @@ impl super::Cx<'_> {
     /// errors (`if b { rt() } else { 5 }` evaluated at `false` is the
     /// non-const call).
     pub(super) fn const_check(&self, file: u32, def: u32, body: NodeId) -> Result<(), TypeError> {
+        if self.refuse_read() {
+            return Ok(());
+        }
         if self.anon.const_checked.borrow().contains_key(&def) {
             return Ok(());
         }

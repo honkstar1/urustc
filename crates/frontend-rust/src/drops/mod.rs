@@ -119,8 +119,15 @@ pub enum Op {
     /// An enum by its tag, under `flag` (tested before the tag load)
     /// when it is not [`NONE`]: [`Plan::parts`] `first..end` are its
     /// variants in order, each part's `offset` the variant and its op the
-    /// variant's fields.
-    Variants { first: u32, end: u32, flag: u32 },
+    /// variant's fields. When `fallback` is not [`NONE`], any variant not
+    /// listed in `first..end` is destroyed through whole-enum glue recipe
+    /// `fallback`.
+    Variants {
+        first: u32,
+        end: u32,
+        flag: u32,
+        fallback: u32,
+    },
     /// An array element by element: [`Plan::parts`] `first..end` are its
     /// tracked elements and untracked intervals in index order; a part's
     /// address is formed after its flag test.
@@ -258,6 +265,25 @@ impl Plan {
             + self.runs.len() * size_of::<(u32, u32)>()
     }
 
+    /// Appends an empty plan for a copied body known to contain no `Drop`
+    /// statements, no region facts, and no generated closure interior.
+    pub fn push_empty_copied_body(&mut self, k: &Crate, b: &Bodies, at: usize) -> LResult<()> {
+        let drops = self.drops.len() as u32;
+        let events = self.events.len() as u32;
+        let live = self.live.len() as u32;
+        if (self.storage() + std::mem::size_of::<BodyPlan>()) as u64 > k.room(MAX_STORAGE) {
+            return Err(LowerError::at_body(k, b, at, STORAGE_LIMIT));
+        }
+        self.bodies.push(BodyPlan {
+            flags: 0,
+            drops: (drops, drops),
+            events: (events, events),
+            entry_end: events,
+            live: (live, live),
+        });
+        Ok(())
+    }
+
     /// Makes the records and layouts the destructions of the bodies not
     /// yet planned read.
     pub fn settle(&mut self, k: &Crate, typed: &mut Typed, b: &Bodies) -> LResult<()> {
@@ -380,6 +406,10 @@ pub struct Scratch {
     statics: std::sync::OnceLock<FxMap<u32, TyId>>,
     /// The variant tests the flow follows, by block.
     tests: Vec<variants::Test>,
+    /// Per path in giant hosted bodies, the path whose flag uniformly guards
+    /// every scope-exit drop of this root so suffixes stay shareable, or
+    /// [`NONE`].
+    uniform_flag: Vec<u32>,
 }
 
 /// Plans every body of a crate built with destruction.
@@ -1133,6 +1163,7 @@ impl Planner<'_, '_> {
             &mut self.s.stack,
             &mut order,
         );
+        self.find_uniform_flags(&order, &mut cur);
         for &block in &order {
             let block = block as usize;
             if !self.s.reached[block] {
@@ -1386,10 +1417,139 @@ impl Planner<'_, '_> {
                 }
                 let (first, end) = (start, start + (end - first));
                 match op {
-                    Op::Variants { flag, .. } => Op::Variants { first, end, flag },
+                    Op::Variants { flag, fallback, .. } => {
+                        let fallback = if fallback == NONE {
+                            NONE
+                        } else {
+                            let (ty, want) = self.s.wants[fallback as usize];
+                            self.recipe(ty, want)
+                        };
+                        Op::Variants {
+                            first,
+                            end,
+                            flag,
+                            fallback,
+                        }
+                    }
                     Op::Elements { .. } => Op::Elements { first, end },
                     _ => Op::Fields { first, end },
                 }
+            }
+        }
+    }
+
+    /// For a root path of a local in a giant hosted body, returns the single
+    /// path whose drop flag safely tracks whether dropping the whole local
+    /// should run, or [`NONE`] if the root can be partially moved in ways a
+    /// single flag cannot represent.
+    fn uniform_flag_path(&self, path: u32) -> u32 {
+        let p = self.s.paths[path as usize];
+        if p.parent != NONE || self.is_own_frame(path) {
+            return NONE;
+        }
+        let ty = p.ty;
+        if ty == NONE || !Recipes::destroys(self.typed, ty) {
+            return NONE;
+        }
+        if p.end == path + 1 {
+            return path;
+        }
+        if p.end == path + 2 {
+            let child = self.s.paths[path as usize + 1];
+            if child.end != path + 2 {
+                return NONE;
+            }
+            let Sel::Field(only_idx) = child.sel else {
+                return NONE;
+            };
+            let Some(adt) = self.open_enum(ty) else {
+                return NONE;
+            };
+            let a = self.typed.adts.adts[adt as usize];
+            let start = self.typed.adts.variants[a.first as usize].first;
+            let mut drop_fields = 0u32;
+            let mut matched = false;
+            for v in a.first..a.first + a.count {
+                let variant = self.typed.adts.variants[v as usize];
+                for i in variant.first..variant.first + variant.count {
+                    let field = self.typed.adts.fields[i as usize].ty;
+                    if self.needs_drop(field) {
+                        drop_fields += 1;
+                        if i - start == only_idx {
+                            matched = true;
+                        }
+                    }
+                }
+            }
+            if drop_fields == 1 && matched {
+                return path + 1;
+            }
+        }
+        NONE
+    }
+
+    /// Detects giant hosted bodies where many locals transition from live to
+    /// dead across sequential scope exits (such as `serde_derive` field
+    /// unwraps), and marks those locals for uniform flagged drops so both
+    /// normal exits and unwind cleanups collapse from O(N^2) into one linear
+    /// shared ladder.
+    fn find_uniform_flags(&mut self, order: &[u32], cur: &mut Vec<u64>) {
+        self.s.uniform_flag.clear();
+        if !self.follows_tests || self.precise || order.len() < 16 || self.s.paths.len() < 32 {
+            return;
+        }
+        let npaths = self.s.paths.len();
+        let mut cand = vec![NONE; npaths];
+        let mut has_cand = 0usize;
+        for (p, slot) in cand.iter_mut().enumerate() {
+            let f = self.uniform_flag_path(p as u32);
+            if f != NONE {
+                *slot = f;
+                has_cand += 1;
+            }
+        }
+        if has_cand < 12 {
+            return;
+        }
+        let words = self.words();
+        let cells = 2 * words;
+        // Bit 0: live at some Drop{replace:false}; bit 1: dead or maybe-dead at some Drop{replace:false}.
+        let mut seen = vec![0u8; npaths];
+        for &block in order {
+            let block = block as usize;
+            if !self.s.reached[block] {
+                continue;
+            }
+            cur.clear();
+            cur.extend_from_slice(&self.s.entry[block * cells..(block + 1) * cells]);
+            for at in self.effects_of(block) {
+                let effect = self.s.effects[at];
+                if let flow::Act::Drop(Place::Local(local)) = effect.act
+                    && matches!(
+                        self.b.stmts[effect.stmt as usize].kind,
+                        StmtKind::Drop { replace: false, .. }
+                    )
+                {
+                    let path = self.s.roots[local as usize];
+                    if path != NONE && cand[path as usize] != NONE {
+                        let end = self.s.paths[path as usize].end;
+                        let live = (path..end).any(|p| self.bit(cur, p, 0));
+                        let dead = (path..end).any(|p| self.bit(cur, p, 1));
+                        let mask = u8::from(live) | (u8::from(!live || dead) << 1);
+                        seen[path as usize] |= mask;
+                    }
+                }
+                let _ = self.perform(effect, cur);
+            }
+        }
+        let mixed = seen.iter().filter(|&&m| m == 3).count();
+        if mixed < 12 {
+            return;
+        }
+        self.s.uniform_flag.resize(npaths, NONE);
+        for p in 0..npaths {
+            if seen[p] == 3 {
+                self.s.uniform_flag[p] = cand[p];
             }
         }
     }
@@ -1409,6 +1569,23 @@ impl Planner<'_, '_> {
                 flag: NONE,
             };
             self.s.decisions.push((u32::MAX, at, op));
+            return Ok(());
+        }
+        if matches!(
+            self.b.stmts[at as usize].kind,
+            StmtKind::Drop {
+                place: Place::Local(_),
+                replace: false,
+            }
+        ) && let Some(&flag_path) = self.s.uniform_flag.get(path as usize)
+            && flag_path != NONE
+        {
+            let ty = self.s.paths[path as usize].ty;
+            let flag = self.flag_of(flag_path);
+            let recipe = self.want(ty, Want::Path(path));
+            self.s
+                .decisions
+                .push((path, at, Op::Whole { recipe, flag }));
             return Ok(());
         }
         if let Some(op) = self.elaborate(path, state)? {
@@ -1530,6 +1707,13 @@ impl Planner<'_, '_> {
             && self.typed.types.generated(ty).is_some()
     }
 
+    /// Whether every path in `child`'s subtree is live and not dead, so
+    /// dropping it whole with no per-field flag matches whole-enum glue.
+    fn subtree_intact(&self, child: u32, state: &[u64]) -> bool {
+        let end = self.s.paths[child as usize].end;
+        (child..end).all(|p| self.bit(state, p, 0) && !self.bit(state, p, 1))
+    }
+
     /// An enum's open destruction: per variant, its fields.
     fn elaborate_enum(&mut self, path: u32, adt: u32, state: &[u64]) -> LResult<Option<Op>> {
         let ty = self.s.paths[path as usize].ty;
@@ -1538,15 +1722,98 @@ impl Planner<'_, '_> {
         let last = self.typed.adts.variants[(a.first + a.count - 1) as usize];
         self.charge(u64::from(last.first + last.count - start + a.count))?;
         let end = self.s.paths[path as usize].end;
+        // The enum's own maybe-moved state is tested before its tag.
+        let root_live = self.bit(state, path, 0);
+        let own = root_live && self.bit(state, path, 1);
+        let fresh = self.s.paths[path as usize].flag == NONE;
+        let flag = if own { self.flag_of(path) } else { NONE };
+
+        // In hosted units, check whether most dropping variants are completely
+        // intact so we can handle only the non-intact variants explicitly and
+        // delegate all intact variants to one call to the enum's whole glue.
+        let mut use_fallback = false;
+        if self.follows_tests && root_live {
+            let mut scan = path + 1;
+            let mut whole_count = 0usize;
+            let mut special_count = 0usize;
+            let mut special_live = 0usize;
+            for v in a.first..a.first + a.count {
+                let variant = self.typed.adts.variants[v as usize];
+                let mut has_dropping = false;
+                let mut intact = true;
+                let mut any_live = false;
+                for i in variant.first..variant.first + variant.count {
+                    let field = self.typed.adts.fields[i as usize].ty;
+                    if !self.needs_drop(field) {
+                        continue;
+                    }
+                    has_dropping = true;
+                    let index = i - start;
+                    match self.child(&mut scan, end, Sel::Field(index)) {
+                        Some(child) => {
+                            if self.subtree_intact(child, state) {
+                                any_live = true;
+                            } else {
+                                intact = false;
+                                let cend = self.s.paths[child as usize].end;
+                                any_live |= (child..cend).any(|p| self.bit(state, p, 0));
+                            }
+                        }
+                        None => {
+                            any_live = true;
+                        }
+                    }
+                }
+                if !has_dropping {
+                    continue;
+                }
+                if intact {
+                    whole_count += 1;
+                } else {
+                    special_count += 1;
+                    if any_live {
+                        special_live += 1;
+                    }
+                }
+            }
+            if special_count == 0 && whole_count > 0 {
+                let recipe = self.want(ty, Want::Path(path));
+                return Ok(Some(Op::Whole { recipe, flag }));
+            }
+            use_fallback = whole_count >= 2 && special_count + 2 <= whole_count + special_live;
+        }
+
         let mut next = path + 1;
         let mut variants = Vec::new();
         let (mark, mut live) = (self.s.parts.len(), false);
-        // The enum's own maybe-moved state is tested before its tag.
-        let own = self.bit(state, path, 0) && self.bit(state, path, 1);
-        let fresh = self.s.paths[path as usize].flag == NONE;
-        let flag = if own { self.flag_of(path) } else { NONE };
         for v in a.first..a.first + a.count {
             let variant = self.typed.adts.variants[v as usize];
+            if use_fallback {
+                let save = next;
+                let mut has_dropping = false;
+                let mut intact = true;
+                for i in variant.first..variant.first + variant.count {
+                    let field = self.typed.adts.fields[i as usize].ty;
+                    if !self.needs_drop(field) {
+                        continue;
+                    }
+                    has_dropping = true;
+                    let index = i - start;
+                    if let Some(child) = self.child(&mut next, end, Sel::Field(index))
+                        && !self.subtree_intact(child, state)
+                    {
+                        intact = false;
+                    }
+                }
+                if !has_dropping {
+                    continue;
+                }
+                if intact {
+                    live = true;
+                    continue;
+                }
+                next = save;
+            }
             let mut parts = Vec::new();
             let mut holds = false;
             for i in variant.first..variant.first + variant.count {
@@ -1567,6 +1834,13 @@ impl Planner<'_, '_> {
                 });
             }
             live |= holds;
+            if use_fallback && !holds {
+                variants.push(Part {
+                    offset: u64::from(v),
+                    op: Op::Nothing,
+                });
+                continue;
+            }
             if self.follows_tests && !holds {
                 continue;
             }
@@ -1589,12 +1863,18 @@ impl Planner<'_, '_> {
             self.s.parts.truncate(mark);
             return Ok(None);
         }
+        let fallback = if use_fallback {
+            self.want(ty, Want::Path(path))
+        } else {
+            NONE
+        };
         let first = self.s.parts.len() as u32;
         self.s.parts.extend_from_slice(&variants);
         Ok(Some(Op::Variants {
             first,
             end: self.s.parts.len() as u32,
             flag,
+            fallback,
         }))
     }
 
@@ -2070,4 +2350,127 @@ fn same_head(
         stack.extend(a.iter().copied().zip(b.iter().copied()));
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bodies::{Edges, Outline, build_crate_with};
+    use crate::configuration::Config;
+    use crate::expand::expand_crate;
+    use crate::expand::tests::Memory;
+    use crate::names::RootSource;
+    use crate::types::check_crate;
+    use std::fmt::Write as _;
+    use urc_common::compat::threads::Threads;
+
+    #[test]
+    fn uniform_flagged_drops_collapse_large_hosted_exit_ladder() {
+        // 18 non-Copy locals with `Drop` moved into a struct or dropped on
+        // sequential early returns (modeling `serde_derive` field unwraps).
+        let mut src = String::from(
+            "pub struct Guard(pub u32);\n\
+             impl Drop for Guard { fn drop(&mut self) {} }\n\
+             pub fn build(mask: u32) -> u32 {\n",
+        );
+        for i in 0..18u32 {
+            let _ = writeln!(
+                src,
+                "    let mut f{i}: Option<Guard> = Some(Guard({i}));\n\
+                 if (mask & (1u32 << {i})) != 0 {{ return {i}; }}\n\
+                 let g{i} = match f{i} {{ Some(v) => v, None => return {i} + 100 }};\n\
+                 let _keep{i} = g{i}.0;"
+            );
+        }
+        src.push_str("    0\n}\n\npub fn pure_noop(x: u32) -> u32 { x + 1 }\n");
+
+        let root = RootSource {
+            text: src,
+            path: "<stdin>".into(),
+            identity: None,
+        };
+        let mut expanded = expand_crate(
+            root,
+            "<anon>".into(),
+            &mut Memory::default(),
+            &Config::course(&[]),
+            None,
+            Default::default(),
+            &[],
+        )
+        .expect("expands");
+        // Enable hosted + source-layout path so `follows_tests` and
+        // `find_uniform_flags` activate as in hosted Cargo builds.
+        expanded.krate.hosted = true;
+        let expanded = Box::leak(Box::new(expanded));
+        let lints = &mut |_, _: &_| Ok(());
+        let (mut typed, _) = check_crate(
+            expanded,
+            (false, true),
+            (false, false, false, false),
+            |_, _, _, _, _| Ok(None),
+            lints,
+            (None, (false, false)),
+            Threads::ONE,
+        )
+        .expect("types");
+        typed.layouts.source = true;
+        let (built, _) = build_crate_with(
+            (&expanded.krate, &expanded.state),
+            &typed,
+            None,
+            (Some(&FxMap::default()), &FxMap::default()),
+            (true, Outline::None, Edges::Unwind),
+        );
+        let mut plan = Plan::default();
+        plan.settle(&expanded.krate, &mut typed, &built)
+            .expect("plan settles");
+        plan_bodies(&expanded.krate, &typed, &built, &mut plan, None)
+            .expect("plan_bodies succeeds");
+
+        let build_idx = built
+            .bodies
+            .iter()
+            .position(|b| {
+                expanded
+                    .krate
+                    .name(expanded.krate.defs[b.def as usize].name)
+                    == "build"
+            })
+            .expect("build body");
+        let bp = plan.bodies[build_idx];
+        assert!(
+            bp.flags >= 12,
+            "expected uniform drop flags on large exit ladder, got {} flags",
+            bp.flags
+        );
+        let flagged_whole = plan.drops[bp.drops.0 as usize..bp.drops.1 as usize]
+            .iter()
+            .filter(|(_, op)| matches!(op, Op::Whole { flag, .. } if *flag != NONE))
+            .count();
+        assert!(
+            flagged_whole >= 12,
+            "expected uniform flagged Op::Whole drops, got {flagged_whole}"
+        );
+
+        // Verify `push_empty_copied_body` appends an empty plan record cleanly.
+        let noop_idx = built
+            .bodies
+            .iter()
+            .position(|b| {
+                expanded
+                    .krate
+                    .name(expanded.krate.defs[b.def as usize].name)
+                    == "pure_noop"
+            })
+            .expect("pure_noop body");
+        let before_len = plan.bodies.len();
+        plan.push_empty_copied_body(&expanded.krate, &built, noop_idx)
+            .expect("push_empty_copied_body");
+        assert_eq!(plan.bodies.len(), before_len + 1);
+        let appended = plan.bodies[before_len];
+        assert_eq!(appended.flags, 0);
+        assert_eq!(appended.drops.0, appended.drops.1);
+        assert_eq!(appended.events.0, appended.events.1);
+    }
 }

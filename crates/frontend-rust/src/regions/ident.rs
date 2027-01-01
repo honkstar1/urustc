@@ -263,13 +263,56 @@ impl<'a> Idents<'a> {
         if args == List::EMPTY || ty == NONE {
             return ty;
         }
-        let items: Vec<RTy> = self.rt.list(args).to_vec();
+        let slice = self.rt.list(args);
+        if slice.len() <= 8 {
+            let mut buf = [0u32; 8];
+            let len = slice.len();
+            buf[..len].copy_from_slice(slice);
+            return self.rt.t.subst(
+                ty,
+                Subst {
+                    regions: None,
+                    types: &buf[..len],
+                },
+            );
+        }
+        let items: Vec<RTy> = slice.to_vec();
         self.rt.t.subst(
             ty,
             Subst {
                 regions: None,
                 types: &items,
             },
+        )
+    }
+
+    /// Like [`Self::subst`], reusing `kept` across calls with the same `args`.
+    pub fn subst_kept(&mut self, ty: RTy, args: List, kept: &mut crate::types::ty::Kept) -> RTy {
+        if args == List::EMPTY || ty == NONE {
+            return ty;
+        }
+        let slice = self.rt.list(args);
+        if slice.len() <= 8 {
+            let mut buf = [0u32; 8];
+            let len = slice.len();
+            buf[..len].copy_from_slice(slice);
+            return self.rt.t.subst_kept(
+                ty,
+                Subst {
+                    regions: None,
+                    types: &buf[..len],
+                },
+                kept,
+            );
+        }
+        let items: Vec<RTy> = slice.to_vec();
+        self.rt.t.subst_kept(
+            ty,
+            Subst {
+                regions: None,
+                types: &items,
+            },
+            kept,
         )
     }
 

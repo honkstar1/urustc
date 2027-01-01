@@ -242,7 +242,12 @@ impl Lower<'_> {
 
     /// `op` on what is `offset` bytes into `place`, then list `next`: the
     /// fields of an open destruction are steps of their own.
-    fn op_list(&mut self, (place, offset, op): (Place, u64, Op), source: u32, next: u32) -> u32 {
+    pub(super) fn op_list(
+        &mut self,
+        (place, offset, op): (Place, u64, Op),
+        source: u32,
+        next: u32,
+    ) -> u32 {
         match op {
             Op::Nothing => next,
             Op::Fields { first, end } => (first..end).rev().fold(next, |next, at| {
@@ -253,29 +258,39 @@ impl Lower<'_> {
         }
     }
 
-    /// Whether each value `op` destroys is destroyed by one call.
+    /// The place, base offset, source, and continuation list of the active
+    /// `Op::Variants` step in a shared cleanup group.
+    pub(super) fn shared_variant_context(&self) -> (Place, u64, u32, u32) {
+        let node = self.f.eh.lists.nodes[self.f.eh.rest as usize];
+        let Step::Place { place, offset, .. } = node.step else {
+            unreachable!("a shared variant step");
+        };
+        (place, offset, node.source, node.next)
+    }
+
+    /// If shared cleanup node `at` is `Step::Place { place, offset: 0, op }`,
+    /// returns its continuation node.
+    pub(super) fn shared_place_step(&self, at: u32, place: Place, op: Op) -> Option<u32> {
+        let node = self.f.eh.lists.nodes.get(at as usize)?;
+        (node.step
+            == Step::Place {
+                place,
+                offset: 0,
+                op,
+            })
+        .then_some(node.next)
+    }
+
+    /// Whether each value `op` destroys is destroyed by one call per
+    /// active branch.
     fn calls_once(&self, op: Op) -> bool {
         match op {
             Op::Whole { .. } | Op::Nothing => true,
             Op::Interval { lo, hi, .. } => hi - lo == 1,
-            Op::Fields { first, end } => {
+            Op::Fields { first, end } | Op::Variants { first, end, .. } => {
                 (first..end).all(|at| self.calls_once(self.plan.parts[at as usize].op))
             }
-            Op::Variants { first, end, .. } => {
-                first + 1 == end && self.is_one_call(self.plan.parts[first as usize].op)
-            }
             Op::Elements { .. } | Op::Box { .. } => false,
-        }
-    }
-
-    /// Whether `op` is one call exactly.
-    fn is_one_call(&self, op: Op) -> bool {
-        match op {
-            Op::Fields { first, end } | Op::Variants { first, end, .. } => {
-                first + 1 == end && self.is_one_call(self.plan.parts[first as usize].op)
-            }
-            Op::Nothing => false,
-            op => self.calls_once(op),
         }
     }
 

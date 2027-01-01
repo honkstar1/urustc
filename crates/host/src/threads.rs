@@ -6,25 +6,25 @@
 //! waits for one, and returns each as its thread ends. Without a job server
 //! the machine's processors are the measure.
 
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use crate::static_destructors;
-#[cfg(any(test, all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::any::Any;
-#[cfg(any(test, all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::cell::Cell;
-#[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::marker::PhantomData;
-#[cfg(any(test, all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Mutex;
-#[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::sync::OnceLock;
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(not(target_os = "wasi"))]
 use std::sync::atomic::AtomicU64;
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(any(test, all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 use std::sync::{Condvar, PoisonError};
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
-use std::thread::Scope;
 
 /// The most threads one compilation takes. The largest programs measured
 /// gain nothing from more, which other compilers of the build can use.
@@ -34,6 +34,7 @@ const MOST: usize = 16;
 /// passes recurse over the program's nesting. Only touched pages cost on
 /// native hosts; on WASI linear memory is committed eagerly, so workers use
 /// a smaller stack that still covers the WASI recursion budget.
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 const STACK: usize = if cfg!(target_os = "wasi") {
     8 << 20
 } else {
@@ -96,12 +97,12 @@ impl Threads {
         if !STARTS_THREADS {
             return Self::ONE;
         }
-        #[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+        #[cfg(target_os = "wasi")]
         {
             let machine = std::thread::available_parallelism().map_or(1, usize::from);
             Self::up_to(machine.min(MOST) as u16)
         }
-        #[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
+        #[cfg(not(target_os = "wasi"))]
         {
             let machine = std::thread::available_parallelism().map_or(1, usize::from);
             let machine = machine.min(MOST);
@@ -145,95 +146,43 @@ impl Default for Threads {
     }
 }
 
-/// The threads that help the caller of [`crew`].
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
-pub struct Crew<'scope, 'env> {
-    scope: &'scope Scope<'scope, 'env>,
-    work: &'env (dyn Fn() + Sync),
-    threads: Threads,
-    /// Threads yet to start.
-    open: AtomicUsize,
-    started: AtomicUsize,
-    /// Earliest timestamp (ns) at which `grow` may poll the job server after a miss.
-    next_poll_ns: AtomicU64,
-}
-
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
-impl Crew<'_, '_> {
-    /// Whether this crew still wants more workers from the job server.
-    pub fn wants_tokens(&self) -> bool {
-        self.threads.asks && self.open.load(Ordering::Relaxed) != 0
-    }
-
-    /// Starts every worker still wanted that the build has a token for.
-    /// Cheap once all run; a build that is busy at first has tokens later.
-    pub fn grow(&self) {
-        if self.open.load(Ordering::Relaxed) == 0 {
-            return;
-        }
-        if self.threads.asks {
-            let now = crate::host_metrics::steady_now() as u64;
-            let next = self.next_poll_ns.load(Ordering::Relaxed);
-            if now < next {
-                return;
-            }
-        }
-        while self.open.load(Ordering::Relaxed) != 0 {
-            let token = if self.threads.asks {
-                match job_server::take() {
-                    None => {
-                        let now = crate::host_metrics::steady_now() as u64;
-                        self.next_poll_ns
-                            .store(now.saturating_add(2_000_000), Ordering::Relaxed);
-                        return;
-                    }
-                    token => token,
-                }
-            } else {
-                None
-            };
-            // The token's owner moves into the worker, or is dropped here
-            // with the closure when no thread can start.
-            let work = self.work;
-            let started =
-                std::thread::Builder::new()
-                    .stack_size(STACK)
-                    .spawn_scoped(self.scope, move || {
-                        let _token = token;
-                        // The thread's own storage goes back to its lists.
-                        seated(&|| static_destructors::on_worker(work));
-                    });
-            if started.is_err() {
-                self.open.store(0, Ordering::Relaxed);
-                return;
-            }
-            self.open.fetch_sub(1, Ordering::Relaxed);
-            self.started.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-}
-
-/// The threads that help the caller of [`crew`] on WASI with `wasi-threads`,
-/// backed by a persistent in-Wasm worker pool so each Web Worker is spawned
-/// at most once per invocation and woken via Wasm atomic notify.
-#[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+/// The threads that help the caller of [`crew`], backed by a persistent
+/// in-process worker pool so OS threads (with their 256 MiB stacks, thread
+/// arenas, and pass scratch pools) or browser Web Workers are spawned at most
+/// once per invocation instead of created and destroyed on every phase.
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 pub struct Crew<'scope, 'env> {
     handle: pool::CrewHandle<'scope>,
     _env: PhantomData<&'env (dyn Fn() + Sync)>,
 }
 
-#[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 impl Crew<'_, '_> {
-    /// WASI builds do not use a POSIX job server.
+    /// Whether this crew still wants more workers from the job server.
+    pub fn wants_tokens(&self) -> bool {
+        self.handle.wants_tokens()
+    }
+
+    /// Starts every worker still wanted that the build has a token for.
+    /// Cheap once all run; a build that is busy at first has tokens later.
+    pub fn grow(&self) {
+        self.handle.grow();
+    }
+}
+
+/// No-op crew on single-threaded WASI builds without `wasi-threads`.
+#[cfg(all(target_os = "wasi", not(feature = "wasi-threads")))]
+pub struct Crew<'scope, 'env> {
+    _marker: core::marker::PhantomData<(&'scope (), &'env ())>,
+}
+
+#[cfg(all(target_os = "wasi", not(feature = "wasi-threads")))]
+impl Crew<'_, '_> {
     pub fn wants_tokens(&self) -> bool {
         false
     }
 
-    /// Ensures the persistent worker pool has enough helpers (when called on
-    /// the lead thread) and wakes workers for this crew's work.
-    pub fn grow(&self) {
-        self.handle.grow();
-    }
+    pub fn grow(&self) {}
 }
 
 /// Runs `lead` on this thread while up to `helpers` others run `work`, as
@@ -244,26 +193,7 @@ impl Crew<'_, '_> {
 /// functions a thread gets, after which others, differs from run to run. So
 /// a function's result must never depend on what an earlier one has left in
 /// a reused table, not even on its length or its capacity.
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
-pub fn crew<R>(
-    threads: Threads,
-    helpers: usize,
-    work: &(dyn Fn() + Sync),
-    lead: impl FnOnce(&Crew) -> R,
-) -> R {
-    std::thread::scope(|scope| {
-        lead(&Crew {
-            scope,
-            work,
-            threads,
-            open: AtomicUsize::new(helpers.min(threads.most() - 1)),
-            started: AtomicUsize::new(0),
-            next_poll_ns: AtomicU64::new(0),
-        })
-    })
-}
-
-#[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 pub fn crew<R>(
     threads: Threads,
     helpers: usize,
@@ -278,10 +208,21 @@ pub fn crew<R>(
     })
 }
 
+#[cfg(all(target_os = "wasi", not(feature = "wasi-threads")))]
+pub fn crew<R>(
+    _threads: Threads,
+    _helpers: usize,
+    _work: &(dyn Fn() + Sync),
+    lead: impl FnOnce(&Crew) -> R,
+) -> R {
+    lead(&Crew {
+        _marker: core::marker::PhantomData,
+    })
+}
+
 /// Shuts down and joins any persistent worker threads before process exit.
-/// No-op on hosts that use per-phase scoped OS threads.
 pub fn shutdown() {
-    #[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+    #[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
     pool::global().shutdown();
 }
 
@@ -305,12 +246,20 @@ pub fn beside<A: Send, B, E>(
     };
     let led = crew(threads, 1, &work, |crew| {
         crew.grow();
-        let led = lead()?;
-        // If no helper started or none claimed `side` before `lead` returned,
-        // run it directly here; otherwise `side` was already taken and this is
-        // a no-op before `crew` joins the helper.
-        work();
-        Ok(led)
+        match lead() {
+            Ok(led) => {
+                // If no helper started or none claimed `side` before `lead` returned,
+                // run it directly here; otherwise `side` was already taken and this is
+                // a no-op before `crew` joins the helper.
+                work();
+                Ok(led)
+            }
+            Err(err) => {
+                // Prevent an unclaimed `side` from starting after `lead` failed.
+                let _ = side.lock().expect(WHOLE).take();
+                Err(err)
+            }
+        }
     })?;
     let made = made.into_inner().expect(WHOLE);
     Ok((made.expect("one of the threads ran it"), led))
@@ -327,35 +276,46 @@ fn seated(work: &(dyn Fn() + Sync)) {
 
 #[cfg(not(any(
     all(target_os = "linux", target_pointer_width = "64"),
-    all(target_arch = "wasm32", target_os = "wasi", feature = "wasi-threads")
+    target_os = "wasi"
 )))]
 fn seated(work: &(dyn Fn() + Sync)) {
     work();
 }
 
-/// Persistent in-process worker pool designed for `wasm32-wasip1-threads`
-/// browser Web Workers (and unit-tested on native hosts):
+/// Persistent in-process worker pool used on native hosts and
+/// `wasm32-wasip1-threads`:
 ///
-/// - Each helper Web Worker is spawned via `wasi:thread-spawn` at most once
-///   per compiler invocation (strictly from the lead thread, which owns the
-///   browser `MessageChannel` ports), eliminating per-phase stack allocation,
-///   JS dispatch latency, and `pool.js` slot-reuse races.
+/// - Each helper OS thread / Web Worker is spawned at most once per compiler
+///   invocation, eliminating per-phase 256 MiB stack `mmap`/`munmap` TLB
+///   shootdowns, JS dispatch latency, and `pool.js` slot-reuse races.
 /// - Workers stay seated in `thread_arena` and keep `static_destructors`
 ///   scratch pools warm until [`Pool::shutdown`] joins them before exit.
+/// - Under a GNU make / Cargo job server, tokens are checked out only while a
+///   worker is actively running a task and returned immediately on completion
+///   before the worker goes back to sleep.
 /// - Nested crews (such as `beside` running codegen on a helper while the lead
 ///   publishes metadata) dispatch directly through the same shared-memory
 ///   queue without nested `wasi:thread-spawn` calls, and a waiting caller at a
 ///   shallower depth helps drain deeper nested tasks as soon as its own lead
 ///   work finishes.
-#[cfg(any(test, all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(any(not(target_os = "wasi"), feature = "wasi-threads"))]
 mod pool {
-    #[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
+    #[cfg(not(target_os = "wasi"))]
+    use super::AtomicU64;
     use super::OnceLock;
+    #[cfg(not(target_os = "wasi"))]
+    use super::job_server;
     use super::{
         Any, AssertUnwindSafe, AtomicUsize, Cell, Condvar, Mutex, Ordering, PoisonError, STACK,
         Threads, catch_unwind, resume_unwind, seated, static_destructors,
     };
     use std::thread::JoinHandle;
+
+    #[cfg(not(target_os = "wasi"))]
+    type Token = job_server::Token;
+    /// No job server lends a thread to a module.
+    #[cfg(target_os = "wasi")]
+    struct Token;
 
     #[derive(Clone, Copy)]
     struct ErasedWork(*const (dyn Fn() + Sync + 'static));
@@ -371,8 +331,15 @@ mod pool {
     struct Task {
         work: ErasedWork,
         depth: u32,
-        /// Unclaimed worker slots for this task.
+        /// Maximum helper slots this task may run concurrently.
+        max_helpers: usize,
+        /// Unclaimed worker slots ready to run immediately.
         remaining: usize,
+        /// Job-server tokens paired with `remaining` when `asks` is true.
+        tokens: Vec<Token>,
+        /// Additional helpers wanted from a waiting outer caller when the job
+        /// server had no spare tokens left.
+        wants_help: usize,
         /// Workers currently executing `work`.
         active: usize,
         /// First panic captured from a worker running this task.
@@ -383,6 +350,7 @@ mod pool {
     struct State {
         tasks: Vec<Option<Task>>,
         spawned: usize,
+        active_workers: usize,
         capped: bool,
         shutting_down: bool,
         handles: Vec<JoinHandle<()>>,
@@ -402,7 +370,6 @@ mod pool {
         static DEPTH: Cell<u32> = const { Cell::new(0) };
     }
 
-    #[cfg(all(target_os = "wasi", feature = "wasi-threads"))]
     pub(super) fn global() -> &'static Pool {
         static POOL: OnceLock<Pool> = OnceLock::new();
         POOL.get_or_init(Pool::new)
@@ -411,20 +378,64 @@ mod pool {
     pub(super) struct CrewHandle<'a> {
         pool: Option<&'a Pool>,
         task_id: usize,
-        want: usize,
+        threads: Threads,
         pool_target: usize,
-        grown: AtomicUsize,
+        open: AtomicUsize,
+        #[cfg(not(target_os = "wasi"))]
+        next_poll_ns: AtomicU64,
     }
 
     impl CrewHandle<'_> {
+        pub(super) fn wants_tokens(&self) -> bool {
+            self.threads.asks && self.open.load(Ordering::Relaxed) != 0
+        }
+
         pub(super) fn grow(&self) {
             let Some(pool) = self.pool else {
                 return;
             };
-            if self.grown.swap(1, Ordering::Relaxed) != 0 {
+            if self.open.load(Ordering::Relaxed) == 0 {
                 return;
             }
-            pool.activate(self.task_id, self.want, self.pool_target);
+            #[cfg(not(target_os = "wasi"))]
+            if self.threads.asks {
+                let now = crate::host_metrics::steady_now() as u64;
+                if now < self.next_poll_ns.load(Ordering::Relaxed) {
+                    return;
+                }
+                let mut tokens = Vec::new();
+                while self.open.load(Ordering::Relaxed) != 0 {
+                    match job_server::take() {
+                        Some(token) => {
+                            tokens.push(token);
+                            self.open.fetch_sub(1, Ordering::Relaxed);
+                        }
+                        None => {
+                            let now = crate::host_metrics::steady_now() as u64;
+                            self.next_poll_ns
+                                .store(now.saturating_add(2_000_000), Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                let still_open = self.open.load(Ordering::Relaxed);
+                if (!tokens.is_empty() || still_open != 0)
+                    && !pool.activate(
+                        self.task_id,
+                        tokens.len(),
+                        tokens,
+                        still_open,
+                        self.pool_target,
+                    )
+                {
+                    self.open.store(0, Ordering::Relaxed);
+                }
+                return;
+            }
+            let want = self.open.swap(0, Ordering::Relaxed);
+            if want != 0 {
+                let _ = pool.activate(self.task_id, want, Vec::new(), 0, self.pool_target);
+            }
         }
     }
 
@@ -459,9 +470,11 @@ mod pool {
                 return lead(CrewHandle {
                     pool: None,
                     task_id: 0,
-                    want: 0,
+                    threads,
                     pool_target: 0,
-                    grown: AtomicUsize::new(1),
+                    open: AtomicUsize::new(0),
+                    #[cfg(not(target_os = "wasi"))]
+                    next_poll_ns: AtomicU64::new(0),
                 });
             }
             let my_depth = DEPTH.get();
@@ -482,7 +495,10 @@ mod pool {
                 let task = Task {
                     work: erased,
                     depth: my_depth,
+                    max_helpers: want,
                     remaining: 0,
+                    tokens: Vec::new(),
+                    wants_help: 0,
                     active: 0,
                     panic: None,
                 };
@@ -515,9 +531,11 @@ mod pool {
             let result = lead(CrewHandle {
                 pool: Some(self),
                 task_id,
-                want,
+                threads,
                 pool_target,
-                grown: AtomicUsize::new(0),
+                open: AtomicUsize::new(want),
+                #[cfg(not(target_os = "wasi"))]
+                next_poll_ns: AtomicU64::new(0),
             });
             let worker_panic = {
                 let panic = self.finish(task_id, my_depth);
@@ -531,18 +549,37 @@ mod pool {
             result
         }
 
-        fn activate(&self, task_id: usize, want: usize, pool_target: usize) {
-            let mut to_spawn = 0;
-            {
-                let state = self.lock();
-                if !IN_WORKER.get() && !state.capped && state.spawned < pool_target {
-                    to_spawn = pool_target - state.spawned;
+        fn activate(
+            &self,
+            task_id: usize,
+            want: usize,
+            mut tokens: Vec<Token>,
+            still_open: usize,
+            pool_target: usize,
+        ) -> bool {
+            let to_spawn = if want == 0 {
+                0
+            } else {
+                let mut state = self.lock();
+                let desired = if cfg!(target_os = "wasi") {
+                    if IN_WORKER.get() { 0 } else { pool_target }
+                } else {
+                    state.active_workers.saturating_add(want).min(pool_target)
+                };
+                if !state.capped && state.spawned < desired {
+                    let count = desired - state.spawned;
+                    // Reserve slots under the lock so concurrent nested crews
+                    // never over-spawn past `pool_target`.
+                    state.spawned += count;
+                    count
+                } else {
+                    0
                 }
-            }
+            };
             // Spawn outside the lock so workers can start immediately without
             // contending with `wasi:thread-spawn` / `pthread_create`.
             let mut new_handles = Vec::with_capacity(to_spawn);
-            let mut failed = false;
+            let mut failed = 0usize;
             for _ in 0..to_spawn {
                 let pool_addr = self as *const Pool as usize;
                 let spawned = std::thread::Builder::new()
@@ -558,39 +595,60 @@ mod pool {
                 match spawned {
                     Ok(handle) => new_handles.push(handle),
                     Err(_) => {
-                        failed = true;
+                        failed = to_spawn - new_handles.len();
                         break;
                     }
                 }
             }
             let mut state = self.lock();
             if !new_handles.is_empty() {
-                state.spawned += new_handles.len();
                 state.handles.extend(new_handles);
             }
-            if failed {
+            if failed != 0 {
+                state.spawned -= failed;
                 state.capped = true;
             }
-            let publish = if IN_WORKER.get() {
+            let can_run = IN_WORKER.get() || state.spawned != 0;
+            let publish = if !can_run {
+                0
+            } else if IN_WORKER.get() {
                 // An inner crew can be helped by remaining idle workers plus
                 // any outer waiting caller (e.g. lead after `publish` returns).
                 want
             } else {
                 want.min(state.spawned)
             };
+            let dropped_tokens = if publish < tokens.len() {
+                tokens.split_off(publish)
+            } else {
+                Vec::new()
+            };
             if let Some(task) = state.tasks.get_mut(task_id).and_then(Option::as_mut) {
-                task.remaining = publish;
+                task.remaining += publish;
+                task.tokens.extend(tokens);
+                task.wants_help = still_open;
             }
             drop(state);
+            drop(dropped_tokens);
             if publish != 0 {
                 self.work_ready.notify_all();
                 // Wake any outer waiting caller (e.g. lead waiting on `beside`)
                 // so it can immediately help this deeper nested task.
                 self.task_done.notify_all();
+            } else if still_open != 0 && IN_WORKER.get() {
+                self.task_done.notify_all();
             }
+            can_run
         }
 
-        fn run_task_slot(&self, task_id: usize, work: ErasedWork, task_depth: u32) {
+        fn run_task_slot(
+            &self,
+            task_id: usize,
+            work: ErasedWork,
+            task_depth: u32,
+            token: Option<Token>,
+            is_pool_worker: bool,
+        ) {
             let prev_depth = DEPTH.replace(task_depth + 1);
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 // SAFETY: caller incremented `task.active` before releasing the
@@ -599,7 +657,12 @@ mod pool {
                 unsafe { (&*work.0)() };
             }));
             DEPTH.set(prev_depth);
+            // Return the job-server token immediately before locking or sleeping.
+            drop(token);
             let mut state = self.lock();
+            if is_pool_worker {
+                state.active_workers -= 1;
+            }
             let mut became_zero = false;
             if let Some(task) = state.tasks.get_mut(task_id).and_then(Option::as_mut) {
                 if let Err(payload) = outcome
@@ -637,7 +700,10 @@ mod pool {
                             let task = state.tasks[id].as_mut().unwrap();
                             task.remaining -= 1;
                             task.active += 1;
-                            break Some((id, task.work, task.depth));
+                            let token = task.tokens.pop();
+                            let (work, depth) = (task.work, task.depth);
+                            state.active_workers += 1;
+                            break Some((id, work, depth, token));
                         }
                         if state.shutting_down {
                             break None;
@@ -649,7 +715,9 @@ mod pool {
                     }
                 };
                 match claimed {
-                    Some((id, work, depth)) => self.run_task_slot(id, work, depth),
+                    Some((id, work, depth, token)) => {
+                        self.run_task_slot(id, work, depth, token, true)
+                    }
                     None => return,
                 }
             }
@@ -658,15 +726,18 @@ mod pool {
         fn finish(&self, task_id: usize, my_depth: u32) -> Option<Box<dyn Any + Send>> {
             let mut state = self.lock();
             if let Some(task) = state.tasks.get_mut(task_id).and_then(Option::as_mut) {
-                task.remaining = 0;
+                // `lead` has returned and will not call `grow()` again; any
+                // already-published `remaining` slots still execute to preserve
+                // the contract that every worker started by `grow()` runs.
+                task.wants_help = 0;
             }
             loop {
-                let active = state
+                let done = state
                     .tasks
                     .get(task_id)
                     .and_then(Option::as_ref)
-                    .map_or(0, |t| t.active);
-                if active == 0 {
+                    .is_none_or(|t| t.active == 0 && t.remaining == 0);
+                if done {
                     let panic = state
                         .tasks
                         .get_mut(task_id)
@@ -677,24 +748,47 @@ mod pool {
                 // While waiting for our workers to finish, help drain any
                 // strictly deeper nested task (`depth > my_depth`). Because
                 // depth strictly increases along every help edge, no cycle is
-                // possible.
+                // possible. If this thread is itself a pool worker and no pool
+                // worker is currently idle in `worker_loop`, also help drain
+                // unclaimed `remaining` slots at `depth >= my_depth` so
+                // concurrent nested crews across all workers cannot starve.
+                let help_same_depth = IN_WORKER.get() && state.active_workers >= state.spawned;
                 let nested = state
                     .tasks
                     .iter()
                     .enumerate()
                     .filter_map(|(id, slot)| {
-                        slot.as_ref()
-                            .filter(|t| id != task_id && t.depth > my_depth && t.remaining > 0)
-                            .map(|t| (t.depth, id))
+                        slot.as_ref().and_then(|t| {
+                            if id != task_id
+                                && t.depth > my_depth
+                                && (t.remaining > 0
+                                    || (t.wants_help > 0 && t.active + t.remaining < t.max_helpers))
+                            {
+                                Some((t.depth, 1u8, id))
+                            } else if help_same_depth && t.depth >= my_depth && t.remaining > 0 {
+                                Some((t.depth, 0u8, id))
+                            } else {
+                                None
+                            }
+                        })
                     })
-                    .max_by_key(|&(depth, _)| depth);
-                if let Some((_, other_id)) = nested {
+                    .max_by_key(|&(depth, prio, _)| (depth, prio));
+                if let Some((_, _, other_id)) = nested {
                     let other = state.tasks[other_id].as_mut().unwrap();
-                    other.remaining -= 1;
+                    let returned_token = if other.remaining > 0 {
+                        other.remaining -= 1;
+                        other.tokens.pop()
+                    } else {
+                        other.wants_help -= 1;
+                        None
+                    };
                     other.active += 1;
                     let (work, depth) = (other.work, other.depth);
                     drop(state);
-                    self.run_task_slot(other_id, work, depth);
+                    // This waiting caller already holds its own job-server slot,
+                    // so return any borrowed token it replaced immediately.
+                    drop(returned_token);
+                    self.run_task_slot(other_id, work, depth, None, false);
                     state = self.lock();
                     continue;
                 }
@@ -729,7 +823,7 @@ mod pool {
 }
 
 /// The job server of the build this process is part of.
-#[cfg(not(all(target_os = "wasi", feature = "wasi-threads")))]
+#[cfg(not(target_os = "wasi"))]
 mod job_server {
     use std::ffi::OsString;
     use std::sync::OnceLock;

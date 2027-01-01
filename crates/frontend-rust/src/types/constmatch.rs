@@ -187,6 +187,7 @@ impl Eval<'_, '_> {
         value: Value,
     ) -> EResult<bool> {
         let Some(root) = self.cx.out.patterns.root(file, pat.index()) else {
+            self.cx.refuse_read();
             return Err(self.error(file, pat, NOT_CONSTANT));
         };
         let slot = match self.borrows_mutably(root) {

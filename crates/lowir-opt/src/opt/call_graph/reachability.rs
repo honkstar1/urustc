@@ -10,7 +10,7 @@ use super::lowir_types_h::*;
 use super::optimizer_h::OptimizerStats;
 use crate::compat::threads::Threads;
 use crate::compat::{BadAlloc, sort, vector};
-use crate::in_order::in_order;
+use crate::in_order::in_order_weighted;
 use std::convert::Infallible;
 use std::mem;
 
@@ -116,7 +116,7 @@ fn mark_data_references(
 const THREAD_LOAD: usize = 256;
 
 /// How many bodies a thread reads before it hands over what they name.
-const RUN: usize = 64;
+const RUN: usize = 32;
 
 /// The symbols that a run of bodies names, in their order, each with whether
 /// it is the callee of a call, and where those of each body end.
@@ -168,9 +168,20 @@ fn read_names(
     read: impl Fn(&FunctionBody, &mut Vec<(SymbolId, bool)>) + Sync,
     mut take: impl FnMut(usize, &[(SymbolId, bool)]) -> Result<(), BadAlloc>,
 ) -> Result<(), BadAlloc> {
-    in_order(
+    let chunks = functions.len().div_ceil(RUN);
+    let weights: Vec<u32> = (0..chunks)
+        .map(|run| {
+            let mut sum = 0u32;
+            for &function in functions.iter().skip(run * RUN).take(RUN) {
+                sum = sum.saturating_add(body_of(program, function).instructions.len() as u32);
+            }
+            sum
+        })
+        .collect();
+    in_order_weighted(
         threads.for_load(functions.len(), THREAD_LOAD),
-        functions.len().div_ceil(RUN),
+        chunks,
+        &weights,
         || (),
         |(), run, named: &mut Named| {
             named.names.clear();
@@ -671,7 +682,7 @@ pub(super) fn remove_dead_definitions(
         }
         crate::compat::cpp_try!(vector::push(&mut order, s));
     }
-    mem::swap(&mut program.order, &mut order);
+    mem::swap(program.order.as_mut_vec(), &mut order);
     let mut kept_thunks = 0usize;
     for k in 0..program.jump_thunks.len() {
         let thunk = program.jump_thunks[k];

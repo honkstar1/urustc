@@ -14,7 +14,7 @@ use crate::compat::nullable_owned::NullableOwned;
 use crate::compat::owned::Owned;
 use crate::compat::threads::Threads;
 use crate::compat::{BadAlloc, vector};
-use crate::in_order::map_each;
+use crate::in_order::{in_order_weighted, map_each};
 use std::mem;
 use std::sync::{Mutex, PoisonError};
 
@@ -375,6 +375,24 @@ pub fn specialize_arguments(
         (SymbolId, Exposed),
     ) -> Result<(), BadAlloc>,
 ) -> Result<bool, BadAlloc> {
+    let (any, deferred) =
+        specialize_arguments_deferring((packed, threads), program, stats, &mut simplify)?;
+    for item in deferred {
+        simplify(program, stats, item)?;
+    }
+    Ok(any)
+}
+
+pub fn specialize_arguments_deferring(
+    (packed, threads): (bool, Threads),
+    program: &mut Program,
+    stats: &mut OptimizerStats,
+    mut simplify: impl FnMut(
+        &mut Program,
+        &mut OptimizerStats,
+        (SymbolId, Exposed),
+    ) -> Result<(), BadAlloc>,
+) -> Result<(bool, Vec<(SymbolId, Exposed)>), BadAlloc> {
     let mut graph = CallGraph::default();
     crate::compat::cpp_try!(build_call_graph(program, &mut graph, false, threads));
     let n = graph.functions.len() as u32;
@@ -512,9 +530,12 @@ pub fn specialize_arguments(
     }
     let mut changed_callers = Vec::new();
     crate::compat::cpp_try!(vector::assign(&mut changed_callers, n as usize, None));
+    let mut deferred = Vec::new();
     let mut any = false;
     let mut copies = 0;
     let mut names = 0;
+    let mut uses = Vec::new();
+    let mut removed = Vec::new();
     // Visit a callee before its callers. Recursive components cannot be
     // specialized, so every recorded call into a candidate is still at
     // its original instruction ID. Removing an argument can make a
@@ -540,28 +561,29 @@ pub fn specialize_arguments(
             true => Some(Exposed::Values),
             false => changed_callers[f as usize],
         };
+        if !candidate {
+            if let Some(exposed) = exposed {
+                crate::compat::cpp_try!(vector::push(
+                    &mut deferred,
+                    (graph.functions[f as usize], exposed),
+                ));
+            }
+            continue;
+        }
         if let Some(exposed) = exposed {
             simplify(sp.program, stats, (graph.functions[f as usize], exposed))?;
         }
-        if !candidate {
-            continue;
-        }
-        let mut uses = Vec::new();
-        crate::compat::cpp_try!(count_uses(sp.body_ref(f), &mut uses));
-        let mut removed = Vec::new();
-        crate::compat::cpp_try!(vector::assign(
-            &mut removed,
-            sp.agree[f as usize].len(),
-            0u8,
-        ));
         let mut remove = false;
-        let mut p = 0u32;
-        while (p as usize) < sp.agree[f as usize].len() {
-            if uses[p as usize] == 0 {
-                remove = true;
-                removed[p as usize] = 1;
+        let param_count = sp.agree[f as usize].len();
+        if param_count != 0 {
+            crate::compat::cpp_try!(count_uses(sp.body_ref(f), &mut uses));
+            crate::compat::cpp_try!(vector::assign(&mut removed, param_count, 0u8));
+            for p in 0..param_count {
+                if uses[p] == 0 {
+                    remove = true;
+                    removed[p] = 1;
+                }
             }
-            p = p.wrapping_add(1);
         }
         if !remove && !substituted && !folded {
             continue;
@@ -577,7 +599,7 @@ pub fn specialize_arguments(
         stats.specialized.pre_increment();
         any = true;
     }
-    Ok(any)
+    Ok((any, deferred))
 }
 
 // Make a fresh, private definition with the original signature.
@@ -635,8 +657,8 @@ fn private_copy(program: &mut Program, f: SymbolId, names: &mut u32) -> Result<S
     symbol.metadata.facts.binding = SBM_INTERNAL;
     symbol.metadata.object = 0;
     symbol.metadata.facts.flags &= !(SF_OBJECT_ROOT.0 | SF_KEEP_ALIAS.0);
-    crate::compat::cpp_try!(vector::push(&mut program.functions, function,));
-    crate::compat::cpp_try!(vector::push(&mut program.order, copy));
+    crate::compat::cpp_try!(program.functions.add(function));
+    crate::compat::cpp_try!(program.order.add(copy));
     Ok(copy)
 }
 
@@ -947,10 +969,11 @@ pub fn infer_optimized_readonly(program: &mut Program, id: SymbolId) -> Result<b
     {
         return Ok(false);
     }
-    if program.read_only_functions.len() < program.symbols.len() {
-        vector::resize(&mut program.read_only_functions, program.symbols.len(), 0)?;
-    }
-    if program.read_only_functions[id as usize] != 0 {
+    if program
+        .read_only_functions
+        .get(id as usize)
+        .is_some_and(|&known| known != 0)
+    {
         return Ok(true);
     }
     let readonly = writes_nothing_outside(
@@ -962,7 +985,9 @@ pub fn infer_optimized_readonly(program: &mut Program, id: SymbolId) -> Result<b
         None,
     )?;
     if readonly {
-        program.read_only_functions[id as usize] = 1;
+        program
+            .read_only_functions
+            .set_overlaid(id as usize, 1, 0)?;
     }
     Ok(readonly)
 }
@@ -1324,7 +1349,7 @@ pub fn infer_function_memory_with(
     }
     let mut any = false;
     crate::compat::cpp_try!(vector::assign(
-        &mut program.read_only_functions,
+        program.read_only_functions.as_mut_vec(),
         program.symbols.len(),
         0u8,
     ));
@@ -1335,11 +1360,15 @@ pub fn infer_function_memory_with(
         }
     }
     vector::assign(
-        &mut program.function_writes,
+        program.function_writes.as_mut_vec(),
         program.symbols.len(),
         FunctionWrites::default(),
     )?;
-    vector::assign(&mut program.unkept_parameters, program.symbols.len(), 0)?;
+    vector::assign(
+        program.unkept_parameters.as_mut_vec(),
+        program.symbols.len(),
+        0,
+    )?;
     let levels = partition_bottom_up_levels(&graph, threads);
     if extended {
         any |= infer_extended_unkept_parameters(
@@ -1755,33 +1784,114 @@ impl<'a> CalleeCopier<'a> {
         Ok(made)
     }
 }
+fn measure_callee_mask(program: &Program, s: SymbolId) -> u64 {
+    let symbol = &program.symbols[s as usize];
+    if symbol.kind != SymbolKind::FunctionDefinition {
+        return 0;
+    }
+    let Some(body) = program.functions[symbol.detail as usize].body.get() else {
+        return 0;
+    };
+    let sig = &program.signatures[program.functions[symbol.detail as usize].signature as usize];
+    if !body.code_labels.is_empty()
+        || symbol.metadata.facts.flags & (SF_NO_INLINE.0 | SF_REPLACEABLE.0) != 0
+        || sig.boundary.arity != CAM_FIXED
+        || instruction_count(body) > kCalleeCopyCap
+    {
+        return 0;
+    }
+    let mut mask = 0u64;
+    let instructions = InstructionWindow::new(body);
+    for &b in &body.layout {
+        let mut i = body.blocks[b as usize].first;
+        while let Some(inst) = instructions.link(i) {
+            if inst.op == Opcode::Call
+                && inst.ops[0].is(ValueKind::Temp)
+                && inst.ops[0].index < body.parameter_count
+                && inst.ops[0].index < 64
+            {
+                mask |= 1u64 << inst.ops[0].index;
+            }
+            i = inst.next;
+        }
+    }
+    mask
+}
+
+fn caller_calls_marked(program: &Program, called: &[u64], s: SymbolId) -> bool {
+    let symbol = &program.symbols[s as usize];
+    if symbol.kind != SymbolKind::FunctionDefinition {
+        return false;
+    }
+    let Some(body) = program.functions[symbol.detail as usize].body.get() else {
+        return false;
+    };
+    let instructions = InstructionWindow::new(body);
+    for &b in &body.layout {
+        let mut i = body.blocks[b as usize].first;
+        while let Some(inst) = instructions.link(i) {
+            if inst.op == Opcode::Call
+                && inst.ops[0].is(ValueKind::Symbol)
+                && inst.flags & IF_SIGNATURE.0 == 0
+            {
+                let f = inst.ops[0].index as usize;
+                if f < called.len() && called[f] != 0 {
+                    return true;
+                }
+            }
+            i = inst.next;
+        }
+    }
+    false
+}
+
 pub fn copy_for_callees(
     program: &mut Program,
     stats: &mut OptimizerStats,
+    threads: Threads,
 ) -> Result<bool, StringError> {
     let mut copier = CalleeCopier::new(program);
-    // Copies is traversed live after two snapshot-count rounds; the final
-    // scan(make=false) cannot append a copy.
-    crate::compat::cpp_try!(vector::assign(
-        &mut copier.called,
-        copier.program.symbols.len(),
-        0u64,
-    ));
-    let mut s = 0u32;
-    while (s as usize) < copier.program.symbols.len() {
-        if copier.program.symbols[s as usize].kind == SymbolKind::FunctionDefinition {
-            crate::compat::cpp_try!(copier.measure(s));
+    let sym_count = copier.program.symbols.len();
+    let par = threads.for_load(sym_count, THREAD_LOAD);
+    if par == Threads::ONE {
+        crate::compat::cpp_try!(vector::assign(&mut copier.called, sym_count, 0u64));
+        for s in 0..sym_count as u32 {
+            if copier.program.symbols[s as usize].kind == SymbolKind::FunctionDefinition {
+                crate::compat::cpp_try!(copier.measure(s));
+            }
         }
-        s = s.wrapping_add(1);
+    } else {
+        let p: &Program = copier.program;
+        copier.called = map_each(par, sym_count, |s| {
+            Ok::<_, BadAlloc>(measure_callee_mask(p, s as u32))
+        })?;
+    }
+    if !copier.called.iter().any(|&m| m != 0) {
+        return Ok(false);
     }
     let mut any = false;
     for _round in 0..kCalleeCopyRounds {
         let mut made = false;
-        let count = copier.program.symbols.len() as u32;
-        for s in 0..count {
-            if copier.body_ref(s).is_some() {
-                let called = copier.scan(s, true);
-                made = crate::compat::cpp_try!(called) || made;
+        let count = copier.program.symbols.len();
+        let par_scan = threads.for_load(count, THREAD_LOAD);
+        if par_scan == Threads::ONE {
+            for s in 0..count as u32 {
+                if copier.body_ref(s).is_some() {
+                    let called = copier.scan(s, true);
+                    made = crate::compat::cpp_try!(called) || made;
+                }
+            }
+        } else {
+            let p: &Program = copier.program;
+            let called_ref: &[u64] = &copier.called;
+            let hits = map_each(par_scan, count, |s| {
+                Ok::<_, BadAlloc>(caller_calls_marked(p, called_ref, s as u32))
+            })?;
+            for (s, hit) in hits.into_iter().enumerate() {
+                if hit {
+                    let called = copier.scan(s as u32, true);
+                    made = crate::compat::cpp_try!(called) || made;
+                }
             }
         }
         if !made {
@@ -2171,25 +2281,61 @@ impl<'a> CallForwarding<'a> {
                     total_forwarded.wrapping_add(Self::rewrite_body(program, forwards, actual, b)?);
             }
         } else {
+            const CHUNK: usize = 32;
             let bodies: Vec<Mutex<NullableOwned<FunctionBody>>> = details
                 .iter()
                 .map(|&detail| Mutex::new(mem::take(&mut self.program.functions[detail].body)))
                 .collect();
+            let chunks = details.len().div_ceil(CHUNK);
+            let weights: Vec<u32> = (0..chunks)
+                .map(|c| {
+                    let start = c * CHUNK;
+                    let end = (start + CHUNK).min(details.len());
+                    let mut sum = 0u32;
+                    for slot in &bodies[start..end] {
+                        let guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                        sum = sum
+                            .saturating_add(guard.get().map_or(0, |b| b.instructions.len() as u32));
+                    }
+                    sum
+                })
+                .collect();
             let program: &Program = self.program;
             let forwards: &[ForwardCall] = &self.forwards;
-            let counts = map_each(par_threads, details.len(), |idx| {
-                let mut guard = bodies[idx].lock().unwrap_or_else(PoisonError::into_inner);
-                let b = guard.get_mut().expect("a function definition has a body");
-                let mut actual = Vec::new();
-                Self::rewrite_body(program, forwards, &mut actual, b)
-            });
+            let res = in_order_weighted(
+                par_threads,
+                chunks,
+                &weights,
+                Vec::new,
+                |actual: &mut Vec<Value>, chunk, out: &mut Option<Result<u64, BadAlloc>>| {
+                    let start = chunk * CHUNK;
+                    let end = (start + CHUNK).min(details.len());
+                    let mut count = 0u64;
+                    for slot in &bodies[start..end] {
+                        let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                        let b = guard.get_mut().expect("a function definition has a body");
+                        match Self::rewrite_body(program, forwards, actual, b) {
+                            Ok(c) => count = count.wrapping_add(c),
+                            Err(e) => {
+                                *out = Some(Err(e));
+                                return;
+                            }
+                        }
+                    }
+                    *out = Some(Ok(count));
+                },
+                |_chunk, out| {
+                    if let Some(res) = out.take() {
+                        total_forwarded = total_forwarded.wrapping_add(res?);
+                    }
+                    Ok(())
+                },
+            );
             for (&detail, slot) in details.iter().zip(bodies) {
                 self.program.functions[detail].body =
                     slot.into_inner().unwrap_or_else(PoisonError::into_inner);
             }
-            for c in counts? {
-                total_forwarded = total_forwarded.wrapping_add(c);
-            }
+            res?;
         }
         if total_forwarded != 0 {
             #[cfg(not(feature = "telemetry-off"))]

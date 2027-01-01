@@ -221,8 +221,8 @@ pub struct Closures {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Closures {
-    carried: recs of_node needs calls placed;
-    guarded: call_regions late_calls open_inputs expectations;
+    carried: recs of_node needs calls placed open_inputs;
+    guarded: call_regions late_calls expectations;
 });
 
 /// Exact callable expectation provenance retained when
@@ -483,6 +483,7 @@ impl Body<'_, '_> {
             let open = self.open_parts(&inputs);
             if !open.is_empty() {
                 self.cx.out.closures.open_inputs.insert(id, open);
+                self.cx.note(|notes| notes.open_inputs.push(id));
             }
         }
         let (sig, deduced, expected) = match exp_sig {

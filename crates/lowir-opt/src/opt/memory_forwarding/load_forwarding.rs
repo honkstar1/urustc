@@ -66,6 +66,41 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         // live and zeros marks are lengths saved_live and saved_zeros had when
         // it was pushed, and both only grow until that frame is popped.
         {
+            // Fast exit for pure straight-line/control-flow functions with no
+            // memory accesses and at most one call (cannot forward loads, fold
+            // copies/stores, or deduplicate repeated pure calls).
+            {
+                let body = &*self.c.body;
+                let instructions = InstructionWindow::new(body);
+                let mut calls = 0u32;
+                let mut has_work = false;
+                'scan: for &b in &body.layout {
+                    let mut i = body.blocks[b as usize].first;
+                    while let Some(inst) = instructions.link(i) {
+                        match inst.op {
+                            Opcode::Load
+                            | Opcode::Store
+                            | Opcode::CopyObject
+                            | Opcode::ZeroInit => {
+                                has_work = true;
+                                break 'scan;
+                            }
+                            Opcode::Call => {
+                                calls += 1;
+                                if calls >= 2 {
+                                    has_work = true;
+                                    break 'scan;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i = inst.next;
+                    }
+                }
+                if !has_work {
+                    return Ok(false);
+                }
+            }
             self.store_blocks.clear();
             self.uses_counted = false;
             crate::compat::cpp_try!(self.c.ensure_cfg());
@@ -140,6 +175,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                     self.clock = self.clock.wrapping_add(1);
                     self.generation = self.clock;
                     self.store.clear_live();
+                    self.bump_slot_stamp();
                     self.zeros.clear();
                 } else if !self.arms.is_empty() {
                     // A loop's blocks are among the arms of its first block.
@@ -166,8 +202,10 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                     self.loops = top.loops;
                     if top.live == self.store.saved_live_len() {
                         self.store.clear_live();
+                        self.bump_slot_stamp();
                     } else {
                         crate::compat::cpp_try!(self.store.restore_live_from(top.live));
+                        self.rebuild_slot_stamps();
                     }
                     if top.zeros == self.saved_zeros.len() {
                         self.zeros.clear();
@@ -219,6 +257,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                 crate::compat::cpp_try!(self.drop_overwritten_stores());
             }
             if self.c.level >= 2
+                && self.body().layout.len() > 1
                 && !self.body().slots.is_empty()
                 && self.body().code_labels.is_empty()
             {

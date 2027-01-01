@@ -229,6 +229,8 @@ struct MemoryForwarding<'a, 'ctx> {
     passed: Vec<u8>,
     opened: Vec<SymbolId>,
     escaped: Vec<u8>,
+    slot_live_stamp: Vec<u32>,
+    slot_stamp: u32,
     // One entry per temp once a slot is indexed by a value, else empty: the
     // slot (id + 1) a pointer was made from by such an index, or 0.
     inside: Vec<u32>,
@@ -253,6 +255,7 @@ struct MemoryForwarding<'a, 'ctx> {
 struct Pool {
     address: Vec<AddressFacts>,
     escaped: Vec<u8>,
+    slot_live_stamp: Vec<u32>,
     passed: Vec<u8>,
     allocation: Vec<TempId>,
     allocation_left: Vec<u8>,
@@ -275,6 +278,7 @@ impl Default for Pool {
         Self {
             address: Vec::new(),
             escaped: Vec::new(),
+            slot_live_stamp: Vec::new(),
             passed: Vec::new(),
             allocation: Vec::new(),
             allocation_left: Vec::new(),
@@ -312,6 +316,7 @@ impl Drop for Pool {
         drop(mem::take(&mut self.allocation_left));
         drop(mem::take(&mut self.allocation));
         drop(mem::take(&mut self.passed));
+        drop(mem::take(&mut self.slot_live_stamp));
         drop(mem::take(&mut self.escaped));
         drop(mem::take(&mut self.address));
     }
@@ -378,6 +383,8 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             result_escaped: true,
             self_stores: Vec::new(),
             escaped: Vec::new(),
+            slot_live_stamp: Vec::new(),
+            slot_stamp: 1,
             inside: Vec::new(),
             passed: Vec::new(),
             allocation: Vec::new(),
@@ -405,10 +412,33 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             headers: Vec::new(),
         }
     }
+    #[inline(always)]
+    fn bump_slot_stamp(&mut self) {
+        self.slot_stamp = self.slot_stamp.wrapping_add(1);
+        if self.slot_stamp == 0 {
+            self.slot_live_stamp.fill(0);
+            self.slot_stamp = 1;
+        }
+    }
+    #[inline]
+    fn rebuild_slot_stamps(&mut self) {
+        self.bump_slot_stamp();
+        let stamp = self.slot_stamp;
+        let gen_now = self.generation;
+        for entry in self.store.live_values() {
+            if entry.known.generation == gen_now
+                && entry.known.at.base == ValueKind::Slot
+                && let Some(slot) = self.slot_live_stamp.get_mut(entry.known.at.index as usize)
+            {
+                *slot = stamp;
+            }
+        }
+    }
     fn invalidate_all(&mut self) {
         self.clock = self.clock.wrapping_add(1);
         self.generation = self.clock;
         self.store.clear_live();
+        self.bump_slot_stamp();
         self.zeros.clear();
     }
     #[inline]
@@ -442,6 +472,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
     fn exchange(&mut self, pool: &mut Pool) {
         vector::swap(&mut self.address, &mut pool.address);
         vector::swap(&mut self.escaped, &mut pool.escaped);
+        vector::swap(&mut self.slot_live_stamp, &mut pool.slot_live_stamp);
         vector::swap(&mut self.passed, &mut pool.passed);
         vector::swap(&mut self.allocation, &mut pool.allocation);
         vector::swap(&mut self.allocation_left, &mut pool.allocation_left);

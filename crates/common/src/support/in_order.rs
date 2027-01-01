@@ -6,10 +6,13 @@
 //! other, so everything `take` does happens as on one thread.
 
 use crate::compat::threads::{Threads, crew};
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+#[path = "in_order/weighted.rs"]
+mod weighted;
+pub use weighted::in_order_weighted;
 
 /// Items made or being made ahead of the one to take next, for each thread.
 /// Enough that a long item does not hold up the others.
@@ -164,212 +167,6 @@ pub fn in_order<S, T: Default + Send, E>(
     })
 }
 
-/// Makes the items `0..count` with `make` on up to `threads` threads and
-/// passes each to `take` on this one, in order, scheduling heavier items
-/// first within the sliding look-ahead window while always prioritizing the
-/// next item to take so the consumer never stalls.
-pub fn in_order_weighted<S, T: Default + Send, E>(
-    threads: Threads,
-    count: usize,
-    weights: &[u32],
-    state: impl Fn() -> S + Sync,
-    make: impl Fn(&mut S, usize, &mut T) + Sync,
-    mut take: impl FnMut(usize, &mut T) -> Result<(), E>,
-) -> Result<(), E> {
-    if count == 0 {
-        return Ok(());
-    }
-    if threads == Threads::ONE || weights.len() != count {
-        return in_order(threads, count, state, make, take);
-    }
-    struct WeightedFlow<T> {
-        admitted: usize,
-        taken: usize,
-        pending: usize,
-        idle: usize,
-        dispatched: VecDeque<bool>,
-        ready: BinaryHeap<(u32, Reverse<usize>)>,
-        made: VecDeque<Option<T>>,
-        spare: Vec<T>,
-        ended: bool,
-    }
-    struct WeightedShared<T> {
-        flow: Mutex<WeightedFlow<T>>,
-        made: Condvar,
-        room: Condvar,
-        count: usize,
-        ahead: usize,
-    }
-    impl<T: Default> WeightedShared<T> {
-        fn flow(&self) -> MutexGuard<'_, WeightedFlow<T>> {
-            self.flow.lock().unwrap_or_else(PoisonError::into_inner)
-        }
-        fn admit(&self, flow: &mut WeightedFlow<T>, weights: &[u32]) -> usize {
-            let target = (flow.taken + self.ahead).min(self.count);
-            let mut added = 0;
-            while flow.admitted < target {
-                let idx = flow.admitted;
-                flow.admitted += 1;
-                flow.dispatched.push_back(false);
-                flow.ready.push((weights[idx], Reverse(idx)));
-                flow.pending += 1;
-                added += 1;
-            }
-            added
-        }
-        fn pop_next(&self, flow: &mut WeightedFlow<T>) -> Option<(usize, T)> {
-            if flow.pending == 0 {
-                return None;
-            }
-            let index = if flow.taken < flow.admitted && !flow.dispatched[0] {
-                flow.dispatched[0] = true;
-                flow.taken
-            } else {
-                loop {
-                    let (_, Reverse(idx)) = flow.ready.pop()?;
-                    if idx >= flow.taken {
-                        let off = idx - flow.taken;
-                        if off < flow.dispatched.len() && !flow.dispatched[off] {
-                            flow.dispatched[off] = true;
-                            break idx;
-                        }
-                    }
-                }
-            };
-            flow.pending -= 1;
-            let item = flow.spare.pop().unwrap_or_default();
-            Some((index, item))
-        }
-        fn finish(&self, index: usize, item: T) {
-            let mut flow = self.flow();
-            if index < flow.taken {
-                return;
-            }
-            let at = index - flow.taken;
-            if flow.made.len() <= at {
-                flow.made.resize_with(at + 1, || None);
-            }
-            flow.made[at] = Some(item);
-            if at == 0 {
-                self.made.notify_one();
-            }
-        }
-    }
-    struct WeightedEnd<'a, T: Default>(&'a WeightedShared<T>, bool);
-    impl<T: Default> Drop for WeightedEnd<'_, T> {
-        fn drop(&mut self) {
-            if self.1 || std::thread::panicking() {
-                self.0.flow().ended = true;
-                self.0.made.notify_all();
-                self.0.room.notify_all();
-            }
-        }
-    }
-
-    let ahead = (AHEAD * threads.most()).max(1);
-    let mut init_flow = WeightedFlow {
-        admitted: 0,
-        taken: 0,
-        pending: 0,
-        idle: 0,
-        dispatched: VecDeque::with_capacity(ahead),
-        ready: BinaryHeap::with_capacity(ahead),
-        made: VecDeque::new(),
-        spare: Vec::new(),
-        ended: false,
-    };
-    let shared = WeightedShared {
-        flow: Mutex::new(WeightedFlow {
-            admitted: 0,
-            taken: 0,
-            pending: 0,
-            idle: 0,
-            dispatched: VecDeque::new(),
-            ready: BinaryHeap::new(),
-            made: VecDeque::new(),
-            spare: Vec::new(),
-            ended: false,
-        }),
-        made: Condvar::new(),
-        room: Condvar::new(),
-        count,
-        ahead,
-    };
-    shared.admit(&mut init_flow, weights);
-    *shared.flow() = init_flow;
-
-    let work = || {
-        let _end = WeightedEnd(&shared, false);
-        let mut state = state();
-        let mut flow = shared.flow();
-        while !flow.ended && (flow.pending > 0 || flow.admitted < count) {
-            if let Some((index, mut item)) = shared.pop_next(&mut flow) {
-                drop(flow);
-                make(&mut state, index, &mut item);
-                shared.finish(index, item);
-                flow = shared.flow();
-            } else {
-                flow.idle += 1;
-                flow = shared
-                    .room
-                    .wait(flow)
-                    .unwrap_or_else(PoisonError::into_inner);
-                flow.idle -= 1;
-            }
-        }
-    };
-    crew(threads, count.saturating_sub(1), &work, |crew| {
-        let _end = WeightedEnd(&shared, true);
-        crew.grow();
-        let mut own = None;
-        for index in 0..count {
-            let mut flow = shared.flow();
-            let mut item = loop {
-                if let Some(item) = flow.made.front_mut().and_then(Option::take) {
-                    break item;
-                }
-                assert!(!flow.ended, "a thread making the items panicked");
-                if let Some((work_idx, mut work_item)) = shared.pop_next(&mut flow) {
-                    drop(flow);
-                    let own = own.get_or_insert_with(&state);
-                    make(own, work_idx, &mut work_item);
-                    shared.finish(work_idx, work_item);
-                    crew.grow();
-                    flow = shared.flow();
-                } else if crew.wants_tokens() {
-                    let (guard, _) = shared
-                        .made
-                        .wait_timeout(flow, Duration::from_millis(5))
-                        .unwrap_or_else(PoisonError::into_inner);
-                    drop(guard);
-                    crew.grow();
-                    flow = shared.flow();
-                } else {
-                    flow = shared
-                        .made
-                        .wait(flow)
-                        .unwrap_or_else(PoisonError::into_inner);
-                }
-            };
-            flow.made.pop_front();
-            flow.dispatched.pop_front();
-            flow.taken = index + 1;
-            let added = shared.admit(&mut flow, weights);
-            let wake_all = added > 1 && flow.idle > 1;
-            let wake_one = added > 0 && flow.idle > 0;
-            drop(flow);
-            if wake_all {
-                shared.room.notify_all();
-            } else if wake_one {
-                shared.room.notify_one();
-            }
-            take(index, &mut item)?;
-            shared.flow().spare.push(item);
-        }
-        Ok(())
-    })
-}
-
 /// How many items a thread checks before it asks for more. A check can take
 /// less time than the asking.
 const RUN: usize = 16;
@@ -465,6 +262,44 @@ mod tests {
             };
             assert_eq!(run(500), (Ok(()), (0..500).collect()));
             assert_eq!(run(250), (Err(252), (0..252).collect()));
+        }
+    }
+
+    #[test]
+    fn weighted_early_outliers_beyond_window_come_in_order() {
+        // Larger than AHEAD * 8 = 256 so heavy late items exercise `early` / `early_done`.
+        let count = 600;
+        let weights: Vec<u32> = (0..count)
+            .map(|i| {
+                if i == 599 || i == 450 || i == 310 {
+                    50_000
+                } else {
+                    (i % 13) as u32
+                }
+            })
+            .collect();
+        for threads in [1, 2, 8] {
+            let mut taken = Vec::new();
+            let result = in_order_weighted(
+                Threads::exactly(threads),
+                count,
+                &weights,
+                || 0u64,
+                |made, index, item: &mut Vec<usize>| {
+                    *made += 1;
+                    let steps = if weights[index] > 1000 { 20_000 } else { 5 };
+                    std::hint::black_box((0..steps).sum::<u64>());
+                    item.clear();
+                    item.push(index * 2 + 1);
+                },
+                |index, item| {
+                    assert_eq!(item.as_slice(), &[index * 2 + 1]);
+                    taken.push(index);
+                    Ok::<(), usize>(())
+                },
+            );
+            assert_eq!(result, Ok(()));
+            assert_eq!(taken, (0..count).collect::<Vec<_>>());
         }
     }
 

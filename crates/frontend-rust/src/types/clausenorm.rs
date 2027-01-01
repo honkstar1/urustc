@@ -344,7 +344,9 @@ impl Body<'_, '_> {
             norms.extend(self.cx.clause_norm(&env, named, (ty, def, targs)));
         }
         if !norms.is_empty() {
-            self.cx.out.clause_norms.insert(self.def, norms);
+            let def = self.def;
+            self.cx.out.clause_norms.insert(def, norms);
+            self.cx.note(|notes| notes.clause_norms.push(def));
         }
     }
 }

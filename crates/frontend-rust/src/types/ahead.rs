@@ -10,15 +10,19 @@
 //! numbers something that all bodies name, such as an imported trait, the
 //! threads go on with a new copy.
 
+use super::annotnorm::{AnnotationNorm, NeedRegion};
 use super::argtarget::Opening;
 use super::asyncfn::AsyncFn;
-use super::autotraits::Leaks;
+use super::autotraits::{Leak, Leaks};
 use super::body::Scratch;
 use super::calleeplace::PlacedCall;
+use super::capture::OwedCopy;
+use super::clausenorm::ClauseNorm;
 use super::closure::{Capture, ClosureRec};
 use super::constpat::{CEnd, DeferredConst, DeferredRange};
 use super::declregions::RNode;
 use super::extent::{Census, Counted, Extent};
+use super::fieldnorm::{FieldNorm, SettledFields};
 use super::foreign::{UnsafeEntry, UnsafeLint};
 use super::generated::ValueRegion;
 use super::layout::PlaceBorrow;
@@ -27,7 +31,7 @@ use super::select::{ArmRec, Check, CondRec, MatchRec, PField, Pat, PatKind, Rang
 use super::transmute::TransmuteUse;
 use super::ty::carry::{Added, Begin, Carried, Numbers, Renumber};
 use super::ty::{ClosureShape, List, Mark, Region, TyId};
-use super::useneeds::UseSig;
+use super::useneeds::{ObjectNeeds, UseSig};
 use super::{
     Cx, Fact, FnRecord, InitRecord, RegionRecord, Report, SiteLint, SiteLints, TypeError, ref_key,
 };
@@ -120,7 +124,7 @@ impl Extent for Refs {
 }
 
 /// What a body typed ahead does besides adding to the end of a table.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Notes {
     /// Where it stated types, by file and node, and those of its locals.
     pub nodes: Vec<(u32, u32)>,
@@ -130,6 +134,13 @@ pub(super) struct Notes {
     pub const_uses: Vec<u64>,
     pub use_needs: Vec<u64>,
     pub use_sigs: Vec<u64>,
+    pub object_needs: Vec<u64>,
+    pub copy_needs: Vec<u64>,
+    pub annotation_norms: Vec<u64>,
+    pub field_norms: Vec<u64>,
+    pub settled_fields: Vec<(u32, TyId)>,
+    pub clause_norms: Vec<u32>,
+    pub open_inputs: Vec<u32>,
     /// The opaque types whose hidden types it stated, with what they need,
     /// and the async functions whose futures.
     pub hidden: Vec<u32>,
@@ -137,7 +148,31 @@ pub(super) struct Notes {
     /// What it found of types that copy under conditions.
     pub copies: Vec<(TyId, bool)>,
     /// It asked for what another body decides.
-    refused: bool,
+    refused: AtomicBool,
+}
+
+impl Clone for Notes {
+    fn clone(&self) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+            locals: self.locals.clone(),
+            refs: self.refs.clone(),
+            const_uses: self.const_uses.clone(),
+            use_needs: self.use_needs.clone(),
+            use_sigs: self.use_sigs.clone(),
+            object_needs: self.object_needs.clone(),
+            copy_needs: self.copy_needs.clone(),
+            annotation_norms: self.annotation_norms.clone(),
+            field_norms: self.field_norms.clone(),
+            settled_fields: self.settled_fields.clone(),
+            clause_norms: self.clause_norms.clone(),
+            open_inputs: self.open_inputs.clone(),
+            hidden: self.hidden.clone(),
+            futures: self.futures.clone(),
+            copies: self.copies.clone(),
+            refused: AtomicBool::new(self.refused.load(Relaxed)),
+        }
+    }
 }
 
 impl Cx<'_> {
@@ -152,8 +187,18 @@ impl Cx<'_> {
     /// asks for depends on its turn. What the caller goes on with is not
     /// used.
     pub(super) fn refuse(&mut self) -> bool {
-        self.note(|notes| notes.refused = true);
+        self.note(|notes| notes.refused.store(true, Relaxed));
         self.ahead.is_some()
+    }
+
+    /// Shared-borrow version of [`Self::refuse`] for readers of tables
+    /// stripped from body-ahead snapshots.
+    pub(super) fn refuse_read(&self) -> bool {
+        if let Some(notes) = &self.ahead {
+            notes.refused.store(true, Relaxed);
+            return true;
+        }
+        false
     }
 
     /// States the type of the body's local `def`.
@@ -283,6 +328,37 @@ listed! {
     transmute_uses: TransmuteUse = transmute_uses;
     unsafe_uses: UnsafeEntry = unsafety.report.entries;
     opaque_uses: OpaqueUse = closure_owed.opaques;
+    closure_goals: Leak = closure_owed.goals;
+    closure_asked: (u32, u32) = closure_owed.asked;
+    closure_copies: OwedCopy = closure_owed.copies;
+    field_norm_sets: FieldNorm = out.field_norm_sets;
+}
+
+impl Row for Leak {
+    fn numbers(&mut self, to: &mut impl Numbers) {
+        self.targs.iter_mut().for_each(|ty| to.ty(ty));
+    }
+}
+
+impl Row for (u32, u32) {
+    fn numbers(&mut self, to: &mut impl Numbers) {
+        to.closure(&mut self.0);
+    }
+}
+
+impl Row for OwedCopy {
+    fn numbers(&mut self, to: &mut impl Numbers) {
+        to.ty(&mut self.ty);
+        self.aliases.iter_mut().for_each(|r| to.region(r));
+    }
+}
+
+impl Row for FieldNorm {
+    fn numbers(&mut self, to: &mut impl Numbers) {
+        for (_, ty) in &mut self.fields {
+            to.ty(ty);
+        }
+    }
 }
 
 /// A constant that an operand names ([`Cx::operand_consts`]).
@@ -634,6 +710,13 @@ struct Results {
     const_owners: Vec<(u64, u32, u32, u32)>,
     use_needs: Vec<(u64, Needs)>,
     use_sigs: Vec<(u64, UseSig)>,
+    object_needs: Vec<(u64, ObjectNeeds)>,
+    copy_needs: Vec<(u64, ObjectNeeds)>,
+    annotation_norms: Vec<(u64, AnnotationNorm)>,
+    field_norms: Vec<(u64, u32)>,
+    settled_fields: Vec<((u32, TyId), SettledFields)>,
+    clause_norms: Vec<(u32, Vec<ClauseNorm>)>,
+    open_inputs: Vec<(u32, Vec<Vec<u32>>)>,
     hidden: Vec<Hidden>,
     futures: Vec<(u32, AsyncFn)>,
     copies: Vec<(TyId, bool)>,
@@ -676,6 +759,27 @@ impl Results {
             use_sigs: (notes.use_sigs.into_iter())
                 .map(|key| (key, out.use_sigs[&key]))
                 .collect(),
+            object_needs: (notes.object_needs.into_iter())
+                .map(|key| (key, out.object_needs[&key].clone()))
+                .collect(),
+            copy_needs: (notes.copy_needs.into_iter())
+                .map(|key| (key, (*out.copy_needs[&key]).clone()))
+                .collect(),
+            annotation_norms: (notes.annotation_norms.into_iter())
+                .map(|key| (key, out.annotation_norms[&key].clone()))
+                .collect(),
+            field_norms: (notes.field_norms.into_iter())
+                .map(|key| (key, out.field_norms[&key]))
+                .collect(),
+            settled_fields: (notes.settled_fields.into_iter())
+                .map(|key| (key, out.settled_fields[&key].clone()))
+                .collect(),
+            clause_norms: (notes.clause_norms.into_iter())
+                .map(|def| (def, out.clause_norms[&def].clone()))
+                .collect(),
+            open_inputs: (notes.open_inputs.into_iter())
+                .map(|id| (id, out.closures.open_inputs[&id].clone()))
+                .collect(),
             hidden: (notes.hidden.into_iter())
                 .map(|id| {
                     let decl = &out.opaques.decls[id as usize];
@@ -714,6 +818,48 @@ impl Results {
         self.use_sigs
             .iter_mut()
             .for_each(|(_, sig)| sig.numbers(to));
+        for (_, needs) in &mut self.object_needs {
+            needs.needs.iter_mut().for_each(|need| need.numbers(to));
+        }
+        for (_, needs) in &mut self.copy_needs {
+            needs.needs.iter_mut().for_each(|need| need.numbers(to));
+        }
+        for (_, norm) in &mut self.annotation_norms {
+            to.ty(&mut norm.ty);
+            for (a, b, _) in &mut norm.needs {
+                if let NeedRegion::Free(r) = a {
+                    to.region(r);
+                }
+                if let NeedRegion::Free(r) = b {
+                    to.region(r);
+                }
+            }
+            for (id, _) in &mut norm.aliased {
+                let mut r = Region::var(*id);
+                to.region(&mut r);
+                if let Some(new_id) = r.as_var() {
+                    *id = new_id;
+                }
+            }
+        }
+        for ((_, ty), settled) in &mut self.settled_fields {
+            to.ty(ty);
+            for fty in &mut settled.fields {
+                to.ty(fty);
+            }
+        }
+        for (_, norms) in &mut self.clause_norms {
+            for norm in norms {
+                to.ty(&mut norm.of);
+                for (subj, form) in &mut norm.forms {
+                    to.ty(subj);
+                    to.ty(form);
+                }
+            }
+        }
+        for (id, _) in &mut self.open_inputs {
+            to.closure(id);
+        }
         self.hidden.iter_mut().for_each(|opaque| opaque.numbers(to));
         self.futures
             .iter_mut()
@@ -729,6 +875,7 @@ impl Results {
         let to = Lengths::of(cx);
         let by = |from, to| Move { from, to };
         let defs = cx.k.defs.len();
+        let field_norm_move = by(from.field_norm_sets, to.field_norm_sets);
         self.listed.moved(&Moved {
             pats: by(from.pats, to.pats),
             fields: by(from.fields, to.fields),
@@ -746,10 +893,15 @@ impl Results {
             (out.patterns.match_of).insert(node_key(found.file, found.node), at);
         }
         out.patterns.chains += self.chains;
+        for g in &self.listed.closure_goals {
+            cx.closure_owed
+                .keys
+                .insert((g.body, g.def, g.targs.clone().into_boxed_slice()), ());
+        }
         self.listed.append(cx);
         let out = &mut cx.out;
         for (file, node, ty) in self.nodes {
-            Arc::make_mut(&mut out.node_types[file as usize])[node as usize] = ty;
+            out.node_types[file as usize].set(node as usize, ty);
         }
         let locals = out.def_ty.stated();
         for (def, ty) in self.locals {
@@ -759,6 +911,20 @@ impl Results {
         out.const_uses.extend(self.const_uses);
         out.use_needs.extend(self.use_needs);
         out.use_sigs.extend(self.use_sigs);
+        out.object_needs.extend(self.object_needs);
+        out.copy_needs
+            .extend(self.copy_needs.into_iter().map(|(k, v)| (k, Arc::new(v))));
+        out.annotation_norms.extend(self.annotation_norms);
+        for (key, mut set) in self.field_norms {
+            field_norm_move.row(&mut set);
+            out.field_norms.insert(key, set);
+        }
+        for (key, mut settled) in self.settled_fields {
+            field_norm_move.row(&mut settled.norm);
+            out.settled_fields.insert(key, settled);
+        }
+        out.clause_norms.extend(self.clause_norms);
+        out.closures.open_inputs.extend(self.open_inputs);
         for opaque in self.hidden {
             let decl = &mut out.opaques.decls.stated()[opaque.id as usize];
             decl.hidden = opaque.hidden;
@@ -875,7 +1041,7 @@ impl<'a> Ahead<'a> {
     /// before `next` are typed.
     fn publish(&self, cx: &mut Cx<'a>, next: u32) {
         cx.refs.share_if_large();
-        let mut cx = cx.clone_for_ahead();
+        let mut cx = cx.clone_for_body_ahead();
         cx.leaks.next = next;
         *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(cx);
     }
@@ -907,9 +1073,9 @@ impl Copy<'_> {
         let own = &cx.out.closures.recs[start.begin.closure as usize..];
         let imports = own.iter().any(|rec| rec.origin.is_some());
         let kept = typed.is_ok() && self.census.numbers == before.numbers && !imports;
+        let ok = kept && self.census == before && !notes.refused.load(Relaxed);
         let types = cx.out.types.added(start.types);
-        let results = (kept && self.census == before && !notes.refused)
-            .then(|| Results::take(cx, &start, notes, lints));
+        let results = ok.then(|| Results::take(cx, &start, notes, lints));
         if results.is_none() {
             cx.leaks.settle();
         }
@@ -1004,7 +1170,7 @@ impl<'a> Cx<'a> {
             return Ok(());
         };
         self.refs.share();
-        let mut latest = self.clone_for_ahead();
+        let mut latest = self.clone_for_body_ahead();
         latest.leaks.next = next;
         let ahead = Ahead {
             latest: Mutex::new(Arc::new(latest)),
@@ -1089,7 +1255,7 @@ impl<'a> Cx<'a> {
             return Ok(());
         };
         self.refs.share();
-        let mut latest = self.clone_for_ahead();
+        let mut latest = self.clone_for_body_ahead();
         latest.leaks.next = next;
         let ahead = Ahead {
             latest: Mutex::new(Arc::new(latest)),
@@ -1430,5 +1596,69 @@ pub const fn size@() -> usize { @ + 1 }
         assert!(taken > 400, "expected parallel initializers, took {taken}");
         assert_eq!(one.0, par.0);
         assert!(one.1 == par.1);
+    }
+
+    #[test]
+    fn carried_tables_and_dropped_caches_match_one_thread() {
+        use std::fmt::Write;
+        // Exercises projected fields (`field_norm_sets`/`field_norms`/
+        // `settled_fields`), projected lifetime clauses (`clause_norms`),
+        // closures with open inputs and deferred `Owed` obligations,
+        // trait-object unsizing (`object_needs` / `Objects::containers`),
+        // conditional `Copy` (`copy_needs`), `let` annotation projection
+        // normalization (`annotation_norms`), `ItemBounds`, and `DeclProofs`.
+        let mut src = String::from(
+            "pub trait Base { fn base(&self) -> usize; }\n\
+             pub trait Sub: Base { type Out; fn sub(&self) -> Self::Out; }\n\
+             pub struct Wrap<T: Sub> { pub out: T::Out }\n\
+             #[derive(Clone, Copy)] pub struct CopyBox<T>(pub T);\n\
+             fn use_dyn(x: &dyn Base) -> usize { x.base() }\n\
+             fn apply_open<F: Fn(usize) -> usize>(f: F, x: usize) -> usize { f(x) }\n\
+             fn need_outlives<'a, T: Sub>(x: &'a T::Out) -> &'a T::Out where T::Out: 'a { x }\n",
+        );
+        for i in 0..48usize {
+            let _ = writeln!(
+                src,
+                "pub struct Item{i}(pub usize);\n\
+                 impl Base for Item{i} {{ fn base(&self) -> usize {{ self.0 + {i} }} }}\n\
+                 impl Sub for Item{i} {{ type Out = usize; fn sub(&self) -> usize {{ self.0 }} }}\n\
+                 pub fn check_proj_{i}<'a>(w: &'a Wrap<Item{i}>, it: &'a Item{i}) -> usize {{\n\
+                     let ann: <Item{i} as Sub>::Out = w.out;\n\
+                     let out_ref = need_outlives::<Item{i}>(&w.out);\n\
+                     let cb = CopyBox(ann);\n\
+                     let cb2 = cb;\n\
+                     let obj: &dyn Base = it;\n\
+                     let closed = apply_open(|x| x + cb.0 + cb2.0 + *out_ref, {i});\n\
+                     closed + use_dyn(obj)\n\
+                 }}\n\
+                 pub fn check_opaque_{i}(v: usize) -> impl Base {{\n\
+                     Item{i}(v + {i})\n\
+                 }}\n\
+                 pub fn check_clause_{i}<'a, T: Sub<Out = usize>>(x: &'a T, v: &'a T::Out) -> usize where T::Out: 'a {{\n\
+                     let r = need_outlives::<T>(v);\n\
+                     use_dyn(x) + *r + {i}\n\
+                 }}"
+            );
+        }
+        let sizes = |threads| {
+            let typed = typed(&src, threads).expect("extended ahead crate types");
+            let mut sizes = Vec::new();
+            typed.sizes(&mut sizes);
+            let types = &typed.types;
+            let kinds: Vec<_> = (0..types.len() as TyId).map(|ty| types.kind(ty)).collect();
+            (sizes, kinds)
+        };
+        let one = sizes(Threads::ONE);
+        for threads in [2, 5] {
+            TAKEN.set(0);
+            let several = sizes(Threads::exactly(threads));
+            let taken = TAKEN.get();
+            assert!(
+                taken > 100,
+                "expected most bodies to settle in parallel, took {taken} with {threads} threads"
+            );
+            assert_eq!(one.0, several.0, "sizes with {threads} threads");
+            assert!(one.1 == several.1, "types with {threads} threads");
+        }
     }
 }

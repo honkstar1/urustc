@@ -13,13 +13,65 @@ use super::cabi::Abi;
 use super::{LResult, Lower, LowerError, Native, UNSUPPORTED, native};
 use crate::bodies::{BodyKind, Place, Role, Rvalue, StmtKind, Term as BodyTerm};
 use crate::configuration::Platform;
+use crate::drops::{Op, RecipeKind};
 use crate::literal::FloatTy;
 use crate::lowered::{CallSite, Classes, Inst, LitKind, Operand, Style, TailFact, Term, Ty};
-use crate::names::NONE;
+use crate::names::{FxMap, NONE};
 use crate::syntax::NodeId;
 use crate::types::layout::{ADDRESS_TAG, Layout, TOO_BIG};
 use crate::types::ty::{self, TyId, TyKind};
 use crate::types::{CastKind, Scalar};
+
+/// Minimum number of `Op::Whole` local drops on a void/indirect-result return
+/// path before sharing the tail drop ladder across exit blocks.
+const RET_DROP_MIN: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RetStep {
+    Drop { place: Place, op: Op, eh_node: u32 },
+    Flag { flag: u32, value: u8 },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RetDropNode {
+    step: RetStep,
+    source: u32,
+    next: u32,
+    ways: u32,
+    label: u32,
+}
+
+/// Hash-consed shared return-drop ladder for hosted bodies with many exit
+/// blocks dropping the same long local suffix before returning void.
+#[derive(Default)]
+pub struct RetDrops {
+    nodes: Vec<RetDropNode>,
+    known: FxMap<(RetStep, u32), u32>,
+    roots: Vec<u32>,
+}
+
+impl RetDrops {
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.known.clear();
+        self.roots.clear();
+    }
+
+    fn before(&mut self, step: RetStep, source: u32, next: u32) -> u32 {
+        let new = self.nodes.len() as u32;
+        let at = *self.known.entry((step, next)).or_insert(new);
+        if at == new {
+            self.nodes.push(RetDropNode {
+                step,
+                source,
+                next,
+                ways: 0,
+                label: NONE,
+            });
+        }
+        at
+    }
+}
 
 /// Reusable per-function state.
 #[derive(Default)]
@@ -129,6 +181,11 @@ pub struct Scratch {
     /// built lazily on first promoted-merge lookup and shared across all
     /// promoted roots of the body ([`super::consteval::BodyMerges`]).
     pub merges: Option<super::consteval::BodyMerges>,
+    /// Shared normal return-drop ladders for hosted bodies with long return
+    /// cleanup suffixes.
+    pub ret_drops: RetDrops,
+    /// Ordered blocks absorbed into a shared return-drop ladder and skipped.
+    pub skip_blocks: Vec<bool>,
 }
 
 /// A call's target.
@@ -341,6 +398,7 @@ impl Lower<'_> {
         visited.fill(false);
         self.f.visited = visited;
         lowered?;
+        self.emit_ret_drops(frame)?;
         self.eh_finish(frame)?;
         self.panic_block();
         let noreturn = result == ty::NEVER;
@@ -687,6 +745,9 @@ impl Lower<'_> {
     }
 
     pub(super) fn block(&mut self, frame: Frame, block: u32) -> LResult<()> {
+        if self.f.skip_blocks.get(block as usize) == Some(&true) {
+            return Ok(());
+        }
         let record = self.b.blocks[frame.blocks + block as usize];
         if !std::mem::take(&mut self.f.running) {
             self.start(block);
@@ -695,67 +756,33 @@ impl Lower<'_> {
             self.prologue(frame)?;
             self.flag_events(crate::drops::ENTRY);
         }
-        for at in record.first..record.end {
-            let stmt = self.b.stmts[at as usize];
-            self.f.site = Some((frame, stmt.source));
-            (self.f.at, self.f.block) = (at, block);
-            self.eh_before(frame, (at, block), record)?;
-            let saved = self.load_stored(frame, block, Some(stmt.kind), record.term);
-            if self.in_activation() {
-                self.reform(frame, block, stmt)?;
+        let ret_tail = if self.shares_cleanup()
+            && !self.in_activation()
+            && matches!(record.term, BodyTerm::Cleanup { .. })
+        {
+            self.find_ret_drop_tail(frame, block, record)?
+        } else {
+            None
+        };
+        let split_end = ret_tail.as_ref().map_or(record.end, |tail| tail.0);
+        for at in record.first..split_end {
+            self.lower_block_stmt(frame, block, record, at)?;
+        }
+        if let Some((tail_start, extra_events, skipped, ret_value)) = ret_tail {
+            if self.lower_ret_drop_tail(
+                frame,
+                block,
+                record,
+                tail_start,
+                &extra_events,
+                &skipped,
+                ret_value,
+            )? {
+                return Ok(());
             }
-            match stmt.kind {
-                StmtKind::Live(_)
-                | StmtKind::Dead(_)
-                | StmtKind::EndStorage { .. }
-                | StmtKind::GuardStart
-                | StmtKind::GuardSuccess { .. }
-                | StmtKind::Mention(_)
-                | StmtKind::FakeRead(_) => {}
-                StmtKind::Drop { .. } => self.drop_stmt(frame, at)?,
-                StmtKind::Store { place, value } => {
-                    self.store_stmt(frame, (place, value), stmt.source)?;
-                }
-                StmtKind::Value(value) if self.f.unused[value as usize] || self.late(value) => {}
-                StmtKind::Value(value) => {
-                    let operand = self.rvalue(frame, value, stmt.source)?;
-                    self.f.vals[value as usize] = operand;
-                    self.f.val_blocks[value as usize] = self.f.block;
-                    if self.stored_temporary(value) {
-                        self.store_temporary(frame, value, operand);
-                    }
-                    if self.in_activation() {
-                        self.save_value(frame, value);
-                    }
-                }
-                StmtKind::Project(id) if self.f.direct.whole(id) => {}
-                StmtKind::Project(id) => self.project(frame, id, stmt.source)?,
-                StmtKind::Select { proj, steps } => {
-                    let mut chain = Vec::new();
-                    self.b
-                        .select_chain(frame.projections, proj, steps, &mut chain);
-                    for id in chain {
-                        self.project(frame, id, stmt.source)?;
-                    }
-                }
-                StmtKind::BindView(at) => {
-                    let crate::bodies::ViewBind { view, place, .. } =
-                        self.b.view_binds[at as usize];
-                    if self.f.local_slots[view as usize] == NONE
-                        || self.zero_sized_place(frame, place)
-                    {
-                        continue;
-                    }
-                    let at = self.place_at(frame, Place::Local(view), stmt.source)?;
-                    if let Some(address) = self.address(frame, place, stmt.source)? {
-                        self.store_scalar_at(frame, Ty::Ptr, address, at);
-                    }
-                }
+            for at in tail_start..record.end {
+                self.lower_block_stmt(frame, block, record, at)?;
             }
-            self.eh_after();
-            self.f.site = None;
-            self.flag_events(at);
-            self.restore_stored(saved);
         }
         let saved = self.load_stored(frame, block, None, record.term);
         let term = match record.term {
@@ -789,6 +816,347 @@ impl Lower<'_> {
             return Ok(());
         }
         self.terminate(term);
+        Ok(())
+    }
+
+    fn lower_block_stmt(
+        &mut self,
+        frame: Frame,
+        block: u32,
+        record: crate::bodies::Block,
+        at: u32,
+    ) -> LResult<()> {
+        let stmt = self.b.stmts[at as usize];
+        self.f.site = Some((frame, stmt.source));
+        (self.f.at, self.f.block) = (at, block);
+        self.eh_before(frame, (at, block), record)?;
+        let saved = self.load_stored(frame, block, Some(stmt.kind), record.term);
+        if self.in_activation() {
+            self.reform(frame, block, stmt)?;
+        }
+        match stmt.kind {
+            StmtKind::Live(_)
+            | StmtKind::Dead(_)
+            | StmtKind::EndStorage { .. }
+            | StmtKind::GuardStart
+            | StmtKind::GuardSuccess { .. }
+            | StmtKind::Mention(_)
+            | StmtKind::FakeRead(_) => {}
+            StmtKind::Drop { .. } => self.drop_stmt(frame, at)?,
+            StmtKind::Store { place, value } => {
+                self.store_stmt(frame, (place, value), stmt.source)?;
+            }
+            StmtKind::Value(value) if self.f.unused[value as usize] || self.late(value) => {}
+            StmtKind::Value(value) => {
+                let operand = self.rvalue(frame, value, stmt.source)?;
+                self.f.vals[value as usize] = operand;
+                self.f.val_blocks[value as usize] = self.f.block;
+                if self.stored_temporary(value) {
+                    self.store_temporary(frame, value, operand);
+                }
+                if self.in_activation() {
+                    self.save_value(frame, value);
+                }
+            }
+            StmtKind::Project(id) if self.f.direct.whole(id) => {}
+            StmtKind::Project(id) => self.project(frame, id, stmt.source)?,
+            StmtKind::Select { proj, steps } => {
+                let mut chain = Vec::new();
+                self.b
+                    .select_chain(frame.projections, proj, steps, &mut chain);
+                for id in chain {
+                    self.project(frame, id, stmt.source)?;
+                }
+            }
+            StmtKind::BindView(at) => {
+                let crate::bodies::ViewBind { view, place, .. } = self.b.view_binds[at as usize];
+                if self.f.local_slots[view as usize] != NONE && !self.zero_sized_place(frame, place)
+                {
+                    let at = self.place_at(frame, Place::Local(view), stmt.source)?;
+                    if let Some(address) = self.address(frame, place, stmt.source)? {
+                        self.store_scalar_at(frame, Ty::Ptr, address, at);
+                    }
+                }
+            }
+        }
+        self.eh_after();
+        self.f.site = None;
+        self.flag_events(at);
+        self.restore_stored(saved);
+        Ok(())
+    }
+
+    fn is_noop_stmt(kind: StmtKind) -> bool {
+        matches!(
+            kind,
+            StmtKind::Live(_)
+                | StmtKind::Dead(_)
+                | StmtKind::EndStorage { .. }
+                | StmtKind::GuardStart
+                | StmtKind::GuardSuccess { .. }
+                | StmtKind::Mention(_)
+                | StmtKind::FakeRead(_)
+        )
+    }
+
+    /// Checks whether `block` ends in a long suffix of whole-local drops
+    /// followed by a trivial `ReturnVoid`, returning `(tail_start,
+    /// extra_events, skipped_blocks, ret_value)` where `ret_value` is `Some(v)`
+    /// when `val_slots[v] == RESULT_SLOT` must be verified after lowering
+    /// `record.first..tail_start`.
+    #[allow(clippy::type_complexity)]
+    fn find_ret_drop_tail(
+        &mut self,
+        frame: Frame,
+        block: u32,
+        record: crate::bodies::Block,
+    ) -> LResult<Option<(u32, Vec<(u32, u8, u32)>, Vec<u32>, Option<u32>)>> {
+        let BodyTerm::Cleanup { next, .. } = record.term else {
+            return Ok(None);
+        };
+        let mut tail_start = record.end;
+        let mut real_drops = 0usize;
+        let body = self.f.body;
+        for at in (record.first..record.end).rev() {
+            let kind = self.b.stmts[at as usize].kind;
+            if Self::is_noop_stmt(kind) {
+                tail_start = at;
+                continue;
+            }
+            if let StmtKind::Drop {
+                place: Place::Local(_),
+                ..
+            } = kind
+            {
+                match self.plan.op(body, at) {
+                    None | Some(Op::Nothing) => {
+                        tail_start = at;
+                        continue;
+                    }
+                    Some(Op::Whole { recipe, .. })
+                        if self.plan.recipes.list[recipe as usize].kind != RecipeKind::Slice =>
+                    {
+                        real_drops += 1;
+                        tail_start = at;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            break;
+        }
+        if real_drops < RET_DROP_MIN {
+            return Ok(None);
+        }
+        let abi = self.f.abi;
+        let result_repr = self.sig_repr(frame, frame.result, 0, abi)?.0;
+        let is_zero = matches!(result_repr, Repr::Zero);
+        let allows_void =
+            is_zero || (matches!(result_repr, Repr::Obj { abi: None, .. }) && !abi.is_c());
+        if !allows_void {
+            return Ok(None);
+        }
+        let mut extra_events = Vec::new();
+        let mut skipped = Vec::new();
+        let mut prev = block;
+        let mut cur = next;
+        let mut sole_chain = true;
+        let mut hops = 0u8;
+        while hops < 4 {
+            hops += 1;
+            let rec = self.b.blocks[frame.blocks + cur as usize];
+            for at in rec.first..rec.end {
+                let stmt = self.b.stmts[at as usize];
+                if !Self::is_noop_stmt(stmt.kind) {
+                    return Ok(None);
+                }
+                for e in self.plan.events_at(body, at) {
+                    extra_events.push((e.flag, u8::from(e.value), stmt.source));
+                }
+            }
+            sole_chain &= self.f.runs_on.get(prev as usize) == Some(&true);
+            if sole_chain {
+                skipped.push(cur);
+            }
+            match rec.term {
+                BodyTerm::Return(value) => {
+                    let check = (!is_zero).then_some(value);
+                    return Ok(Some((tail_start, extra_events, skipped, check)));
+                }
+                BodyTerm::Jump(target)
+                | BodyTerm::FalseEdge { real: target, .. }
+                | BodyTerm::Cleanup { next: target, .. } => {
+                    if target == cur || target == block {
+                        return Ok(None);
+                    }
+                    prev = cur;
+                    cur = target;
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Interns `tail_start..record.end` + `extra_events` into the shared
+    /// return-drop ladder and jumps to its entry label. Returns `false` if
+    /// the return value is not already in `RESULT_SLOT` or the active drop
+    /// group is not `Group::Shared` (falling back to inline).
+    #[allow(clippy::too_many_arguments)]
+    fn lower_ret_drop_tail(
+        &mut self,
+        frame: Frame,
+        block: u32,
+        record: crate::bodies::Block,
+        tail_start: u32,
+        extra_events: &[(u32, u8, u32)],
+        skipped: &[u32],
+        ret_value: Option<u32>,
+    ) -> LResult<bool> {
+        if let Some(value) = ret_value
+            && self.f.val_slots[value as usize] != super::direct::RESULT_SLOT
+        {
+            return Ok(false);
+        }
+        let body = self.f.body;
+        let first_drop = (tail_start..record.end).find(|&at| {
+            matches!(self.b.stmts[at as usize].kind, StmtKind::Drop { .. })
+                && matches!(self.plan.op(body, at), Some(Op::Whole { .. }))
+        });
+        let Some(first_drop) = first_drop else {
+            return Ok(false);
+        };
+        if !self.f.eh.group_open {
+            self.eh_before(frame, (first_drop, block), record)?;
+        }
+        if self.f.eh.group != super::unwind::Group::Shared {
+            return Ok(false);
+        }
+        let mut eh_cur = self.f.eh.rest;
+        let mut steps = Vec::new();
+        for at in tail_start..record.end {
+            let stmt = self.b.stmts[at as usize];
+            if let StmtKind::Drop { place, .. } = stmt.kind
+                && let Some(op @ Op::Whole { .. }) = self.plan.op(body, at)
+            {
+                let Some(eh_next) = self.shared_place_step(eh_cur, place, op) else {
+                    return Ok(false);
+                };
+                steps.push((
+                    RetStep::Drop {
+                        place,
+                        op,
+                        eh_node: eh_cur,
+                    },
+                    stmt.source,
+                ));
+                eh_cur = eh_next;
+            }
+            for e in self.plan.events_at(body, at) {
+                steps.push((
+                    RetStep::Flag {
+                        flag: e.flag,
+                        value: u8::from(e.value),
+                    },
+                    stmt.source,
+                ));
+            }
+        }
+        for &(flag, value, source) in extra_events {
+            steps.push((RetStep::Flag { flag, value }, source));
+        }
+        let mut next_node = NONE;
+        for &(step, source) in steps.iter().rev() {
+            next_node = self.f.ret_drops.before(step, source, next_node);
+        }
+        if next_node == NONE {
+            return Ok(false);
+        }
+        let label = match self.f.ret_drops.nodes[next_node as usize].label {
+            NONE => {
+                let l = self.label();
+                self.f.ret_drops.nodes[next_node as usize].label = l;
+                self.f.ret_drops.roots.push(next_node);
+                l
+            }
+            l => l,
+        };
+        self.f.eh.group = super::unwind::Group::None;
+        self.f.eh.group_open = false;
+        self.f.eh.rest = eh_cur;
+        if !skipped.is_empty() {
+            if self.f.skip_blocks.len() < self.f.runs_on.len() {
+                self.f.skip_blocks.resize(self.f.runs_on.len(), false);
+            }
+            for &s in skipped {
+                self.f.skip_blocks[s as usize] = true;
+            }
+        }
+        self.terminate(Term::Jump(label));
+        Ok(true)
+    }
+
+    /// Emits all shared return-drop ladder blocks before [`Self::eh_finish`].
+    fn emit_ret_drops(&mut self, frame: Frame) -> LResult<()> {
+        if self.f.ret_drops.roots.is_empty() {
+            return Ok(());
+        }
+        let mut ret_drops = std::mem::take(&mut self.f.ret_drops);
+        for &root in &ret_drops.roots {
+            let mut at = root;
+            while at != NONE {
+                let node = &mut ret_drops.nodes[at as usize];
+                node.ways += 1;
+                if node.ways > 1 {
+                    break;
+                }
+                at = node.next;
+            }
+        }
+        for node in &mut ret_drops.nodes {
+            if node.ways > 1 && node.label == NONE {
+                node.label = self.label();
+            }
+        }
+        for at in 0..ret_drops.nodes.len() {
+            let label = ret_drops.nodes[at].label;
+            if label == NONE {
+                continue;
+            }
+            self.start(label);
+            let mut cur = at as u32;
+            loop {
+                let node = ret_drops.nodes[cur as usize];
+                match node.step {
+                    RetStep::Drop { place, op, eh_node } => {
+                        self.f.site = Some((frame, node.source));
+                        self.f.eh.group = super::unwind::Group::Shared;
+                        self.f.eh.rest = eh_node;
+                        self.lower_op(frame, super::drops::Base::Place(place, node.source), 0, op)?;
+                        self.f.eh.group = super::unwind::Group::None;
+                        self.f.site = None;
+                    }
+                    RetStep::Flag { flag, value } => {
+                        self.emit(Inst::Store {
+                            ty: Ty::U8,
+                            value: Operand::Int(u32::from(value)),
+                            slot: self.f.flag_base + flag,
+                        });
+                    }
+                }
+                cur = node.next;
+                if cur == NONE || ret_drops.nodes[cur as usize].label != NONE {
+                    break;
+                }
+            }
+            let term = match cur {
+                NONE => Term::ReturnVoid,
+                next => Term::Jump(ret_drops.nodes[next as usize].label),
+            };
+            self.terminate(term);
+        }
+        ret_drops.clear();
+        self.f.ret_drops = ret_drops;
         Ok(())
     }
 

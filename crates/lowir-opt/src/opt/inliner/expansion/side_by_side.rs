@@ -19,7 +19,7 @@
 
 use super::fold_cache::{Asked, Known};
 use super::*;
-use crate::in_turn::{Hand, Job, Needs, Outcome, in_turn};
+use crate::in_turn::{Hand, Job, Needs, Outcome, in_turn_weighted};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -31,11 +31,13 @@ const THREAD_LOAD: usize = 1024;
 /// The tasks tried ahead of the turn, for each thread. Until its turn a
 /// function is kept as it was and as it is, so without a bound a long task
 /// at the turn could double the program behind it.
-const AHEAD: usize = 512;
+const AHEAD_ORDINARY: usize = 8192;
+/// Later waves skip cloning unchanged bodies and have fewer functions.
+const AHEAD_LATER: usize = 4096;
 
-/// How often the threads may start in one wave. Each start costs a copy of
-/// the program's tables and what was tried ahead.
-const STARTS: usize = 8;
+/// How often the threads may start in one wave. Each start costs only a
+/// zero-copy handle to the program's shared tables and what was tried ahead.
+const STARTS: usize = 64;
 
 /// The threads of a wave.
 pub struct Team<'a> {
@@ -228,7 +230,11 @@ impl InlineWaveRunner<'_> {
         let symbol = symbol as usize;
         let flag = |of: &[u8]| of.get(symbol).is_some_and(|&known| known != 0);
         Facts {
-            read_only: flag(&self.program_.read_only_functions),
+            read_only: self
+                .program_
+                .read_only_functions
+                .get(symbol)
+                .is_some_and(|&known| known != 0),
             nounwind: flag(self.nounwind_),
             unrolled: self.unrolled_size_.get(symbol).copied().unwrap_or(0),
         }
@@ -251,7 +257,18 @@ impl InlineWaveRunner<'_> {
         }
         let symbol = symbol as usize;
         let read_only = u8::from(facts.read_only);
-        set(&mut self.program_.read_only_functions, symbol, read_only)?;
+        if self
+            .program_
+            .read_only_functions
+            .get(symbol)
+            .copied()
+            .unwrap_or(0)
+            != read_only
+        {
+            self.program_
+                .read_only_functions
+                .set_overlaid(symbol, read_only, 0)?;
+        }
         set(self.nounwind_, symbol, u8::from(facts.nounwind))?;
         set(self.unrolled_size_, symbol, facts.unrolled)
     }
@@ -325,10 +342,28 @@ impl InlineWaveRunner<'_> {
     }
 
     /// Whether the number of calls left of `g` can decide anything.
+    /// Tiny (`size <= 20`) or `force_inline` callees can be inlined at every
+    /// site down to `<= 2` calls, so they keep their ordering edges. Larger
+    /// multi-caller callees (`size > 200`, or `size > 20` with many callers)
+    /// rarely drop to `<= 2` calls, and `take_over` still verifies every
+    /// `calls_left` answer for exactness.
     fn counts_calls(&self, g: u32) -> bool {
+        let calls = self.calls_in_[g as usize];
         let symbol = self.graph_.functions[g as usize];
+        let flags = self.program_.symbols[symbol as usize].metadata.facts.flags;
+        let size = self.shapes_[g as usize].size;
+        let min_calls = if self.wave_ == InlineWave::Late { 3 } else { 2 };
+        let fanout_cap = if self.wave_ == InlineWave::Late {
+            16
+        } else {
+            32
+        };
+        if (flags & SF_FORCE_INLINE.0) == 0
+            && ((calls >= min_calls && size > 200) || (calls > fanout_cap && size > 20))
+        {
+            return false;
+        }
         if self.wave_ == InlineWave::Late {
-            let flags = self.program_.symbols[symbol as usize].metadata.facts.flags;
             flags & (SF_NO_INLINE.0 | SF_REPLACEABLE.0) == 0
         } else {
             self.graph_.observed[g as usize] == 0 && discardable(self.program_, symbol)
@@ -524,8 +559,22 @@ impl InlineWaveRunner<'_> {
                 }
             }
         };
-        let ahead = AHEAD * threads.most();
-        let (_, settled) = in_turn(threads, needs, ahead, self, &work);
+        let per_thread = if self.wave_ == InlineWave::Ordinary {
+            AHEAD_ORDINARY
+        } else {
+            AHEAD_LATER
+        };
+        let ahead = per_thread * threads.most();
+        let own_weights: Vec<u32> = wave
+            .tasks
+            .iter()
+            .map(|&place| {
+                let f = self.graph_.bottom_up[place as usize] as usize;
+                self.shapes_[f].size
+            })
+            .collect();
+        let weights = needs.critical_path_weights(&own_weights);
+        let (_, settled) = in_turn_weighted(threads, needs, weights, ahead, self, &work);
         (settled, failed.into_inner())
     }
 
@@ -534,6 +583,20 @@ impl InlineWaveRunner<'_> {
     fn visit_at(&mut self, place: u32) -> bool {
         self.removed_.clear();
         let f = self.graph_.bottom_up[place as usize] as usize;
+        if !self.source_required_ && self.wave_ == InlineWave::Once {
+            let may_change = match self.program_.peek_visit(place) {
+                Ok(body) => self.may_change(f as u32, &body),
+                Err(BadAlloc) => return false,
+            };
+            match may_change {
+                Ok(false) => {
+                    let found = self.facts(self.graph_.functions[f]);
+                    return self.program_.finish_unchanged_visit(found);
+                }
+                Ok(true) => {}
+                Err(BadAlloc) => return false,
+            }
+        }
         let begun = self.program_.begin_visit(place);
         let made = begun.and_then(|()| self.visit(f)).is_ok();
         let found = self.facts(self.graph_.functions[f]);

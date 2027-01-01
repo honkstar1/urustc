@@ -630,9 +630,9 @@ impl<F: FnMut(&mut Program, &mut OptimizerStats, SymbolId) -> Result<(), BadAllo
         symbol.metadata.facts.flags &= !(SF_OBJECT_ROOT.0 | SF_KEEP_ALIAS.0);
         // Reserve before moving this owning local: C++ leaves function
         // intact on allocation failure, so parameters must unwind first.
-        vector::reserve_one(&mut self.program.functions)?;
-        vector::push(&mut self.program.functions, function)?;
-        vector::push(&mut self.program.order, copy)?;
+        self.program.functions.reserve_one()?;
+        self.program.functions.add(function)?;
+        self.program.order.add(copy)?;
         let detail = self.program.symbols[copy as usize].detail;
         let body = self.program.functions[detail as usize]
             .body

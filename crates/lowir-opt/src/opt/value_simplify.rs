@@ -1847,11 +1847,14 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             0,
         ));
         crate::compat::cpp_try!(vector::assign(&mut self.finite, self.c.body.temps.len(), 0,));
-        crate::compat::cpp_try!(vector::assign(
-            &mut self.equal,
-            self.c.body.temps.len(),
-            Value::none(),
-        ));
+        let single_block = self.c.body.layout.len() <= 1;
+        if !single_block {
+            crate::compat::cpp_try!(vector::assign(
+                &mut self.equal,
+                self.c.body.temps.len(),
+                Value::none(),
+            ));
+        }
         crate::compat::cpp_try!(vector::assign(
             &mut self.walked,
             self.c.body.blocks.len(),
@@ -1908,7 +1911,7 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             self.frames.pop();
         }
         self.finish(false);
-        if self.c.level >= 3 && self.merge_diamonds()? {
+        if self.c.level >= 3 && self.c.body.layout.len() >= 4 && self.merge_diamonds()? {
             self.changed = true;
             self.finish(true);
         }

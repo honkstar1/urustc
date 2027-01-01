@@ -18,6 +18,48 @@ struct ThreadUse {
     def: InstId,
 }
 
+/// The edges into a block on which its test is decided.
+#[derive(Default)]
+struct DecidedEdges {
+    /// Each with where the block goes then.
+    redirects: Vec<(BlockId, BlockId)>,
+    /// Edges into a predecessor that only joins them, which it would need a
+    /// copy for, as predecessor and edge, and where the block goes then.
+    merges: Vec<(BlockId, BlockId)>,
+    merge_targets: Vec<BlockId>,
+    /// Cases of a switch before the block already go past it.
+    cases: bool,
+}
+
+/// What [`JumpThreading::known_compares`] keeps up while it moves edges.
+struct Upkeep {
+    /// How often the graph was built anew, and how often it may be: in a
+    /// large function, doing so for every edge takes far too long.
+    rebuilt: usize,
+    most: usize,
+    /// How often before no more blocks are copied.
+    most_copying: usize,
+    /// The graph is built anew after every block whose edges move.
+    small: bool,
+    /// The use counts are those of the body.
+    uses_fresh: bool,
+    changed: bool,
+}
+
+impl Upkeep {
+    fn of(blocks: usize) -> Self {
+        let most = (16_384 / blocks.max(1)).max(2);
+        Self {
+            rebuilt: 0,
+            most,
+            most_copying: if blocks > 4096 { 2 } else { most.max(8) },
+            small: blocks <= 256,
+            uses_fresh: true,
+            changed: false,
+        }
+    }
+}
+
 impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
     pub(super) fn apply_moves(
         &mut self,
@@ -178,243 +220,337 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         }
         Ok(true)
     }
+    /// Whether an edge of block `b` has changed since the graph was built:
+    /// what the graph says of it may no longer hold. What a path through it
+    /// shows is not used.
+    #[inline(always)]
+    pub(super) fn is_dirty(&self, b: BlockId) -> bool {
+        self.cfg_dirty
+            && self
+                .dirty_block
+                .get(b as usize)
+                .is_some_and(|&e| e == self.dirty_epoch)
+    }
+
+    fn mark_dirty(&mut self, blocks: &[BlockId]) -> Result<(), BadAlloc> {
+        for &b in blocks {
+            let at = b as usize;
+            if at >= self.dirty_block.len() {
+                let need = (at + 1).max(self.body().blocks.len());
+                vector::resize(&mut self.dirty_block, need, 0)?;
+            }
+            self.dirty_block[at] = self.dirty_epoch;
+        }
+        self.cfg_dirty = true;
+        Ok(())
+    }
+
+    fn reset_dirty(&mut self) {
+        self.cfg_dirty = false;
+        self.dirty_epoch = self.dirty_epoch.wrapping_add(1);
+        if self.dirty_epoch == 0 {
+            self.dirty_block.fill(0);
+            self.dirty_epoch = 1;
+        }
+    }
+
+    /// Builds the graph anew if edges have changed.
+    fn refresh_cfg(&mut self, kept: &mut Upkeep) -> Result<(), BadAlloc> {
+        if self.cfg_dirty {
+            self.c.invalidate_cfg();
+            self.c.ensure_cfg()?;
+            self.reset_dirty();
+            kept.rebuilt += 1;
+        }
+        Ok(())
+    }
+
+    /// Whether the graph's edges into `s` may have changed.
+    fn is_outdated(&self, s: BlockId) -> bool {
+        self.cfg_dirty
+            && (self.is_dirty(s)
+                || s < self.c.cfg.block_count
+                    && (self.c.cfg.pred.row_slice(s).iter()).any(|&p| self.is_dirty(p)))
+    }
+
     pub(super) fn known_compares(&mut self) -> Result<bool, BadAlloc> {
         crate::compat::cpp_try!(self.c.entry_uses(Some(&THREAD_JUMPS), !self.touched));
-        let mut changed = false;
         self.edits = self.edits.wrapping_add(1);
         self.counted = true;
         self.tests.clear();
-        let mut local_defs = Vec::new();
+        self.reset_dirty();
         let layout = crate::compat::cpp_try!(sequence::copy(&self.body().layout));
+        let mut kept = Upkeep::of(layout.len());
         for &s in &layout {
+            if self.is_outdated(s) {
+                if kept.rebuilt >= kept.most {
+                    continue;
+                }
+                self.refresh_cfg(&mut kept)?;
+            }
             self.loop_header = kNoId;
             if self.literal_only && !self.joins_a_constant(s) {
                 // The pass over constant inputs has nothing to decide in a
                 // block that no edge enters with one.
                 continue;
             }
-            let cand = crate::compat::cpp_try!(self.compare_candidate(s));
-
-            let Some(CompareCandidate {
-                switching,
-                arms,
-                tail,
-                copied,
-                phis,
-                cresult,
-                shared,
-                x,
-                x_more,
-                qbits,
-                query,
-                pair_rhs,
-                pair_phi,
-                pair_ty,
-                pair_pred,
-                on_true,
-                on_false,
-                x_phi,
-                narrowed,
-                field,
-                preds_begin,
-                preds_end,
-            }) = cand
-            else {
+            let Some(candidate) = self.compare_candidate(s)? else {
                 continue;
             };
-            let is_pair = !pair_rhs.is(ValueKind::None);
-            let decide = {
-                #[inline(always)]
-                |g: ValueSet| -> BlockId {
-                    if !switching {
-                        let r = decided_by(g, query);
-                        return if r < 0 {
-                            kNoId
-                        } else if r != 0 {
-                            on_true
-                        } else {
-                            on_false
-                        };
-                    }
-                    for &(target, set) in &arms {
-                        if decided_by(g, set) == 1 {
-                            return target;
-                        }
-                    }
-                    kNoId
-                }
-            };
-
-            if self.literal_only {
-                // A loop header's first test belongs to rotation, which
-                // keeps the shape the loop passes read.
-                if self.heads_a_loop(s) {
-                    continue;
-                }
-            }
-            let mut redirects = Vec::new();
-            let mut merges = Vec::new();
-            let mut merge_targets = Vec::new();
-            let mut cases = false;
-            for pi in preds_begin..preds_end {
-                let body = self.body();
-                let p = self.c.cfg.pred.targets()[pi as usize];
-                if p == s {
-                    continue;
-                }
-                let v = if x_phi == kNoId {
-                    x
-                } else {
-                    phi_incoming(body, &body.instructions[x_phi as usize], p)
-                };
-                if self.literal_only {
-                    // Only a constant input is decided here, and without
-                    // the edge facts the first pass has already tried.
-                    if x_phi != kNoId && !is_pair {
-                        let word = (v, body.instructions[x_phi as usize].r#type);
-                        let outcome = crate::compat::cpp_try!(self.tag_outcome(
-                            (p, s),
-                            word,
-                            (narrowed, field, qbits),
-                            &decide
-                        ));
-                        if outcome != kNoId && outcome != s {
-                            crate::compat::cpp_try!(vector::push(&mut redirects, (p, outcome)));
-                        }
-                    }
-                    continue;
-                }
-                if is_pair {
-                    let vy = if pair_phi == kNoId {
-                        pair_rhs
-                    } else {
-                        phi_incoming(body, &body.instructions[pair_phi as usize], p)
-                    };
-                    let outcome = crate::compat::cpp_try!(self.pair_outcome(
-                        (p, s),
-                        (v, x_more, vy),
-                        (pair_ty, pair_pred),
-                        (on_true, on_false),
-                    ));
-                    if outcome != kNoId {
-                        crate::compat::cpp_try!(vector::push(&mut redirects, (p, outcome),));
-                    }
-                    continue;
-                }
-                let outcome =
-                    crate::compat::cpp_try!(self.compare_path_outcome(p, s, v, qbits, &decide));
-                if outcome != kNoId {
-                    crate::compat::cpp_try!(vector::push(&mut redirects, (p, outcome),));
-                    continue;
-                }
-                if !switching
-                    && !shared
-                    && phis == 0
-                    && copied == 0
-                    && self.c.level >= 2
-                    && crate::compat::cpp_try!(self.split_switch_cases(
-                        p,
-                        s,
-                        x,
-                        qbits,
-                        query,
-                        (on_true, on_false, cresult),
-                    ))
-                {
-                    cases = true;
-                }
-                if x_phi == kNoId {
-                    continue;
-                }
-                if !crate::compat::cpp_try!(self.mergeable(p, s, v, &mut local_defs)) {
-                    continue;
-                }
-                let body = self.body();
-                let cfg = &self.c.cfg;
-                let vphi = body.instructions[body.temps[v.index as usize].def as usize];
-                let q_begin = cfg.pred.offsets()[p as usize];
-                let q_end = cfg.pred.offsets()[(p + 1) as usize];
-                for qi in q_begin..q_end {
-                    let q = self.c.cfg.pred.targets()[qi as usize];
-                    if q == p || q == s || self.c.cfg.flags[q as usize] & BF_HANDLER != 0 {
-                        continue;
-                    }
-                    let qv = phi_incoming(self.body(), &vphi, q);
-                    let mut qc = EMPTY;
-                    let mut o = crate::compat::cpp_try!(
-                        self.compare_path_outcome(q, p, qv, qbits, &decide)
-                    );
-                    if o == kNoId
-                        && literal_constant(self.body(), qv, &mut qc)
-                        && qc.kind == ValueKind::Integer
-                    {
-                        let mut one = ValueSet::default();
-                        one.add(qc.bits.low & ones(qbits), qc.bits.low & ones(qbits));
-                        o = decide(one);
-                    }
-                    if o != kNoId {
-                        crate::compat::cpp_try!(vector::push(&mut merges, (p, q)));
-                        crate::compat::cpp_try!(vector::push(&mut merge_targets, o));
-                    }
-                }
-            }
-            crate::compat::cpp_try!(self.keep_loop_entries(
-                s,
-                &mut redirects,
-                |this, p, to| Ok(this.bypassable(p, s, to, cresult)),
-                Some((&mut merges, &mut merge_targets))
-            ));
-            if !merges.is_empty() {
-                for m in 0..merges.len() {
-                    let copy =
-                        crate::compat::cpp_try!(self.copy_merge(merges[m].0, merges[m].1, s));
-                    if copy != kNoId {
-                        crate::compat::cpp_try!(vector::push(
-                            &mut redirects,
-                            (copy, merge_targets[m]),
-                        ));
-                    }
-                }
-                self.c.invalidate_cfg();
-                crate::compat::cpp_try!(self.c.ensure_cfg());
-                changed = true;
-            }
-            if cases {
-                self.c.invalidate_cfg();
-                crate::compat::cpp_try!(self.c.ensure_cfg());
-                changed = true;
-            }
-            if redirects.is_empty() {
+            // A loop header's first test belongs to rotation, which
+            // keeps the shape the loop passes read.
+            if self.literal_only && self.heads_a_loop(s) {
                 continue;
             }
-            if shared {
-                if !crate::compat::cpp_try!(self.unshare_test(s, cresult)) {
-                    continue;
-                }
-                changed = true;
-            }
-            if copied != 0 {
-                if crate::compat::cpp_try!(self.copy_thread(s, tail, &mut redirects)) {
-                    changed = true;
-                }
-                continue;
-            }
-            if phis != 0 && !crate::compat::cpp_try!(self.demote_phis(s, &mut redirects, false)) {
-                continue;
-            }
-            for &(p, target) in &redirects {
-                if crate::compat::cpp_try!(self.bypass(p, s, target, cresult)) {
-                    changed = true;
-                }
-            }
-            if changed {
-                self.c.invalidate_cfg();
-            }
-            // Demotion can split an edge even if no bypass succeeds.
-            crate::compat::cpp_try!(self.c.ensure_cfg());
+            let decided = self.decided_edges(s, &candidate, &mut kept)?;
+            self.redirect_edges(s, &candidate, decided, &mut kept)?;
         }
+        self.refresh_cfg(&mut kept)?;
         self.counted = false;
-        Ok(changed)
+        Ok(kept.changed)
+    }
+
+    /// The edges into `s` on which its test, `candidate`, is decided.
+    fn decided_edges(
+        &mut self,
+        s: BlockId,
+        candidate: &CompareCandidate,
+        kept: &mut Upkeep,
+    ) -> Result<DecidedEdges, BadAlloc> {
+        let &CompareCandidate {
+            switching,
+            ref arms,
+            x,
+            x_more,
+            qbits,
+            query,
+            pair_rhs,
+            pair_phi,
+            pair_ty,
+            pair_pred,
+            on_true,
+            on_false,
+            x_phi,
+            narrowed,
+            field,
+            ..
+        } = candidate;
+        let is_pair = !pair_rhs.is(ValueKind::None);
+        let decide = {
+            #[inline(always)]
+            |g: ValueSet| -> BlockId {
+                if !switching {
+                    let r = decided_by(g, query);
+                    return if r < 0 {
+                        kNoId
+                    } else if r != 0 {
+                        on_true
+                    } else {
+                        on_false
+                    };
+                }
+                for &(target, set) in arms {
+                    if decided_by(g, set) == 1 {
+                        return target;
+                    }
+                }
+                kNoId
+            }
+        };
+        let mut decided = DecidedEdges::default();
+        for pi in candidate.preds_begin..candidate.preds_end {
+            let body = self.body();
+            let p = self.c.cfg.pred.targets()[pi as usize];
+            if p == s {
+                continue;
+            }
+            let v = if x_phi == kNoId {
+                x
+            } else {
+                phi_incoming(body, &body.instructions[x_phi as usize], p)
+            };
+            if self.literal_only {
+                // Only a constant input is decided here, and without
+                // the edge facts the first pass has already tried.
+                if x_phi != kNoId && !is_pair {
+                    let word = (v, body.instructions[x_phi as usize].r#type);
+                    let outcome =
+                        self.tag_outcome((p, s), word, (narrowed, field, qbits), &decide)?;
+                    if outcome != kNoId && outcome != s {
+                        vector::push(&mut decided.redirects, (p, outcome))?;
+                    }
+                }
+                continue;
+            }
+            if is_pair {
+                let vy = if pair_phi == kNoId {
+                    pair_rhs
+                } else {
+                    phi_incoming(body, &body.instructions[pair_phi as usize], p)
+                };
+                let outcome = self.pair_outcome(
+                    (p, s),
+                    (v, x_more, vy),
+                    (pair_ty, pair_pred),
+                    (on_true, on_false),
+                )?;
+                if outcome != kNoId {
+                    vector::push(&mut decided.redirects, (p, outcome))?;
+                }
+                continue;
+            }
+            let outcome = self.compare_path_outcome(p, s, v, qbits, &decide)?;
+            if outcome != kNoId {
+                vector::push(&mut decided.redirects, (p, outcome))?;
+                continue;
+            }
+            if !switching
+                && !candidate.shared
+                && candidate.phis == 0
+                && candidate.copied == 0
+                && self.c.level >= 2
+                && (!self.cfg_dirty || !self.heads_a_loop(s))
+                && self.split_switch_cases(
+                    p,
+                    s,
+                    x,
+                    qbits,
+                    query,
+                    (on_true, on_false, candidate.cresult),
+                )?
+            {
+                decided.cases = true;
+                kept.uses_fresh = false;
+                self.mark_dirty(&[p, s, on_true, on_false])?;
+            }
+            if x_phi == kNoId || !self.mergeable(p, s, v, &mut kept.uses_fresh)? {
+                continue;
+            }
+            let body = self.body();
+            let cfg = &self.c.cfg;
+            let vphi = body.instructions[body.temps[v.index as usize].def as usize];
+            let q_begin = cfg.pred.offsets()[p as usize];
+            let q_end = cfg.pred.offsets()[(p + 1) as usize];
+            for qi in q_begin..q_end {
+                let q = self.c.cfg.pred.targets()[qi as usize];
+                if q == p || q == s || self.c.cfg.flags[q as usize] & BF_HANDLER != 0 {
+                    continue;
+                }
+                let qv = phi_incoming(self.body(), &vphi, q);
+                let mut qc = EMPTY;
+                let mut o = self.compare_path_outcome(q, p, qv, qbits, &decide)?;
+                if o == kNoId
+                    && literal_constant(self.body(), qv, &mut qc)
+                    && qc.kind == ValueKind::Integer
+                {
+                    let mut one = ValueSet::default();
+                    one.add(qc.bits.low & ones(qbits), qc.bits.low & ones(qbits));
+                    o = decide(one);
+                }
+                if o != kNoId {
+                    vector::push(&mut decided.merges, (p, q))?;
+                    vector::push(&mut decided.merge_targets, o)?;
+                }
+            }
+        }
+        Ok(decided)
+    }
+
+    /// Lets the edges on which the test of `s` is decided go past it.
+    fn redirect_edges(
+        &mut self,
+        s: BlockId,
+        candidate: &CompareCandidate,
+        decided: DecidedEdges,
+        kept: &mut Upkeep,
+    ) -> Result<(), BadAlloc> {
+        let DecidedEdges {
+            mut redirects,
+            mut merges,
+            mut merge_targets,
+            cases,
+        } = decided;
+        let cresult = candidate.cresult;
+        if self.cfg_dirty && (!redirects.is_empty() || !merges.is_empty()) && self.heads_a_loop(s) {
+            if kept.rebuilt >= kept.most {
+                return Ok(());
+            }
+            self.refresh_cfg(kept)?;
+        }
+        self.keep_loop_entries(
+            s,
+            &mut redirects,
+            |this, p, to| Ok(this.bypassable(p, s, to, cresult)),
+            Some((&mut merges, &mut merge_targets)),
+        )?;
+        if !merges.is_empty() && kept.rebuilt < kept.most_copying {
+            self.refresh_cfg(kept)?;
+            for (&(p, q), &target) in merges.iter().zip(&merge_targets) {
+                let copy = self.copy_merge(p, q, s)?;
+                if copy != kNoId {
+                    vector::push(&mut redirects, (copy, target))?;
+                }
+            }
+            self.cfg_dirty = true;
+            self.refresh_cfg(kept)?;
+            kept.changed = true;
+            kept.uses_fresh = false;
+        }
+        if cases {
+            kept.changed = true;
+            if kept.rebuilt < kept.most {
+                self.refresh_cfg(kept)?;
+            }
+        }
+        if redirects.is_empty() {
+            return Ok(());
+        }
+        if candidate.shared {
+            if !self.unshare_test(s, cresult)? {
+                return Ok(());
+            }
+            kept.changed = true;
+            kept.uses_fresh = false;
+        }
+        // The block's instructions or phis are copied for the edges, which
+        // needs the graph as it is.
+        if candidate.copied != 0 || candidate.phis != 0 {
+            if kept.rebuilt >= kept.most_copying {
+                return Ok(());
+            }
+            self.refresh_cfg(kept)?;
+        }
+        if candidate.copied != 0 {
+            if self.copy_thread(s, candidate.tail, &mut redirects)? {
+                self.reset_dirty();
+                kept.rebuilt += 1;
+                kept.changed = true;
+                kept.uses_fresh = false;
+            }
+            return Ok(());
+        }
+        if candidate.phis != 0 {
+            if !self.demote_phis(s, &mut redirects, false)? {
+                return Ok(());
+            }
+            kept.uses_fresh = false;
+        }
+        let mut bypassed = false;
+        for &(p, target) in &redirects {
+            if self.bypass(p, s, target, cresult, kept.uses_fresh)? {
+                bypassed = true;
+                self.mark_dirty(&[p, s, target])?;
+            }
+        }
+        kept.changed |= bypassed;
+        if candidate.phis != 0 && !self.c.cfg_valid {
+            // Demotion split an edge, which made blocks the graph lacks.
+            self.cfg_dirty = true;
+            self.refresh_cfg(kept)?;
+        } else if bypassed && kept.small && kept.rebuilt < kept.most {
+            self.refresh_cfg(kept)?;
+        }
+        Ok(())
     }
 
     /// The low bits of `v`, an input of a phi, if they are the same each time.
@@ -747,6 +883,9 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         };
         let (mut cur, mut to) = (p, into);
         for _ in 0..kFactDepth {
+            if self.is_dirty(cur) || self.is_dirty(to) {
+                break;
+            }
             let dec = check_edge(cur, to);
             if dec >= 0 {
                 return if dec != 0 { on_true } else { on_false };
@@ -760,11 +899,14 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         }
         let mut d = p;
         for _ in 0..kDominatorFactDepth {
-            if d == kNoId || (d as usize) >= cfg.block_count as usize {
+            if d == kNoId || (d as usize) >= cfg.block_count as usize || self.is_dirty(d) {
                 break;
             }
             let d_preds = cfg.pred.row_slice(d);
             if d_preds.len() == 1 {
+                if self.is_dirty(d_preds[0]) {
+                    break;
+                }
                 let dec = check_edge(d_preds[0], d);
                 if dec >= 0 {
                     return if dec != 0 { on_true } else { on_false };
@@ -776,7 +918,11 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
             }
             d = next;
         }
-        if ty.is_integer() && ty.kind() != TypeKind::I128 && unsigned_mask(qpred) != 0 {
+        if !self.is_dirty(p)
+            && ty.is_integer()
+            && ty.kind() != TypeKind::I128
+            && unsigned_mask(qpred) != 0
+        {
             for (index, bound, fact) in [
                 (vx, vy, ComparePredicate::Ult),
                 (vy, vx, ComparePredicate::Ugt),
@@ -832,6 +978,12 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
                     edits: self.edits,
                 };
                 let flags = blks.slice(&cfg.flags);
+                let cfg_dirty = self.cfg_dirty;
+                let dirty_block = self.dirty_block.as_slice();
+                let dirty_epoch = self.dirty_epoch;
+                let is_dirty = |b: ValidIdx<'_>| -> bool {
+                    cfg_dirty && dirty_block.get(b.usize()).copied() == Some(dirty_epoch)
+                };
                 // A block that lost its last edge in this pass still stands in
                 // the rows of its successors until the graph is cleaned.
                 let only_pred = |b| {
@@ -850,6 +1002,9 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
                 let (mut cur, mut to) = (p_idx, into_idx);
                 let mut depth = 0;
                 while depth < kFactDepth && outcome == kNoId {
+                    if is_dirty(cur) || is_dirty(to) {
+                        break;
+                    }
                     if let Some(g) =
                         crate::compat::cpp_try!(edge_related_dense(&tables, cur, to, v, qbits,))
                     {
@@ -868,11 +1023,18 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
                     && outcome == kNoId
                     && let Some(d) = d_opt.get()
                 {
-                    if let Some(from) = only_pred(d)
-                        && let Some(g) =
+                    if is_dirty(d) {
+                        break;
+                    }
+                    if let Some(from) = only_pred(d) {
+                        if is_dirty(from) {
+                            break;
+                        }
+                        if let Some(g) =
                             crate::compat::cpp_try!(edge_related_dense(&tables, from, d, v, qbits,))
-                    {
-                        outcome = decide(g);
+                        {
+                            outcome = decide(g);
+                        }
                     }
                     depth += 1;
                     d_opt = idom[d];
@@ -1336,134 +1498,175 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         })
     }
     fn mergeable(
-        &self,
+        &mut self,
         p: BlockId,
         s: BlockId,
         v: Value,
-        local_defs: &mut Vec<u8>,
+        uses_fresh: &mut bool,
     ) -> Result<bool, BadAlloc> {
+        let mut defs: Vec<(TempId, u32)> = Vec::new();
+        {
+            let body = self.body();
+            let cfg = &self.c.cfg;
+            let params = body.parameter_count;
+            if !v.is(ValueKind::Temp) || v.index < params || p == s {
+                return Ok(false);
+            }
+            let candidate = IndexSpace::with3(
+                cfg.block_count as usize,
+                body.instructions.len(),
+                body.temps.len(),
+                |blks, insts, tmps| {
+                    let (Some(p_idx), Some(s_idx), Some(vt)) =
+                        (blks.get(p), blks.get(s), tmps.get(v.index))
+                    else {
+                        return false;
+                    };
+                    let flags = blks.slice(&cfg.flags);
+                    let preds = cfg.pred.bind(blks, blks);
+                    if flags[p_idx] & BF_HANDLER != 0
+                        || preds.row_len(p_idx) < 2
+                        || preds.row_len(s_idx) < 2
+                    {
+                        return false;
+                    }
+                    let blocks = blks.slice(&body.blocks);
+                    let instructions = insts.slice(&body.instructions);
+                    let temps = tmps.slice(&body.temps);
+                    let Some(vd) = insts.next_link(temps[vt].def) else {
+                        return false;
+                    };
+                    if instructions[vd].op != Opcode::Phi {
+                        return false;
+                    }
+                    let Some(last_idx) = insts.next_link(blocks[p_idx].last) else {
+                        return false;
+                    };
+                    let last_inst = &instructions[last_idx];
+                    if last_inst.op != Opcode::Jump || last_inst.ops[0].index != s {
+                        return false;
+                    }
+                    let last = last_idx.raw();
+                    let mut defines_phi = false;
+                    let mut plain = 0;
+                    let mut i = blocks[p_idx].first;
+                    while i != last
+                        && let Some(idx) = insts.next_link(i)
+                    {
+                        let inst = &instructions[idx];
+                        if let Some(t) = tmps.next_link(inst.result) {
+                            defs.push((t.raw(), 0));
+                        }
+                        if inst.op == Opcode::Phi {
+                            defines_phi |= idx == vd;
+                            i = inst.next;
+                            continue;
+                        }
+                        plain += 1;
+                        if plain > kMergeCopy
+                            || inst.op == Opcode::Call
+                            || is_eh_instruction(inst.op)
+                            || is_stack_instruction(inst.op)
+                            || inst.op == Opcode::VaStart
+                            || inst.op == Opcode::VaArg
+                            || inst.op == Opcode::AtomicLoad
+                            || inst.op == Opcode::AtomicStore
+                            || inst.op == Opcode::AtomicAddFetch
+                            || inst.op == Opcode::AtomicExchange
+                            || inst.op == Opcode::AtomicCompareExchange
+                            || inst.flags & IF_VOLATILE.0 != 0
+                        {
+                            return false;
+                        }
+                        i = inst.next;
+                    }
+                    defines_phi
+                },
+            );
+            if !candidate {
+                return Ok(false);
+            }
+        }
+        if !*uses_fresh {
+            crate::compat::cpp_try!(count_uses(&self.c.body, &mut self.c.uses));
+            *uses_fresh = true;
+        }
+        // O(|p| + |phis(s)|): every use of a temp defined in p must live
+        // inside p itself or as an incoming edge from p into s's phis.
+        let sorted = defs.len() > 16;
+        if sorted {
+            defs.sort_unstable_by_key(|&(t, _)| t);
+        }
         let body = self.body();
         let cfg = &self.c.cfg;
-        let params = body.parameter_count;
-        if !v.is(ValueKind::Temp) || v.index < params || p == s {
-            return Ok(false);
-        }
-        IndexSpace::with3(
+        let uses = &self.c.uses;
+        Ok(IndexSpace::with2(
             cfg.block_count as usize,
             body.instructions.len(),
-            body.temps.len(),
-            |blks, insts, tmps| {
-                let (Some(p_idx), Some(s_idx), Some(vt)) =
-                    (blks.get(p), blks.get(s), tmps.get(v.index))
-                else {
-                    return Ok(false);
+            |blks, insts| {
+                let (Some(p_idx), Some(s_idx)) = (blks.get(p), blks.get(s)) else {
+                    return false;
                 };
-                let flags = blks.slice(&cfg.flags);
-                let preds = cfg.pred.bind(blks, blks);
-                if flags[p_idx] & BF_HANDLER != 0
-                    || preds.row_len(p_idx) < 2
-                    || preds.row_len(s_idx) < 2
-                {
-                    return Ok(false);
-                }
                 let blocks = blks.slice(&body.blocks);
                 let instructions = insts.slice(&body.instructions);
-                let temps = tmps.slice(&body.temps);
-                let Some(vd) = insts.next_link(temps[vt].def) else {
-                    return Ok(false);
+                let operands = body.operands.as_slice();
+                let mut note = |u: Value| {
+                    if !u.is(ValueKind::Temp) {
+                        return;
+                    }
+                    if sorted {
+                        if let Ok(pos) = defs.binary_search_by_key(&u.index, |&(t, _)| t) {
+                            defs[pos].1 = defs[pos].1.wrapping_add(1);
+                        }
+                    } else {
+                        for (t, count) in &mut defs {
+                            if *t == u.index {
+                                *count = count.wrapping_add(1);
+                                break;
+                            }
+                        }
+                    }
                 };
-                if instructions[vd].op != Opcode::Phi {
-                    return Ok(false);
-                }
-                let Some(last_idx) = insts.next_link(blocks[p_idx].last) else {
-                    return Ok(false);
-                };
-                let last_inst = &instructions[last_idx];
-                if last_inst.op != Opcode::Jump || last_inst.ops[0].index != s {
-                    return Ok(false);
-                }
-                let last = last_idx.raw();
-                // A split can invalidate the instruction-to-block map. Only p's
-                // results matter here, so mark them while checking the copy.
-                vector::assign(local_defs, body.temps.len(), 0)?;
-                let mut defines_phi = false;
-                let mut plain = 0;
                 let mut i = blocks[p_idx].first;
-                while i != last
-                    && let Some(idx) = insts.next_link(i)
-                {
+                while let Some(idx) = insts.next_link(i) {
                     let inst = &instructions[idx];
-                    if let Some(t) = tmps.next_link(inst.result) {
-                        local_defs[t.raw() as usize] = 1;
+                    for &u in &inst.ops {
+                        note(u);
                     }
-                    if inst.op == Opcode::Phi {
-                        defines_phi |= idx == vd;
-                        i = inst.next;
-                        continue;
-                    }
-                    plain += 1;
-                    if plain > kMergeCopy
-                        || inst.op == Opcode::Call
-                        || is_eh_instruction(inst.op)
-                        || is_stack_instruction(inst.op)
-                        || inst.op == Opcode::VaStart
-                        || inst.op == Opcode::VaArg
-                        || inst.op == Opcode::AtomicLoad
-                        || inst.op == Opcode::AtomicStore
-                        || inst.op == Opcode::AtomicAddFetch
-                        || inst.op == Opcode::AtomicExchange
-                        || inst.op == Opcode::AtomicCompareExchange
-                        || inst.flags & IF_VOLATILE.0 != 0
-                    {
-                        return Ok(false);
+                    if inst.extra_count != 0 {
+                        let start = inst.extra_first as usize;
+                        let end = start + inst.extra_count as usize;
+                        if let Some(extra) = operands.get(start..end) {
+                            for &u in extra {
+                                note(u);
+                            }
+                        }
                     }
                     i = inst.next;
                 }
-                if !defines_phi {
-                    return Ok(false);
-                }
-                let defined_here = |u: Value| {
-                    u.is(ValueKind::Temp) && local_defs.get(u.index as usize) == Some(&1)
-                };
-                let operands = body.operands.as_slice();
-                for &b_raw in &body.layout {
-                    if b_raw == p {
-                        continue;
+                i = blocks[s_idx].first;
+                while let Some(idx) = insts.next_link(i) {
+                    let inst = &instructions[idx];
+                    if inst.op != Opcode::Phi {
+                        break;
                     }
-                    let Some(b_idx) = blks.get(b_raw) else {
-                        continue;
-                    };
-                    i = blocks[b_idx].first;
-                    while let Some(idx) = insts.next_link(i) {
-                        let inst = &instructions[idx];
-                        if inst.ops.iter().copied().any(defined_here) {
-                            return Ok(false);
-                        }
-                        if inst.extra_count != 0 {
-                            let start = inst.extra_first as usize;
-                            let end = start + inst.extra_count as usize;
-                            if let Some(extra) = operands.get(start..end) {
-                                // The copied edge supplies its own input to s's phis.
-                                let external = if inst.op == Opcode::Phi && b_raw == s {
-                                    extra
-                                        .as_chunks::<2>()
-                                        .0
-                                        .iter()
-                                        .any(|pair| pair[0].index != p && defined_here(pair[1]))
-                                } else {
-                                    extra.iter().copied().any(defined_here)
-                                };
-                                if external {
-                                    return Ok(false);
+                    if inst.extra_count != 0 {
+                        let start = inst.extra_first as usize;
+                        let end = start + (inst.extra_count & !1) as usize;
+                        if let Some(extra) = operands.get(start..end) {
+                            for pair in extra.as_chunks::<2>().0 {
+                                if pair[0].index == p {
+                                    note(pair[1]);
                                 }
                             }
                         }
-                        i = inst.next;
                     }
+                    i = inst.next;
                 }
-                Ok(true)
+                defs.iter()
+                    .all(|&(t, seen)| uses.get(t as usize).copied() == Some(seen))
             },
-        )
+        ))
     }
     pub(super) fn copy_merge(
         &mut self,

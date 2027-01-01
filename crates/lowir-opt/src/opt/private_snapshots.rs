@@ -544,6 +544,17 @@ pub fn scalarize_private_snapshots(
     threads: Threads,
     mut simplify: impl FnMut(&mut Program, SymbolId, bool) -> Result<(), StringError>,
 ) -> Result<bool, StringError> {
+    let (any, edited) = scalarize_private_snapshots_collecting(program, threads)?;
+    for (symbol, caller_only) in edited {
+        simplify(program, symbol, caller_only)?;
+    }
+    Ok(any)
+}
+
+pub fn scalarize_private_snapshots_collecting(
+    program: &mut Program,
+    threads: Threads,
+) -> Result<(bool, Vec<(SymbolId, bool)>), StringError> {
     // The call graph marks assembly references as observed. Unrelated
     // inline assembly elsewhere in a joined module is harmless.
     let order = &program.order;
@@ -577,7 +588,7 @@ pub fn scalarize_private_snapshots(
     )?;
     let (symbols, mut plans): (Vec<_>, Vec<_>) = found.into_iter().flatten().unzip();
     if plans.is_empty() {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
     let mut graph = CallGraph::default();
     crate::compat::cpp_try!(build_call_graph(program, &mut graph, false, threads));
@@ -717,11 +728,15 @@ pub fn scalarize_private_snapshots(
             changed[site.caller as usize] |= CALLER;
         }
     }
+    let mut edited = Vec::new();
     for &f in &graph.bottom_up {
         let edits = changed[f as usize];
         if edits != 0 {
-            simplify(program, graph.functions[f as usize], edits == CALLER)?;
+            crate::compat::cpp_try!(vector::push(
+                &mut edited,
+                (graph.functions[f as usize], edits == CALLER),
+            ));
         }
     }
-    Ok(any)
+    Ok((any, edited))
 }

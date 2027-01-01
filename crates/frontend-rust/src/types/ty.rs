@@ -1754,6 +1754,20 @@ impl Types {
         self.flags[ty as usize] & PARAMS != 0
     }
 
+    /// Whether `ty` is completely invariant under monomorphization (no params,
+    /// regions, projections, trait results, or closures).
+    #[inline]
+    pub fn is_mono_invariant(&self, ty: TyId) -> bool {
+        self.flags[ty as usize] & (PARAMS | REGIONS | PROJECTIONS | TRAIT_RESULTS | CLOSURES) == 0
+    }
+
+    /// Whether `ty` has no params, projections, trait results, or closures,
+    /// so monomorphization depends at most on erasing its regions.
+    #[inline]
+    pub fn is_mono_concrete(&self, ty: TyId) -> bool {
+        self.flags[ty as usize] & (PARAMS | PROJECTIONS | TRAIT_RESULTS | CLOSURES) == 0
+    }
+
     /// Whether an application over lifetimes `args` and types `targs` is
     /// global (rustc's `is_global`): it names no parameter and no lifetime
     /// but `'static`. Its where-clause does not shadow the impls.

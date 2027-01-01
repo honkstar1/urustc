@@ -36,6 +36,7 @@
     "pa17/tests/hosted-conditions-that-move-or-assign.json",
     "pa17/tests/hosted-destructors-by-associated-lifetimes.json",
     "pa17/tests/hosted-tested-variants.json",
+    "pa17/tests/hosted-uniform-flagged-drops.json",
     "pa17/tests/hosted-variant-plans.json",
     "pa18/tests/hosted-byte-arguments.json",
     "pa18/tests/hosted-direct-and-pointer.json",

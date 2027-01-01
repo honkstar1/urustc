@@ -10,7 +10,6 @@ use super::field_access_cpp::{
     NARROW_FIELD_STORES, READ_PACKED_FIELDS,
 };
 use super::function_ir_h::*;
-use super::interprocedural_cpp::Exposed;
 use super::ir_symbol_model_h::*;
 use super::loop_unrolling_cpp::UNROLL_SHORT_LOOPS;
 use super::lowir_instruction_h::*;
@@ -324,6 +323,22 @@ use super::unsigned_ranges_cpp::MARK_UNSIGNED_RANGES;
 use super::value_simplify_cpp::SIMPLIFY_VALUES;
 use super::wide_integers_cpp::{EXPAND_WIDE_INTEGERS, EXPAND_WIDE_INTEGERS_O3, SPLIT_PAIRS};
 use super::word_offsets;
+
+/// True if the function has a single block ending in Return, Unreachable, or
+/// Resume (hence no branches, no switches, no phis, no loops).
+#[inline]
+fn body_is_single_acyclic(body: &FunctionBody) -> bool {
+    if body.layout.len() != 1 {
+        return false;
+    }
+    let last = body.blocks[body.layout[0] as usize].last;
+    body.instructions.get(last as usize).is_some_and(|inst| {
+        matches!(
+            inst.op,
+            Opcode::Return | Opcode::Unreachable | Opcode::Resume
+        )
+    })
+}
 
 /// The functions that keep one thread busy much longer than it takes to start
 /// it, if it only counts instructions.
@@ -771,51 +786,61 @@ fn simplify_function(
         // that kept it): another attempt follows each round while slots remain.
         // At least one round of scalar passes runs; a later one only after
         // another change.
-        let mut object_slots = false;
-        for slot in &context.body.slots {
-            object_slots = object_slots || slot.r#type.is_object();
-        }
-        if object_slots {
-            // Before a word over two fields is forwarded from their stores.
-            if level >= 3 {
-                run_pass(context, &READ_PACKED_FIELDS, c"read_packed_fields")?;
-            }
+        if context.body.slots.is_empty() {
             crate::compat::cpp_try!(scalar_rounds(context));
+        } else {
+            let mut object_slots = false;
+            for slot in &context.body.slots {
+                object_slots = object_slots || slot.r#type.is_object();
+            }
+            if object_slots {
+                // Before a word over two fields is forwarded from their stores.
+                if level >= 3 {
+                    run_pass(context, &READ_PACKED_FIELDS, c"read_packed_fields")?;
+                }
+                crate::compat::cpp_try!(scalar_rounds(context));
+            }
+            for round in (if object_slots { 1 } else { 0 })..4 {
+                let mut changed = level >= 3
+                    && object_slots
+                    && run_pass(context, &READ_PACKED_FIELDS, c"read_packed_fields")?;
+                // Before a copy of an object is split into words, which the first
+                // round does.
+                changed = level >= 3
+                    && object_slots
+                    && round == 1
+                    && run_pass(context, &READ_ORIGINALS, c"read_originals")?
+                    || changed;
+                changed = crate::compat::cpp_try!(run_pass(
+                    context,
+                    &SPLIT_AGGREGATE_SLOTS,
+                    c"split_aggregate_slots",
+                )) || changed;
+                if changed {
+                    crate::compat::cpp_try!(run_pass(
+                        context,
+                        &REMOVE_DEAD_CODE,
+                        c"remove_dead_code",
+                    ));
+                }
+                changed =
+                    crate::compat::cpp_try!(run_pass(context, &PROMOTE_SLOTS, c"promote_slots",))
+                        || changed;
+                if !changed && round != 0 {
+                    break;
+                }
+                crate::compat::cpp_try!(scalar_rounds(context));
+                if context.body.slots.is_empty() {
+                    break;
+                }
+            }
         }
-        for round in (if object_slots { 1 } else { 0 })..4 {
-            let mut changed = level >= 3
-                && object_slots
-                && run_pass(context, &READ_PACKED_FIELDS, c"read_packed_fields")?;
-            // Before a copy of an object is split into words, which the first
-            // round does.
-            changed = level >= 3
-                && object_slots
-                && round == 1
-                && run_pass(context, &READ_ORIGINALS, c"read_originals")?
-                || changed;
-            changed = crate::compat::cpp_try!(run_pass(
+        let mut again = !context.no_eh()
+            && crate::compat::cpp_try!(run_pass(
                 context,
-                &SPLIT_AGGREGATE_SLOTS,
-                c"split_aggregate_slots",
-            )) || changed;
-            if changed {
-                crate::compat::cpp_try!(run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code",));
-            }
-            changed = crate::compat::cpp_try!(run_pass(context, &PROMOTE_SLOTS, c"promote_slots",))
-                || changed;
-            if !changed && round != 0 {
-                break;
-            }
-            crate::compat::cpp_try!(scalar_rounds(context));
-            if context.body.slots.is_empty() {
-                break;
-            }
-        }
-        let mut again = crate::compat::cpp_try!(run_pass(
-            context,
-            &STRIP_DEAD_REGIONS,
-            c"strip_dead_regions",
-        ));
+                &STRIP_DEAD_REGIONS,
+                c"strip_dead_regions",
+            ));
         if again {
             crate::compat::cpp_try!(run_pass(context, &CLEANUP_CFG, c"cleanup_cfg"));
         }
@@ -846,7 +871,9 @@ fn simplify_function(
         {
             crate::compat::cpp_try!(scalar_rounds(context));
         }
-        again = crate::compat::cpp_try!(run_pass(context, &REMOVE_LOOPS, c"remove_loops"));
+        let single_acyclic = body_is_single_acyclic(&context.body);
+        again = !single_acyclic
+            && crate::compat::cpp_try!(run_pass(context, &REMOVE_LOOPS, c"remove_loops"));
         let rolled = super::function_ir_cpp::instruction_count(&context.body);
         let mut unrolling = false;
         let runs = if level >= 3 {
@@ -854,22 +881,27 @@ fn simplify_function(
         } else {
             kUnrollNest
         };
-        for nest in 0..runs {
-            if options.minimize_size
-                || !crate::compat::cpp_try!(run_pass(context, &UNROLL_LOOPS, c"unroll_loops"))
-            {
-                break;
+        if !single_acyclic {
+            for nest in 0..runs {
+                if options.minimize_size
+                    || !crate::compat::cpp_try!(run_pass(context, &UNROLL_LOOPS, c"unroll_loops"))
+                {
+                    break;
+                }
+                again = true;
+                unrolling = true;
+                if nest + 1 == runs {
+                    break;
+                }
+                // The next run needs the trip counts that this one exposed.
+                crate::compat::cpp_try!(scalar_rounds_of(context, kScalarRounds));
+                again = false;
             }
-            again = true;
-            unrolling = true;
-            if nest + 1 == runs {
-                break;
-            }
-            // The next run needs the trip counts that this one exposed.
-            crate::compat::cpp_try!(scalar_rounds_of(context, kScalarRounds));
-            again = false;
         }
-        if crate::compat::cpp_try!(run_pass(context, &FORM_SWITCHES, c"form_switches")) {
+        if !single_acyclic
+            && context.body.layout.len() > 2
+            && crate::compat::cpp_try!(run_pass(context, &FORM_SWITCHES, c"form_switches"))
+        {
             again = true;
         }
         context.switches_ahead = false;
@@ -910,41 +942,56 @@ fn simplify_function(
         if let Some(nw) = context.nounwind_mut() {
             nw[symbol as usize] = proven as u8;
         }
-        let name_returned = if level >= 3 {
-            &NAME_RETURNED_SLOT_O3
-        } else {
-            &NAME_RETURNED_SLOT
-        };
-        if level >= 2
-            && crate::compat::cpp_try!(run_pass(context, name_returned, c"name_returned_slot",))
-        {
-            crate::compat::cpp_try!(scalar_rounds(context));
-        }
-        if level >= 1 {
+        finish_simplifying(context, level)?;
+        crate::compat::cpp_try!(context.compact_body());
+        Ok(())
+    })
+}
+
+/// The passes that follow when the scalar rounds find nothing more.
+fn finish_simplifying(context: &mut FunctionContext, level: i32) -> Result<(), StringError> {
+    let name_returned = if level >= 3 {
+        &NAME_RETURNED_SLOT_O3
+    } else {
+        &NAME_RETURNED_SLOT
+    };
+    if level >= 2
+        && !context.body.slots.is_empty()
+        && crate::compat::cpp_try!(run_pass(context, name_returned, c"name_returned_slot",))
+    {
+        crate::compat::cpp_try!(scalar_rounds(context));
+    }
+    let single_acyclic = body_is_single_acyclic(&context.body);
+    if level >= 1 {
+        if !single_acyclic {
             crate::compat::cpp_try!(run_pass(context, &SPLIT_OR_BRANCHES, c"split_or_branches",));
             crate::compat::cpp_try!(run_pass(
                 context,
                 &SPECIALIZE_PHI_COMPARES,
                 c"specialize_phi_compares",
             ));
-            crate::compat::cpp_try!(run_pass(
-                context,
-                &SPLIT_BRANCH_COMPARES,
-                c"split_branch_compares",
-            ));
         }
+        crate::compat::cpp_try!(run_pass(
+            context,
+            &SPLIT_BRANCH_COMPARES,
+            c"split_branch_compares",
+        ));
+    }
+    if !single_acyclic {
         if run_pass(context, &FORM_PHI_RESULT_TABLES, c"form_phi_result_tables")? {
             scalar_rounds(context)?;
         }
         if run_pass(context, &FORM_RETURN_TABLES, c"form_return_tables")? {
             scalar_rounds(context)?;
         }
-        if level >= 2 && run_pass(context, &READ_ARGUMENTS_AHEAD, c"read_arguments_ahead")? {
+        if level >= 2
+            && context.body.layout.len() >= 3
+            && run_pass(context, &READ_ARGUMENTS_AHEAD, c"read_arguments_ahead")?
+        {
             run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
         }
-        crate::compat::cpp_try!(context.compact_body());
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn has_loop(context: &mut FunctionContext) -> Result<bool, StringError> {
@@ -1577,7 +1624,11 @@ fn finish_loop_optimizations(
     options: &OptimizerOptions,
     mut changed: bool,
 ) -> Result<(bool, bool), StringError> {
-    let had_loops = crate::compat::cpp_try!(has_loop(context));
+    let had_loops = if body_is_single_acyclic(&context.body) {
+        false
+    } else {
+        crate::compat::cpp_try!(has_loop(context))
+    };
     let loops_changed = had_loops && finish_loops(context, options)?;
     if had_loops && options.level >= 3 {
         changed = promote_loop_fields(context, loops_changed)? || changed;
@@ -1626,6 +1677,7 @@ fn finish_loop_optimizations(
     }
     if options.level >= 3
         && !options.minimize_size
+        && !body_is_single_acyclic(&context.body)
         && copies_code(context)
         && run_pass(context, &COPY_DECIDED_PATHS, c"copy_decided_paths")?
     {
@@ -1743,6 +1795,9 @@ fn join_tests(
     context: &mut FunctionContext,
     options: &OptimizerOptions,
 ) -> Result<bool, StringError> {
+    if body_is_single_acyclic(&context.body) {
+        return Ok(false);
+    }
     let join = if options.level >= 3 && !options.minimize_size {
         &JOIN_BRANCH_TESTS_O3
     } else {
@@ -1946,6 +2001,7 @@ fn finish_optimization_passes(
     changed = options.level >= 2 && join_tests(context, options)? || changed;
     changed = add_code_for_speed(context, options)? || changed;
     if options.level >= 3
+        && context.body.layout.len() >= 3
         && run_pass(
             context,
             &super::cfg_cleanup_cpp::MERGE_COLD_TRAPS,
@@ -1961,7 +2017,9 @@ fn finish_optimization_passes(
         join_checked_moves(context, options)?;
         changed = true;
     }
-    if options.level >= 3 && run_pass(context, &super::cfg_cleanup_cpp::TAIL_MERGE, c"tail_merge")?
+    if options.level >= 3
+        && context.body.layout.len() >= 3
+        && run_pass(context, &super::cfg_cleanup_cpp::TAIL_MERGE, c"tail_merge")?
     {
         run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
         changed = true;
@@ -2020,7 +2078,9 @@ fn add_code_for_speed(
         run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
         changed = true;
     }
-    if run_pass(context, &GUARD_SPARSE_SWITCHES, c"guard_sparse_switches")? {
+    if !body_is_single_acyclic(&context.body)
+        && run_pass(context, &GUARD_SPARSE_SWITCHES, c"guard_sparse_switches")?
+    {
         resize_symbol_facts(context)?;
         changed = true;
     }
@@ -2366,7 +2426,9 @@ fn inline_program(
     }
     if level >= 2
         && !options.minimize_size
-        && crate::compat::cpp_try!(super::interprocedural_cpp::copy_for_callees(program, stats))
+        && crate::compat::cpp_try!(super::interprocedural_cpp::copy_for_callees(
+            program, stats, threads
+        ))
     {
         crate::compat::cpp_try!(vector::resize(original, program.symbols.len(), 0u32,));
         crate::compat::cpp_try!(vector::resize(nounwind, program.symbols.len(), 0u8,));
@@ -2545,65 +2607,18 @@ pub fn optimize_program(
                 super::interprocedural_cpp::forward_calls_on_threads(program, stats, threads)?;
             }
             prune_unreachable(program, stats, false, true, threads)?;
-            if level >= 3 && !options.minimize_size && is_linux64(program.target) {
-                super::interprocedural_h::scalarize_private_snapshots(
-                    program,
+            simplify_exposed(
+                program,
+                options,
+                stats,
+                InlineFacts {
+                    nounwind: &mut nounwind,
+                    unwritten: &mut unwritten,
+                    sealed: &sealed,
+                    return_table_names: &mut return_table_names,
                     threads,
-                    |p, s, caller_only| {
-                        if caller_only && !has_code_labels(p, s) {
-                            return simplify_snapshot_caller(p, s, stats, options);
-                        }
-                        simplify_function(
-                            p,
-                            s,
-                            stats,
-                            options,
-                            (&mut nounwind, &mut unwritten, &sealed),
-                            &mut return_table_names,
-                            &mut unrolled,
-                        )
-                    },
-                )?;
-            }
-            if level >= 2 {
-                let specialize = |p: &mut Program,
-                                  st: &mut OptimizerStats,
-                                  (s, exposed): (SymbolId, Exposed)|
-                 -> Result<(), BadAlloc> {
-                    match exposed {
-                        Exposed::DeadCode => remove_lost_argument(p, s, st, options),
-                        Exposed::Slots if !has_code_labels(p, s) => {
-                            simplify_snapshot_caller(p, s, st, options)
-                        }
-                        _ => simplify_function(
-                            p,
-                            s,
-                            st,
-                            options,
-                            (&mut nounwind, &mut unwritten, &sealed),
-                            &mut return_table_names,
-                            &mut unrolled,
-                        ),
-                    }
-                    .map_err(|e| {
-                        callback_error = Some(e);
-                        BadAlloc
-                    })
-                };
-                let result = super::interprocedural_cpp::specialize_arguments(
-                    (level >= 3 && !options.minimize_size, threads),
-                    program,
-                    stats,
-                    specialize,
-                );
-                let changed = match result {
-                    Ok(v) => v,
-                    Err(e) => return Err(callback_error.unwrap_or_else(|| e.into())),
-                };
-                if changed {
-                    prune_unreachable(program, stats, false, true, threads)?;
-                }
-            }
+                },
+            )?;
             if level >= 3 {
                 crate::compat::cpp_try!(super::interprocedural_cpp::propagate_cold_functions(
                     program, threads
@@ -3037,6 +3052,9 @@ pub fn describe_stats(s: &OptimizerStats) -> Result<ByteString, StringError> {
     out.str()
 }
 
+#[path = "exposed.rs"]
+mod exposed;
+use exposed::simplify_exposed;
 #[path = "late_passes.rs"]
 mod late_passes;
 use late_passes::{

@@ -26,7 +26,7 @@ use crate::types::Typed;
 use crate::types::ty::TyId;
 use std::sync::{Mutex, PoisonError};
 use urc_common::compat::threads::Threads;
-use urc_common::in_order::in_order;
+use urc_common::in_order::{in_order, in_order_weighted};
 
 /// The first stand-ins: of globals, and of shims among their symbols.
 const GLOBAL: u32 = 1 << 30;
@@ -313,9 +313,23 @@ impl<'a> Lower<'a> {
             }
         };
         let mut early = FxMap::default();
-        let lowered = in_order(
+        let run_count = bodies.len().div_ceil(RUN);
+        let weights: Vec<u32> = (0..run_count)
+            .map(|run| {
+                let from = run * RUN;
+                let slice = &bodies[from..bodies.len().min(from + RUN)];
+                let mut sum = 0u32;
+                for &at in slice {
+                    let stmts = self.b.ranges(at as usize)[2].len() as u32;
+                    sum = sum.saturating_add(stmts);
+                }
+                sum.max(1)
+            })
+            .collect();
+        let lowered = in_order_weighted(
             threads,
-            bodies.len().div_ceil(RUN),
+            run_count,
+            &weights,
             start,
             |lowering, run, made: &mut Vec<(u32, Body)>| {
                 let from = run * RUN;

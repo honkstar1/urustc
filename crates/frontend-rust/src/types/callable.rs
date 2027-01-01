@@ -70,7 +70,8 @@ pub struct CallableSupers {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(CallableSupers {
-    guarded: traits results given kinds decided;
+    dropped: given kinds decided;
+    guarded: traits results;
 });
 
 impl Cx<'_> {

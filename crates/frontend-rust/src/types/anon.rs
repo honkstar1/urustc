@@ -581,6 +581,9 @@ impl Cx<'_> {
 
     /// Evaluates `root`, checking the bodies its dependencies need.
     pub(super) fn early_value(&mut self, root: Dep) -> TResult<Value> {
+        if self.refuse() {
+            return Err(self.error(0, NodeId::from_index(0), "deferred to turn"));
+        }
         let mut solved = std::mem::take(&mut self.anon.solved);
         let mut resume = false;
         let result = loop {
@@ -818,6 +821,9 @@ impl Cx<'_> {
 
     /// Indexes the facts recorded since the last evaluation.
     fn index_facts(&mut self) {
+        if self.refuse() {
+            return;
+        }
         if let Some(early) = &self.anon.early
             && early.indexed == self.out.facts.len()
         {

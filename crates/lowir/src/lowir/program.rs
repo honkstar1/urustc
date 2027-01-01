@@ -18,7 +18,7 @@ mod side_by_side;
 #[path = "program/table.rs"]
 mod table;
 pub use side_by_side::{BodyRef, Facts, Phase};
-pub use table::{Part, Table};
+pub use table::{FunctionTable, Part, Table};
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -396,13 +396,13 @@ pub struct Program {
     // Its backing arena may neither be replaced nor rewound independently.
     pub(super) names: NameTable,
     pub symbols: Table<Symbol>,
-    pub symbol_by_name: Vec<SymbolId>,
-    pub order: Vec<SymbolId>,
+    pub symbol_by_name: Table<SymbolId>,
+    pub order: Table<SymbolId>,
     pub globals: Table<Global>,
     pub data_items: Table<DataItem>,
     // Lazy sparse byte offsets for an immutable initializer range.
     pub data_item_offsets: Mutex<BTreeMap<u64, Vec<u64>>>,
-    pub functions: Vec<Function>,
+    pub functions: FunctionTable,
     pub signatures: Table<Signature>,
     pub parameters: Table<Parameter>,
     pub aliases: Vec<ObjectAlias>,
@@ -416,10 +416,10 @@ pub struct Program {
     // vectors in C++ reverse declaration order.
     pub assembly: Part<super::lowir_assembly_h::AssemblyModule>,
     pub debug: NullableOwned<super::lowir_debug_info_h::DebugInfo>,
-    pub allocation_functions: Vec<u8>,
-    pub unkept_parameters: Vec<u64>,
-    pub function_writes: Vec<FunctionWrites>,
-    pub read_only_functions: Vec<u8>,
+    pub allocation_functions: Table<u8>,
+    pub unkept_parameters: Table<u64>,
+    pub function_writes: Table<FunctionWrites>,
+    pub read_only_functions: Table<u8>,
     /// Where the other functions are while several threads rewrite them.
     pub(crate) view: Option<Box<side_by_side::View>>,
 }
@@ -443,7 +443,7 @@ impl Program {
     /// remain borrowed from this program. The name arena stays in its owner.
     #[inline]
     pub fn ordered_symbols_mut(&mut self) -> (&[SymbolId], &NameTable, &mut [Symbol]) {
-        (&self.order, &self.names, self.symbols.as_mut_vec())
+        (self.order.as_vec(), &self.names, self.symbols.as_mut_vec())
     }
 
     pub fn pointer_type(&self) -> Type {

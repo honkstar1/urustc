@@ -489,6 +489,15 @@ struct Walk<'a> {
     /// a body was copied with ([`Walk::copied_ty`]): the bodies of one
     /// impl share their template types and their instances' arguments.
     shared: FxMap<(TyId, List), TyId>,
+    /// 64-entry L1 direct-mapped cache in front of `shared` for the active
+    /// `list` in [`Walk::copied_ty`].
+    copy_l1_list: List,
+    copy_l1: [(TyId, TyId); 64],
+    /// Reused substitution memo and 64-entry L1 cache for [`Walk::use_identity`].
+    ident_kept: (List, crate::types::ty::Kept),
+    ident_l1: [(RTy, RTy); 64],
+    /// Cached per-template drop presence (0=unknown, 1=no Drop stmts, 2=has Drop stmts).
+    template_has_drops: Vec<u8>,
     /// Reusable scratch buffers for [`Walk::copy_body`].
     copy_args: Vec<TyId>,
     assoc_args: Vec<TyId>,
@@ -804,6 +813,11 @@ pub fn instantiate(
         kept: Default::default(),
         resolved: FxMap::default(),
         shared: FxMap::default(),
+        copy_l1_list: List::EMPTY,
+        copy_l1: [(NONE, NONE); 64],
+        ident_kept: (List::EMPTY, Default::default()),
+        ident_l1: [(NONE, NONE); 64],
+        template_has_drops: Vec::new(),
         copy_args: Vec::new(),
         assoc_args: Vec::new(),
         const_keys: FxMap::default(),
@@ -2337,7 +2351,20 @@ impl Walk<'_> {
 
     /// Erased arguments `targs` as an instance's identity arguments.
     fn erased_args(&mut self, targs: List) -> List {
-        let mut items = self.typed.types.list(targs).to_vec();
+        if targs == List::EMPTY {
+            return List::EMPTY;
+        }
+        let slice = self.typed.types.list(targs);
+        if slice.len() <= 8 {
+            let len = slice.len();
+            let mut buf = [0u32; 8];
+            buf[..len].copy_from_slice(slice);
+            for t in &mut buf[..len] {
+                *t = self.id.erased(self.typed, *t);
+            }
+            return self.id.rt.t.intern_list(&buf[..len]);
+        }
+        let mut items = slice.to_vec();
         for t in &mut items {
             *t = self.id.erased(self.typed, *t);
         }
@@ -2429,6 +2456,22 @@ impl Walk<'_> {
         Ok(Some(Frame::new(body, i)))
     }
 
+    fn template_has_drops(&mut self, t: usize) -> bool {
+        if t >= self.template_has_drops.len() {
+            self.template_has_drops.resize(t + 1, 0);
+        }
+        let state = self.template_has_drops[t];
+        if state != 0 {
+            return state == 2;
+        }
+        let [_, _, stmts, _, _] = self.b.ranges(t);
+        let has = self.b.stmts[stmts]
+            .iter()
+            .any(|s| matches!(s.kind, crate::bodies::StmtKind::Drop { .. }));
+        self.template_has_drops[t] = if has { 2 } else { 1 };
+        has
+    }
+
     /// Lays out the copied body's new types and plans its destructions
     /// (its values' identities under the identity arguments `ident`).
     fn plan_copy(&mut self, ident: List) -> LResult<()> {
@@ -2439,6 +2482,18 @@ impl Walk<'_> {
         crate::types::layout::extend(&typed.types, &typed.adts, self.k, &mut typed.layouts)
             .map_err(|e| LowerError::new(e.file, e.offset, e.message))?;
         self.plan.settle(self.k, typed, self.b)?;
+        if self.id.bodies.is_empty()
+            && self.plan.bodies.len() + 1 == self.b.planned()
+            && let Some(&(copied_at, template_at)) = self.out.copied.last()
+            && copied_at as usize == self.plan.bodies.len()
+            && self.b.bodies[copied_at as usize].closure == NONE
+            && !self.plan.late_templates.contains_key(&(copied_at as usize))
+            && !self.template_has_drops(template_at as usize)
+        {
+            return self
+                .plan
+                .push_empty_copied_body(self.k, self.b, copied_at as usize);
+        }
         let (k, typed, b, copy) = (self.k, &*self.typed, &*self.b, &self.copy);
         crate::drops::plan_bodies_into(
             k,
@@ -2473,9 +2528,19 @@ impl Walk<'_> {
                     out.push(recipe);
                     ops.push(self.plan.parts[first as usize].op);
                 }
-                Op::Fields { first, end }
-                | Op::Variants { first, end, .. }
-                | Op::Elements { first, end } => {
+                Op::Variants {
+                    first,
+                    end,
+                    fallback,
+                    ..
+                } => {
+                    if fallback != NONE {
+                        out.push(fallback);
+                    }
+                    let parts = &self.plan.parts[first as usize..end as usize];
+                    ops.extend(parts.iter().rev().map(|p| p.op));
+                }
+                Op::Fields { first, end } | Op::Elements { first, end } => {
                     let parts = &self.plan.parts[first as usize..end as usize];
                     ops.extend(parts.iter().rev().map(|p| p.op));
                 }
@@ -2577,8 +2642,21 @@ impl Walk<'_> {
         if ident_args == List::EMPTY {
             return ident;
         }
-        let ident = self.id.subst(ident, ident_args);
-        self.id.normalized(self.typed, ident)
+        if self.ident_kept.0 != ident_args {
+            self.ident_kept.0 = ident_args;
+            self.ident_kept.1.clear();
+            self.ident_l1 = [(NONE, NONE); 64];
+        }
+        let slot = (ident as usize) & 63;
+        if self.ident_l1[slot].0 == ident {
+            return self.ident_l1[slot].1;
+        }
+        let sub = self
+            .id
+            .subst_kept(ident, ident_args, &mut self.ident_kept.1);
+        let out = self.id.normalized(self.typed, sub);
+        self.ident_l1[slot] = (ident, out);
+        out
     }
 
     /// Without the region check's facts (a source crate's walk),
@@ -3310,17 +3388,27 @@ impl Walk<'_> {
         if t == NONE || t == ty::UNIT {
             return t;
         }
-        if matches!(
-            self.typed.types.kind(t),
-            TyKind::Prim(_) | TyKind::Never | TyKind::Foreign { .. }
-        ) {
+        if self.typed.types.is_mono_invariant(t) {
             return t;
         }
+        if self.typed.types.is_mono_concrete(t) {
+            return self.typed.types.erase_regions(t);
+        }
+        if self.copy_l1_list != list {
+            self.copy_l1_list = list;
+            self.copy_l1 = [(NONE, NONE); 64];
+        }
+        let slot = (t as usize) & 63;
+        if self.copy_l1[slot].0 == t {
+            return self.copy_l1[slot].1;
+        }
         if let Some(&done) = self.shared.get(&(t, list)) {
+            self.copy_l1[slot] = (t, done);
             return done;
         }
         let erased = self.instance_ty(t, targs);
         self.shared.insert((t, list), erased);
+        self.copy_l1[slot] = (t, erased);
         erased
     }
 

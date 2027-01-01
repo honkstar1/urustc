@@ -436,6 +436,9 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
             accessed_built: false,
             loop_mark: buffers.loop_mark,
             loop_work: buffers.loop_work,
+            dirty_block: buffers.dirty_block,
+            dirty_epoch: 0,
+            cfg_dirty: false,
             loop_header: kNoId,
             heads_loop: false,
             loop_epoch: 0,
@@ -675,11 +678,13 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         s: BlockId,
         target: BlockId,
         cresult: TempId,
+        track_uses: bool,
     ) -> Result<bool, BadAlloc> {
         self.edits = self.edits.wrapping_add(1);
         if !self.bypassable(p, s, target, cresult) {
             return Ok(false);
         }
+        let mut added_temps: Vec<TempId> = Vec::new();
         let body = self.body_mut();
         let mut had_edge = false;
         let term = &body.instructions[body.blocks[p as usize].last as usize];
@@ -726,6 +731,9 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
                     }
                 }
             }
+            if track_uses && carried.is(ValueKind::Temp) {
+                crate::compat::cpp_try!(vector::push(&mut added_temps, carried.index));
+            }
             crate::compat::cpp_try!(vector::push(&mut pairs, carried));
             let first = {
                 let hoisted = append_operands(body, &pairs, pairs.len() as u32);
@@ -737,6 +745,15 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         }
         let last = body.blocks[p as usize].last;
         redirect_successors(body, last, s, target);
+        if track_uses && !added_temps.is_empty() {
+            let temps_len = self.body().temps.len();
+            if self.c.uses.len() < temps_len {
+                crate::compat::cpp_try!(vector::resize(&mut self.c.uses, temps_len, 0));
+            }
+            for t in added_temps {
+                self.c.uses[t as usize] = self.c.uses[t as usize].wrapping_add(1);
+            }
+        }
         increment(&mut self.c.stats.branches_folded);
         Ok(true)
     }
@@ -889,6 +906,9 @@ impl<'a, 'ctx> JumpThreading<'a, 'ctx> {
         }
         let mut cur = p;
         for _ in 0..kFactDepth {
+            if self.is_dirty(cur) {
+                break;
+            }
             if crate::compat::algorithm::binary_search(&self.accessed, &(cur, v.index)) {
                 return Ok(true);
             }

@@ -170,6 +170,7 @@ impl Body<'_, '_> {
                     aliased: k.aliases,
                 },
             );
+            self.cx.note(|n| n.annotation_norms.push(key));
         }
         Ok(())
     }

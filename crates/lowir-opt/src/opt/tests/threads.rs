@@ -261,3 +261,144 @@ function @fold(%s0 : i32, %mode : i32) -> i32 {
         }
     }
 }
+
+#[test]
+fn high_fanout_and_unchanged_waves_match_single_thread() {
+    // Exercises:
+    // - A large callee (> 220 instructions) called from 40 callers (`counts_calls`
+    //   omits ordering barriers for large multi-caller callees while preserving
+    //   exact `take_over` verification).
+    // - A tiny callee (<= 12 instructions) called from 40 callers (keeps barrier).
+    // - Unchanged private/exported bodies across `Once`/`Absorb` (`peek_visit` +
+    //   `finish_unchanged_visit` zero-copy path).
+    // - Constant-argument specialization and `copy_for_callees` across threads.
+    let mut source = String::from(
+        "global @snap : obj<16x8> [binding=internal, storage=readonly] = {\n  i64 11\n  i64 29\n}\n\n\
+         function @tiny_add(%a : i64, %b : i64) -> i64 [binding=internal] {\n  block ^entry:\n\
+             %s = binary add i64 %a, %b\n    %t = binary xor i64 %s, 7\n    return i64 %t\n}\n\n\
+         function @big_shared(%p : ptr, %n : i64, %flag : i64) -> i64 [binding=internal] {\n  block ^entry:\n\
+             %v0 = load volatile i64 %p\n",
+    );
+    for i in 1..=120 {
+        let _ = writeln!(
+            source,
+            "    %t{i} = binary mul i64 %v{}, %flag\n    %v{i} = binary add i64 %t{i}, %n",
+            i - 1
+        );
+    }
+    source.push_str("    return i64 %v120\n}\n\n");
+
+    // Private single-caller medium body absorbed only in the closing wave.
+    source.push_str(
+        "function @solo_tail(%p : ptr, %x : i64) -> i64 [binding=internal] {\n  block ^entry:\n\
+             %a0 = load volatile i64 %p\n",
+    );
+    for i in 1..=60 {
+        let _ = writeln!(
+            source,
+            "    %b{i} = load volatile i64 %p\n    %a{i} = binary add i64 %a{}, %b{i}",
+            i - 1
+        );
+    }
+    source.push_str("    %r = binary add i64 %a60, %x\n    return i64 %r\n}\n\n");
+
+    // 40 callers hitting both `@big_shared` and `@tiny_add`, plus untouched
+    // leaf functions that hit the zero-copy `Once`/`Absorb` fast path.
+    for i in 0..40 {
+        let flag = if i % 5 == 0 { 1 } else { 3 };
+        let extra = if i == 17 {
+            "    %s = call i64 @solo_tail(%p, %b)\n    %out = binary add i64 %t, %s\n    return i64 %out\n"
+        } else {
+            "    %out = binary add i64 %t, %b\n    return i64 %out\n"
+        };
+        let _ = write!(
+            source,
+            "function @caller_{i}(%p : ptr, %x : i64) -> i64 [binding=strong] {{\n  block ^entry:\n\
+                 %b = call i64 @big_shared(%p, %x, {flag})\n\
+                 %t = call i64 @tiny_add(%b, {i})\n\
+             {extra}}}\n\n\
+             function @unchanged_{i}(%x : i64) -> i64 [binding=strong, no_inline=yes] {{\n  block ^entry:\n\
+                 %k = load i64 @snap\n\
+                 %r = binary add i64 %x, %k\n\
+                 %z = binary xor i64 %r, {i}\n\
+                 return i64 %z\n}}\n\n"
+        );
+    }
+
+    let one = optimize_on(&source, Threads::ONE);
+    for count in [4, 8] {
+        let par = optimize_on(&source, Threads::exactly(count));
+        assert_eq!(par, one, "high-fanout O3 mismatch with {count} threads");
+    }
+}
+
+#[test]
+fn optimizer_fast_paths_preserve_simplifications() {
+    // 1. Pure non-memory function with TWO identical calls to a readonly callee
+    //    must still run `MemoryForwarding` and deduplicate the second call.
+    // 2. Single-block acyclic function with `select` + `cmp` must still simplify.
+    // 3. Single-block pure function with one call must stay valid and deterministic.
+    let source = "\
+function @pure_calc(%x : i64) -> i64 [effects=readnone, repeatable=yes, no_inline=yes] {
+  block ^entry:
+    %a = binary mul i64 %x, 3
+    %b = binary add i64 %a, 17
+    return i64 %b
+}
+
+function @dedup_pure_calls(%x : i64) -> i64 [binding=strong] {
+  block ^entry:
+    %c1 = call i64 @pure_calc(%x)
+    %c2 = call i64 @pure_calc(%x)
+    %sum = binary add i64 %c1, %c2
+    return i64 %sum
+}
+
+function @single_call_pure(%x : i64) -> i64 [binding=strong] {
+  block ^entry:
+    %c = call i64 @pure_calc(%x)
+    %r = binary add i64 %c, 1
+    return i64 %r
+}
+
+function @single_block_select(%a : i32, %b : i32) -> i32 [binding=strong] {
+  block ^entry:
+    %same = cmp eq i32 %a, %a
+    %res = select i32 %same, %a, %b
+    return i32 %res
+}
+
+function @cold_only_callee(%x : i64) -> i64 [binding=internal, no_inline=yes, cold=yes] {
+  block ^entry:
+    %r = binary add i64 %x, 1
+    return i64 %r
+}
+
+function @branch_to_noinline_cold(%flag : i1, %x : i64) -> i64 [binding=strong, no_inline=yes] {
+  block ^entry:
+    branch %flag, ^slow, ^fast
+  block ^slow:
+    %c = call i64 @cold_only_callee(%x)
+    return i64 %c
+  block ^fast:
+    return i64 %x
+}
+";
+    let one = optimize_on(source, Threads::ONE);
+    assert_eq!(
+        body_of(&one, "dedup_pure_calls")
+            .matches("call i64 @pure_calc(")
+            .count(),
+        1,
+        "MemoryForwarding must still deduplicate repeated pure calls:\n{one}"
+    );
+    assert!(
+        !body_of(&one, "single_block_select").contains("select "),
+        "single-block acyclic select should still fold:\n{one}"
+    );
+    assert!(
+        body_of(&one, "branch_to_noinline_cold").contains("branch unlikely"),
+        "cold branch prediction must run even when the only callee is no_inline:\n{one}"
+    );
+    assert_eq!(optimize_on(source, Threads::exactly(4)), one);
+}

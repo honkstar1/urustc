@@ -684,7 +684,11 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             let available = Available {
                 temp: q.index,
                 block,
-                ordinal: self.ordinal[id as usize],
+                ordinal: if self.first_opener[block as usize] == kNoId {
+                    0
+                } else {
+                    self.ordinal[id as usize]
+                },
             };
             if entry.is_some() {
                 if let Some(slot) = self.table.find_mut(&key) {
@@ -730,11 +734,6 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         let body = &*c.body;
         let cfg = &c.cfg;
         crate::compat::cpp_try!(vector::assign(
-            &mut self.ordinal,
-            body.instructions.len(),
-            0
-        ));
-        crate::compat::cpp_try!(vector::assign(
             &mut self.first_opener,
             cfg.block_count as usize,
             kNoId,
@@ -743,6 +742,14 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             &mut self.handler_reached,
             cfg.block_count as usize,
             0,
+        ));
+        if c.no_eh() {
+            return Ok(());
+        }
+        crate::compat::cpp_try!(vector::assign(
+            &mut self.ordinal,
+            body.instructions.len(),
+            0
         ));
         let mut work_buf = Vec::new();
         let ordinal_vec = &mut self.ordinal;

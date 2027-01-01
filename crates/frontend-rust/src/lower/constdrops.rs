@@ -132,12 +132,20 @@ impl Lower<'_> {
                     });
                 }
             }
-            Op::Variants { first, end, flag } => {
+            Op::Variants {
+                first,
+                end,
+                flag,
+                fallback,
+            } => {
                 if !drops.holds(flag) {
                     return Ok(());
                 }
                 let parts = &plan.parts[first as usize..end as usize];
                 let Some(some) = parts.first() else {
+                    if fallback != NONE {
+                        drops.queue.push(Pending::Value(fallback, p));
+                    }
                     return Ok(());
                 };
                 let adts = &self.typed.adts;
@@ -147,6 +155,9 @@ impl Lower<'_> {
                     if self.const_variant(e, part.offset as u32, p, t)? {
                         return self.queue_op((e, drops), p, part.op);
                     }
+                }
+                if fallback != NONE {
+                    drops.queue.push(Pending::Value(fallback, p));
                 }
             }
             Op::Box { .. } => return Err(Stop::Unsupported),

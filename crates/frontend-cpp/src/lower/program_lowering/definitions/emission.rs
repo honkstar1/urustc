@@ -518,7 +518,7 @@ impl ProgramLowering<'_> {
         crate::compat::cpp_try!(self.order_special_member_families(&mut completed));
         self.program_.with_program_mut(|program| {
             let mut next = 0;
-            for symbol in &mut program.order {
+            for symbol in program.order.as_mut_vec() {
                 if program.symbols[*symbol as usize].kind == SymbolKind::FunctionDefinition {
                     *symbol = completed[next];
                     next += 1;

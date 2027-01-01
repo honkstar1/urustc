@@ -15,11 +15,11 @@ use crate::in_turn::{Job, Needs, Outcome, in_turn_weighted};
 const THREAD_LOAD: usize = 1024;
 
 /// The functions tried ahead of the turn, for each thread.
-const AHEAD: usize = 256;
+const AHEAD: usize = 2048;
 
 /// How often the threads may start. A function that changes what they share
-/// stops them, and each start costs a copy of the program's tables.
-const STOPS: usize = 16;
+/// stops them, and each start shares the program's tables by `Arc`.
+const STOPS: usize = 64;
 
 /// What the passes read about the program and leave as it is.
 pub(super) struct Findings<'a> {
@@ -45,19 +45,57 @@ pub(super) type Step = fn(&mut Finisher, &Findings, SymbolId) -> Result<(), Stri
 impl Finisher<'_> {
     /// Visits one function of a phase. False if that has to wait for its
     /// turn; in its turn, if it failed.
-    fn visit(&mut self, step: Step, findings: &Findings, phase: &Phase, place: usize) -> bool {
+    fn visit(
+        &mut self,
+        step: Step,
+        findings: &Findings,
+        phase: &Phase,
+        place: usize,
+        sync_nounwind: bool,
+    ) -> bool {
+        let symbol = phase.symbol(place);
         let begun = self.program.begin_visit(place as u32);
-        let done = begun.is_ok() && step(self, findings, phase.symbol(place)).is_ok();
-        self.program.end_visit(done, Facts::default())
+        let done = begun.is_ok() && step(self, findings, symbol).is_ok();
+        let facts = if sync_nounwind {
+            Facts {
+                nounwind: self.nounwind.get(symbol as usize).copied().unwrap_or(0) != 0,
+                ..Facts::default()
+            }
+        } else {
+            Facts::default()
+        };
+        self.program.end_visit(done, facts)
     }
 }
 
 /// Takes a step with each of the functions, in this order.
 pub(super) fn visit_functions(
+    finisher: Finisher,
+    findings: &Findings,
+    threads: Threads,
+    work: (&[SymbolId], Step),
+) -> Result<(), StringError> {
+    visit_functions_inner(finisher, findings, threads, work, false)
+}
+
+/// Like [`visit_functions`], propagating `nounwind[symbol]` updates back to
+/// the shared vector on settle and restarting if a function's nounwind bit
+/// flipped (preserving exact single-thread order).
+pub(super) fn visit_functions_syncing_nounwind(
+    finisher: Finisher,
+    findings: &Findings,
+    threads: Threads,
+    work: (&[SymbolId], Step),
+) -> Result<(), StringError> {
+    visit_functions_inner(finisher, findings, threads, work, true)
+}
+
+fn visit_functions_inner(
     mut finisher: Finisher,
     findings: &Findings,
     threads: Threads,
     (symbols, step): (&[SymbolId], Step),
+    sync_nounwind: bool,
 ) -> Result<(), StringError> {
     let mut finished = 0;
     for _ in 0..STOPS {
@@ -72,8 +110,13 @@ pub(super) fn visit_functions(
             break;
         };
         let before = finished;
-        (finisher, finished) =
-            visit_side_by_side(finisher, findings, &phase, before, (threads, step))?;
+        (finisher, finished) = visit_side_by_side(
+            finisher,
+            findings,
+            &phase,
+            before,
+            (threads, step, sync_nounwind),
+        )?;
         finisher.program.reunite(phase, finished)?;
         if finished == before {
             // The function failed in its turn, for want of memory.
@@ -100,7 +143,7 @@ fn visit_side_by_side<'a>(
     findings: &Findings,
     phase: &Phase,
     from: usize,
-    (threads, step): (Threads, Step),
+    (threads, step, sync_nounwind): (Threads, Step, bool),
 ) -> Result<(Finisher<'a>, usize), StringError> {
     for place in 0..from {
         phase.pass_over(place, Facts::default());
@@ -142,7 +185,7 @@ fn visit_side_by_side<'a>(
                         });
                         let made = (own.as_mut()).is_some_and(|own| {
                             let mut f = own.finisher();
-                            let ok = f.visit(step, findings, phase, from + task);
+                            let ok = f.visit(step, findings, phase, from + task, sync_nounwind);
                             own.bit_tables = f.bit_tables;
                             ok
                         });
@@ -159,11 +202,39 @@ fn visit_side_by_side<'a>(
                         main: mut finisher,
                         mut again,
                     } => loop {
-                        let done = !again || finisher.visit(step, findings, phase, from + task);
+                        let place = from + task;
+                        let symbol = phase.symbol(place) as usize;
+                        let before_nw = sync_nounwind
+                            && finisher.nounwind.get(symbol).copied().unwrap_or(0) != 0;
+                        let done =
+                            !again || finisher.visit(step, findings, phase, place, sync_nounwind);
+                        let mut nw_changed = false;
                         if done {
-                            phase.settle(from + task);
+                            if sync_nounwind {
+                                let after_nw = if again {
+                                    finisher.nounwind.get(symbol).copied().unwrap_or(0) != 0
+                                } else {
+                                    let nw = phase
+                                        .facts(place)
+                                        .expect("facts of a finished visit")
+                                        .nounwind;
+                                    if finisher.nounwind.len() <= symbol {
+                                        let _ = crate::compat::vector::resize(
+                                            finisher.nounwind,
+                                            finisher.program.symbols.len(),
+                                            0u8,
+                                        );
+                                    }
+                                    if let Some(slot) = finisher.nounwind.get_mut(symbol) {
+                                        *slot = u8::from(nw);
+                                    }
+                                    nw
+                                };
+                                nw_changed = after_nw != before_nw;
+                            }
+                            phase.settle(place);
                         }
-                        let go_on = !finisher.program.differs_from_copies();
+                        let go_on = !finisher.program.differs_from_copies() && !nw_changed;
                         match hand.settled_or_next(task, finisher, done, go_on) {
                             Some(Job::Settle {
                                 task: nt,

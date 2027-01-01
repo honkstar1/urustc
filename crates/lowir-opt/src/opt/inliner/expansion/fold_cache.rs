@@ -85,6 +85,9 @@ pub(super) struct Known {
     failures: u32,
     copies: Vec<(Vec<FoldedConstant>, Option<Arc<Folded>>)>,
     by_hash: std::collections::HashMap<u64, Vec<usize>>,
+    /// Oversized trial entries (`entry.size > kFoldedCap`) kept in recency order
+    /// so ahead-of-turn workers mirror `lookup()`'s `Lookup::Skip` suppression.
+    oversized: Vec<(Vec<FoldedConstant>, u32)>,
 }
 
 impl Known {
@@ -92,6 +95,9 @@ impl Known {
         self.failures = failures;
         let idx = self.copies.len();
         self.copies.push((constants.to_vec(), entry.folded.clone()));
+        if entry.size > kFoldedCap {
+            self.oversized.push((constants.to_vec(), entry.size));
+        }
         if self.copies.len() > 8 {
             if self.by_hash.is_empty() {
                 for (i, (cs, _)) in self.copies.iter().enumerate() {
@@ -126,12 +132,34 @@ impl Known {
             .map(|(_, folded)| folded.clone())
     }
 
+    fn lookup_known(&self, constants: &[FoldedConstant], cap: u32, level: i32) -> Lookup {
+        if !self.settled {
+            return Lookup::Miss;
+        }
+        if let Some(hit) = self.find(constants) {
+            return Lookup::Hit(hit);
+        }
+        if level >= 2 && self.oversized.len() >= 2 {
+            let mut oversized = 0u32;
+            for (prev, size) in self.oversized.iter().rev() {
+                if *size > cap && similar_address_arguments(prev, constants) {
+                    if oversized == *size {
+                        return Lookup::Skip;
+                    }
+                    oversized = *size;
+                }
+            }
+        }
+        Lookup::Miss
+    }
+
     /// The callee has had its visit.
     pub(super) fn settle(&mut self, changed: bool) {
         self.settled = true;
         if changed {
             self.copies.clear();
             self.by_hash.clear();
+            self.oversized.clear();
         }
     }
 }
@@ -559,7 +587,11 @@ impl InlineWaveRunner<'_> {
             if known.failures + failures >= kFoldedFailures {
                 Some(None)
             } else {
-                known.find(&request.constants)
+                match known.lookup_known(&request.constants, request.cap, self.options_.level) {
+                    Lookup::Hit(folded) => Some(folded),
+                    Lookup::Skip => Some(None),
+                    Lookup::Miss => None,
+                }
             }
         };
         let folded = match known {
@@ -601,8 +633,8 @@ impl InlineWaveRunner<'_> {
                 missed = folded.is_none();
                 Ok(folded.clone())
             });
-            let same = match answer {
-                Ok(answer) if is_usable(answer.as_ref()) => answer == *folded,
+            let same = match &answer {
+                Ok(answer) if is_usable(answer.as_ref()) => *answer == *folded,
                 Ok(_) => !missed && !is_usable(folded.as_ref()),
                 Err(BadAlloc) => false,
             };
@@ -677,6 +709,7 @@ impl InlineWaveRunner<'_> {
             }
         }
         mem::swap(&mut own, &mut self.program_.functions[detail].body);
+        self.program_.functions.release_if_empty(detail);
         if let Some(locals) = locals
             && let Some(debug) = self.program_.debug.get_mut()
         {
@@ -860,5 +893,84 @@ mod tests {
         assert!(known.find(&args(999, 0, 0)).is_none());
         known.settle(true);
         assert!(known.find(&args(0, 0, 0)).is_none());
+    }
+
+    #[test]
+    fn known_lookup_skips_repeated_oversized_and_resets_on_change() {
+        let mut known = Known::default();
+        let ok_args = args(3, 10, 0);
+        let over1 = args(4, 20, 0);
+        let over2 = args(5, 30, 0);
+        let probe = args(6, 40, 0);
+        let diff_flag = args(6, 40, 1);
+
+        let mk = |size| FoldedEntry {
+            callee: 0,
+            next: kNoId,
+            oversized_next: kNoId,
+            hash: 0,
+            first: 0,
+            count: 3,
+            size,
+            folded: Some(folded(size, size <= kFoldedCap)),
+        };
+
+        known.add(&ok_args, &mk(20), 0);
+        known.add(&over1, &mk(kFoldedCap + 10), 1);
+
+        // Unsettled callee never reports a hit or skip.
+        assert!(matches!(
+            known.lookup_known(&ok_args, kFoldedCap, 3),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 3),
+            Lookup::Miss
+        ));
+
+        known.settle(false);
+        // Only one oversized entry so far -> still Miss for similar args.
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 3),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            known.lookup_known(&ok_args, kFoldedCap, 3),
+            Lookup::Hit(Some(_))
+        ));
+
+        // Second similar oversized entry with the same size triggers Skip at O2+.
+        known.add(&over2, &mk(kFoldedCap + 10), 2);
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 3),
+            Lookup::Skip
+        ));
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 2),
+            Lookup::Skip
+        ));
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 1),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            known.lookup_known(&diff_flag, kFoldedCap, 3),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            known.lookup_known(&ok_args, kFoldedCap, 3),
+            Lookup::Hit(Some(_))
+        ));
+
+        // Changing the callee clears both cached copies and oversized history.
+        known.settle(true);
+        assert!(matches!(
+            known.lookup_known(&probe, kFoldedCap, 3),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            known.lookup_known(&ok_args, kFoldedCap, 3),
+            Lookup::Miss
+        ));
     }
 }

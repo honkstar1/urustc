@@ -1374,6 +1374,7 @@ impl Body<'_, '_> {
         if let Some(needs) = needs {
             let key = crate::names::node_key(self.file, node.index());
             self.cx.out.object_needs.insert(key, needs);
+            self.cx.note(|n| n.object_needs.push(key));
             self.cx.note_opaques(Place::Object(key), self.def);
         }
     }

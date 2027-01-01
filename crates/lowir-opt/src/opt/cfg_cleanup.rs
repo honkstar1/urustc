@@ -2043,6 +2043,10 @@ fn restore_definition_order_slow(context: &mut FunctionContext) -> Result<bool, 
 }
 
 pub fn restore_definition_order(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
+    if context.body.layout.len() <= 1 {
+        context.left_ordered = true;
+        return Ok(false);
+    }
     let count = context.body.instructions.len();
     if context.passed.len() < count {
         crate::compat::cpp_try!(grow_passed(&mut context.passed, count));

@@ -195,8 +195,9 @@ pub fn write_view(k: &Crate, typed_crate: &Typed, out: &mut impl Write) -> io::R
     let awaits = t.await_plans(k);
     for (file, types) in t.node_types.iter().enumerate() {
         let file = file as u32;
+        let types = types.to_vec();
         let ast = &k.files[file as usize].ast;
-        let shapes = Shapes::of(ast, types);
+        let shapes = Shapes::of(ast, &types);
         for (node, &recorded) in types.iter().enumerate() {
             let node = node as u32;
             let key = crate::names::node_key(file, node);
@@ -204,7 +205,7 @@ pub fn write_view(k: &Crate, typed_crate: &Typed, out: &mut impl Write) -> io::R
             let item = items.next_if(|i| i.0 == key).map(|i| i.1);
             while generics.next_if(|g| g.0 < key).is_some() {}
             let generic = generics.next_if(|g| g.0 == key);
-            let row = row_type(ast, types, (node, recorded, item), &shapes.counts);
+            let row = row_type(ast, &types, (node, recorded, item), &shapes.counts);
             let Some(mut ty) = row.or(generic.map(|g| g.1)) else {
                 continue;
             };
@@ -213,7 +214,7 @@ pub fn write_view(k: &Crate, typed_crate: &Typed, out: &mut impl Write) -> io::R
                 (span.lo, span.hi) = (lo, hi);
                 if stmt != node
                     && let Some(stmt_ty) =
-                        row_type(ast, types, (stmt, types[stmt as usize], None), &[])
+                        row_type(ast, &types, (stmt, types[stmt as usize], None), &[])
                 {
                     ty = stmt_ty;
                 }

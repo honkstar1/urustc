@@ -152,7 +152,8 @@ pub struct Objects {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Objects {
-    guarded: ready pending verdicts containers closing cyclic alias alias_objects;
+    dropped: containers;
+    guarded: ready pending verdicts closing cyclic alias alias_objects;
 });
 
 /// An object to check: its file, node, principal, and its library

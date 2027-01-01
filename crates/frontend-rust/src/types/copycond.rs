@@ -526,6 +526,7 @@ impl Body<'_, '_> {
             if let Some(needs) = self.cx.copy_needs_of(&env, copy, ty, (self.file, node)) {
                 let key = node_key(self.file, node.index());
                 self.cx.out.copy_needs.insert(key, needs);
+                self.cx.note(|n| n.copy_needs.push(key));
             }
         }
     }
@@ -569,6 +570,7 @@ impl Body<'_, '_> {
             if let Some(needs) = needs {
                 let key = node_key(self.file, node.index());
                 self.cx.out.copy_needs.insert(key, needs.clone());
+                self.cx.note(|n| n.copy_needs.push(key));
             }
         }
     }

@@ -227,6 +227,7 @@ impl Walk<'_> {
             first,
             end: self.plan.parts.len() as u32,
             flag: NONE,
+            fallback: NONE,
         })
     }
 

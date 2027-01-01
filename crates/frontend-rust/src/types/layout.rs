@@ -272,6 +272,71 @@ pub struct FrameOffsets {
     pub saved: Vec<u64>,
 }
 
+/// Flat dense-index table of per-type [`Niche`] records.
+#[derive(Clone, Default)]
+pub struct NicheMap {
+    /// `0` means absent; `i > 0` points to `values[i - 1]`.
+    index: Vec<u32>,
+    values: Vec<Niche>,
+    len: usize,
+}
+
+impl super::extent::Extent for NicheMap {
+    fn extent(&self) -> u64 {
+        self.len as u64
+    }
+}
+
+impl NicheMap {
+    #[inline]
+    pub fn get(&self, ty: &TyId) -> Option<&Niche> {
+        let idx = *self.index.get(*ty as usize)?;
+        if idx == 0 {
+            None
+        } else {
+            self.values.get((idx - 1) as usize)
+        }
+    }
+
+    #[inline]
+    pub fn contains_key(&self, ty: &TyId) -> bool {
+        self.index.get(*ty as usize).is_some_and(|&idx| idx != 0)
+    }
+
+    #[inline]
+    pub fn insert(&mut self, ty: TyId, niche: Niche) -> Option<Niche> {
+        let at = ty as usize;
+        if at >= self.index.len() {
+            self.index.resize(at + 1, 0);
+        }
+        let slot = self.index[at];
+        if slot != 0 {
+            Some(std::mem::replace(
+                &mut self.values[(slot - 1) as usize],
+                niche,
+            ))
+        } else {
+            self.values.push(niche);
+            self.index[at] = self.values.len() as u32;
+            self.len += 1;
+            None
+        }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, ty: &TyId) -> Option<Niche> {
+        let at = *ty as usize;
+        let slot = self.index.get_mut(at)?;
+        let prev = *slot;
+        if prev == 0 {
+            return None;
+        }
+        *slot = 0;
+        self.len -= 1;
+        Some(self.values[(prev - 1) as usize])
+    }
+}
+
 /// The layouts of a crate's canonical types.
 #[derive(Clone)]
 pub struct Layouts {
@@ -282,7 +347,7 @@ pub struct Layouts {
     /// The compact model of a whole graph ([`super::compactlayout`]).
     pub compact: bool,
     /// Under the source model, the niche of each type that has one.
-    pub niches: FxMap<TyId, Niche>,
+    pub niches: NicheMap,
     /// Each enum laid out over its payload's niche (a course null
     /// carrier too): which of its variants (an instance's own or its
     /// template's alike) holds the payload, and the others' values.
@@ -329,7 +394,7 @@ impl Layouts {
             offsets: Vec::new(),
             source: false,
             compact: false,
-            niches: FxMap::default(),
+            niches: NicheMap::default(),
             units: FxMap::default(),
             frames: FxMap::default(),
             frame_offsets: FxMap::default(),
@@ -2745,5 +2810,67 @@ mod tests {
         assert!(ii.query(31, &k, &layouts, &types));
         // Budget of 0 steps forces conservative `true` even on a clean template.
         assert!(ii.query_with_budget(40, &k, &layouts, &types, 0));
+    }
+
+    #[test]
+    fn niche_map_operations_and_extent() {
+        use super::super::extent::Extent;
+
+        let mut map = NicheMap::default();
+        assert_eq!(map.extent(), 0);
+        assert_eq!(map.get(&0), None);
+        assert!(!map.contains_key(&0));
+        assert_eq!(map.remove(&0), None);
+
+        let n1 = Niche {
+            offset: 0,
+            width: 1,
+            kind: NicheKind::Bool,
+            used: 0,
+            tag: ty::BOOL,
+        };
+        let n2 = Niche {
+            offset: 8,
+            width: 8,
+            kind: NicheKind::NonZero,
+            used: 0,
+            tag: ty::USIZE,
+        };
+        let n3 = Niche {
+            offset: 4,
+            width: 4,
+            kind: NicheKind::Below(10),
+            used: 1,
+            tag: ty::U32,
+        };
+
+        assert_eq!(map.insert(3, n1), None);
+        assert_eq!(map.insert(4096, n2), None);
+        assert_eq!(map.extent(), 2);
+        assert!(map.contains_key(&3));
+        assert!(map.contains_key(&4096));
+        assert!(!map.contains_key(&100));
+        assert_eq!(map.get(&3), Some(&n1));
+        assert_eq!(map.get(&4096), Some(&n2));
+
+        // Overwriting an existing key returns the prior niche and preserves extent.
+        assert_eq!(map.insert(3, n3), Some(n1));
+        assert_eq!(map.extent(), 2);
+        assert_eq!(map.get(&3), Some(&n3));
+
+        // Removing decrements extent and allows clean re-insertion.
+        assert_eq!(map.remove(&3), Some(n3));
+        assert_eq!(map.extent(), 1);
+        assert!(!map.contains_key(&3));
+        assert_eq!(map.get(&3), None);
+        assert_eq!(map.remove(&3), None);
+        assert_eq!(map.insert(3, n1), None);
+        assert_eq!(map.extent(), 2);
+        assert_eq!(map.get(&3), Some(&n1));
+
+        let cloned = map.clone();
+        assert_eq!(cloned.extent(), 2);
+        assert_eq!(cloned.get(&3), Some(&n1));
+        assert_eq!(cloned.get(&4096), Some(&n2));
     }
 }

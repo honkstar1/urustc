@@ -2020,31 +2020,8 @@ impl<'a> InlineWaveRunner<'a> {
         Ok(())
     }
 
-    fn process(&mut self, caller: SymbolId) -> Result<bool, BadAlloc> {
-        self.caller_ = self.graph_.index_of[caller as usize];
-        self.caller_cfg_changed_ = false;
-        // The existing cold-call scan also tells us whether any direct
-        // target permits inlining. Cold calls still need branch prediction.
-        let mut cold_callee = false;
-        if !self.source_required_ {
-            let f = self.caller_ as usize;
-            let start = self.graph_.callee_first[f] as usize;
-            let end = self.graph_.callee_first[f + 1] as usize;
-            let mut candidate = false;
-            for &g in &self.graph_.callees[start..end] {
-                let symbol = self.graph_.functions[g as usize];
-                let flags = self.program_.symbols[symbol as usize].metadata.facts.flags;
-                if flags & SF_COLD.0 != 0 {
-                    cold_callee = true;
-                    break;
-                }
-                candidate |= flags & SF_NO_INLINE.0 == 0;
-            }
-            if !candidate && !cold_callee {
-                return Ok(false);
-            }
-        }
-        self.caller_loop_ = self.shape(self.caller_).r#loop;
+    /// What the next caller may grow by.
+    fn set_budgets(&mut self) {
         let default_budget = if self.options_.limits.caller_budget != 0 {
             self.options_.limits.caller_budget
         } else {
@@ -2068,6 +2045,30 @@ impl<'a> InlineWaveRunner<'a> {
             })
         });
         self.folded_budget_ = u64::from(kFoldedCallerBudget);
+    }
+
+    fn process(&mut self, caller: SymbolId) -> Result<bool, BadAlloc> {
+        self.caller_ = self.graph_.index_of[caller as usize];
+        self.caller_cfg_changed_ = false;
+        let mut cold_callee = false;
+        if !self.source_required_ {
+            let f = self.caller_;
+            let offer = self.callees_offer(f)?;
+            cold_callee = offer.cold;
+            let detail = self.program_.symbols[caller as usize].detail as usize;
+            let body = self.program_.functions[detail].body.get();
+            let body = body.expect("a call graph function has a body");
+            if !offer.direct && !(offer.folded && self.passes_constants(f, body)) {
+                // Cold calls still need branch prediction.
+                if cold_callee {
+                    self.predict_only(detail)?;
+                }
+                return Ok(false);
+            }
+        }
+        let caller_shape = *self.shape(self.caller_);
+        self.caller_loop_ = caller_shape.r#loop;
+        self.set_budgets();
         let caller_detail = self.program_.symbols[caller as usize].detail as usize;
         let owner = mem::take(&mut self.program_.functions[caller_detail].body);
         let mut guard = RestoreRunnerBody {
@@ -2075,72 +2076,35 @@ impl<'a> InlineWaveRunner<'a> {
             detail: caller_detail,
             owner,
         };
+        let simple_one_block = !guard.runner.source_required_
+            && !cold_callee
+            && !guard.runner.caller_loop_
+            && !caller_shape.eh
+            && guard
+                .owner
+                .get()
+                .expect("a call graph function has a body")
+                .layout
+                .len()
+                == 1;
         let (mut handler, mut work, mut cold, mut in_loop, nests, mut layout_next, policy_blocks) =
-            crate::compat::cpp_try!(PROCESS_CFG.with(|cell| -> Result<_, BadAlloc> {
-                let mut scratch = cell.borrow_mut();
-                let cfg = get_cfg_slot(&mut scratch, 2);
+            if simple_one_block {
                 let runner = &mut *guard.runner;
-                let body = guard
-                    .owner
-                    .get_mut()
-                    .expect("a call graph function has a body");
-                if !runner.source_required_ {
-                    crate::compat::cpp_try!(build_cfg_light(runner.program_, body, cfg));
-                }
-                if !runner.source_required_ && runner.caller_loop_ {
-                    crate::compat::cpp_try!(complete_cfg(cfg));
-                }
-                if cold_callee {
-                    predict_cold_calls(runner.program_, body, cfg);
-                }
-                let policy_blocks = if runner.source_required_ {
-                    0
-                } else {
-                    body.blocks.len()
-                };
-                let handler = crate::compat::cpp_try!(handler_paths(cfg, policy_blocks));
-                let mut work = Vec::new();
-                let cold = crate::compat::cpp_try!(runner.cold_paths(body, cfg, policy_blocks));
+                let body = guard.owner.get().expect("a call graph function has a body");
+                let policy_blocks = body.blocks.len();
+                let mut handler = Vec::new();
+                crate::compat::cpp_try!(vector::assign(&mut handler, policy_blocks, 0u8));
+                let mut cold = Vec::new();
+                crate::compat::cpp_try!(vector::assign(&mut cold, policy_blocks, 0u8));
                 let mut in_loop = Vec::new();
                 crate::compat::cpp_try!(vector::assign(&mut in_loop, policy_blocks, 0u8));
-                if runner.caller_loop_ {
-                    let mut forest = LoopForest::default();
-                    crate::compat::cpp_try!(find_loops(body, cfg, &mut forest));
-                    for &b in &cfg.rpo {
-                        let r#loop = forest.innermost[b as usize];
-                        in_loop[b as usize] = if r#loop == kNoId {
-                            0
-                        } else if forest.loops[r#loop as usize].parent == kNoId {
-                            1
-                        } else {
-                            2
-                        };
-                    }
-                }
-                let nests = !runner.source_required_
-                    && runner.options_.level >= 3
-                    && !runner.options_.minimize_size;
-                crate::compat::cpp_try!(vector::assign(&mut work, body.layout.len(), kNoId,));
-                for (to, from) in work.iter_mut().zip(body.layout.iter().rev()) {
-                    *to = *from;
-                }
+                let mut work = Vec::new();
+                crate::compat::cpp_try!(vector::push(&mut work, body.layout[0]));
                 let mut layout_next = Vec::new();
-                crate::compat::cpp_try!(vector::assign(
-                    &mut layout_next,
-                    if runner.source_required_ {
-                        0
-                    } else {
-                        body.blocks.len()
-                    },
-                    kNoId,
-                ));
-                if !runner.source_required_ {
-                    for pair in body.layout.windows(2) {
-                        layout_next[pair[0] as usize] = pair[1];
-                    }
-                }
+                crate::compat::cpp_try!(vector::assign(&mut layout_next, policy_blocks, kNoId));
+                let nests = runner.options_.level >= 3 && !runner.options_.minimize_size;
                 crate::compat::cpp_try!(runner.prepare_recursion(body, caller));
-                Ok((
+                (
                     handler,
                     work,
                     cold,
@@ -2148,8 +2112,83 @@ impl<'a> InlineWaveRunner<'a> {
                     nests,
                     layout_next,
                     policy_blocks,
-                ))
-            }));
+                )
+            } else {
+                crate::compat::cpp_try!(PROCESS_CFG.with(|cell| -> Result<_, BadAlloc> {
+                    let mut scratch = cell.borrow_mut();
+                    let cfg = get_cfg_slot(&mut scratch, 2);
+                    let runner = &mut *guard.runner;
+                    let body = guard
+                        .owner
+                        .get_mut()
+                        .expect("a call graph function has a body");
+                    if !runner.source_required_ {
+                        crate::compat::cpp_try!(build_cfg_light(runner.program_, body, cfg));
+                    }
+                    if !runner.source_required_ && runner.caller_loop_ {
+                        crate::compat::cpp_try!(complete_cfg(cfg));
+                    }
+                    if cold_callee {
+                        predict_cold_calls(runner.program_, body, cfg);
+                    }
+                    let policy_blocks = if runner.source_required_ {
+                        0
+                    } else {
+                        body.blocks.len()
+                    };
+                    let handler = crate::compat::cpp_try!(handler_paths(cfg, policy_blocks));
+                    let mut work = Vec::new();
+                    let cold = crate::compat::cpp_try!(runner.cold_paths(body, cfg, policy_blocks));
+                    let mut in_loop = Vec::new();
+                    crate::compat::cpp_try!(vector::assign(&mut in_loop, policy_blocks, 0u8));
+                    if runner.caller_loop_ {
+                        let mut forest = LoopForest::default();
+                        crate::compat::cpp_try!(find_loops(body, cfg, &mut forest));
+                        for &b in &cfg.rpo {
+                            let r#loop = forest.innermost[b as usize];
+                            in_loop[b as usize] = if r#loop == kNoId {
+                                0
+                            } else if forest.loops[r#loop as usize].parent == kNoId {
+                                1
+                            } else {
+                                2
+                            };
+                        }
+                    }
+                    let nests = !runner.source_required_
+                        && runner.options_.level >= 3
+                        && !runner.options_.minimize_size;
+                    crate::compat::cpp_try!(vector::assign(&mut work, body.layout.len(), kNoId,));
+                    for (to, from) in work.iter_mut().zip(body.layout.iter().rev()) {
+                        *to = *from;
+                    }
+                    let mut layout_next = Vec::new();
+                    crate::compat::cpp_try!(vector::assign(
+                        &mut layout_next,
+                        if runner.source_required_ {
+                            0
+                        } else {
+                            body.blocks.len()
+                        },
+                        kNoId,
+                    ));
+                    if !runner.source_required_ {
+                        for pair in body.layout.windows(2) {
+                            layout_next[pair[0] as usize] = pair[1];
+                        }
+                    }
+                    crate::compat::cpp_try!(runner.prepare_recursion(body, caller));
+                    Ok((
+                        handler,
+                        work,
+                        cold,
+                        in_loop,
+                        nests,
+                        layout_next,
+                        policy_blocks,
+                    ))
+                }))
+            };
         let mut repl: Vec<Value> = Vec::new();
         let mut changed = false;
         let mut depth = Vec::new();
@@ -3109,6 +3148,8 @@ mod counts;
 mod cuts;
 #[path = "expansion/fold_cache.rs"]
 mod fold_cache;
+#[path = "expansion/offers.rs"]
+mod offers;
 #[path = "expansion/side_by_side.rs"]
 mod side_by_side;
 #[path = "expansion/slot_cost.rs"]
@@ -3117,6 +3158,7 @@ use call_expansion::{
     clone_call, handler_paths, inline_return, partial_cut, predict_cold_calls,
     read_only_recursive_chain, shape_of,
 };
+
 use counts::{Left, Unit};
 use fold_cache::Folded;
 use side_by_side::Ahead;

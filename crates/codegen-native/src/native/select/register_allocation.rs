@@ -375,16 +375,42 @@ fn split_choice(
     }
     Ok(best_cost != u64::MAX)
 }
-fn disjoint_ranges(ranges: &mut [AllocationRange], first: u32, past: u32) -> bool {
-    // The run is bounded once, for the sort and for the neighbour scan.
-    let run = &mut ranges[first as usize..past as usize];
-    sort::sort(run, AllocationRange::precedes);
-    for pair in run.windows(2) {
-        if pair[1].first() <= pair[0].last() {
+#[inline]
+fn sorted_ranges_disjoint(a: &[AllocationRange], b: &[AllocationRange]) -> bool {
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let (ra, rb) = (a[i], b[j]);
+        if ra.last() < rb.first() {
+            i += 1;
+        } else if rb.last() < ra.first() {
+            j += 1;
+        } else {
             return false;
         }
     }
     true
+}
+
+fn merge_sorted_ranges(
+    a: &[AllocationRange],
+    b: &[AllocationRange],
+    out: &mut Vec<AllocationRange>,
+) -> Result<(), BadAlloc> {
+    out.clear();
+    out.try_reserve(a.len() + b.len()).map_err(|_| BadAlloc)?;
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i].precedes(b[j]) {
+            out.push(a[i]);
+            i += 1;
+        } else {
+            out.push(b[j]);
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    Ok(())
 }
 
 impl<'q> Selecting<'q> {
@@ -1872,6 +1898,9 @@ impl<'q> Selecting<'q> {
             root[c] = c as u32;
             tail[c] = c as u32;
         }
+        let mut group_ranges: Vec<Option<Vec<AllocationRange>>> = Vec::new();
+        group_ranges.try_reserve_exact(m).map_err(|_| BadAlloc)?;
+        group_ranges.resize_with(m, || None);
         let mut joined = false;
         for &(_, a, b) in &pairs {
             let ra = root[a as usize];
@@ -1879,25 +1908,29 @@ impl<'q> Selecting<'q> {
             if ra == rb || size[ra as usize] + size[rb as usize] > kHomeGroup {
                 continue;
             }
-            let at = self.state_.ra_ranges_.len() as u32;
-            for group in [ra, rb] {
-                let mut x = group;
-                while x != kNoId {
-                    for r in self.state_.ra_range_first_[x as usize]
-                        ..self.state_.ra_range_first_[x as usize + 1]
-                    {
-                        let range = self.state_.ra_ranges_[r as usize];
-                        crate::compat::cpp_try!(vector::push(&mut self.state_.ra_ranges_, range));
-                    }
-                    x = next[x as usize];
+            let ranges_a = match &group_ranges[ra as usize] {
+                Some(v) => v.as_slice(),
+                None => {
+                    let s = self.state_.ra_range_first_[ra as usize] as usize;
+                    let e = self.state_.ra_range_first_[ra as usize + 1] as usize;
+                    &self.state_.ra_ranges_[s..e]
                 }
-            }
-            let past = self.state_.ra_ranges_.len() as u32;
-            let apart = disjoint_ranges(&mut self.state_.ra_ranges_, at, past);
-            self.state_.ra_ranges_.truncate(at as usize);
-            if !apart {
+            };
+            let ranges_b = match &group_ranges[rb as usize] {
+                Some(v) => v.as_slice(),
+                None => {
+                    let s = self.state_.ra_range_first_[rb as usize] as usize;
+                    let e = self.state_.ra_range_first_[rb as usize + 1] as usize;
+                    &self.state_.ra_ranges_[s..e]
+                }
+            };
+            if !sorted_ranges_disjoint(ranges_a, ranges_b) {
                 continue;
             }
+            let mut merged = Vec::new();
+            crate::compat::cpp_try!(merge_sorted_ranges(ranges_a, ranges_b, &mut merged));
+            group_ranges[ra as usize] = Some(merged);
+            group_ranges[rb as usize] = None;
             let mut x = rb;
             while x != kNoId {
                 root[x as usize] = ra;
@@ -2168,51 +2201,26 @@ impl<'q> Selecting<'q> {
             &mut order_in[usize::from(n != 0 && members[0] == c)..],
             |a, b| moves[*a as usize] > moves[*b as usize],
         );
-        let apart = |s: &mut Self, a: u32, b: u32| -> Result<bool, BadAlloc> {
-            let at = s.state_.ra_ranges_.len() as u32;
-            for x in [a, b] {
-                for r in
-                    s.state_.ra_range_first_[x as usize]..s.state_.ra_range_first_[x as usize + 1]
-                {
-                    let range = s.state_.ra_ranges_[r as usize];
-                    crate::compat::cpp_try!(vector::push(&mut s.state_.ra_ranges_, range));
-                }
-            }
-            let past = s.state_.ra_ranges_.len() as u32;
-            let yes = disjoint_ranges(&mut s.state_.ra_ranges_, at, past);
-            s.state_.ra_ranges_.truncate(at as usize);
-            Ok(yes)
-        };
+        #[inline]
+        fn cand_ranges<'a>(
+            ranges: &'a [AllocationRange],
+            first: &[u32],
+            x: u32,
+        ) -> &'a [AllocationRange] {
+            let start = first[x as usize] as usize;
+            let end = first[x as usize + 1] as usize;
+            &ranges[start..end]
+        }
         let mut kept_in = Vec::new();
         let mut is_kept = Vec::new();
         crate::compat::cpp_try!(vector::resize(&mut is_kept, n, 0u8));
-        let mut taken = Vec::new();
-        let fits = |s: &mut Self,
-                    x: u32,
-                    keep: bool,
-                    taken: &[AllocationRange]|
-         -> Result<bool, BadAlloc> {
-            for r in s.state_.ra_range_first_[x as usize]..s.state_.ra_range_first_[x as usize + 1]
-            {
-                let range = s.state_.ra_ranges_[r as usize];
-                crate::compat::cpp_try!(vector::push(&mut s.state_.ra_ranges_, range));
-            }
-            let past = s.state_.ra_ranges_.len() as u32;
-            let yes = disjoint_ranges(&mut s.state_.ra_ranges_, first, past);
-            if !yes || !keep {
-                s.state_.ra_ranges_.truncate(first as usize);
-                crate::compat::cpp_try!(vector::insert_copy(&mut s.state_.ra_ranges_, taken));
-            }
-            Ok(yes)
-        };
+        let mut taken: Vec<AllocationRange> = Vec::new();
+        let mut merged: Vec<AllocationRange> = Vec::new();
         for input_id in order_in[..n].iter() {
             let i = *input_id as usize;
             let w = members[i];
-            crate::compat::cpp_try!(vector::assign_copy(
-                &mut taken,
-                &self.state_.ra_ranges_[first as usize..]
-            ));
-            if !crate::compat::cpp_try!(fits(self, w, false, &taken)) {
+            let w_ranges = cand_ranges(&self.state_.ra_ranges_, &self.state_.ra_range_first_, w);
+            if !sorted_ranges_disjoint(&taken, w_ranges) {
                 continue;
             }
             let mut stays = false;
@@ -2223,23 +2231,29 @@ impl<'q> Selecting<'q> {
                 }
                 let mut x = 0;
                 while x < n && !stays {
-                    stays = moves[i * n + x] > with
-                        && is_kept[x] == 0
-                        && x != i
-                        && crate::compat::cpp_try!(apart(self, w, members[x]))
-                        && !crate::compat::cpp_try!(fits(self, members[x], false, &taken));
+                    if moves[i * n + x] > with && is_kept[x] == 0 && x != i {
+                        let x_ranges = cand_ranges(
+                            &self.state_.ra_ranges_,
+                            &self.state_.ra_range_first_,
+                            members[x],
+                        );
+                        stays = sorted_ranges_disjoint(w_ranges, x_ranges)
+                            && !sorted_ranges_disjoint(&taken, x_ranges);
+                    }
                     x += 1;
                 }
             }
             if stays {
                 continue;
             }
-            crate::compat::cpp_try!(fits(self, w, true, &taken));
+            crate::compat::cpp_try!(merge_sorted_ranges(&taken, w_ranges, &mut merged));
+            std::mem::swap(&mut taken, &mut merged);
             crate::compat::cpp_try!(vector::push(&mut kept_in, i as u32));
             is_kept[i] = 1;
             weight = weight.wrapping_add(self.state_.ra_freq_[w as usize]);
             looped |= self.state_.ra_looped_[w as usize];
         }
+        crate::compat::cpp_try!(vector::insert_copy(&mut self.state_.ra_ranges_, &taken));
         {
             let mut kept_members = Vec::new();
             for &i in &kept_in {

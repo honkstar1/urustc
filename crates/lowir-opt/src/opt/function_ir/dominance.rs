@@ -265,7 +265,7 @@ pub fn exclusive_result_escapes(program: &Program, body: &FunctionBody) -> Resul
 }
 pub fn find_allocation_functions(program: &mut Program) -> Result<(), BadAlloc> {
     crate::compat::cpp_try!(vector::assign(
-        &mut program.allocation_functions,
+        program.allocation_functions.as_mut_vec(),
         program.symbols.len(),
         0u8,
     ));

@@ -1,5 +1,6 @@
 //! Records that several threads read while each adds its own.
 
+use super::Function;
 use crate::compat::nullable_owned::NullableOwned;
 use crate::compat::owned::Owned;
 use crate::compat::{BadAlloc, vector};
@@ -67,9 +68,22 @@ impl<T: Copy> Table<T> {
 
     #[inline]
     pub fn get(&self, at: usize) -> Option<&T> {
-        match self.own.get(at) {
-            None if self.shared.is_some() => self.layer(at),
-            found => found,
+        match &self.shared {
+            None => self.own.get(at),
+            Some(layers) => {
+                if !layers.replaced.is_empty()
+                    && let Some((_, record)) =
+                        layers.replaced.iter().find(|&&(place, _)| place == at)
+                {
+                    return Some(record);
+                }
+                let below = layers.below.len();
+                if at < below {
+                    Some(&layers.below[at])
+                } else {
+                    layers.added.get(at - below)
+                }
+            }
         }
     }
 
@@ -120,6 +134,27 @@ impl<T: Copy> Table<T> {
         &mut self.own
     }
 
+    #[inline]
+    pub fn clear(&mut self) {
+        self.as_mut_vec().clear();
+    }
+
+    #[inline]
+    pub fn truncate(&mut self, len: usize) {
+        self.as_mut_vec().truncate(len);
+    }
+
+    #[inline]
+    pub fn retain(&mut self, f: impl FnMut(&T) -> bool) {
+        self.as_mut_vec().retain(f);
+    }
+
+    #[inline]
+    pub fn last(&self) -> Option<&T> {
+        let len = self.len();
+        len.checked_sub(1).and_then(|at| self.get(at))
+    }
+
     /// Adds a record at the end.
     #[inline]
     pub fn add(&mut self, record: T) -> Result<(), BadAlloc> {
@@ -130,20 +165,32 @@ impl<T: Copy> Table<T> {
         vector::push(end, record)
     }
 
+    #[inline]
+    pub fn extend_from_slice(&mut self, records: &[T]) -> Result<(), BadAlloc> {
+        let end = match &mut self.shared {
+            None => &mut self.own,
+            Some(layers) => &mut layers.added,
+        };
+        vector::insert_copy(end, records)
+    }
+
     pub fn push(&mut self, record: T) {
         self.add(record).expect("memory for a record");
     }
 
-    #[cold]
-    #[inline(never)]
+    #[inline]
     fn layer(&self, at: usize) -> Option<&T> {
         let layers = self.shared.as_ref()?;
-        if let Some((_, record)) = layers.replaced.iter().find(|&&(place, _)| place == at) {
+        if !layers.replaced.is_empty()
+            && let Some((_, record)) = layers.replaced.iter().find(|&&(place, _)| place == at)
+        {
             return Some(record);
         }
-        match layers.below.get(at) {
-            None => layers.added.get(at - layers.below.len()),
-            found => found,
+        let below = layers.below.len();
+        if at < below {
+            Some(&layers.below[at])
+        } else {
+            layers.added.get(at - below)
         }
     }
 
@@ -233,14 +280,105 @@ impl<T: Copy> Table<T> {
     }
 }
 
+impl<T: Copy + PartialEq> Table<T> {
+    /// Sets entry `at` to `value`, growing with `fill` if needed. Allowed on
+    /// any thread copy for tables synchronized outside `differs_from_copies`
+    /// (such as `symbol_by_name` and `read_only_functions`); restoring an entry
+    /// to its shared value removes its overlay record.
+    #[inline]
+    pub fn set_overlaid(&mut self, at: usize, value: T, fill: T) -> Result<(), BadAlloc> {
+        match &mut self.shared {
+            None => {
+                if at >= self.own.len() {
+                    vector::resize(&mut self.own, at + 1, fill)?;
+                }
+                self.own[at] = value;
+                Ok(())
+            }
+            Some(layers) => {
+                let below = layers.below.len();
+                if at < below {
+                    if layers.below[at] == value {
+                        if let Some(pos) =
+                            layers.replaced.iter().position(|&(place, _)| place == at)
+                        {
+                            layers.replaced.swap_remove(pos);
+                        }
+                    } else if let Some((_, record)) = layers
+                        .replaced
+                        .iter_mut()
+                        .find(|&&mut (place, _)| place == at)
+                    {
+                        *record = value;
+                    } else {
+                        vector::push(&mut layers.replaced, (at, value))?;
+                    }
+                } else {
+                    let idx = at - below;
+                    if idx >= layers.added.len() {
+                        vector::resize(&mut layers.added, idx + 1, fill)?;
+                    }
+                    layers.added[idx] = value;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Resets entry `at` back to `value` without allocating (the entry was
+    /// already written within bounds).
+    pub(super) fn reset_overlaid(&mut self, at: usize, value: T) {
+        match &mut self.shared {
+            None => {
+                if at < self.own.len() {
+                    self.own[at] = value;
+                }
+            }
+            Some(layers) => {
+                let below = layers.below.len();
+                if at < below {
+                    if layers.below[at] == value {
+                        if let Some(pos) =
+                            layers.replaced.iter().position(|&(place, _)| place == at)
+                        {
+                            layers.replaced.swap_remove(pos);
+                        }
+                    } else if let Some((_, record)) = layers
+                        .replaced
+                        .iter_mut()
+                        .find(|&&mut (place, _)| place == at)
+                    {
+                        *record = value;
+                    }
+                } else if let Some(slot) = layers.added.get_mut(at - below) {
+                    *slot = value;
+                }
+            }
+        }
+    }
+}
+
 impl<T: Copy> Index<usize> for Table<T> {
     type Output = T;
 
     #[inline]
     fn index(&self, at: usize) -> &T {
-        match self.own.get(at) {
-            Some(record) => record,
-            None => self.layer(at).expect("a record of the table"),
+        match &self.shared {
+            None => &self.own[at],
+            Some(layers) => {
+                if !layers.replaced.is_empty()
+                    && let Some((_, record)) =
+                        layers.replaced.iter().find(|&&(place, _)| place == at)
+                {
+                    return record;
+                }
+                let below = layers.below.len();
+                if at < below {
+                    &layers.below[at]
+                } else {
+                    &layers.added[at - below]
+                }
+            }
         }
     }
 }
@@ -262,10 +400,17 @@ impl<T: Copy> Index<Range<usize>> for Table<T> {
 
     #[inline]
     fn index(&self, range: Range<usize>) -> &[T] {
-        if self.shared.is_none() {
-            &self.own[range]
-        } else {
-            self.layer_range(range)
+        match &self.shared {
+            None => &self.own[range],
+            Some(layers) => {
+                assert!(layers.replaced.is_empty());
+                let below = layers.below.len();
+                if range.end <= below {
+                    &layers.below[range]
+                } else {
+                    &layers.added[range.start - below..range.end - below]
+                }
+            }
         }
     }
 }
@@ -339,5 +484,342 @@ impl<T> Part<T> {
             let own = Arc::try_unwrap(shared);
             self.own = own.unwrap_or_else(|_| panic!("a copy of the program is left"));
         }
+    }
+}
+
+/// A program's functions: a plain vector when unshared, and a zero-copy
+/// `Arc<Vec<Function>>` layer (with all bodies moved to [`super::Phase`]) while
+/// several threads visit functions side by side. Each thread holds at most one
+/// `active` function body at a time between `begin_visit` and `end_visit`.
+pub struct FunctionTable {
+    own: Vec<Function>,
+    shared: Option<Box<FunctionLayers>>,
+}
+
+struct FunctionLayers {
+    below: Arc<Vec<Function>>,
+    added: Vec<Function>,
+    /// Per-thread mutable overlays for indices `< below.len()` (the visited
+    /// function, any temporarily folded callee body, or owner metadata edits).
+    overlays: Vec<(usize, Function)>,
+    owner: bool,
+}
+
+impl FunctionLayers {
+    #[inline]
+    fn metadata_differs(a: &Function, b: &Function) -> bool {
+        a.signature != b.signature
+            || a.location.file != b.location.file
+            || a.location.line != b.location.line
+            || a.location.column != b.location.column
+            || a.location.scope != b.location.scope
+    }
+}
+
+impl Default for FunctionTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FunctionTable {
+    pub const fn new() -> Self {
+        Self {
+            own: Vec::new(),
+            shared: None,
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        match &self.shared {
+            None => self.own.len(),
+            Some(layers) => layers.below.len() + layers.added.len(),
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    pub fn get(&self, at: usize) -> Option<&Function> {
+        match &self.shared {
+            None => self.own.get(at),
+            Some(layers) => {
+                for (place, func) in &layers.overlays {
+                    if *place == at {
+                        return Some(func);
+                    }
+                }
+                let below = layers.below.len();
+                if at < below {
+                    Some(&layers.below[at])
+                } else {
+                    layers.added.get(at - below)
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn iter(&self) -> Records<'_, Function> {
+        match &self.shared {
+            None => self.own.iter().chain([].iter()),
+            Some(layers) => {
+                assert!(layers.overlays.is_empty());
+                layers.below.iter().chain(layers.added.iter())
+            }
+        }
+    }
+
+    #[inline]
+    pub fn as_vec(&self) -> &Vec<Function> {
+        assert!(
+            self.shared.is_none(),
+            "the vector of a shared function table"
+        );
+        &self.own
+    }
+
+    #[inline]
+    pub fn as_mut_vec(&mut self) -> &mut Vec<Function> {
+        assert!(
+            self.shared.is_none(),
+            "the vector of a shared function table"
+        );
+        &mut self.own
+    }
+
+    #[inline]
+    pub fn reserve_one(&mut self) -> Result<(), BadAlloc> {
+        let end = match &mut self.shared {
+            None => &mut self.own,
+            Some(layers) => &mut layers.added,
+        };
+        vector::reserve_one(end)
+    }
+
+    #[inline]
+    pub fn add(&mut self, function: Function) -> Result<(), BadAlloc> {
+        let end = match &mut self.shared {
+            None => &mut self.own,
+            Some(layers) => &mut layers.added,
+        };
+        vector::push(end, function)
+    }
+
+    pub fn push(&mut self, function: Function) {
+        self.add(function).expect("memory for a function");
+    }
+
+    /// Releases a temporary thread-local overlay for `at` if its body is empty
+    /// and its metadata matches the shared table.
+    #[inline]
+    pub fn release_if_empty(&mut self, at: usize) {
+        let Some(layers) = &mut self.shared else {
+            return;
+        };
+        if let Some(pos) = layers.overlays.iter().position(|&(place, _)| place == at) {
+            let func = &layers.overlays[pos].1;
+            if func.body.is_null() && !FunctionLayers::metadata_differs(func, &layers.below[at]) {
+                layers.overlays.swap_remove(pos);
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn layer(&self, at: usize) -> Option<&Function> {
+        let layers = self.shared.as_ref()?;
+        if !layers.overlays.is_empty()
+            && let Some((_, func)) = layers.overlays.iter().find(|&&(place, _)| place == at)
+        {
+            return Some(func);
+        }
+        match layers.below.get(at) {
+            None => layers.added.get(at - layers.below.len()),
+            found => found,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn layer_mut(&mut self, at: usize) -> &mut Function {
+        let layers = self.shared.as_mut().expect("a function of the table");
+        if let Some(pos) = layers.overlays.iter().position(|&(place, _)| place == at) {
+            return &mut layers.overlays[pos].1;
+        }
+        let Some(orig) = layers.below.get(at) else {
+            return &mut layers.added[at - layers.below.len()];
+        };
+        layers.overlays.push((
+            at,
+            Function {
+                signature: orig.signature,
+                location: orig.location,
+                body: NullableOwned::default(),
+            },
+        ));
+        let last = layers.overlays.len() - 1;
+        &mut layers.overlays[last].1
+    }
+
+    /// Shares the functions across threads. All bodies must already be moved out.
+    pub(super) fn share(&mut self) {
+        assert!(self.shared.is_none());
+        debug_assert!(self.own.iter().all(|f| f.body.is_null()));
+        self.shared = Some(Box::new(FunctionLayers {
+            below: Arc::new(std::mem::take(&mut self.own)),
+            added: Vec::new(),
+            overlays: Vec::new(),
+            owner: true,
+        }));
+    }
+
+    /// Another zero-copy view over the shared functions.
+    pub(super) fn over(&self) -> Self {
+        let layers = self.shared.as_ref().expect("a shared function table");
+        Self {
+            own: Vec::new(),
+            shared: Some(Box::new(FunctionLayers {
+                below: Arc::clone(&layers.below),
+                added: Vec::new(),
+                overlays: Vec::new(),
+                owner: false,
+            })),
+        }
+    }
+
+    /// Installs the body of the active function for this thread's visit.
+    pub(super) fn activate(&mut self, at: usize, body: NullableOwned<super::FunctionBody>) {
+        let layers = self.shared.as_mut().expect("a shared function table");
+        if let Some((_, func)) = layers
+            .overlays
+            .iter_mut()
+            .find(|&&mut (place, _)| place == at)
+        {
+            func.body = body;
+            return;
+        }
+        if at < layers.below.len() {
+            let base = &layers.below[at];
+            layers.overlays.push((
+                at,
+                Function {
+                    signature: base.signature,
+                    location: base.location,
+                    body,
+                },
+            ));
+        } else {
+            layers.added[at - layers.below.len()].body = body;
+        }
+    }
+
+    /// Removes the active function's body at the end of a visit, preserving any
+    /// owner metadata update on the function record.
+    pub(super) fn deactivate(&mut self, at: usize) -> NullableOwned<super::FunctionBody> {
+        let layers = self.shared.as_mut().expect("a shared function table");
+        if at < layers.below.len() {
+            let pos = layers
+                .overlays
+                .iter()
+                .position(|&(place, _)| place == at)
+                .expect("an active visit");
+            let body = std::mem::take(&mut layers.overlays[pos].1.body);
+            let orig = &layers.below[at];
+            if FunctionLayers::metadata_differs(&layers.overlays[pos].1, orig) {
+                assert!(layers.owner, "a change of a function that threads share");
+            } else {
+                layers.overlays.swap_remove(pos);
+            }
+            body
+        } else {
+            std::mem::take(&mut layers.added[at - layers.below.len()].body)
+        }
+    }
+
+    /// Reclaims the single vector once no other thread holds a copy.
+    pub(super) fn settle(&mut self) {
+        let Some(layers) = self.shared.take() else {
+            return;
+        };
+        let below = Arc::try_unwrap(layers.below);
+        self.own = below.unwrap_or_else(|_| panic!("a copy of the program is left"));
+        for (at, func) in layers.overlays {
+            assert!(
+                func.body.is_null(),
+                "an active function body was not deactivated"
+            );
+            self.own[at].signature = func.signature;
+            self.own[at].location = func.location;
+        }
+        self.own.extend(layers.added);
+    }
+
+    pub(super) fn added(&self) -> &[Function] {
+        self.shared.as_ref().map_or(&[], |layers| &layers.added)
+    }
+
+    pub(super) fn keep_added(&mut self, count: usize) {
+        if let Some(layers) = &mut self.shared {
+            layers.added.truncate(count);
+        }
+    }
+
+    pub(super) fn replaces(&self) -> bool {
+        (self.shared.as_ref()).is_some_and(|layers| {
+            layers
+                .overlays
+                .iter()
+                .any(|(at, func)| FunctionLayers::metadata_differs(func, &layers.below[*at]))
+        })
+    }
+}
+
+impl Index<usize> for FunctionTable {
+    type Output = Function;
+
+    #[inline]
+    fn index(&self, at: usize) -> &Function {
+        match &self.shared {
+            None => &self.own[at],
+            Some(layers) => {
+                for (place, func) in &layers.overlays {
+                    if *place == at {
+                        return func;
+                    }
+                }
+                let below = layers.below.len();
+                if at < below {
+                    &layers.below[at]
+                } else {
+                    &layers.added[at - below]
+                }
+            }
+        }
+    }
+}
+
+impl IndexMut<usize> for FunctionTable {
+    #[inline]
+    fn index_mut(&mut self, at: usize) -> &mut Function {
+        if at < self.own.len() {
+            &mut self.own[at]
+        } else {
+            self.layer_mut(at)
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a FunctionTable {
+    type Item = &'a Function;
+    type IntoIter = Records<'a, Function>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }

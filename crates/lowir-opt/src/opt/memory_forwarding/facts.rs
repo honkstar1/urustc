@@ -1030,42 +1030,49 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         let known = w.base != ValueKind::None;
         let local =
             w.base == ValueKind::Slot && self.escaped.get(w.index as usize).copied() == Some(0);
-        let noalias = known && self.noalias_params.any();
-        for k in 0..count {
-            let found = &self.store.live_entry(k).known;
-            if found.generation != generation {
-                continue;
-            }
-            let f = found.at;
-            let found_bytes = found.bytes;
-            // For a known common base neither types nor noalias can
-            // distinguish the accesses. A nonescaping slot can only
-            // overlap an access whose base is that very slot.
-            let kill = if known && w.index == f.index && w.base == f.base {
-                Self::same_base_overlap(&w, bytes, &f, found_bytes)
-            } else if local || (object(w.base) && object(f.base)) {
-                false
-            } else {
-                !typed.is_some_and(|t| typed_apart(true, t, found.typed, found.r#type))
-                    && !(noalias && self.noalias_write_apart(&w, &f, false))
-                    && if known && f.base != ValueKind::None {
-                        self.pointer_may_alias(&w, bytes, &f, found_bytes)?
-                    } else {
-                        self.may_alias(&w, bytes, &f, found_bytes)?
-                    }
-            };
-            if kill {
-                crate::compat::cpp_try!(self.store.drop_live_entry_with(
-                    k,
-                    |entry| entry.known,
-                    |entry| entry.known.generation = 0,
-                ));
-                continue;
-            }
-            self.store.keep_live_at(kept, k);
-            kept += 1;
+        let skip_store =
+            local && self.slot_live_stamp.get(w.index as usize).copied() != Some(self.slot_stamp);
+        if skip_store && self.zeros.is_empty() {
+            return Ok(());
         }
-        self.store.truncate_live(kept);
+        let noalias = known && self.noalias_params.any();
+        if !skip_store {
+            for k in 0..count {
+                let found = &self.store.live_entry(k).known;
+                if found.generation != generation {
+                    continue;
+                }
+                let f = found.at;
+                let found_bytes = found.bytes;
+                // For a known common base neither types nor noalias can
+                // distinguish the accesses. A nonescaping slot can only
+                // overlap an access whose base is that very slot.
+                let kill = if known && w.index == f.index && w.base == f.base {
+                    Self::same_base_overlap(&w, bytes, &f, found_bytes)
+                } else if local || (object(w.base) && object(f.base)) {
+                    false
+                } else {
+                    !typed.is_some_and(|t| typed_apart(true, t, found.typed, found.r#type))
+                        && !(noalias && self.noalias_write_apart(&w, &f, false))
+                        && if known && f.base != ValueKind::None {
+                            self.pointer_may_alias(&w, bytes, &f, found_bytes)?
+                        } else {
+                            self.may_alias(&w, bytes, &f, found_bytes)?
+                        }
+                };
+                if kill {
+                    crate::compat::cpp_try!(self.store.drop_live_entry_with(
+                        k,
+                        |entry| entry.known,
+                        |entry| entry.known.generation = 0,
+                    ));
+                    continue;
+                }
+                self.store.keep_live_at(kept, k);
+                kept += 1;
+            }
+            self.store.truncate_live(kept);
+        }
         if self.zeros.is_empty() {
             return Ok(());
         }
@@ -1214,8 +1221,9 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         written: bool,
     ) -> Result<(), BadAlloc> {
         let loops = self.loops;
+        let before_gen = self.generation;
         let mut state = (&mut self.clock, &mut self.generation, &mut self.zeros);
-        self.store.upsert_live(
+        let res = self.store.upsert_live(
             &key,
             &mut state,
             |entry, s| entry.known.generation == *s.1,
@@ -1250,12 +1258,24 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                     bytes: 0,
                 },
             ),
-        )
+        );
+        if self.generation != before_gen {
+            self.bump_slot_stamp();
+        }
+        if res.is_ok()
+            && f.base == ValueKind::Slot
+            && let Some(slot) = self.slot_live_stamp.get_mut(f.index as usize)
+        {
+            *slot = self.slot_stamp;
+        }
+        res
     }
     #[inline(always)]
     fn reset_escape_facts(&mut self) -> Result<(), BadAlloc> {
         let b = &*self.c.body;
         crate::compat::cpp_try!(vector::assign(&mut self.escaped, b.slots.len(), 0));
+        crate::compat::cpp_try!(vector::assign(&mut self.slot_live_stamp, b.slots.len(), 0));
+        self.slot_stamp = 1;
         self.opened.clear();
         self.passed.clear();
         self.any_passed = false;

@@ -2043,7 +2043,7 @@ impl Parser {
             // parameters; nothing between the two writes the Program.
             let call = Self::literal_call_body(
                 program.symbols.as_vec(),
-                &mut program.functions,
+                program.functions.as_mut_vec(),
                 &mut program.assembly,
                 pending.0,
             )
@@ -2055,7 +2055,7 @@ impl Parser {
             let parameters = &program.parameters.as_vec()[signature.first_parameter as usize..];
             let body = Self::literal_call_body(
                 program.symbols.as_vec(),
-                &mut program.functions,
+                program.functions.as_mut_vec(),
                 &mut program.assembly,
                 pending.0,
             );

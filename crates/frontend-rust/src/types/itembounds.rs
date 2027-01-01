@@ -41,7 +41,7 @@ pub struct ItemBounds {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(ItemBounds {
-    guarded: taken of;
+    dropped: taken of;
 });
 
 impl Typed {

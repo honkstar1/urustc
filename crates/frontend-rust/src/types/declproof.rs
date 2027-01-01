@@ -266,12 +266,12 @@ pub struct DeclProofs {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(DeclProofs {
-    dropped: provisional assumed auto_proved auto_top object_proved work;
-    guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of named_by_impls stack components cycles step
+    dropped: provisional assumed auto_proved auto_top object_proved work supers lang_supers lifetime_supers object_owes self_supers
+        field_outlives alias_self self_outlives trait_constraints implies_constraints bounds_self existentials;
+    guarded: queue dispatch ready apart undecided header_uses impls_of named_by_impls stack components cycles step
         alias_proved alias_env alias_top needs site use_site annotation slot_statics slot_written slots_whole
-        exact_families env field_outlives rigid const_types const_lifetimes alias_self self_outlives
-        trait_constraints implies_constraints bounds_self asked_opaque unknown
-        existentials owner closed_goal condition method_predicates probing assumed_free
+        exact_families env rigid const_types const_lifetimes asked_opaque unknown
+        owner closed_goal condition method_predicates probing assumed_free
         quantified_failure;
 });
 

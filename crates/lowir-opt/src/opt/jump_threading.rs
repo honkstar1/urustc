@@ -1679,6 +1679,9 @@ struct JumpThreading<'a, 'ctx> {
     accessed_built: bool,
     loop_mark: Vec<u32>,
     loop_work: Vec<BlockId>,
+    dirty_block: Vec<u32>,
+    dirty_epoch: u32,
+    cfg_dirty: bool,
     loop_header: BlockId,
     heads_loop: bool,
     loop_epoch: u32,
@@ -1709,6 +1712,7 @@ struct Buffers {
     accessed: Vec<(BlockId, TempId)>,
     loop_mark: Vec<u32>,
     loop_work: Vec<BlockId>,
+    dirty_block: Vec<u32>,
 }
 thread_local! {
     static BUFFERS: RefCell<Buffers> = RefCell::default();
@@ -1733,6 +1737,7 @@ impl Drop for JumpThreading<'_, '_> {
             accessed: emptied(&mut self.accessed),
             loop_mark: emptied(&mut self.loop_mark),
             loop_work: emptied(&mut self.loop_work),
+            dirty_block: emptied(&mut self.dirty_block),
         };
         BUFFERS.with(|kept| kept.replace(buffers));
     }
@@ -2505,7 +2510,29 @@ pub fn specialize_phi_compares(context: &mut FunctionContext) -> Result<bool, Ba
     }
     Ok(changed)
 }
+/// Whether `body` has a branch or a select, which a compare can be split for.
+fn has_branch_or_select(body: &FunctionBody) -> bool {
+    let instructions = InstructionWindow::new(body);
+    body.layout.iter().any(|&b| {
+        let block = &body.blocks[b as usize];
+        if (instructions.link(block.last)).is_some_and(|last| last.op == Opcode::Branch) {
+            return true;
+        }
+        let mut i = block.first;
+        while let Some(inst) = instructions.link(i) {
+            if inst.op == Opcode::Select {
+                return true;
+            }
+            i = inst.next;
+        }
+        false
+    })
+}
+
 pub fn split_branch_compares(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
+    if !has_branch_or_select(&context.body) {
+        return Ok(false);
+    }
     context.entry_uses_and_blocks(Some(&SPLIT_BRANCH_COMPARES), true)?;
     // Only the combined count matters: the condition must have no uses
     // other than branches or selects. Cloning a compare cannot add a select.

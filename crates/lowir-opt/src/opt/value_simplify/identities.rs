@@ -2256,6 +2256,9 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
     }
     /// What `v` is read as in the current block.
     fn known_equal(&self, mut v: Value) -> Value {
+        if self.equal_count == 0 {
+            return v;
+        }
         while v.is(ValueKind::Temp)
             && let Some(&known) = self.equal.get(v.index as usize)
             && !known.is(ValueKind::None)

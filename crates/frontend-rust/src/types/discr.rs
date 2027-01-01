@@ -1586,6 +1586,9 @@ impl Cx<'_> {
 
     /// The facts of a node.
     pub(super) fn facts_at(&self, file: u32, node: NodeId) -> &[(u64, Fact)] {
+        if self.refuse_read() {
+            return &[];
+        }
         let key = node_key(file, node.index());
         let facts = &self.out.facts;
         if let Some(early) = &self.anon.early {

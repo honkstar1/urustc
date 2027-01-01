@@ -12,6 +12,7 @@
 
 extern crate proc_macro;
 
+use std::collections::HashMap;
 use std::io::{self, BufReader};
 use std::ops::{Bound, Range};
 use std::panic;
@@ -110,6 +111,12 @@ fn requests(entries: &[Client], input: &mut BufReader<Stream>) -> io::Result<()>
                 mixed_site: request.word()?,
             },
             input,
+            resolved_at: HashMap::new(),
+            joined: HashMap::new(),
+            starts: HashMap::new(),
+            ends: HashMap::new(),
+            sources: HashMap::new(),
+            parents: HashMap::new(),
         };
         let item = Tokens(request.stream()?);
         // The client's own hook hides a panic it can catch. The one that
@@ -319,6 +326,12 @@ fn to_wire(literal: bridge::Literal<u32, Rc<str>>) -> wire::Literal {
 struct Compilation<'a> {
     input: &'a mut BufReader<Stream>,
     sites: ExpnGlobals<u32>,
+    resolved_at: HashMap<(u32, u32), u32>,
+    joined: HashMap<(u32, u32), Option<u32>>,
+    starts: HashMap<u32, u32>,
+    ends: HashMap<u32, u32>,
+    sources: HashMap<u32, u32>,
+    parents: HashMap<u32, Option<u32>>,
 }
 
 impl Compilation<'_> {
@@ -532,11 +545,21 @@ impl Server for Compilation<'_> {
     }
 
     fn span_parent(&mut self, span: u32) -> Option<u32> {
-        self.of(Question::Parent, span, |answer| answer.optional_word())
+        if let Some(&cached) = self.parents.get(&span) {
+            return cached;
+        }
+        let parent = self.of(Question::Parent, span, |answer| answer.optional_word());
+        self.parents.insert(span, parent);
+        parent
     }
 
     fn span_source(&mut self, span: u32) -> u32 {
-        self.of(Question::Origin, span, |answer| answer.word())
+        if let Some(&cached) = self.sources.get(&span) {
+            return cached;
+        }
+        let source = self.of(Question::Origin, span, |answer| answer.word());
+        self.sources.insert(span, source);
+        source
     }
 
     fn span_byte_range(&mut self, span: u32) -> Range<usize> {
@@ -546,11 +569,21 @@ impl Server for Compilation<'_> {
     }
 
     fn span_start(&mut self, span: u32) -> u32 {
-        self.of(Question::Before, span, |answer| answer.word())
+        if let Some(&cached) = self.starts.get(&span) {
+            return cached;
+        }
+        let start = self.of(Question::Before, span, |answer| answer.word());
+        self.starts.insert(span, start);
+        start
     }
 
     fn span_end(&mut self, span: u32) -> u32 {
-        self.of(Question::After, span, |answer| answer.word())
+        if let Some(&cached) = self.ends.get(&span) {
+            return cached;
+        }
+        let end = self.of(Question::After, span, |answer| answer.word());
+        self.ends.insert(span, end);
+        end
     }
 
     fn span_line(&mut self, span: u32) -> usize {
@@ -570,14 +603,19 @@ impl Server for Compilation<'_> {
     }
 
     fn span_join(&mut self, span: u32, other: u32) -> Option<u32> {
-        self.ask(
+        if let Some(&cached) = self.joined.get(&(span, other)) {
+            return cached;
+        }
+        let joined = self.ask(
             Question::Join,
             |request| {
                 request.word(span);
                 request.word(other);
             },
             |answer| answer.optional_word(),
-        )
+        );
+        self.joined.insert((span, other), joined);
+        joined
     }
 
     fn span_subspan(&mut self, span: u32, start: Bound<usize>, end: Bound<usize>) -> Option<u32> {
@@ -593,14 +631,19 @@ impl Server for Compilation<'_> {
     }
 
     fn span_resolved_at(&mut self, span: u32, at: u32) -> u32 {
-        self.ask(
+        if let Some(&cached) = self.resolved_at.get(&(span, at)) {
+            return cached;
+        }
+        let resolved = self.ask(
             Question::Resolve,
             |request| {
                 request.word(span);
                 request.word(at);
             },
             |answer| answer.word(),
-        )
+        );
+        self.resolved_at.insert((span, at), resolved);
+        resolved
     }
 
     fn span_source_text(&mut self, span: u32) -> Option<String> {
@@ -618,6 +661,14 @@ impl Server for Compilation<'_> {
     }
 
     fn symbol_normalize_and_validate_ident(&mut self, text: &str) -> Result<Rc<str>, ()> {
+        if text.is_ascii() {
+            let mut bytes = text.bytes();
+            let valid = bytes
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+                && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            return if valid { Ok(Rc::from(text)) } else { Err(()) };
+        }
         self.ask(
             Question::Identifier,
             |request| request.text(text),

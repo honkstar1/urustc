@@ -157,8 +157,13 @@ impl Lower<'_> {
                     self.lower_op(frame, base, offset + part.offset, part.op)?;
                 }
             }
-            Op::Variants { first, end, flag } => {
-                self.lower_variants(frame, base, offset, (first, end), flag)?;
+            Op::Variants {
+                first,
+                end,
+                flag,
+                fallback,
+            } => {
+                self.lower_variants(frame, base, offset, (first, end), flag, fallback)?;
             }
             Op::Box {
                 first,
@@ -358,6 +363,8 @@ impl Lower<'_> {
     /// An enum's open destruction: its address, its flag's test, one tag
     /// load, then a comparison per variant; the continuation label comes
     /// first. A variant's fields are addressed from the enum's address.
+    /// When `fallback` is not [`NONE`], variants not listed in `first..end`
+    /// fall through to one call to the whole-enum glue recipe `fallback`.
     fn lower_variants(
         &mut self,
         frame: Frame,
@@ -365,7 +372,9 @@ impl Lower<'_> {
         offset: u64,
         (first, end): (u32, u32),
         flag: u32,
+        fallback: u32,
     ) -> LResult<()> {
+        let shared = (self.f.eh.group == Group::Shared).then(|| self.shared_variant_context());
         let at = self.base_at(frame, base)?;
         let base = self.offset_at(frame, at, offset);
         let enum_ty = self.variant_enum_ty(first);
@@ -374,7 +383,12 @@ impl Lower<'_> {
         let tag = match self.tag_native(&layout) {
             super::Native::Scalar(tag) => tag,
             _ if sole => Ty::I8,
-            _ => return Ok(()),
+            _ => {
+                if let Some((_, _, _, rest_after)) = shared {
+                    self.f.eh.rest = rest_after;
+                }
+                return Ok(());
+            }
         };
         let join = self.flag_test(flag);
         let raw = if sole {
@@ -387,6 +401,16 @@ impl Lower<'_> {
         for at in first..end {
             let part = self.plan.parts[at as usize];
             let test = self.variant_test(enum_ty, part.offset as u32, tag, raw);
+            if matches!(part.op, Op::Nothing) {
+                let next = self.label();
+                self.terminate(Term::Branch {
+                    cond: test,
+                    then: cont,
+                    els: next,
+                });
+                self.start(next);
+                continue;
+            }
             let (case, next) = (self.label(), self.label());
             self.terminate(Term::Branch {
                 cond: test,
@@ -394,13 +418,31 @@ impl Lower<'_> {
                 els: next,
             });
             self.start(case);
+            if let Some((place, step_offset, source, rest_after)) = shared {
+                self.f.eh.rest = self.op_list((place, step_offset, part.op), source, rest_after);
+            }
             self.lower_op(frame, Base::At(base), 0, part.op)?;
             self.terminate(Term::Jump(cont));
             self.start(next);
         }
+        if fallback != NONE {
+            if let Some((place, step_offset, source, rest_after)) = shared {
+                let fallback_op = Op::Whole {
+                    recipe: fallback,
+                    flag: NONE,
+                };
+                self.f.eh.rest =
+                    self.op_list((place, step_offset, fallback_op), source, rest_after);
+            }
+            let ptr = self.glue_ptr(frame, base, fallback);
+            self.call_glue(fallback, ptr);
+        }
         self.terminate(Term::Jump(cont));
         self.start(cont);
         self.flag_join(join);
+        if let Some((_, _, _, rest_after)) = shared {
+            self.f.eh.rest = rest_after;
+        }
         Ok(())
     }
 

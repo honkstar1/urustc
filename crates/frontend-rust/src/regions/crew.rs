@@ -14,7 +14,7 @@ use crate::names::NONE;
 use crate::types::ty::{List, TyKind, Types};
 use std::sync::{Mutex, PoisonError};
 use urc_common::compat::threads::Threads;
-use urc_common::in_order::in_order;
+use urc_common::in_order::in_order_weighted;
 
 /// How many bodies a thread should have to be worth its start and its copy
 /// of the table.
@@ -72,9 +72,26 @@ pub(super) fn check(rx: &mut Rx<'_>, bodies: &[Checked<'_>], threads: Threads) -
             tables: &tables,
         }
     };
-    let checked = in_order(
+    let run_count = bodies.len().div_ceil(RUN);
+    let weights: Vec<u32> = (0..run_count)
+        .map(|at| {
+            let first = at * RUN;
+            let slice = &bodies[first..bodies.len().min(first + RUN)];
+            let mut sum = 0u32;
+            for body in slice {
+                let (file, node) = body.source();
+                if let Some(src) = k.files.get(file as usize) {
+                    let span = src.ast.node(crate::syntax::NodeId::from_index(node)).span;
+                    sum = sum.saturating_add(span.hi.saturating_sub(span.lo));
+                }
+            }
+            sum.max(1)
+        })
+        .collect();
+    let checked = in_order_weighted(
         threads,
-        bodies.len().div_ceil(RUN),
+        run_count,
+        &weights,
         start,
         |checker, at, run: &mut Run| {
             let first = at * RUN;

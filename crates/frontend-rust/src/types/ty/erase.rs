@@ -48,6 +48,27 @@ impl Erased {
 }
 
 impl Types {
+    /// A region argument list of the same length as `args` filled with
+    /// `Region::STATIC.raw()` (0), avoiding heap allocation for short lists.
+    #[inline]
+    pub(super) fn static_region_args(&mut self, args: List) -> List {
+        if args == List::EMPTY {
+            return List::EMPTY;
+        }
+        let slice = self.list(args);
+        if slice.iter().all(|&r| r == 0) {
+            return args;
+        }
+        let len = slice.len();
+        const ZEROS: [u32; 8] = [0; 8];
+        if len <= ZEROS.len() {
+            self.intern_list(&ZEROS[..len])
+        } else {
+            let regions = vec![0u32; len];
+            self.intern_list(&regions)
+        }
+    }
+
     /// The items of `list`, each with its regions erased.
     fn erase_items(&mut self, list: List) -> super::table::Items {
         let mut items = super::table::Items::of(self.list(list));
@@ -177,11 +198,11 @@ impl Types {
             TyKind::Adt { def, args, targs } => {
                 let items = self.erase_items(targs);
                 let items = items.as_slice();
-                let regions = vec![Region::STATIC.raw(); self.list(args).len()];
+                let targs = self.intern_list(items);
                 TyKind::Adt {
                     def,
-                    args: self.intern_list(&regions),
-                    targs: self.intern_list(items),
+                    args: self.static_region_args(args),
+                    targs,
                 }
             }
             // A projection keeps its trait's lifetime arguments, `'static`
@@ -195,22 +216,22 @@ impl Types {
             } => {
                 let items = self.erase_items(targs);
                 let items = items.as_slice();
-                let regions = vec![Region::STATIC.raw(); self.list(args).len()];
+                let targs = self.intern_list(items);
                 TyKind::Projection {
                     def,
                     owner,
-                    args: self.intern_list(&regions),
-                    targs: self.intern_list(items),
+                    args: self.static_region_args(args),
+                    targs,
                 }
             }
             TyKind::Opaque { id, args, targs } => {
                 let items = self.erase_items(targs);
                 let items = items.as_slice();
-                let regions = vec![Region::STATIC.raw(); self.list(args).len()];
+                let targs = self.intern_list(items);
                 TyKind::Opaque {
                     id,
-                    args: self.intern_list(&regions),
-                    targs: self.intern_list(items),
+                    args: self.static_region_args(args),
+                    targs,
                 }
             }
             // A closure's are its environment's in a published signature
@@ -512,5 +533,33 @@ mod tests {
             let erased = types.erase_regions(ty);
             assert_eq!(types.find_erased(ty), Some(erased), "{:?}", types.kind(ty));
         }
+    }
+
+    #[test]
+    fn static_region_args_reuses_static_and_handles_short_and_long_lists() {
+        let mut types = Types::new();
+        assert_eq!(types.static_region_args(List::EMPTY), List::EMPTY);
+
+        // Already-static lists return the exact same handle without new interning.
+        let already = types.intern_list(&[0, 0, 0]);
+        assert_eq!(types.static_region_args(already), already);
+
+        // Short non-static lists (<= 8, stack path) and boundary length 8.
+        for len in [1usize, 3, 8] {
+            let non_static: Vec<u32> = (1..=len as u32).map(|i| Region::var(i).raw()).collect();
+            let list = types.intern_list(&non_static);
+            let erased = types.static_region_args(list);
+            assert_ne!(erased, list);
+            assert_eq!(types.list(erased), &vec![0u32; len][..]);
+            assert_eq!(types.static_region_args(erased), erased);
+        }
+
+        // Long non-static list (> 8, heap path).
+        let long: Vec<u32> = (1..=12u32).map(|i| Region::var(i).raw()).collect();
+        let long_list = types.intern_list(&long);
+        let erased_long = types.static_region_args(long_list);
+        assert_ne!(erased_long, long_list);
+        assert_eq!(types.list(erased_long), &[0u32; 12]);
+        assert_eq!(types.static_region_args(erased_long), erased_long);
     }
 }

@@ -27,6 +27,10 @@ use std::ops::Range;
 
 /// The most dropping fields of an enum that become paths for its tests.
 const MAX_FIELDS: usize = 64;
+/// Wider field budget for an enum that the body already moves out of
+/// (`is_divided`), where omitting variant tracking would expand every
+/// variant inline at every drop site.
+const MAX_DIVIDED_FIELDS: usize = 1024;
 
 /// A branch on whether the enum at `place` is `variant`, which ends block
 /// `block` of the body.
@@ -75,7 +79,7 @@ impl Planner<'_, '_> {
             let mut places: FxMap<Place, ()> = FxMap::default();
             for test in &tests {
                 if places.insert(test.place, ()).is_none() {
-                    self.note_fields(test.place, &mut noted)?;
+                    self.note_fields(test.place, moved, &mut noted)?;
                 }
             }
             noted.sort_unstable();
@@ -163,20 +167,29 @@ impl Planner<'_, '_> {
 
     /// Notes the enum at `place`, what it is a part of and its dropping
     /// fields.
-    fn note_fields(&mut self, place: Place, noted: &mut Vec<Key>) -> LResult<()> {
+    fn note_fields(&mut self, place: Place, moved: &[Key], noted: &mut Vec<Key>) -> LResult<()> {
         let ty = self.place_ty(place);
         let Some(adt) = self.open_enum(ty) else {
             return Ok(());
         };
-        let fields = self.dropping_fields(adt);
-        self.charge(fields.len() as u64 + 1)?;
-        if fields.len() > MAX_FIELDS {
-            return Ok(());
-        }
         let Some((root, true)) = self.place_key(place) else {
             return Ok(());
         };
         let mut sels = self.s.sels.clone();
+        let at = moved.partition_point(|k| (k.0, k.1.as_slice()) <= (root, sels.as_slice()));
+        let divided = moved
+            .get(at)
+            .is_some_and(|k| k.0 == root && k.1.starts_with(&sels));
+        let limit = if divided {
+            MAX_DIVIDED_FIELDS
+        } else {
+            MAX_FIELDS
+        };
+        let fields = self.dropping_fields(adt);
+        self.charge(fields.len() as u64 + 1)?;
+        if fields.len() > limit {
+            return Ok(());
+        }
         for len in 0..=sels.len() {
             noted.push((root, sels[..len].to_vec()));
         }
@@ -356,7 +369,12 @@ impl Planner<'_, '_> {
             unreachable!("a part's fields");
         };
         self.check_storage()?;
-        Ok(Some(Op::Variants { first, end, flag }))
+        Ok(Some(Op::Variants {
+            first,
+            end,
+            flag,
+            fallback: NONE,
+        }))
     }
 
     /// The open destruction of one part.

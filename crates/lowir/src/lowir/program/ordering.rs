@@ -23,7 +23,7 @@ pub fn order_as_written(program: &mut Program) -> Result<(), BadAlloc> {
             }
         }
     }
-    vector::swap(&mut program.order, &mut written);
+    vector::swap(program.order.as_mut_vec(), &mut written);
     Ok(())
 }
 
@@ -164,22 +164,22 @@ impl Program {
             explicit_target: false,
             deferred_constant_probes: false,
             exception_abi: ExceptionAbi::Opaque,
-            function_writes: Vec::new(),
-            unkept_parameters: Vec::new(),
+            function_writes: Table::new(),
+            unkept_parameters: Table::new(),
             function_bindings: Vec::new(),
-            read_only_functions: Vec::new(),
+            read_only_functions: Table::new(),
             view: None,
-            allocation_functions: Vec::new(),
+            allocation_functions: Table::new(),
             debug: Default::default(),
             assembly: Default::default(),
             names,
             symbols: Table::new(),
-            symbol_by_name: Vec::new(),
-            order: Vec::new(),
+            symbol_by_name: Table::new(),
+            order: Table::new(),
             globals: Table::new(),
             data_items: Table::new(),
             data_item_offsets: Default::default(),
-            functions: Vec::new(),
+            functions: FunctionTable::new(),
             signatures: Table::new(),
             parameters: Table::new(),
             aliases: Vec::new(),
@@ -233,32 +233,39 @@ impl Program {
     }
 
     pub fn symbol_for(&mut self, name: NameId) -> Result<SymbolId, BadAlloc> {
-        if name as usize >= self.symbol_by_name.len() {
-            crate::compat::cpp_try!(vector::resize(
-                &mut self.symbol_by_name,
-                if self.names.size() > name {
+        let existing = self.find_symbol(name);
+        if existing != kNoId {
+            return Ok(existing);
+        }
+        if self.waits_for_turn() {
+            return Err(BadAlloc);
+        }
+        let id = self.symbols.len() as SymbolId;
+        if self.view.is_none() {
+            if name as usize >= self.symbol_by_name.len() {
+                let target_len = if self.names.size() > name {
                     self.names.size()
                 } else {
                     name.wrapping_add(1)
-                } as usize,
-                kNoId,
-            ));
+                } as usize;
+                crate::compat::cpp_try!(vector::resize(
+                    self.symbol_by_name.as_mut_vec(),
+                    target_len,
+                    kNoId,
+                ));
+            }
+            self.symbol_by_name[name as usize] = id;
+        } else {
+            crate::compat::cpp_try!(self.symbol_by_name.set_overlaid(name as usize, id, kNoId));
         }
-        if self.symbol_by_name[name as usize] == kNoId && self.waits_for_turn() {
-            return Err(BadAlloc);
-        }
-        let entry = &mut self.symbol_by_name[name as usize];
-        if *entry == kNoId {
-            *entry = self.symbols.len() as SymbolId;
-            let symbol = Symbol {
-                name,
-                kind: SymbolKind::Unresolved,
-                detail: kNoId,
-                metadata: SymbolMetadata::default(),
-            };
-            crate::compat::cpp_try!(self.symbols.add(symbol));
-        }
-        Ok(*entry)
+        let symbol = Symbol {
+            name,
+            kind: SymbolKind::Unresolved,
+            detail: kNoId,
+            metadata: SymbolMetadata::default(),
+        };
+        crate::compat::cpp_try!(self.symbols.add(symbol));
+        Ok(id)
     }
 
     pub fn declare_global(
@@ -274,7 +281,7 @@ impl Program {
         symbol.kind = kind;
         symbol.detail = self.globals.len() as u32;
         crate::compat::cpp_try!(self.globals.add(*global));
-        crate::compat::cpp_try!(vector::push(&mut self.order, id));
+        crate::compat::cpp_try!(self.order.add(id));
         Ok(())
     }
 
@@ -314,8 +321,8 @@ impl Program {
             function.body.get_mut().unwrap().pointer_bytes =
                 target_model::data_layout(self.target).pointer_bytes;
         }
-        crate::compat::cpp_try!(vector::push(&mut self.functions, function));
-        crate::compat::cpp_try!(vector::push(&mut self.order, id));
+        crate::compat::cpp_try!(self.functions.add(function));
+        crate::compat::cpp_try!(self.order.add(id));
         Ok(())
     }
 

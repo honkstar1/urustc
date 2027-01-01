@@ -159,11 +159,24 @@ impl Phase {
     /// The visit at `place` and all before it are final: no visit asks any
     /// more for the function as it was.
     pub fn settle(&self, place: usize) {
-        if let Some(before) = self.visit(place as u32).before.take() {
-            let mut retired = locked(&self.retired);
-            retired.push(before);
-            self.retired_len.store(retired.len(), Ordering::Relaxed);
+        let mut visit = self.visit(place as u32);
+        let Some(before) = visit.before.take() else {
+            return;
+        };
+        // If the visit shared the pre-visit Arc unchanged, dropping this handle
+        // only decrements the refcount and does not deallocate the body.
+        let shared = visit
+            .after
+            .as_ref()
+            .is_some_and(|a| Arc::ptr_eq(a, &before));
+        drop(visit);
+        if shared {
+            drop(before);
+            return;
         }
+        let mut retired = locked(&self.retired);
+        retired.push(before);
+        self.retired_len.store(retired.len(), Ordering::Relaxed);
     }
 
     /// Drops a batch of retired pre-visit bodies on a worker thread.
@@ -358,6 +371,7 @@ impl Program {
         self.symbols.replaces()
             || self.globals.replaces()
             || self.data_items.replaces()
+            || self.functions.replaces()
             || self.signatures.replaces()
             || self.parameters.replaces()
     }
@@ -414,13 +428,27 @@ impl Program {
                 after: None,
             }));
         }
+        if finds_facts && self.read_only_functions.len() < self.symbols.len() {
+            vector::resize(
+                self.read_only_functions.as_mut_vec(),
+                self.symbols.len(),
+                0u8,
+            )?;
+        }
         self.names.share()?;
         self.symbols.share();
+        self.symbol_by_name.share();
+        self.order.share();
         self.globals.share();
         self.data_items.share();
+        self.functions.share();
         self.signatures.share();
         self.parameters.share();
         self.assembly.share();
+        self.allocation_functions.share();
+        self.unkept_parameters.share();
+        self.function_writes.share();
+        self.read_only_functions.share();
         let phase = Arc::new(Phase {
             places,
             functions,
@@ -452,11 +480,6 @@ impl Program {
     /// A copy of a divided program for another thread. It has no bodies.
     pub fn copy_for_thread(&self) -> Result<Self, BadAlloc> {
         let view = self.view.as_ref().expect("a divided program");
-        let functions = self.functions.iter().map(|function| Function {
-            signature: function.signature,
-            location: function.location,
-            body: NullableOwned::default(),
-        });
         let mut copy = Self {
             target: self.target,
             explicit_target: self.explicit_target,
@@ -464,12 +487,12 @@ impl Program {
             exception_abi: self.exception_abi,
             names: self.names.over()?,
             symbols: self.symbols.over(),
-            symbol_by_name: self.symbol_by_name.clone(),
-            order: self.order.clone(),
+            symbol_by_name: self.symbol_by_name.over(),
+            order: self.order.over(),
             globals: self.globals.over(),
             data_items: self.data_items.over(),
             data_item_offsets: Default::default(),
-            functions: functions.collect(),
+            functions: self.functions.over(),
             signatures: self.signatures.over(),
             parameters: self.parameters.over(),
             aliases: self.aliases.clone(),
@@ -480,14 +503,38 @@ impl Program {
             jump_thunks: self.jump_thunks.clone(),
             assembly: self.assembly.over(),
             debug: Default::default(),
-            allocation_functions: self.allocation_functions.clone(),
-            unkept_parameters: self.unkept_parameters.clone(),
-            function_writes: self.function_writes.clone(),
-            read_only_functions: self.read_only_functions.clone(),
+            allocation_functions: self.allocation_functions.over(),
+            unkept_parameters: self.unkept_parameters.over(),
+            function_writes: self.function_writes.over(),
+            read_only_functions: self.read_only_functions.over(),
             view: None,
         };
         copy.look_at(&view.phase, false);
         Ok(copy)
+    }
+
+    /// Prepares a read-only inspection of the function at `place` without
+    /// deep-copying its body.
+    pub fn peek_visit(&mut self, place: u32) -> Result<BodyRef<'static>, BadAlloc> {
+        self.take_additions()?;
+        let view = self.view.as_mut().expect("a divided program");
+        view.own = place;
+        *view.refused.get_mut() = false;
+        *view.missing.get_mut() = kNoId;
+        let before = view.phase.visit(place).before.clone();
+        let before = before.expect("a visit that is not final");
+        Ok(BodyRef::Visited(before))
+    }
+
+    /// Completes a peeked visit that made no changes, sharing the pre-visit
+    /// body handle instead of cloning it.
+    pub fn finish_unchanged_visit(&mut self, facts: Facts) -> bool {
+        let view = self.view.as_mut().expect("a divided program");
+        let made = !*view.refused.get_mut();
+        if made {
+            view.phase.pass_over(view.own as usize, facts);
+        }
+        made
     }
 
     /// Prepares the visit of the function at `place`: the program knows what
@@ -503,7 +550,9 @@ impl Program {
         let before = before.expect("a visit that is not final");
         let body = before.get().expect("a function of the phase has a body");
         let function = view.phase.functions[place as usize] as usize;
-        self.functions[function].body.reset(Some(body.copied()?));
+        let mut owned = NullableOwned::default();
+        owned.reset(Some(body.copied()?));
+        self.functions.activate(function, owned);
         Ok(())
     }
 
@@ -519,7 +568,7 @@ impl Program {
         let made = made && !*view.refused.get_mut() && (view.in_turn || !adds);
         let (phase, place) = (&view.phase, view.own);
         let function = phase.functions[place as usize] as usize;
-        let body = std::mem::take(&mut self.functions[function].body);
+        let body = self.functions.deactivate(function);
         if made {
             phase.visit(place).after = Some(Arc::new(body));
             phase.facts[place as usize].store(facts.packed(), Ordering::Release);
@@ -543,7 +592,10 @@ impl Program {
                 let added = self.symbols.added();
                 added[from(added.len(), self.symbols.len(), before.symbols)..].to_vec()
             },
-            order: self.order[before.order..].to_vec(),
+            order: {
+                let added = self.order.added();
+                added[from(added.len(), self.order.len(), before.order)..].to_vec()
+            },
             globals: {
                 let added = self.globals.added();
                 added[from(added.len(), self.globals.len(), before.globals)..].to_vec()
@@ -552,10 +604,13 @@ impl Program {
                 let added = self.data_items.added();
                 added[from(added.len(), self.data_items.len(), before.data_items)..].to_vec()
             },
-            functions: self.functions[before.functions..]
-                .iter()
-                .map(|function| (function.signature, function.location))
-                .collect(),
+            functions: {
+                let added = self.functions.added();
+                added[from(added.len(), self.functions.len(), before.functions)..]
+                    .iter()
+                    .map(|function| (function.signature, function.location))
+                    .collect()
+            },
             signatures: {
                 let added = self.signatures.added();
                 added[from(added.len(), self.signatures.len(), before.signatures)..].to_vec()
@@ -587,13 +642,11 @@ impl Program {
             }
             for symbol in &additions.symbols {
                 let name = symbol.name as usize;
-                if self.symbol_by_name.len() <= name {
-                    vector::resize(&mut self.symbol_by_name, name + 1, kNoId)?;
-                }
-                self.symbol_by_name[name] = self.symbols.len() as SymbolId;
+                self.symbol_by_name
+                    .set_overlaid(name, self.symbols.len() as SymbolId, kNoId)?;
                 self.symbols.add(*symbol)?;
             }
-            self.order.extend_from_slice(&additions.order);
+            self.order.extend_from_slice(&additions.order)?;
             for global in &additions.globals {
                 self.globals.add(*global)?;
             }
@@ -601,11 +654,11 @@ impl Program {
                 self.data_items.add(*item)?;
             }
             for &(signature, location) in &additions.functions {
-                self.functions.push(Function {
+                self.functions.add(Function {
                     signature,
                     location,
                     body: NullableOwned::default(),
-                });
+                })?;
             }
             for signature in &additions.signatures {
                 self.signatures.add(*signature)?;
@@ -626,10 +679,14 @@ impl Program {
     fn keep_only(&mut self, sizes: Sizes) {
         let kept = |total: usize, added: usize, known: usize| known - (total - added);
         for symbol in sizes.symbols..self.symbols.len() {
-            self.symbol_by_name[self.symbols[symbol].name as usize] = kNoId;
+            let name = self.symbols[symbol].name as usize;
+            self.symbol_by_name.reset_overlaid(name, kNoId);
         }
-        self.order.truncate(sizes.order);
-        self.functions.truncate(sizes.functions);
+        let (total, added) = (self.order.len(), self.order.added().len());
+        self.order.keep_added(kept(total, added, sizes.order));
+        let (total, added) = (self.functions.len(), self.functions.added().len());
+        self.functions
+            .keep_added(kept(total, added, sizes.functions));
         let (total, added) = (self.symbols.len(), self.symbols.added().len());
         self.symbols.keep_added(kept(total, added, sizes.symbols));
         let (total, added) = (self.globals.len(), self.globals.added().len());
@@ -654,6 +711,8 @@ impl Program {
         self.view = None;
         let phase = Arc::try_unwrap(phase);
         let phase = phase.unwrap_or_else(|_| panic!("a copy of the program is left"));
+        drop(phase.retired);
+        self.functions.settle();
         for (place, (function, visit)) in phase.functions.iter().zip(phase.visits).enumerate() {
             let visit = visit.into_inner().unwrap_or_else(PoisonError::into_inner);
             let kept = if place < finished {
@@ -669,11 +728,17 @@ impl Program {
         }
         self.names.settle()?;
         self.symbols.settle();
+        self.symbol_by_name.settle();
+        self.order.settle();
         self.globals.settle();
         self.data_items.settle();
         self.signatures.settle();
         self.parameters.settle();
         self.assembly.settle();
+        self.allocation_functions.settle();
+        self.unkept_parameters.settle();
+        self.function_writes.settle();
+        self.read_only_functions.settle();
         Ok(())
     }
 }
