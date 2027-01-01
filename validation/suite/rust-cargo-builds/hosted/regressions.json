@@ -1318,6 +1318,7 @@
     "pa21/tests/hosted-family-clauses-in-signatures.json",
     "pa21/tests/hosted-family-clauses-on-own-types.json",
     "pa21/tests/hosted-family-lifetimes-from-supertraits.json",
+    "pa21/tests/hosted-family-paths-infer-lifetimes.json",
     "pa21/tests/hosted-family-results-by-clause-reject.json",
     "pa21/tests/hosted-family-results-by-clause.json",
     "pa21/tests/hosted-hidden-types-keep-binders.json",

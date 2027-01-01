@@ -310,6 +310,10 @@ A clause can determine whose family is meant. If a call needs
 compare the two projections argument by argument. Do so only for a projection
 that names a lifetime of the binder. Any other may have a value that says
 nothing of its owner, so `S: Stores<B::Flat>` leaves the `X` of `X::Flat` open.
+The region check infers what such a path leaves out as well. In
+`let mut queue = F::Queue::new();` [both arguments of `Queue<'f, T>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-family-paths-infer-lifetimes/main.rs)
+get fresh lifetimes, also those within an inferred `T = &str`, and the later
+uses of `queue` constrain them.
 
 Compare an impl method's signature with the trait's
 [after every impl header is read](../../validation/suite/rust-generic-bounds/tests/spec/hosted-later-blanket-impls/main.rs). The trait may say
