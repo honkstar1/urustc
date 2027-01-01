@@ -445,8 +445,8 @@ pub struct GuardRec {
     /// Ranges of `protects`.
     pub shallow: (u32, u32),
     pub deep: (u32, u32),
-    /// The first guard of its [`TagRun`], or itself.
-    pub run: u32,
+    /// The record of its match.
+    pub matched: u32,
     /// The values (in the crate's arena) making the bindings and their
     /// views: the protection starts after them (rustc's fake borrows).
     pub bound: (u32, u32),
@@ -469,15 +469,17 @@ pub struct HoldRec {
     pub places: (u32, u32),
 }
 
-/// An arm in a run of arms that all test the tag of one place first, after
-/// or at a guarded one: the values (in the crate's arena) of its decision
-/// and captures, and the run's first guard. rustc's decision tree reads that
-/// tag once for the run, so the test here is no access that a binding made
-/// before the run's guards conflicts with.
+/// What a guarded arm entered at `start` has not bound yet in `block` of its
+/// own: the `values` (in the crate's arena) of the alternatives after the one
+/// that a failed guard resumes there, or that is bound there. Its
+/// alternatives share one guard but are tried in order, where rustc builds a
+/// guard for each.
 #[derive(Clone, Copy, Debug)]
-pub struct TagRun {
+pub struct Unmade {
+    pub body: u32,
+    pub start: u32,
+    pub block: u32,
     pub values: (u32, u32),
-    pub guard: u32,
 }
 
 /// A storage end without a statement of its own, before global statement
@@ -584,8 +586,8 @@ pub struct Bodies {
     pub guards: Vec<GuardRec>,
     /// In body order.
     pub holds: Vec<HoldRec>,
-    /// By value.
-    pub tag_runs: Vec<TagRun>,
+    /// In body order.
+    pub unmade: Vec<Unmade>,
     pub protects: Vec<Protect>,
     pub protect_steps: Vec<(ProjKind, TyId)>,
     /// The guard views' bindings, in statement order.
@@ -628,7 +630,7 @@ pub struct Marks {
     ext_links: usize,
     guards: usize,
     holds: usize,
-    tag_runs: usize,
+    unmade: usize,
     protects: usize,
     protect_steps: usize,
     view_binds: usize,
@@ -656,7 +658,7 @@ impl Marks {
             ext_links: b.ext_links.len(),
             guards: b.guards.len(),
             holds: b.holds.len(),
-            tag_runs: b.tag_runs.len(),
+            unmade: b.unmade.len(),
             protects: b.protects.len(),
             protect_steps: b.protect_steps.len(),
             view_binds: b.view_binds.len(),
@@ -682,7 +684,7 @@ impl Marks {
         b.static_temps.truncate(kept);
         b.guards.truncate(self.guards);
         b.holds.truncate(self.holds);
-        b.tag_runs.truncate(self.tag_runs);
+        b.unmade.truncate(self.unmade);
         b.protects.truncate(self.protects);
         b.protect_steps.truncate(self.protect_steps);
         b.view_binds.truncate(self.view_binds);

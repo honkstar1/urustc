@@ -126,6 +126,14 @@ impl State {
     }
 }
 
+/// The loan state at the blocks' entries: the live loans, those of them that
+/// are active, and the work of finding them.
+struct Entries {
+    live: Vec<Vec<u32>>,
+    act: Vec<Vec<u32>>,
+    work: u64,
+}
+
 /// `to |= from` over ascending loan lists; whether `to` grew. `merged`
 /// is scratch.
 fn union_into(to: &mut Vec<u32>, from: &[u32], merged: &mut Vec<u32>) -> bool {
@@ -236,9 +244,9 @@ pub struct Loan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     Read,
-    /// The read of a tag by this test, which may read nothing new
-    /// ([`Body::knows_tag`]).
-    Tag(u32),
+    /// A read that may be a pattern's test, which then may read nothing new
+    /// ([`Body::knows_test`]).
+    Test,
     Reservation,
     Write,
     StorageDead,
@@ -298,6 +306,10 @@ pub struct Body<'a> {
     pub temp_ends: &'a [crate::bodies::TempEnd],
     /// The body's guards, in creation (and success block) order.
     pub guards: &'a [crate::bodies::GuardRec],
+    /// What the body's guarded arms have not bound yet where.
+    pub unmade: &'a [crate::bodies::Unmade],
+    /// The loans of those, by block, that are not made at its entry.
+    pub absent: Vec<(u32, u32)>,
     /// The destruction plan and this body's index in it (LowIR only).
     pub drops: Option<(&'a crate::drops::Plan, usize)>,
     /// Region values without destruction requirements (see
@@ -817,17 +829,68 @@ impl Body<'_> {
             return;
         }
         let mut state = State::new(n);
+        let born = self.born(blocks);
+        let Some(mut entry) = self.fixed_point(&mut state, &born) else {
+            return;
+        };
+        self.absent = self.absent_loans(&entry.live);
+        if !self.absent.is_empty() {
+            state = State::new(n);
+            match self.fixed_point(&mut state, &born) {
+                Some(exact) => entry = exact,
+                None => return,
+            }
+        }
+        let work = entry.work;
+        let entry = (&entry.live[..], &entry.act[..]);
+        let mut order = self.cfg.order.clone();
+        order.sort_unstable();
+        // The points are checked in evaluation order: an arm before the
+        // join its block follows. Only an error or the view tells it from
+        // the blocks' own.
+        if !self.trace {
+            self.replay((&order, &born), entry, &mut state, work);
+            if self.error.is_none() && self.temp_error.is_none() {
+                return;
+            }
+            (self.error, self.temp_error) = (None, None);
+        }
+        order.sort_by_key(|&b| self.block(b as usize).first);
+        self.replay((&order, &born), entry, &mut state, work);
+        self.states.sort_unstable();
+    }
+
+    /// The loans that each block of [`Self::unmade`] is entered without, by
+    /// block: those of an earlier entry of the arm (an iteration of a loop
+    /// around it) are live where it starts, `live` being the blocks' entry
+    /// states without regard to this.
+    fn absent_loans(&self, live: &[Vec<u32>]) -> Vec<(u32, u32)> {
+        let base = self.fx.values as u32;
+        let before = |end: u32| self.loans.partition_point(|l| base + l.borrow < end) as u32;
+        let mut absent = Vec::new();
+        for unmade in self.unmade {
+            let known = &live[unmade.start as usize];
+            let loans = before(unmade.values.0)..before(unmade.values.1);
+            let loans = loans.filter(|l| known.binary_search(l).is_err());
+            absent.extend(loans.map(|l| (unmade.block, l)));
+        }
+        absent.sort_unstable();
+        absent
+    }
+
+    /// The loan state at each block's entry, unless it exceeds a limit.
+    fn fixed_point(&mut self, state: &mut State, born: &[bool]) -> Option<Entries> {
+        let blocks = self.cfg.first.len();
         let mut live_in: Vec<Vec<u32>> = vec![Vec::new(); blocks];
         let mut act_in: Vec<Vec<u32>> = vec![Vec::new(); blocks];
         let (mut out, mut out_act, mut merged) = (Vec::new(), Vec::new(), Vec::new());
         let order = self.cfg.order.clone();
-        let born = self.born(blocks);
         let (mut work, mut entries) = (0u64, 0usize);
         let most_work = self.room(FLOW_WORK);
         let most_entries = self.room(STATE_ENTRIES);
         // Nothing leaves a block that no loan enters and none starts in. A
         // visited one is visited again once its entry state has grown.
-        let mut pending = born.clone();
+        let mut pending = born.to_vec();
         let mut left = born.iter().filter(|&&b| b).count();
         while left > 0 {
             for &b in &order {
@@ -838,10 +901,11 @@ impl Body<'_> {
                 left -= 1;
                 work += self.visit_work(b, &live_in[b], &act_in[b]);
                 if work > most_work {
-                    return self.flow_limit(b, WORK_LIMIT);
+                    self.flow_limit(b, WORK_LIMIT);
+                    return None;
                 }
                 state.enter(&live_in[b], &act_in[b]);
-                self.transfer(b, &mut state, false);
+                self.transfer(b, state, false);
                 state.compact();
                 if state.members.is_empty() {
                     continue;
@@ -871,27 +935,17 @@ impl Body<'_> {
                     }
                     entries += live_in[s].len() + act_in[s].len() - before;
                     if entries as u64 > most_entries {
-                        return self.flow_limit(b, STATE_LIMIT);
+                        self.flow_limit(b, STATE_LIMIT);
+                        return None;
                     }
                 }
             }
         }
-        let entry = (&live_in[..], &act_in[..]);
-        let mut order = order;
-        order.sort_unstable();
-        // The points are checked in evaluation order: an arm before the
-        // join its block follows. Only an error or the view tells it from
-        // the blocks' own.
-        if !self.trace {
-            self.replay((&order, &born), entry, &mut state, work);
-            if self.error.is_none() && self.temp_error.is_none() {
-                return;
-            }
-            (self.error, self.temp_error) = (None, None);
-        }
-        order.sort_by_key(|&b| self.block(b as usize).first);
-        self.replay((&order, &born), entry, &mut state, work);
-        self.states.sort_unstable();
+        Some(Entries {
+            live: live_in,
+            act: act_in,
+            work,
+        })
     }
 
     /// Checks the points of the blocks `order` from their entry states
@@ -1187,6 +1241,10 @@ impl Body<'_> {
         let first_point = self.cfg.first[b] as usize;
         let count = (block.end - block.first) as usize;
         let last = (first_point + count) as u32;
+        let at = self.absent.partition_point(|a| (a.0 as usize) < b);
+        for &(_, l) in self.absent[at..].iter().take_while(|a| a.0 as usize == b) {
+            state.retire(l);
+        }
         // Each live loan's region is tested at the entry; only one whose
         // interval ends inside the block is scheduled again, so a loan
         // held across the block costs one test, not a heap entry.

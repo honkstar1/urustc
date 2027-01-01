@@ -3,8 +3,9 @@
 
 use super::flow::{Access, Body, CONFLICT, LoanKind, State, TEMPORARY, has};
 use super::places::{Depth, Root};
-use crate::bodies::{GuardRec, Place, ProjKind, Role, Rvalue, Stmt, StmtKind};
+use crate::bodies::{Place, ProjKind, Role, Rvalue, Stmt, StmtKind};
 use crate::names::NONE;
+use crate::syntax::{Kind, NodeId, PatFlavor};
 use crate::types::ty::TyKind;
 
 /// rustc's E0596 for a place behind a shared reference or in a static.
@@ -90,7 +91,7 @@ impl Body<'_> {
                 match value.rvalue {
                     Rvalue::Read(place) => {
                         let copy = self.copy.is_copy(self.typed, value.ty);
-                        let access = if copy { Access::Read } else { Access::Write };
+                        let access = if copy { Access::Test } else { Access::Write };
                         accesses.push((Target::Place(place), access, Depth::Deep));
                     }
                     Rvalue::Borrow(place) => {
@@ -115,14 +116,14 @@ impl Body<'_> {
                         accesses.push((Target::Place(place), access, Depth::Deep));
                     }
                     Rvalue::IsVariant { place, .. } => {
-                        accesses.push((Target::Place(place), Access::Tag(v), Depth::Shallow));
+                        accesses.push((Target::Place(place), Access::Test, Depth::Shallow));
                     }
                     // A text test reads the bytes.
                     Rvalue::TextEq { place, .. } => {
-                        accesses.push((Target::Place(place), Access::Read, Depth::Deep));
+                        accesses.push((Target::Place(place), Access::Test, Depth::Deep));
                     }
                     Rvalue::Len(place) => {
-                        accesses.push((Target::Place(place), Access::Read, Depth::Length));
+                        accesses.push((Target::Place(place), Access::Test, Depth::Length));
                     }
                     _ => {}
                 }
@@ -216,7 +217,7 @@ impl Body<'_> {
                     (Target::Root(root), _) => root,
                 };
                 let index = match access {
-                    Access::Read | Access::Tag(_) | Access::Reservation => &self.exclusive_by_root,
+                    Access::Read | Access::Test | Access::Reservation => &self.exclusive_by_root,
                     _ => &self.by_root,
                 };
                 match index.get(&root) {
@@ -233,7 +234,7 @@ impl Body<'_> {
             } else {
                 &state.members[..]
             };
-            let found = self.first_conflict(candidates, state, target, access, depth);
+            let found = self.first_conflict(candidates, state, target, access, depth, stmt.source);
             self.picked = picked;
             if let Some(message) = found {
                 self.error = Some((stmt.source, message));
@@ -263,36 +264,26 @@ impl Body<'_> {
         }
     }
 
-    /// Whether tag test `v` is the first of an arm in a run of them, and
-    /// `borrow` a binding made before a guard of that run ([`crate::bodies::TagRun`]).
-    fn knows_tag(&self, v: u32, borrow: u32) -> bool {
-        let base = self.fx.values as u32;
-        let (test, made) = (base + v, base + borrow);
-        let runs = &self.b.tag_runs;
-        let at = runs.partition_point(|run| run.values.1 <= test);
-        let Some(run) = runs.get(at).filter(|run| run.values.0 <= test) else {
-            return false;
-        };
+    /// Whether the test of a pattern at statement source `test` reads nothing
+    /// new after loan `loan`: that binds ahead of an arm's guard, and no test
+    /// that rustc makes once the guard has failed is of the same place. What
+    /// tells the alternatives of a matched or-pattern apart never does.
+    fn knows_test(&self, test: u32, loan: u32) -> bool {
+        if let Kind::Pattern {
+            flavor: PatFlavor::Or,
+            ..
+        } = self.ast.node(NodeId::from_index(test)).kind
+        {
+            return true;
+        }
+        let loan = self.loans[loan as usize];
+        let made = self.fx.values as u32 + loan.borrow;
         let at = self.guards.partition_point(|g| g.bound.1 <= made);
-        let bound = |g: &&GuardRec| g.bound.0 <= made && g.run == run.guard;
-        if self.guards.get(at).filter(bound).is_none() {
+        let Some(guard) = self.guards.get(at).filter(|g| g.bound.0 <= made) else {
             return false;
-        }
-        let tag = |v: u32| match self.b.values[v as usize].rvalue {
-            Rvalue::IsVariant { place, .. } => Some(self.known_place(place)),
-            _ => None,
         };
-        (run.values.0..=test).find_map(tag) == tag(test)
-    }
-
-    /// `place`, or an interned projection's canonical place.
-    fn known_place(&self, place: Place) -> (Place, u32) {
-        match place {
-            Place::Projection(p) if self.proj_place[p as usize] != NONE => {
-                (Place::Projection(NONE), self.proj_place[p as usize])
-            }
-            _ => (place, NONE),
-        }
+        let binding = self.b.stmts[loan.at as usize].source;
+        !super::decision::tests_again(self.typed, guard.matched, binding, test)
     }
 
     /// The message of the first live loan among `candidates` (ascending)
@@ -305,6 +296,7 @@ impl Body<'_> {
         target: Target,
         access: Access,
         depth: Depth,
+        source: u32,
     ) -> Option<&'static str> {
         let mut id = NONE;
         for &l in candidates {
@@ -314,7 +306,7 @@ impl Body<'_> {
             let loan = self.loans[l as usize];
             let active = has(&state.act, l);
             let conflicting = match access {
-                Access::Read | Access::Tag(_) => match loan.kind {
+                Access::Read | Access::Test => match loan.kind {
                     LoanKind::Shared => false,
                     LoanKind::Mutable => true,
                     LoanKind::TwoPhase => active,
@@ -337,7 +329,7 @@ impl Body<'_> {
             let ends = access == Access::StorageDead
                 && matches!(target, Target::Place(Place::Local(l)) if l == loan.binding);
             if ends || self.places.conflicts(loan.place, id, depth) {
-                if matches!(access, Access::Tag(v) if self.knows_tag(v, loan.borrow)) {
+                if access == Access::Test && self.knows_test(source, l) {
                     continue;
                 }
                 let temp = matches!(root, Root::Temp(_));

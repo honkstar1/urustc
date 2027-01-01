@@ -414,6 +414,14 @@ pub(super) struct Builder<'a> {
     /// The bindings of the guarded arm being viewed or committed that are
     /// bound anew once the guard succeeds ([`Self::bound_anew`]).
     pub rebound: Vec<u32>,
+    /// The alternatives of the open guarded arms' or-patterns.
+    pub tried: Vec<super::guard::Tried>,
+    /// The first of [`Self::tried`] of the arm being bound, and its start
+    /// block.
+    pub trying: (usize, u32),
+    /// Whether its pattern has an or-pattern beside the part being bound: it
+    /// then binds an alternative of that part more than once.
+    pub chooses_beside: bool,
     /// A plain `let` destructuring declares each binding where it is
     /// captured (rustc's `StorageLive` before each binding's assignment,
     /// `loans/field-disjointness-...-007`).
@@ -659,6 +667,9 @@ impl<'a> Builder<'a> {
             declared: false,
             view_mode: false,
             rebound: Vec::new(),
+            tried: Vec::new(),
+            trying: (0, NONE),
+            chooses_beside: false,
             lazy_locals: false,
             late_live: false,
             ref_arms: false,
