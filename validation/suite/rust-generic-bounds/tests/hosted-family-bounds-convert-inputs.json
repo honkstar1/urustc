@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-family-bounds-convert-inputs/main.rs",
+  "source_sha256": "ce1ce0b251584b559ff3d3c400877798968386e5381c2daacce17be21688de3f",
+  "stdout": "[\"name\", \"more\", \"name\"] 2\n"
+}

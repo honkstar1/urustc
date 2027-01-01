@@ -1339,6 +1339,7 @@
     "pa21/tests/hosted-family-argument-bounds-reject.json",
     "pa21/tests/hosted-family-argument-bounds.json",
     "pa21/tests/hosted-family-arguments-of-stores.json",
+    "pa21/tests/hosted-family-bounds-convert-inputs.json",
     "pa21/tests/hosted-family-bounds-in-normal-form.json",
     "pa21/tests/hosted-family-bounds-keep-lifetimes.json",
     "pa21/tests/hosted-family-clauses-in-signatures.json",

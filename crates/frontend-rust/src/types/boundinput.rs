@@ -126,12 +126,26 @@ impl Body<'_, '_> {
             if matches!(self.view(goal.targs[0]), View::Var(_)) {
                 continue;
             }
-            let [only] = self.env_matches(&env, goal.def, &goal.targs)[..] else {
-                return None;
+            let assumed = match self.env_matches(&env, goal.def, &goal.targs)[..] {
+                [only] => env[only],
+                // A family's own bound (`q.push(name)` at `q: X::Q<&str>` for
+                // `type Q<T>: Push<T>`).
+                [] => self.sole_alias_bound(&goal)?,
+                _ => return None,
             };
-            return Some((Named::Goal(goal), env[only]));
+            return Some((Named::Goal(goal), assumed));
         }
         None
+    }
+
+    /// The one item bound by `goal`'s trait of its subject, a projection
+    /// whose bounds no scope assumes.
+    fn sole_alias_bound(&mut self, goal: &Goal) -> Option<TraitRef> {
+        let subject = self.inf.shallow(goal.targs[0]).as_canon()?;
+        match self.cx.out.used_alias_bounds(subject, goal.def) {
+            (bounds, true) => <[TraitRef; 1]>::try_from(bounds).ok().map(|[only]| only),
+            _ => None,
+        }
     }
 
     /// Whether an implementation's header has what `assumed` gives `goal`
