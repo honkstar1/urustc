@@ -149,6 +149,15 @@ impl Eval<'_, '_> {
         }
     }
 
+    /// The element type of slice type `m`.
+    pub(super) fn slice_element(&self, m: MTy) -> Option<MTy> {
+        let own = self.resolve(m)?;
+        match self.cx.out.types.kind(own.ty) {
+            TyKind::Slice(_) => self.element_of(m),
+            _ => None,
+        }
+    }
+
     /// Whether `slice` is the slice type of array or slice type `m`.
     pub(super) fn is_slice_of(&self, slice: MTy, m: MTy) -> bool {
         self.resolve(slice)

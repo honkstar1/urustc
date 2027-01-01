@@ -175,6 +175,10 @@ A cast to a transparent wrapper of the element, such as `*const Letter` for
 `struct Letter(u8)`, stays a pointer into the array and can make a slice.
 A slice or string made of a part of the array has the length of that part,
 not of the storage.
+A [cast of the whole slice](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-slices-of-another-element/main.rs),
+as `CStr::to_bytes` makes of a `*const [i8]`, keeps the length as well. When
+such a constant is a pattern, decode as many elements of the new type from
+the storage as the pointer says; a slice type has no size to go by.
 
 A cast of an enum, `three_way_compare` and a transmute all need the enum's
 discriminants. Those of
@@ -219,21 +223,20 @@ depend on: the bodies it calls, the fields of the types they name, and the
 members of the impls they can select. Check these early, then lower and run
 them alone. To select an impl you need the headers of all of them, and
 [a length in a header](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-across-files/shapes.rs)
-can call any function of the crate: leave out what the value does not depend on
-only once the headers are done. A dependency that needs this very value is a cycle.
+can call any function of the crate. Leave out what the value does not depend on,
+but only once the headers are done. [A header may wait for the value](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-that-headers-wait-for/main.rs)
+that you evaluate, like `From<Digits<<Small as Curve>::Size>>`. Its impl is no
+candidate for what this value selects. Ask for the header again afterwards. A
+dependency that needs this very value is a cycle.
 For an inherent member such as `Limb::BITS`, only the impls of `Limb` count. Follow
 [the alias in `impl U128`](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-in-aliased-impls/main.rs)
 to the struct that it names, and leave the arguments unread: with
-`type U128 = Uint<{ 128 / Limb::BITS }>`, they need the value. A fault of the
+`type U128 = Uint<{ 128 / Limb::BITS }>`, they need the value.
 The code of another crate may also name the constants of your impls of its traits.
 Add these last, and [pass over one that can't be known yet](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-constants-other-crates-may-name/main.rs).
 It is often the constant that the length is a part of, as in
 `const DOC: &str = { const LEN: usize = total(..); .. }`. If the machine does
 come to such a constant, report the cycle there. A fault of the
-only once the headers are done. [A header may wait for the value](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-lengths-that-headers-wait-for/main.rs)
-that you evaluate, like `From<Digits<<Small as Curve>::Size>>`. Its impl is no
-candidate for what this value selects. Ask for the header again afterwards. A
-dependency that needs this very value is a cycle. A fault of the
 machine is the program's; only what the machine does not know either leaves the
 first error. An expression that names a parameter of the function around it has
 no value, so it never goes there.
@@ -397,6 +400,13 @@ cycle, also through a constant, a function or another type's length. While the
 fields of a type are being elaborated its layout is unknown. Do not lay it out
 with the fields found so far.
 
+The [width of a pointer](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-pointer-widths-in-lengths/main.rs)
+still needs one field. `*const Bytes` is wide if the last field of `Bytes` is
+unsized, which may be known only under its arguments: `&Outer<u8>` is thin and
+`&Outer<str>` is wide. Lower the type of that field alone. The other fields may
+ask for the very length that you evaluate. Never take a field that is not known
+yet for a sized one, or the length is wrong without an error.
+
 [An impl's header can need a member of its own type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-members-in-impl-headers/main.rs):
 `impl Uint<{ U256::LIMBS / 2 }>` stands beside the generic impl that has
 `LIMBS`. Elaborate only the headers of the impls that have a member of the
@@ -404,12 +414,6 @@ name looked for, which their items tell. With all headers of the type, this
 one would be needed for its own argument. That remains a cycle if no other
 impl has the member. A function that such a header calls may have no signature
 yet: elaborate it on demand.
-The [width of a pointer](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-pointer-widths-in-lengths/main.rs)
-still needs one field. `*const Bytes` is wide if the last field of `Bytes` is
-unsized, which may be known only under its arguments: `&Outer<u8>` is thin and
-`&Outer<str>` is wide. Lower the type of that field alone. The other fields may
-ask for the very length that you evaluate. Never take a field that is not known
-yet for a sized one, or the length is wrong without an error.
 
 The value of `needs_drop::<T>()` depends on impls that no path names. A
 [length in a struct or a static's type](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-destructors-in-lengths/main.rs)
