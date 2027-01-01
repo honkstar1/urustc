@@ -798,7 +798,7 @@ impl super::flow::Body<'_> {
             false => Cow::Owned([self.facts.edges(), self.facts.raised()].concat()),
         };
         for values in [&mut shown, &mut regions] {
-            if let Err(message) = propagate(values, (count, self.hosted), &edges, true) {
+            if let Err(message) = propagate(values, (count, self.hosted), &edges) {
                 return self.region_limit(message);
             }
         }
@@ -962,12 +962,15 @@ impl super::flow::Body<'_> {
             .flat_map(|(long, &r)| reach.shorts(r).iter().map(move |&s| (long as u32, s)))
             .map(|(long, s)| (long, index.get(s).expect("a reached region")))
             .collect();
-        let mut regions = Intervals { rows };
-        let size = (order.len(), self.hosted);
-        if let Err(message) = propagate(&mut regions, size, &edges, false) {
-            return self.region_limit(message);
+        match settle(rows, &edges, self.hosted) {
+            Ok((regions, row)) => {
+                for l in &mut self.loans {
+                    l.row = row[l.row as usize];
+                }
+                self.regions = regions;
+            }
+            Err(message) => self.region_limit(message),
         }
-        self.regions = regions;
     }
 
     /// The use and definition index of the tracked entities.
@@ -1145,9 +1148,70 @@ fn row_words(row: &[(u32, u32)]) -> usize {
     words
 }
 
+/// What `rows` hold once each region holds the points of those it must
+/// outlive (`edges` of `long: short`), and each region's row there: regions
+/// that require each other have one. The work is one pass over the rows
+/// and requirements of these components, those that others require first, as
+/// rustc's (`match *self { A(n) => sink.a(n), .. };` ties the lifetime that
+/// every arm's `&mut Sink<'_>` holds to all the others').
+fn settle(
+    mut rows: Vec<Vec<(u32, u32)>>,
+    edges: &[(u32, u32)],
+    hosted: bool,
+) -> Result<(Intervals, Vec<u32>), &'static str> {
+    let most_words = crate::names::room(hosted, REGION_WORDS) as usize;
+    let most_work = crate::names::room(hosted, REGION_WORK);
+    let component = crate::regions::ident::components(rows.len(), edges);
+    let count = component.iter().max().map_or(0, |&last| last as usize + 1);
+    let (own, members) = group(count, component.iter().copied().zip(0u32..));
+    let apart = edges.iter().filter_map(|&(long, short)| {
+        let (long, short) = (component[long as usize], component[short as usize]);
+        (long != short).then_some((long, short))
+    });
+    let (required, shorts) = group(count, apart);
+    let mut settled: Vec<Vec<(u32, u32)>> = Vec::with_capacity(count);
+    let mut taken = vec![NONE; count];
+    let (mut work, mut retained) = (0u64, 0usize);
+    for c in 0..count {
+        let (&first, equal) = members[own[c] as usize..own[c + 1] as usize]
+            .split_first()
+            .expect("a component has a region");
+        let mut row = std::mem::take(&mut rows[first as usize]);
+        let mut parts = u32::from(!row.is_empty());
+        let mut add = |runs: &[(u32, u32)]| {
+            parts += u32::from(!runs.is_empty());
+            row.extend_from_slice(runs);
+        };
+        for &r in equal {
+            add(&rows[r as usize]);
+        }
+        for &short in &shorts[required[c] as usize..required[c + 1] as usize] {
+            if std::mem::replace(&mut taken[short as usize], c as u32) != c as u32 {
+                add(&settled[short as usize]);
+            }
+        }
+        work += row.len() as u64 + 1;
+        if work > most_work {
+            return Err(REGION_WORK_LIMIT);
+        }
+        if parts > 1 {
+            normalize(&mut row);
+        }
+        retained += match hosted {
+            true => row.len(),
+            false => row_words(&row),
+        };
+        if retained > most_words {
+            return Err(STORAGE_LIMIT);
+        }
+        settled.push(row);
+    }
+    Ok((Intervals { rows: settled }, component))
+}
+
 /// Propagates requirements `long: short` (`long` holds `short`'s points)
 /// among `n` regions to a fixed point; edges of the local region (graph
-/// number 1, when `local`) and self edges are skipped. Fails once the
+/// number 1) and self edges are skipped. Fails once the
 /// retained interval words with a pending merge exceed [`REGION_WORDS`] or
 /// the merges' work exceeds [`REGION_WORK`] (their [`crate::names::room`]
 /// in a `hosted` unit).
@@ -1155,7 +1219,6 @@ fn propagate(
     regions: &mut Intervals,
     (n, hosted): (usize, bool),
     edges: &[(u32, u32)],
-    local: bool,
 ) -> Result<(), &'static str> {
     let most_words = crate::names::room(hosted, REGION_WORDS) as usize;
     let most_work = crate::names::room(hosted, REGION_WORK);
@@ -1169,7 +1232,7 @@ fn propagate(
         return Err(STORAGE_LIMIT);
     }
     let mut work = 0u64;
-    let kept = |long: u32, short: u32| long != short && !(local && (long == 1 || short == 1));
+    let kept = |long: u32, short: u32| long != short && long != 1 && short != 1;
     let mut start = vec![0u32; n + 1];
     for &(long, short) in edges {
         if kept(long, short) {

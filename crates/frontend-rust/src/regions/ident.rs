@@ -398,8 +398,9 @@ pub fn classes(facts: BodyView<'_>) -> Vec<u32> {
 }
 
 /// The strongly connected component of each of `count` regions under
-/// `edges` (long, short), iteratively (Tarjan).
-fn components(count: usize, edges: &[(u32, u32)]) -> Vec<u32> {
+/// `edges` (long, short), iteratively (Tarjan): a component's number is
+/// above those of the components that its regions must outlive.
+pub(crate) fn components(count: usize, edges: &[(u32, u32)]) -> Vec<u32> {
     let mut start = vec![0u32; count + 1];
     for &(long, _) in edges {
         start[long as usize + 1] += 1;
