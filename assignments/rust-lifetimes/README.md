@@ -58,6 +58,12 @@ In `let (kept, count);` the variables get their values later. Infer their
 lifetimes [from all these values](../../validation/suite/rust-lifetimes/tests/spec/hosted-variables-that-patterns-declare/main.rs):
 the type of a first one, `Entry::Empty`, may name none although `Entry` has a
 lifetime parameter.
+A path that names the whole type is another matter: in an
+`impl<'a> Slot<&'a str>`, [`Self::Empty` is a `Slot<&'a str>`](../../validation/suite/rust-lifetimes/tests/spec/hosted-types-of-unit-variants/main.rs)
+although it holds no text, and so is `<Self as Holds>::Slot::Empty`. Relate the
+value to [that type](../../validation/suite/rust-lifetimes/tests/spec/hosted-types-of-unit-variants-reject/main.rs)
+exactly. A [pattern](../../validation/suite/rust-lifetimes/tests/spec/hosted-types-of-unit-patterns-reject/main.rs)
+with such a path needs a value whose type is a subtype of it.
 
 Collect declared outlives bounds and well-formedness assumptions from signatures.
 Function bounds may constrain a lifetime-only type, such as `&'a u8: 'b` or

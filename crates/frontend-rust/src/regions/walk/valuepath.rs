@@ -1074,7 +1074,8 @@ impl Walk<'_, '_> {
     }
 
     /// The type of unit struct or variant path `node`, whose written type
-    /// arguments, the variant's or its enum's, keep their lifetimes.
+    /// arguments, the variant's or its enum's, keep their lifetimes. So does
+    /// the type that it names whole: `Self::None`, `<E<&'a u8>>::None`.
     fn unit_path(&mut self, node: NodeId, variant: u32) -> RTy {
         let ty = self.node_type(node);
         let TyKind::Adt { def, .. } = self.rx.rt.kind(ty) else {
@@ -1083,7 +1084,20 @@ impl Walk<'_, '_> {
         let args = self.path_lifetimes(node, node, def);
         let targs = self.fresh_targs(node);
         self.local_needs(node);
-        self.written_aggregate(node, (def, variant), &args, targs)
+        let ty = self.written_aggregate(node, (def, variant), &args, targs);
+        let whole = match self.ast.node(node).kind {
+            Kind::Qualified { .. } => true,
+            _ => self.rooted_at_self(node),
+        };
+        if whole
+            && self.outside_views()
+            && self.rx.rt.t.has_regions(ty)
+            && let Some(user) = self.named_type(node, node, def)
+        {
+            let user = self.rx.rt.fill(user, ty);
+            self.rx.relate(ty, user, Variance::Inv, node.index());
+        }
+        ty
     }
 
     /// Aggregate `def`'s lifetimes at `node`, which names it by path

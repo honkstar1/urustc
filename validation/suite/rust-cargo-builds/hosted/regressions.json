@@ -1872,6 +1872,9 @@
     "pa25/tests/hosted-aggregate-parameters.json",
     "pa18/tests/hosted-parameters-of-parameter-types.json",
     "pa29/tests/hosted-aggregate-const-arguments.json",
-    "pa13/tests/hosted-variants-of-associated-enums.json"
+    "pa13/tests/hosted-variants-of-associated-enums.json",
+    "pa15/tests/hosted-types-of-unit-patterns-reject.json",
+    "pa15/tests/hosted-types-of-unit-variants-reject.json",
+    "pa15/tests/hosted-types-of-unit-variants.json"
   ]
 }
