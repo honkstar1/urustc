@@ -1789,7 +1789,8 @@ impl Cx<'_> {
             ));
         }
         let traits = &self.out.traits;
-        if let Some(&i) = traits.impl_member.get(&def) {
+        // (An impl's definitions hold where its header does.)
+        if let Some(&i) = (traits.impl_member.get(&def)).or_else(|| traits.impl_assoc.get(&def)) {
             owners.push(traits.impls[i as usize].self_def);
         }
         owners.extend(self.out.inherent.members.get(&def).copied());
