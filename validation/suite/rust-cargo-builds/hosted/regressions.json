@@ -1475,6 +1475,7 @@
     "pa20/tests/hosted-impls-by-bound-lifetimes.json",
     "pa20/tests/hosted-impls-for-borrowed-wrappers.json",
     "pa20/tests/hosted-lifetimes-of-declared-bounds.json",
+    "pa20/tests/hosted-many-steps-of-few-levels.json",
     "pa20/tests/hosted-members-bound-twice.json",
     "pa20/tests/hosted-members-of-associated-types.json",
     "pa20/tests/hosted-method-clauses-in-macros.json",

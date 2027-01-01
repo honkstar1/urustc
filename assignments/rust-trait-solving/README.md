@@ -1068,7 +1068,10 @@ The depth limit is the crate's `recursion_limit`, 128 unless it says otherwise.
 [The same number](../../validation/suite/rust-trait-solving/tests/spec/hosted-levels-of-a-recursion-limit/main.rs)
 bounds normalization and the dereferences that one method call, field, index or
 coercion makes by itself. A crate can lower it too: with a limit of 8, a ninth
-such dereference is an error although the type has it.
+such dereference is an error although the type has it. Normalization counts how
+deep a projection stands within the results that led to it. One type may take
+[many more steps](../../validation/suite/rust-trait-solving/tests/spec/hosted-many-steps-of-few-levels/main.rs)
+than that, side by side.
 Count the levels of a proof from the obligation itself. rustc's default solver
 accepts a deeper one if an earlier line happens to have proved its last part.
 Don't copy that: whether a line compiles would depend on the lines before it.
