@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-library-bounds-on-supertrait-items/files.rs": "03744653b9109cd508c59889a62b2d8dd793ee241c19d1e9ea0dcaa9ec743612",
+    "spec/hosted-library-bounds-on-supertrait-items/main.rs": "c69a4f81363a9c3f948652f8e7110404b73b65fb18b3e843c2c283427854e422"
+  },
+  "guests": [
+    {
+      "name": "files",
+      "edition": "2024",
+      "source": "spec/hosted-library-bounds-on-supertrait-items/files.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-library-bounds-on-supertrait-items/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "other_medium",
+      "oracle": "trait implementation does not satisfy the trait's requirements"
+    },
+    {
+      "cfg": "copied_file",
+      "oracle": "incompatible types"
+    },
+    {
+      "cfg": "named_file",
+      "oracle": "no applicable method for this receiver"
+    }
+  ],
+  "stdout": "7 bytes on disk a to disk a\n7 bytes on disk a to disk b\n3\n"
+}

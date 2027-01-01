@@ -275,6 +275,9 @@ equalities with the supertraits: `dyn Numbers` needs no `Item` of its own
 ([example](../../validation/suite/rust-crate-metadata/tests/spec/hosted-imported-object-outputs/main.rs)).
 A bound in a [`where Self:` clause](../../validation/suite/rust-crate-metadata/tests/spec/hosted-library-self-clauses/main.rs)
 of the trait is a supertrait too.
+A bound on [an associated type of a supertrait](../../validation/suite/rust-crate-metadata/tests/spec/hosted-library-bounds-on-supertrait-items/main.rs)
+is not. `trait Stored: File<Medium: Medium>` makes every `F::Medium` a `Medium`,
+not `F` itself. Publish with each clause what it is about.
 
 Publish everything else a trait requires as well: the bounds on its parameters,
 as in `trait Report<T: Debug>`, and its `where` clauses on other types. A
