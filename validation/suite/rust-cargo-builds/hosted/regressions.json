@@ -156,6 +156,7 @@
     "pa24/tests/hosted-captured-trait-lifetimes.json",
     "pa24/tests/hosted-captures-in-called-places.json",
     "pa24/tests/hosted-cast-closures.json",
+    "pa24/tests/hosted-clauses-type-closure-inputs.json",
     "pa24/tests/hosted-cloned-closures.json",
     "pa24/tests/hosted-closure-convention-cast-reject.json",
     "pa24/tests/hosted-closure-object-output-reject.json",

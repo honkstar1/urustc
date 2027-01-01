@@ -227,7 +227,7 @@ impl<'c, 'a> Body<'c, 'a> {
     /// `CastInto<i16>` is an `i16`, `projected-receivers/wrong-target`;
     /// `o.as_ref()` of a `Box<dyn A>` is a `&dyn A`).
     fn settle_source(&mut self, from: T, to: Option<T>) -> TResult<T> {
-        if self.goals.is_empty() {
+        if self.goals.is_empty() && self.pinned.is_empty() {
             return Ok(from);
         }
         let open = match (self.view(from), to) {
@@ -249,7 +249,11 @@ impl<'c, 'a> Body<'c, 'a> {
             _ => false,
         };
         match (open, referent) {
-            (_, true) => self.progress_goals_for(from)?,
+            (_, true) => {
+                // (`t.add(|x| f(x))` under `T: Add<L>`, whose `x` is a `&L`.)
+                self.early_pins(from);
+                self.progress_goals_for(from)?
+            }
             (true, false) => self.progress_source_goals(from)?,
             (false, false) => return Ok(from),
         }

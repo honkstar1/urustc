@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-type-closure-inputs/main.rs",
+  "source_sha256": "353c95a64d33983b0cff47d4ae3cefc574bca6d40a86af8e8d09b0250134453f",
+  "opponents": [
+    {
+      "cfg": "text",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "quoted: 'a line'\nlength: 6\nnumber: 3 a line a line\n0 6\n"
+}
