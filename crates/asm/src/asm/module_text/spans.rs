@@ -24,10 +24,26 @@ pub fn append_symbol_use(
     Ok(())
 }
 
-fn identifier(text: &ByteString) -> bool {
+/// Whether `text` is a label's name: an identifier, or any name in quotes.
+fn label(text: &[u8]) -> bool {
+    let quoted = text.trim_ascii();
+    match quoted {
+        [b'"', name @ .., b'"'] => {
+            let mut escape = false;
+            !name.iter().any(|&c| {
+                let ends = c == b'"' && !escape;
+                escape = c == b'\\' && !escape;
+                ends
+            })
+        }
+        _ => identifier(text),
+    }
+}
+
+fn identifier(text: &[u8]) -> bool {
     let mut seen = false;
     let mut trailing = false;
-    for &c in text.as_bytes() {
+    for &c in text {
         if matches!(c, b' ' | b'\t' | b'\r') {
             trailing = trailing || seen;
         } else if c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$' | b'\\' | b'@') {
@@ -295,10 +311,7 @@ pub fn module_lines(
             first = i + 1;
             line = line.wrapping_add(1);
             first_line = line;
-        } else if c == b'\n'
-            || c == b';'
-            || (c == b':' && identifier(&ByteString::from_bytes(&current[first..i])?))
-        {
+        } else if c == b'\n' || c == b';' || (c == b':' && label(&current[first..i])) {
             append(current, first, i + usize::from(c == b':'), first_line)?;
             first = i + 1;
             first_line = line.wrapping_add(u32::from(c == b'\n'));
@@ -398,8 +411,11 @@ impl ModuleCursor<'_> {
         self.position_ < text.len() && text[self.position_] == b'"'
     }
 
+    /// The name at the cursor: an identifier, or any name in quotes.
     pub fn word(&mut self) -> Result<ByteString, ModuleError> {
-        self.space();
+        if self.quoted_start() {
+            return self.quoted();
+        }
         let first = self.position_;
         let text = self.source_;
         while self.position_ < text.len() {
