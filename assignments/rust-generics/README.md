@@ -18,7 +18,10 @@ Parameters have identities belonging to their declaration and ordinal. Preserve
 lifetime/type/const argument kinds and declaration order; type and const
 parameters may intermix after lifetimes. Validate duplicate names, arity,
 argument kinds, const types and default ordering. Const parameter types are the
-integer primitives, bool and char, including aliases to those types. Keep the
+integer primitives, bool and char, including aliases to those types, and with
+`adt_const_params` the structs, enums, tuples and arrays of such. That type can
+be [generic and declared after the item](../../validation/suite/rust-generics/tests/spec/hosted-parameters-of-parameter-types/main.rs),
+so declare the parameters of what it names first. Keep the
 type and all scalar bits in canonical identity. Function items with different
 type/const arguments remain distinct even when their signatures erase them.
 

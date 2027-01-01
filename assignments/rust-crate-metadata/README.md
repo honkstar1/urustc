@@ -211,7 +211,9 @@ Design the artifact and reader so separate compilation scales to `core`:
   A const argument can be a struct with fields, as in the library's
   `TransmuteFrom<_, { Assume::SAFETY }>`. Publish its variant and the value of
   each field. The bound of a [method that only the lookup meets](../../validation/suite/rust-crate-metadata/tests/spec/hosted-trait-beside-a-library-method/main.rs)
-  is enough to need it.
+  is enough to need it. The type of the value can
+  [be generic](../../validation/suite/rust-crate-metadata/tests/spec/hosted-aggregate-const-arguments/):
+  declare its parameters before those of the item whose parameter has it.
 
 Publish each `impl Trait` result, and the future of each `async fn`, as an
 opaque declaration with its bounds, its captures and its hidden type. A

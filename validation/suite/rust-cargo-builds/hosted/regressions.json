@@ -1869,6 +1869,8 @@
     "pa40/tests/hosted-argument-panics-beside-a-boxed-callee.json",
     "pa18/tests/hosted-names-of-const-values.json",
     "pa25/tests/hosted-aggregate-parameters-differ-reject.json",
-    "pa25/tests/hosted-aggregate-parameters.json"
+    "pa25/tests/hosted-aggregate-parameters.json",
+    "pa18/tests/hosted-parameters-of-parameter-types.json",
+    "pa29/tests/hosted-aggregate-const-arguments.json"
   ]
 }
