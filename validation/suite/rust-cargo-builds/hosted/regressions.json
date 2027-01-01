@@ -1313,6 +1313,7 @@
     "pa16/tests/hosted-discarded-branch-values.json",
     "pa16/tests/hosted-fields-keep-projected-lifetimes.json",
     "pa16/tests/hosted-inferred-casts-keep-lifetimes.json",
+    "pa16/tests/hosted-inferred-pointer-signatures.json",
     "pa16/tests/hosted-items-that-outlive-their-loan.json",
     "pa16/tests/hosted-operators-reborrow-mutable-operands.json",
     "pa16/tests/hosted-targets-replaced-in-a-loop.json",
