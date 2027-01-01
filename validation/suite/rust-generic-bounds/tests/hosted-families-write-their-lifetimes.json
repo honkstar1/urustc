@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-families-write-their-lifetimes/main.rs",
+  "source_sha256": "52059c32d384db6341475849c83c1426383bfe60828e2bd531e41a253d78a972",
+  "opponents": [
+    {
+      "cfg": "signature",
+      "oracle": "incorrect number of lifetime arguments"
+    },
+    {
+      "cfg": "local",
+      "oracle": "incorrect number of lifetime arguments"
+    },
+    {
+      "cfg": "path",
+      "oracle": "incorrect number of lifetime arguments"
+    }
+  ],
+  "stdout": "\"family\"\n4\n(\"a family of types\", 7)\n(\"one\", 1)\n"
+}

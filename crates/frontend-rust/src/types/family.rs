@@ -842,6 +842,15 @@ impl Cx<'_> {
         raws.truncate(trait_regions);
         targs.truncate(parent);
         let own = self.family_lifetimes(lower, segment, regions, written.clone())?;
+        // Only a path to a value may leave them out, with all its arguments
+        // (`T::Out::new()`, not `T::Out::<u8>::new()` or a type `T::Out`).
+        let first = written.first();
+        if regions > 0
+            && !first.is_some_and(|&arg| self.is_lifetime(file, arg))
+            && (omitted == super::generics::Omitted::Default || first.is_some())
+        {
+            return Err(self.error(file, segment, super::elab::LIFETIME_COUNT));
+        }
         raws.extend(own.iter().map(|r| r.raw()));
         let targs = self.type_args_with(lower, segment, &written, def, omitted, &targs)?;
         Ok((self.out.types.intern_list(&raws), targs))
