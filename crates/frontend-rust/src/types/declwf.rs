@@ -117,6 +117,7 @@ impl Cx<'_> {
         }
         if indexed {
             self.out.traits.by_trait.clear();
+            self.proofs.forget_named();
             self.out.traits.by_head.clear();
             self.out.traits.by_arg.clear();
             self.out.traits.settled_arg.clear();

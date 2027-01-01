@@ -82,19 +82,39 @@ pub fn text(input: &Input, bytes: io::Result<Vec<u8>>) -> Result<String, LoadErr
 /// CRLF text is compacted in place and validated again, which avoids holding
 /// a second copy of the source.
 pub fn normalize(bytes: Vec<u8>) -> Result<String, LoadError> {
+    normalize_noting(bytes).map(|(text, _)| text)
+}
+
+/// [`normalize`], and whether the text may have a CR left: a reader that asks
+/// needs no scan of its own.
+pub fn normalize_noting(bytes: Vec<u8>) -> Result<(String, bool), LoadError> {
     let text = String::from_utf8(bytes).map_err(|error| LoadError::InvalidUtf8 {
         offset: error.utf8_error().valid_up_to(),
     })?;
-    Ok(normalize_crlf(text))
+    if find_byte(text.as_bytes(), 0, b'\r').is_none() {
+        return Ok((text, false));
+    }
+    Ok((normalize_crlf(text), true))
 }
 
 /// The offset of the first `byte` of `bytes` at or after `at`, read
-/// eight bytes at a step: a unit's text is scanned whole for its line
-/// ends, and a byte at a time that scan costs as much as lexing it.
+/// 32 bytes at a step, then eight: a unit's text is scanned whole for its
+/// line ends, and a byte at a time that scan costs as much as lexing it.
 pub fn find_byte(bytes: &[u8], mut at: usize, byte: u8) -> Option<usize> {
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let pattern = LOW * u64::from(byte);
+    for block in bytes.get(at..)?.as_chunks::<32>().0 {
+        let mut hits = 0;
+        for word in block.as_chunks::<8>().0 {
+            let word = u64::from_le_bytes(*word) ^ pattern;
+            hits |= word.wrapping_sub(LOW) & !word;
+        }
+        if hits & HIGH != 0 {
+            break;
+        }
+        at += 32;
+    }
     while let Some(chunk) = bytes.get(at..at + 8) {
         let mut word = [0; 8];
         word.copy_from_slice(chunk);

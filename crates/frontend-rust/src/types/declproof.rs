@@ -122,6 +122,9 @@ pub struct DeclProofs {
     /// Per trait, its impls in index order (built with
     /// [`DeclProofs::header_uses`]).
     impls_of: FxMap<u32, Vec<u32>>,
+    /// Per trait, how many impls of it were indexed when last asked, and the
+    /// traits that their predicates name ([`Cx::impls_settled`]).
+    named_by_impls: crate::memo::Shared<FxMap<u32, (usize, Vec<u32>)>>,
     /// The goals being proved (an inductive cycle fails).
     pub(super) stack: Vec<(u32, TyId)>,
     /// The lowest [`DeclProofs::stack`] index a coinductive cycle reached
@@ -260,7 +263,7 @@ pub struct DeclProofs {
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(DeclProofs {
     dropped: provisional auto_proved auto_top object_proved work;
-    guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of stack cycles step
+    guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of named_by_impls stack cycles step
         alias_proved alias_env alias_top needs site use_site annotation slot_statics slot_written slots_whole
         exact_families env field_outlives rigid const_types const_lifetimes alias_self self_outlives
         trait_constraints implies_constraints bounds_self asked_opaque unknown
@@ -269,6 +272,11 @@ census!(DeclProofs {
 });
 
 impl DeclProofs {
+    /// Forgets which traits the indexed impls' predicates name.
+    pub(super) fn forget_named(&mut self) {
+        self.named_by_impls = Default::default();
+    }
+
     /// Forgets what proofs found: a library trait declared at its first
     /// need brings impls and supertraits with it. The uses that wait for
     /// their check and the proof under way stay.
@@ -276,6 +284,7 @@ impl DeclProofs {
         self.supers = Default::default();
         self.lang_supers = Default::default();
         self.lifetime_supers = Default::default();
+        self.named_by_impls = Default::default();
         self.object_owes = Default::default();
         self.self_supers = Default::default();
         self.provisional = Default::default();
@@ -1690,26 +1699,37 @@ impl Cx<'_> {
     /// early).
     pub(super) fn impls_settled(&self, at: u32, trait_def: u32) -> bool {
         let traits = &self.out.traits;
-        let mut named = vec![trait_def];
-        for &i in traits
-            .by_trait
-            .get(&trait_def)
-            .map_or(&[][..], Vec::as_slice)
-        {
-            named.extend(
-                traits
-                    .preds_of(traits.impls[i as usize].self_def)
-                    .iter()
-                    .map(|p| p.tref.def),
-            );
-        }
-        // Per named trait, its impls from `at` on (a suffix of its list).
-        named.iter().all(|t| {
+        let impls = traits.by_trait.get(&trait_def);
+        let impls = impls.map_or(&[][..], Vec::as_slice);
+        // A named trait's impls from `at` on (a suffix of its list).
+        let settled = |t: &u32| {
             let all = self.proofs.impls_of.get(t).map_or(&[][..], Vec::as_slice);
             all[all.partition_point(|&j| j < at)..]
                 .iter()
                 .all(|j| self.ready.impls.contains_key(j))
-        })
+        };
+        if !settled(&trait_def) {
+            return false;
+        }
+        if let Some((count, named)) = self.proofs.named_by_impls.borrow().get(&trait_def)
+            && *count == impls.len()
+        {
+            return named.iter().all(settled);
+        }
+        let mut named: Vec<u32> = Vec::new();
+        for &i in impls {
+            for p in traits.preds_of(traits.impls[i as usize].self_def) {
+                if named.last() != Some(&p.tref.def) {
+                    named.push(p.tref.def);
+                }
+            }
+        }
+        named.sort_unstable();
+        named.dedup();
+        let all = named.iter().all(settled);
+        let mut known = self.proofs.named_by_impls.borrow_mut();
+        known.insert(trait_def, (impls.len(), named));
+        all
     }
 
     /// Whether, while trait impl `at` is checked, every impl that could
