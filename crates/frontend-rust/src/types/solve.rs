@@ -2107,7 +2107,9 @@ impl Body<'_, '_> {
             self.note_opaque_pick(commit, targs[0]);
             return Ok(Outcome::Proved);
         }
-        if let Some(outcome) = self.assumption_candidate(trait_def, targs, commit) {
+        if (commit.is_none() || !self.yields_to_impl(trait_def, targs, depth)?)
+            && let Some(outcome) = self.assumption_candidate(trait_def, targs, commit)
+        {
             return Ok(outcome);
         }
         match self.alias_bound(trait_def, targs, depth)? {
@@ -2278,6 +2280,35 @@ impl Body<'_, '_> {
             }
         }
         Ok(viable)
+    }
+
+    /// Whether the assumption that goal `trait_def` over `targs` meets is a
+    /// global one with a lifetime, and an implementation meets the goal too:
+    /// rustc takes that one then, which may hold for the goal's own lifetimes
+    /// (`X: A<C<'x>>` by `impl<'a> A<C<'a>> for X` where `X: A<C<'static>>`).
+    fn yields_to_impl(&mut self, trait_def: u32, targs: &[T], depth: u32) -> TResult<bool> {
+        if self.cx.semantics {
+            return Ok(false);
+        }
+        let env = self.env();
+        let types = &self.cx.out.types;
+        let global = |a: &TraitRef| a.def == trait_def && types.is_closed_with_lifetimes(a);
+        if !env.iter().any(global) {
+            return Ok(false);
+        }
+        let types = &self.cx.out.types;
+        let own = |a: &TraitRef| a.def == trait_def && !types.is_global(a.args, a.targs);
+        let others: Vec<TraitRef> = env.iter().copied().filter(own).collect();
+        for a in others {
+            self.inf.probe();
+            let met = self.meets_clause(a.targs, targs);
+            self.inf.rollback();
+            if met {
+                return Ok(false);
+            }
+        }
+        let impls = self.goal_candidates(trait_def, targs.first().copied());
+        Ok(!self.viable_impls(&impls, targs, depth)?.is_empty())
     }
 
     /// The body's assumption candidate for goal `trait_def` over `targs`

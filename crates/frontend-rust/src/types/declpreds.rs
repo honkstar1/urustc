@@ -1179,12 +1179,13 @@ impl Cx<'_> {
     /// for its uses to prove, also if it names none of the binder's lifetimes
     /// (`impl Unpin for S where for<'a> [()]: Never {}` states that `S` isn't).
     pub(super) fn check_closed_clause(&mut self, owner: u32, p: &TraitPred) -> TResult<()> {
-        let goal: Vec<TyId> = self.out.types.list(p.tref.targs).to_vec();
         let key = crate::names::node_key(p.file, p.node);
-        if !self.is_closed(&goal, p.tref.args)
-            || (self.out.traits.quantified.get(&key)).is_some_and(|&count| count > 0)
-        {
+        if (self.out.traits.quantified.get(&key)).is_some_and(|&count| count > 0) {
             return Ok(());
+        }
+        let goal: Vec<TyId> = self.out.types.list(p.tref.targs).to_vec();
+        if !self.is_closed(&goal, p.tref.args) {
+            return self.check_closed_supertraits(p);
         }
         let node = NodeId::from_index(p.node);
         let regions = self.instantiate_regions(p.tref.args, None);
@@ -1200,6 +1201,30 @@ impl Cx<'_> {
             None => CLOSED,
         };
         Err(self.error(p.file, node, message))
+    }
+
+    /// Rejects clause `p`, which names a parameter, if a supertrait that it
+    /// implies names none and does not hold: `where W: E<T>` of `trait
+    /// E<T>: C`, if `W` is no `C`.
+    fn check_closed_supertraits(&mut self, p: &TraitPred) -> TResult<()> {
+        let subject = self.out.types.list(p.tref.targs).first().copied();
+        if self.out.traits.is_equality(p.tref.def)
+            || !subject.is_some_and(|s| self.is_closed(&[s], super::ty::List::EMPTY))
+        {
+            return Ok(());
+        }
+        for implied in self.close_supers(vec![p.tref]).split_off(1) {
+            let goal: Vec<TyId> = self.out.types.list(implied.targs).to_vec();
+            if !self.is_closed(&goal, implied.args) {
+                continue;
+            }
+            let node = NodeId::from_index(p.node);
+            let regions = self.instantiate_regions(implied.args, None);
+            if !self.proves(&[], implied.def, &goal, &regions, 0, p.file, node)? {
+                return Err(self.error(p.file, node, CLOSED));
+            }
+        }
+        Ok(())
     }
 
     /// Records what the value of `owner`'s assumed equality `p` needs to be

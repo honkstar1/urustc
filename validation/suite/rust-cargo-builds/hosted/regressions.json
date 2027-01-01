@@ -1632,6 +1632,7 @@
     "pa20/tests/hosted-clauses-on-borrowed-known-types.json",
     "pa20/tests/hosted-clauses-on-known-types.json",
     "pa20/tests/hosted-clauses-over-impls-in-definitions.json",
+    "pa20/tests/hosted-clauses-over-static.json",
     "pa20/tests/hosted-clauses-prove-clauses.json",
     "pa20/tests/hosted-clauses-refuted-below-others.json",
     "pa20/tests/hosted-clone-clauses-on-members.json",
