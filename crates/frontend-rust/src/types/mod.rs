@@ -64,6 +64,7 @@ mod coercion;
 pub mod compactlayout;
 mod conform;
 mod constcall;
+mod constcells;
 mod constdestroy;
 pub(crate) mod constdrop;
 mod constfn;
@@ -2729,6 +2730,7 @@ impl<'a> Cx<'a> {
         let env_direct = std::mem::take(&mut self.env_direct);
         let pin_memo = std::mem::take(&mut self.pin_memo);
         let env_cache = std::mem::take(&mut self.env_cache);
+        self.anon.solved.arena.borrow_mut().values.share();
 
         let snap = self.clone();
 
