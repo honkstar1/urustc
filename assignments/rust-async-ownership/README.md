@@ -63,6 +63,9 @@ or take ownership of a value that it consumes. Choose the capture for each
 place and carry every borrowed lifetime in the future. Reject conflicting
 access while the future can still use a borrow. Dropping a pending future
 releases the borrow and leaves the caller's value in its last written state.
+A function that [stores the future](../../validation/suite/rust-async-ownership/tests/spec/hosted-spawned-futures-outlive/main.rs),
+like `fn spawn<F: Future + 'static>(task: F) -> Handle<F::Output>`, asks
+`'static` of every borrow that the block holds.
 
 The type of [what a future gives](../../validation/suite/rust-async-ownership/tests/spec/hosted-lifetimes-of-what-futures-give/main.rs)
 has lifetimes of its own, which an expression like `(Word { text }, rest)` does

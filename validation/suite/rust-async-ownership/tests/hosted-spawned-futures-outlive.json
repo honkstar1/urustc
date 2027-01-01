@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-spawned-futures-outlive/main.rs",
+  "source_sha256": "3344f08103a74cecf21b7b8024fe31c1495e08a48778b60239466b992c7d3b4c",
+  "opponents": [
+    {
+      "cfg": "question",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "borrowed",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "2\n0 Some(9)\nSome(\"question!\")\ntrue\n"
+}
