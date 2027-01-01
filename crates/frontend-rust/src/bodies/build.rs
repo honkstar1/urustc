@@ -36,7 +36,7 @@ use super::{ProjKind, Value, control::Arms};
 use crate::lints::Scope;
 use crate::lints::discard::{BodyLints, Discard};
 use crate::lints::underscore;
-use crate::names::{Crate, DefKind, FxMap, NONE, walk};
+use crate::names::{Crate, DefKind, FxMap, FxSet, NONE, walk};
 use crate::regions::facts::Coercion;
 use crate::syntax::config::Configured;
 use crate::syntax::{Ast, BinOp, ItemKind, Kind, LetStmt, NodeId, UnOp};
@@ -432,6 +432,9 @@ pub(super) struct Builder<'a> {
     /// The match whose patterns are being built binds by reference
     /// (`MatchState::refs`).
     pub ref_arms: bool,
+    /// The joins, by node key, whose values statements discard
+    /// ([`Builder::note_discarded`]).
+    pub(super) discarded: FxSet<u64>,
     /// The loans view's views of by-reference bindings, increasing.
     pub ref_views: Vec<u32>,
     /// The guarded arms whose guards are being built, innermost last.
@@ -673,6 +676,7 @@ impl<'a> Builder<'a> {
             lazy_locals: false,
             late_live: false,
             ref_arms: false,
+            discarded: FxSet::default(),
             ref_views: Vec::new(),
             guards: Vec::new(),
             selections: Vec::new(),
@@ -1560,7 +1564,11 @@ impl<'a> Builder<'a> {
         if ty == ty::UNIT || ty == ty::NEVER {
             return NONE;
         }
-        self.new_local(ty, Role::Merge, NONE, true, node)
+        let merge = self.new_local(ty, Role::Merge, NONE, true, node);
+        if (self.discarded).contains(&crate::names::node_key(self.file, node.index())) {
+            self.out.unread.push(self.base_local + merge);
+        }
+        merge
     }
 
     /// Whether destroying a value of type `ty` runs code.
@@ -2481,6 +2489,18 @@ impl<'a> Builder<'a> {
         self.region_coercion(node) == Some(Coercion::Move) && !self.facts(node).iter().any(converts)
     }
 
+    /// Whether a coercion changes or reborrows the value of `node`.
+    pub(super) fn is_adjusted(&self, node: NodeId) -> bool {
+        let changes = |(_, fact): &(u64, Fact)| {
+            matches!(
+                fact,
+                Fact::Adjust { .. } | Fact::Reborrow { .. } | Fact::CoerceStep { .. }
+            )
+        };
+        matches!(self.region_coercion(node), Some(Coercion::Adjust(_)))
+            || self.facts(node).iter().any(changes)
+    }
+
     /// Whether the bodies are those the loans view lists.
     pub(super) fn loans_view(&self) -> bool {
         self.coercions.is_some() && !self.drops
@@ -2805,6 +2825,10 @@ impl<'a> Builder<'a> {
                     self.push(Task::Expr(expr));
                 }
                 if semi {
+                    let ty = self.ty(expr);
+                    if ty != ty::UNIT && ty != ty::NEVER && !self.typed.owns_value(ty) {
+                        self.note_discarded(expr);
+                    }
                     let discard = self.discard(expr);
                     self.lints.discards.push(discard);
                 }

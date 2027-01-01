@@ -20,7 +20,7 @@
 
 use std::borrow::Cow;
 
-use crate::bodies::{Bodies, Place, Rvalue, Stmt, StmtKind, Term};
+use crate::bodies::{Bodies, Place, Role, Rvalue, Stmt, StmtKind, Term};
 use crate::drops::{Known, Required};
 use crate::names::{FxMap, NONE};
 use crate::regions::rty::RTypes;
@@ -368,6 +368,13 @@ impl Effects<'_> {
         }
     }
 
+    /// Whether local `l` only holds what a statement discards
+    /// ([`Bodies::unread`]).
+    fn is_unread(&self, l: u32) -> bool {
+        let l = (self.locals + l as usize) as u32;
+        self.b.locals[l as usize].role == Role::Merge && self.b.unread.binary_search(&l).is_ok()
+    }
+
     pub fn args(&self, args: u32) -> &[u32] {
         let count = self.b.args[args as usize] as usize;
         &self.b.args[args as usize + 1..args as usize + 1 + count]
@@ -378,9 +385,16 @@ impl Effects<'_> {
         match stmt.kind {
             StmtKind::Value(v) => {
                 let value = self.b.values[self.values + v as usize];
-                self.rvalue_uses(value.rvalue, out);
+                match value.rvalue {
+                    Rvalue::Read(Place::Local(l)) if self.is_unread(l) => {}
+                    rvalue => self.rvalue_uses(rvalue, out),
+                }
                 v
             }
+            StmtKind::Store {
+                place: Place::Local(l),
+                ..
+            } if self.is_unread(l) => self.nv + l,
             StmtKind::Store { place, value } => {
                 out.push(value);
                 match place {

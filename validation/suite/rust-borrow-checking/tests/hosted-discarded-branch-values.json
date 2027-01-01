@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-discarded-branch-values/main.rs",
+  "source_sha256": "a1a7ff1e1a04266f49fa36ec6b206f740177f1d2956b18554c00b3c3a614e14c",
+  "opponents": [
+    {
+      "cfg": "bound",
+      "oracle": "borrowed temporary does not live long enough"
+    },
+    {
+      "cfg": "wildcard",
+      "oracle": "borrowed temporary does not live long enough"
+    },
+    {
+      "cfg": "field",
+      "oracle": "borrowed temporary does not live long enough"
+    }
+  ],
+  "stdout": "[11, 41, 15, 35, 39]\n"
+}
