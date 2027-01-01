@@ -464,7 +464,7 @@ impl Cx<'_> {
             self.out.types.has_projections(theirs) || self.out.types.has_projections(mine);
         let same = self.out.types.erase_regions(theirs) == self.out.types.erase_regions(mine);
         let binders = match same && projected {
-            true => super::infer::projection_binders_differ(&self.out.types, theirs, mine),
+            true => super::binders::projection_binders_differ(&self.out.types, theirs, mine),
             false => None,
         };
         (same, projected, binders)
@@ -1144,12 +1144,12 @@ impl Cx<'_> {
                                 };
                                 let ty = self.out.types.subst(ty, s);
                                 if depth > 0
-                                    && super::declproof::escapes_deep(&self.out.types, ty, depth)
+                                    && super::erased::escapes_deep(&self.out.types, ty, depth)
                                 {
                                     continue;
                                 }
                                 Subject::Type(if depth > 0 {
-                                    super::declproof::shift_out(&mut self.out.types, ty, depth)
+                                    super::erased::shift_out(&mut self.out.types, ty, depth)
                                 } else {
                                     ty
                                 })
@@ -1519,7 +1519,8 @@ impl Cx<'_> {
         let implied = |r: &TraitRef| {
             let (promised, own) = (types.list(r.targs), types.list(tref.targs));
             r.def == tref.def
-                && (promised.iter().zip(own)).all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                && (promised.iter().zip(own))
+                    .all(|(&p, &q)| super::erased::same_erased(types, p, q))
         };
         if !env.iter().any(implied) {
             return Ok(None);

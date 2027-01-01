@@ -1124,7 +1124,7 @@ impl Body<'_, '_> {
         let def = head(target)?;
         let differ = head(xa) == Some(def)
             && head(xb) == Some(def)
-            && !super::assoc::same_erased(types, xa, xb);
+            && !super::erased::same_erased(types, xa, xb);
         differ.then_some(T::canon(target))
     }
 

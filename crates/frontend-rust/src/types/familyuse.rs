@@ -77,7 +77,7 @@ impl Cx<'_> {
             if b > 0
                 && (goal
                     .iter()
-                    .any(|&t| super::declproof::escapes_deep(&self.out.types, t, b))
+                    .any(|&t| super::erased::escapes_deep(&self.out.types, t, b))
                     || regions
                         .iter()
                         .any(|r| r.as_bound().is_some_and(|(d, _)| d < b)))
@@ -88,7 +88,7 @@ impl Cx<'_> {
                 .into_iter()
                 .map(|t| {
                     if b > 0 {
-                        super::declproof::shift_out(&mut self.out.types, t, b)
+                        super::erased::shift_out(&mut self.out.types, t, b)
                     } else {
                         t
                     }
@@ -114,10 +114,10 @@ impl Cx<'_> {
         let types = &mut self.out.types;
         if binders == 0 {
             ty
-        } else if super::declproof::escapes_deep(types, ty, binders) {
-            super::declproof::erase_outer(types, ty, 0, &mut Default::default())
+        } else if super::erased::escapes_deep(types, ty, binders) {
+            super::erased::erase_outer(types, ty, 0, &mut Default::default())
         } else {
-            super::declproof::shift_out(types, ty, binders)
+            super::erased::shift_out(types, ty, binders)
         }
     }
 
@@ -276,7 +276,7 @@ impl Cx<'_> {
                         types: &u.targs,
                     };
                     let t = self.out.types.subst(t, s);
-                    if !super::declproof::escapes_deep(&self.out.types, t, b) {
+                    if !super::erased::escapes_deep(&self.out.types, t, b) {
                         components(&self.out.types, t, b, RNode::Region(bound), out);
                     }
                 }

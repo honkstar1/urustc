@@ -3034,7 +3034,7 @@ fn match_template(types: &Types, tpl: TyId, ty: TyId, binds: &mut Short<(u32, Ty
     match (types.kind(tpl), types.kind(ty)) {
         (TyKind::Param { def, .. } | TyKind::ConstParam { def, .. }, _) => {
             match binds.iter().find(|b| b.0 == def) {
-                Some(&(_, prev)) => super::assoc::same_erased(types, prev, ty),
+                Some(&(_, prev)) => super::erased::same_erased(types, prev, ty),
                 None => {
                     binds.push((def, ty));
                     true
@@ -3161,6 +3161,6 @@ fn match_template(types: &Types, tpl: TyId, ty: TyId, binds: &mut Short<(u32, Ty
                 && (x.iter().zip(y)).all(|(&p, &q)| match_template(types, p, q, binds))
                 && match_template(types, r, q, binds)
         }
-        _ => super::assoc::same_erased(types, tpl, ty),
+        _ => super::erased::same_erased(types, tpl, ty),
     }
 }

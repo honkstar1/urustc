@@ -143,7 +143,8 @@ impl Body<'_, '_> {
         env.iter().any(|r| {
             let subject = types.list(r.targs).first();
             subject.is_some_and(|&t| {
-                super::assoc::same_erased(types, t, ty) || super::assoc::same_erased(types, t, tail)
+                super::erased::same_erased(types, t, ty)
+                    || super::erased::same_erased(types, t, tail)
             }) && traits.lang_of(r.def) == Some(super::traits::Lang::Sized)
         })
     }
@@ -212,7 +213,7 @@ impl Body<'_, '_> {
             ) => return Ok(CastKind::Identity),
             // So is a struct's unsizing ([`Body::struct_cast`]).
             (TyKind::Adt { def: a, .. }, TyKind::Adt { def: b, .. })
-                if a == b && !super::assoc::same_erased(types, source, target) =>
+                if a == b && !super::erased::same_erased(types, source, target) =>
             {
                 if self
                     .cx
@@ -227,7 +228,7 @@ impl Body<'_, '_> {
             (
                 TyKind::Reference { referent: p, .. } | TyKind::Pointer { pointee: p, .. },
                 TyKind::Pointer { pointee: q, .. },
-            ) if !super::assoc::same_erased(types, p, q) && (assumed || coerced) => {
+            ) if !super::erased::same_erased(types, p, q) && (assumed || coerced) => {
                 return Ok(CastKind::Coercion);
             }
             _ => {}
@@ -236,7 +237,7 @@ impl Body<'_, '_> {
         let types = &self.cx.out.types;
         let class = src_class(types, &self.cx.out.records, source);
         if matches!(class, Src::Enum(_) | Src::Struct | Src::Other)
-            && super::assoc::same_erased(types, source, target)
+            && super::erased::same_erased(types, source, target)
         {
             return Ok(CastKind::Coercion);
         }
@@ -289,7 +290,7 @@ impl Body<'_, '_> {
             let types = &self.cx.out.types;
             match (types.kind(a), types.kind(b)) {
                 (TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. }, TyKind::Slice(e)) => {
-                    return Some(agree && super::assoc::same_erased(types, elem, e));
+                    return Some(agree && super::erased::same_erased(types, elem, e));
                 }
                 (
                     TyKind::Adt {
@@ -315,7 +316,7 @@ impl Body<'_, '_> {
                     let others = x.iter().zip(y).enumerate().filter(|&(i, _)| i != at);
                     agree &= others
                         .into_iter()
-                        .all(|(_, (&p, &q))| super::assoc::same_erased(types, p, q));
+                        .all(|(_, (&p, &q))| super::erased::same_erased(types, p, q));
                     (a, b) = (x[at], y[at]);
                 }
                 _ => return None,
@@ -365,7 +366,7 @@ impl Body<'_, '_> {
             return a.principal == b.principal;
         }
         let types = &self.cx.out.types;
-        let same = |(&p, &q): (&TyId, &TyId)| super::assoc::same_erased(types, p, q);
+        let same = |(&p, &q): (&TyId, &TyId)| super::erased::same_erased(types, p, q);
         if a.principal != b.principal
             || a.assoc != b.assoc
             || a.targs.len() != b.targs.len()
@@ -420,7 +421,7 @@ impl Body<'_, '_> {
             return Err(super::foreign::RAW_STRENGTHEN);
         }
         let types = &self.cx.out.types;
-        if super::assoc::same_erased(types, r, q) {
+        if super::erased::same_erased(types, r, q) {
             return Ok(CastKind::PointerToPointer);
         }
         if types.is_sized(r)
@@ -436,7 +437,7 @@ impl Body<'_, '_> {
         match types.kind(r) {
             // An array's element pointer (rustc's array-pointer cast).
             TyKind::Array { elem, .. } | TyKind::ArrayN { elem, .. }
-                if super::assoc::same_erased(types, elem, q) =>
+                if super::erased::same_erased(types, elem, q) =>
             {
                 Ok(CastKind::PointerToPointer)
             }

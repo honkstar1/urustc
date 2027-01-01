@@ -4,8 +4,8 @@
 //! its header's where-clauses and goal regions recorded as the reference
 //! prints them (split from `assoc.rs`, the normalization owner).
 
-use super::assoc::template_pairs;
 use super::body::Body;
+use super::erased::template_pairs;
 use super::infer::{Projection, T, View};
 use super::semantic::alias;
 use super::traits::TraitRef;
@@ -782,7 +782,7 @@ impl Body<'_, '_> {
         let Some(t) = to.as_canon() else {
             return to;
         };
-        if !super::declproof::escapes(&self.cx.out.types, t, 1) {
+        if !super::erased::escapes(&self.cx.out.types, t, 1) {
             return to;
         }
         self.ensure_aliases(node);
@@ -807,7 +807,7 @@ impl Body<'_, '_> {
             return;
         };
         let types = &self.cx.out.types;
-        if !super::declproof::escapes(types, e, 1) || !super::declproof::escapes(types, result, 1) {
+        if !super::erased::escapes(types, e, 1) || !super::erased::escapes(types, result, 1) {
             return;
         }
         let aliases = std::mem::take(&mut self.aliases);

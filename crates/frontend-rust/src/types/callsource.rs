@@ -548,7 +548,7 @@ impl super::Cx<'_> {
 /// Whether a callable's `inputs` are the arguments `args`, regions erased,
 /// at a use those of projections too.
 fn same_inputs(types: &mut Types, inputs: TyId, args: TyId, use_site: bool) -> bool {
-    use super::declproof::{erase_deep, erase_outer, match_erased};
+    use super::erased::{erase_deep, erase_outer, match_erased};
     let mut memo = crate::names::FxMap::default();
     let (inputs, args) = match use_site {
         true => (
@@ -617,7 +617,7 @@ fn function_output(types: &mut Types, (subject, args): (TyId, TyId)) -> Option<T
         && own
             .iter()
             .zip(given)
-            .all(|(&a, &b)| super::assoc::same_erased(types, a, b));
+            .all(|(&a, &b)| super::erased::same_erased(types, a, b));
     if !same {
         return None;
     }
@@ -769,7 +769,7 @@ impl Typed {
                 }
                 (input, given) = (selected(self, input), selected(self, given));
             }
-            if !super::assoc::same_erased(&self.types, input, given) {
+            if !super::erased::same_erased(&self.types, input, given) {
                 return None;
             }
         }

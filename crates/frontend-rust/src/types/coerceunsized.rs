@@ -128,7 +128,7 @@ impl Cx<'_> {
     /// Whether `a` and `b` are one type, as an unsizing keeps them; their
     /// lifetimes must be equal.
     fn unsize_keeps(&mut self, a: TyId, b: TyId) -> bool {
-        let same = super::assoc::same_erased(&self.out.types, a, b);
+        let same = super::erased::same_erased(&self.out.types, a, b);
         if same {
             self.relate(a, b, &[], &mut [], None);
         }

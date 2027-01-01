@@ -539,9 +539,7 @@ impl Cx<'_> {
                 );
                 match t == app {
                     true => ty,
-                    false => {
-                        super::declproof::map_outer::<true, true>(types, t, 0, &open, &mut memo)
-                    }
+                    false => super::erased::map_outer::<true, true>(types, t, 0, &open, &mut memo),
                 }
             })
             .collect();
@@ -564,7 +562,7 @@ impl Cx<'_> {
                 types: args,
             },
         );
-        let value = super::declproof::map_outer::<true, true>(types, value, 0, &open, &mut memo);
+        let value = super::erased::map_outer::<true, true>(types, value, 0, &open, &mut memo);
         Some((projection, value))
     }
 

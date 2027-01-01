@@ -1498,7 +1498,7 @@ impl super::body::Body<'_, '_> {
                     let inner = |r: &Region| r.as_bound().is_some_and(|(d, _)| d < depth);
                     if goal
                         .iter()
-                        .any(|&t| super::declproof::escapes(types, t, depth))
+                        .any(|&t| super::erased::escapes(types, t, depth))
                         || goal_regions.iter().any(inner)
                     {
                         continue;
@@ -1506,7 +1506,7 @@ impl super::body::Body<'_, '_> {
                     let types = &mut self.cx.out.types;
                     goal = goal
                         .into_iter()
-                        .map(|t| super::declproof::shift_out_kept(types, t, depth))
+                        .map(|t| super::erased::shift_out_kept(types, t, depth))
                         .collect();
                     goal_regions = goal_regions
                         .into_iter()
@@ -1621,7 +1621,7 @@ impl super::body::Body<'_, '_> {
     ) {
         let body = (self.file, self.root.index());
         let types = &self.cx.out.types;
-        if goal.iter().any(|&t| super::declproof::escapes(types, t, 1))
+        if goal.iter().any(|&t| super::erased::escapes(types, t, 1))
             || goal_regions.iter().any(|r| r.as_bound().is_some())
         {
             self.ensure_aliases(node);
@@ -1971,7 +1971,7 @@ impl super::body::Body<'_, '_> {
     /// is interned under them. Returns the receiver and its aliased form.
     pub(super) fn alias_receiver(&mut self, node: NodeId, step: T) -> Option<(TyId, TyId)> {
         let actual = self.complete(step)?;
-        if !super::declproof::escapes(&self.cx.out.types, actual, 1) {
+        if !super::erased::escapes(&self.cx.out.types, actual, 1) {
             return Some((actual, actual));
         }
         // Aliases the receiver creates record their equalities there
@@ -2490,7 +2490,7 @@ impl super::body::Body<'_, '_> {
         }
         if !t
             .as_canon()
-            .is_some_and(|ty| super::declproof::escapes(&self.cx.out.types, ty, 1))
+            .is_some_and(|ty| super::erased::escapes(&self.cx.out.types, ty, 1))
         {
             return t;
         }
@@ -2517,7 +2517,7 @@ impl super::body::Body<'_, '_> {
         let types = &self.cx.out.types;
         if !targs.iter().any(|t| {
             t.as_canon()
-                .is_some_and(|ty| super::declproof::escapes(types, ty, 1))
+                .is_some_and(|ty| super::erased::escapes(types, ty, 1))
         }) {
             return targs;
         }
@@ -2583,7 +2583,7 @@ impl super::body::Body<'_, '_> {
         let Some(e) = expected.as_canon() else {
             return expected;
         };
-        if !super::declproof::escapes(&self.cx.out.types, e, 1) || !self.meets_inferred(result, e) {
+        if !super::erased::escapes(&self.cx.out.types, e, 1) || !self.meets_inferred(result, e) {
             return expected;
         }
         self.ensure_aliases(node);
@@ -2701,7 +2701,7 @@ impl super::body::Body<'_, '_> {
             }
             match (self.view(f), self.cx.out.types.kind(e)) {
                 (View::Var(_), _) => {
-                    if super::declproof::escapes(&self.cx.out.types, e, 1) {
+                    if super::erased::escapes(&self.cx.out.types, e, 1) {
                         return true;
                     }
                 }
@@ -2766,7 +2766,7 @@ impl super::body::Body<'_, '_> {
         let Some(ty) = t.as_canon() else {
             return t;
         };
-        if !super::declproof::escapes(&self.cx.out.types, ty, 1) {
+        if !super::erased::escapes(&self.cx.out.types, ty, 1) {
             return t;
         }
         self.ensure_aliases(node);

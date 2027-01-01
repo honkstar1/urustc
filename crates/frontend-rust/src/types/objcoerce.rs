@@ -253,7 +253,7 @@ impl Typed {
     ) -> TyId {
         if shift > 0 {
             let types = &mut self.types;
-            t = super::declproof::map_outer::<true, true>(types, t, 0, &moved(shift), memo);
+            t = super::erased::map_outer::<true, true>(types, t, 0, &moved(shift), memo);
         }
         self.types.subst(
             t,
@@ -1339,7 +1339,7 @@ impl Body<'_, '_> {
                 if !x
                     .iter()
                     .zip(y)
-                    .all(|(&l, &r)| super::assoc::same_erased(types, l, r))
+                    .all(|(&l, &r)| super::erased::same_erased(types, l, r))
                 {
                     return Some(Outcome::Ambiguous);
                 }

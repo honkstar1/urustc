@@ -172,7 +172,7 @@ impl super::Typed {
             let own = &self.traits.impls[imp as usize];
             let (own_def, header) = (own.self_def, self.types.list(own.tref.targs));
             if (header.iter().zip(goal))
-                .all(|(&t, &g)| super::assoc::same_erased(&self.types, t, g))
+                .all(|(&t, &g)| super::erased::same_erased(&self.types, t, g))
             {
                 let env: Vec<_> = self
                     .traits
@@ -328,7 +328,7 @@ impl super::Typed {
             return true;
         }
         if let Some(stated) = stated {
-            return super::assoc::same_erased(&self.types, stated, normal);
+            return super::erased::same_erased(&self.types, stated, normal);
         }
         let normal = self.types.erase_regions(normal);
         let params: Vec<u32> = self
@@ -400,7 +400,7 @@ impl Cx<'_> {
                     },
                 );
                 let t = self.out.normalize(t);
-                super::assoc::same_erased(&self.out.types, t, g)
+                super::erased::same_erased(&self.out.types, t, g)
             };
         }
         self.out.types.rollback(mark);

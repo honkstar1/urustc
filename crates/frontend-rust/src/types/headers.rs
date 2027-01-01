@@ -170,7 +170,7 @@ impl Cx<'_> {
             let same = match (types.kind(t), own) {
                 (TyKind::Adt { def, targs, .. }, Some((own, own_targs))) => {
                     def == own
-                        && (targs == own_targs || super::assoc::same_erased(types, t, target))
+                        && (targs == own_targs || super::erased::same_erased(types, t, target))
                 }
                 _ => t == target,
             };

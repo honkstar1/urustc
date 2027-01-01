@@ -763,7 +763,7 @@ impl Body<'_, '_> {
     /// universal aliases when it names the function's lifetimes (created
     /// here, their equalities recorded first), interned.
     fn aliased_prefix(&mut self, node: NodeId, prefix: TyId) -> TyId {
-        if !super::declproof::escapes(&self.cx.out.types, prefix, 1) {
+        if !super::erased::escapes(&self.cx.out.types, prefix, 1) {
             return prefix;
         }
         if self.aliases.is_empty() {

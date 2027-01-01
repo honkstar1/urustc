@@ -8,9 +8,9 @@
 //! bound's own binder binds, none of them is checked.
 
 use super::callable::Callable;
-use super::declproof::{escapes_deep, shift_out};
 use super::declregions::{ARGUMENT_LIFETIME, RNode, local_node};
 use super::elab::{NominalUse, applications};
+use super::erased::{escapes_deep, shift_out};
 use super::quantified::REQUIRED;
 use super::traits::TraitRef;
 use super::ty::{Region, TyId, TyKind};

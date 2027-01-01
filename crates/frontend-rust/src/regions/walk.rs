@@ -2299,12 +2299,7 @@ impl<'r, 'a> Walk<'r, 'a> {
     /// &mut empty())` of an `empty() -> List<'static>`), also one whose field
     /// or boxed value is borrowed, but not one of a reference that the borrow
     /// goes through; a shared borrow's type can shorten them later.
-    fn eval_borrowed(
-        &mut self,
-        operand: NodeId,
-        hint: Option<RTy>,
-        mutable: bool,
-    ) -> Val {
+    fn eval_borrowed(&mut self, operand: NodeId, hint: Option<RTy>, mutable: bool) -> Val {
         let (mut base, mut through) = (operand, false);
         while let Kind::Group(inner)
         | Kind::Field { value: inner, .. }

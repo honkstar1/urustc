@@ -926,7 +926,7 @@ impl Cx<'_> {
                     && items.len() == goal.len()
                     && items != goal
                     && (items.iter().zip(inputs))
-                        .all(|(&x, &y)| super::assoc::same_erased(types, x, y))
+                        .all(|(&x, &y)| super::erased::same_erased(types, x, y))
             })
     }
 

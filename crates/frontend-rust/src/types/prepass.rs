@@ -52,7 +52,7 @@ impl QueryEnv {
             x.len() == items.len() + 1
                 && x.iter()
                     .zip(items)
-                    .all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(types, p, q))
         })
     }
 }
@@ -359,7 +359,7 @@ impl Cx<'_> {
                 && x.len() == items.len() + 1
                 && x.iter()
                     .zip(items)
-                    .all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(types, p, q))
         })?;
         let count = self
             .out
@@ -421,13 +421,7 @@ impl Cx<'_> {
         let inputs: Vec<TyId> = inputs
             .iter()
             .map(|&t| {
-                super::declproof::map_outer::<true, true>(
-                    &mut self.out.types,
-                    t,
-                    0,
-                    &open,
-                    &mut memo,
-                )
+                super::erased::map_outer::<true, true>(&mut self.out.types, t, 0, &open, &mut memo)
             })
             .collect();
         let raws: Vec<u32> = own.iter().map(|&r| slot(r, 0, &opened).raw()).collect();
@@ -441,7 +435,7 @@ impl Cx<'_> {
             args,
             targs,
         });
-        super::declproof::map_outer::<true, true>(&mut self.out.types, *value, 0, &open, &mut memo);
+        super::erased::map_outer::<true, true>(&mut self.out.types, *value, 0, &open, &mut memo);
         let item = |r: Region, depth: u32| match (
             super::quantified::local_slot(r, depth),
             slot(r, depth, &over).as_bound(),
@@ -449,7 +443,7 @@ impl Cx<'_> {
             (Some(_), Some((0, j))) => Region::bound(depth, j),
             _ => slot(r, depth, &over),
         };
-        Some(super::declproof::map_outer::<true, true>(
+        Some(super::erased::map_outer::<true, true>(
             &mut self.out.types,
             *value,
             0,
@@ -1518,7 +1512,7 @@ impl Body<'_, '_> {
         for &t in &p.targs {
             match (self.complete(t), &mut items) {
                 (Some(c), Some(items)) => {
-                    if super::declproof::escapes(&self.cx.out.types, c, 1) {
+                    if super::erased::escapes(&self.cx.out.types, c, 1) {
                         changed = true;
                     }
                     items.push(c);
@@ -1613,7 +1607,7 @@ impl Body<'_, '_> {
             x.len() == items.len() + 1
                 && x.iter()
                     .zip(items)
-                    .all(|(&p, &q)| super::assoc::same_erased(types, p, q))
+                    .all(|(&p, &q)| super::erased::same_erased(types, p, q))
         })
     }
 
@@ -1626,7 +1620,7 @@ impl Body<'_, '_> {
             types
                 .list(a.targs)
                 .first()
-                .is_some_and(|&s| super::assoc::same_erased(types, s, ty))
+                .is_some_and(|&s| super::erased::same_erased(types, s, ty))
         })
     }
 
