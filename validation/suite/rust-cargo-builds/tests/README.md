@@ -403,7 +403,7 @@ rustc's errors for unstable and removed options stay errors.
 | `collapse-macro-debuginfo`, `dwarf-version` | difference | later | No debug information |
 | `jump-tables`, `no-prepopulate-passes`, `no-vectorize-loops`, `no-vectorize-slp`, `remark` | difference | later | LLVM pass controls with no effect |
 | `code-model` | same | later | `small`, the default; reject other models |
-| `relocation-model` | same | later | `pic`, the default, and `pie`; reject others |
+| `relocation-model` | same | required | `pic`, or `static` for WebAssembly. Both are the default there, and `default` names it. Reject the other models |
 | `force-frame-pointers`, `force-unwind-tables`, `no-redzone` | same | later | |
 | `control-flow-guard`, `dlltool` | same | later | No effect on this target, as in rustc |
 | `default-linker-libraries`, `link-dead-code`, `relro-level`, `linker-flavor`, `linker-features`, `link-self-contained` | same | later | The host link; `gcc` flavour and no self-contained runtime |

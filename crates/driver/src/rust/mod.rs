@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use urc_codegen_native::native_program::Placement;
-use urc_frontend_rust::configuration::{CfgOption, Config, Platform};
+use urc_frontend_rust::configuration::{CfgOption, Config};
 use urc_frontend_rust::diagnostics;
 use urc_frontend_rust::expand::allocator;
 use urc_frontend_rust::lints::Level;
@@ -527,10 +527,7 @@ fn own_configuration(options: &Options, types: &[CrateType]) -> Vec<CfgOption> {
     let flag = |name: &str| option(name, None);
     let mut cfg = options.cfg.clone();
     cfg.push(option("fmt_debug", Some("full")));
-    let model = match options.platform {
-        Platform::Wasm32Wasi => "static",
-        _ => "pic",
-    };
+    let model = options::relocation_model(options.platform);
     cfg.push(option("relocation_model", Some(model)));
     if options.static_c() {
         cfg.push(option("target_feature", Some("crt-static")));

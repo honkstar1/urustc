@@ -1067,6 +1067,43 @@
       "compare": "stdout"
     },
     {
+      "name": "relocation-model-last",
+      "args": [
+        "--print",
+        "cfg",
+        "-Crelocation-model=static",
+        "-C",
+        "relocation-model=pic"
+      ],
+      "status": 0,
+      "compare": "stdout"
+    },
+    {
+      "name": "relocation-model-unknown",
+      "args": [
+        "--print",
+        "cfg",
+        "-Crelocation-model=position"
+      ],
+      "status": 1,
+      "compare": "status"
+    },
+    {
+      "name": "relocation-model-static",
+      "args": [
+        "--print",
+        "cfg",
+        "-Crelocation-model=static"
+      ],
+      "status": 0,
+      "compare": "status",
+      "difference": {
+        "status": 1,
+        "names": "-C relocation-model=static",
+        "class": "rejected: all code is position-independent"
+      }
+    },
+    {
       "name": "target-cpu-missing",
       "args": [
         "--print",

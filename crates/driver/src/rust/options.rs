@@ -198,6 +198,8 @@ pub struct Codegen {
     pub incremental: Option<PathBuf>,
     /// `-C save-temps`: whether the files that a build makes on its way stay.
     pub save_temps: bool,
+    /// `-C relocation-model`, checked against the target's once all is read.
+    relocation_model: Option<String>,
     /// `-C target-cpu`.
     pub processor: Option<String>,
     /// The words of every `-C target-feature`, in order.
@@ -471,6 +473,26 @@ pub fn parse(args: &[OsString]) -> Result<Options, Refusal> {
 
 fn unrecognized(name: &str) -> Refusal {
     format!("Unrecognized option: '{name}'")
+}
+
+/// The relocation models that rustc knows.
+const RELOCATION_MODELS: &[&str] = &[
+    "static",
+    "pic",
+    "pie",
+    "dynamic-no-pic",
+    "ropi",
+    "rwpi",
+    "ropi-rwpi",
+    "default",
+];
+
+/// The one relocation model that code for `platform` has, rustc's default.
+pub fn relocation_model(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Wasm32Wasi => "static",
+        _ => "pic",
+    }
 }
 
 /// The rejection of a census entry this compiler does not support.
@@ -782,6 +804,13 @@ impl Parser {
                 &["off", "packed", "unpacked"],
                 "one of supported split-debuginfo modes (`off`, `packed`, or `unpacked`)",
             )?,
+            "relocation-model" => {
+                one_of(
+                    RELOCATION_MODELS,
+                    "one of supported relocation models (`rustc --print relocation-models`)",
+                )?;
+                codegen.relocation_model = given.map(str::to_owned);
+            }
             "lto" if !matches!(given, Some("thin" | "fat")) => drop(boolean()?),
             // `lto=thin|fat`, and `linker-plugin-lto`'s switch or path.
             _ => {}
@@ -844,6 +873,11 @@ impl Parser {
         options.emit.sort();
         options.input = self.free.pop();
         let codegen = &options.codegen;
+        let own = ["default", relocation_model(options.platform)];
+        let mut model = codegen.relocation_model.iter();
+        if let Some(model) = model.find(|model| !own.contains(&model.as_str())) {
+            return Err(unsupported(&format!("-C relocation-model={model}")));
+        }
         let processor = codegen.processor.as_deref();
         (options.features, options.doubts) =
             processor::features(options.platform, processor, &codegen.feature_changes)?;
