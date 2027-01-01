@@ -671,6 +671,9 @@ pub struct Types {
     erased: erase::Erased,
     /// The answers about settled applications.
     pub(super) settled: super::settled::Settled,
+    /// Per type, whether it is known to hold something projected
+    /// ([`Types::calm`]).
+    calms: Vec<Option<bool>>,
     /// The hidden types a substitution never reveals ([`Types::seal`]).
     sealed: FxMap<TyId, ()>,
     /// Each hidden type an interning met, with the table's extent then.
@@ -710,7 +713,7 @@ pub struct Types {
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(Types {
     carried: kinds flags lists map list_map instances values value_map objects closures;
-    dropped: platform recursion_limit rolled rolled_contracts rolled_lists rollbacks erased settled;
+    dropped: platform recursion_limit rolled rolled_contracts rolled_lists rollbacks erased settled calms;
     numbers: unsized_params families aggregates patterns;
     guarded: fn_traits closure_envs resized_params unsized_adts tail_params fixed_tails stale_sizes item_marker
         opaque_order quiet hidden sealed reveals earlier listed_earlier early_envs listed
@@ -879,6 +882,7 @@ impl Types {
             hidden: FxMap::default(),
             erased: Default::default(),
             settled: Default::default(),
+            calms: Vec::new(),
             sealed: FxMap::default(),
             reveals: Vec::new(),
             earlier: Vec::new(),
@@ -926,6 +930,22 @@ impl Types {
             erased: self.erased.mark(),
             settled: self.settled.mark(),
         }
+    }
+
+    /// Whether `ty` is known to hold nothing projected ([`Types::set_calm`]),
+    /// or to hold something; `None` before anyone looked.
+    #[inline]
+    pub(super) fn calm(&self, ty: TyId) -> Option<bool> {
+        self.calms.get(ty as usize).copied().flatten()
+    }
+
+    /// Records what a walk of `ty` found ([`super::body::Body::held_types`]).
+    pub(super) fn set_calm(&mut self, ty: TyId, calm: Option<bool>) {
+        let at = ty as usize;
+        if at >= self.calms.len() {
+            self.calms.resize(self.kinds.len(), None);
+        }
+        self.calms[at] = calm;
     }
 
     /// The least extent rolled back to since the last call, if any.
@@ -1007,6 +1027,7 @@ impl Types {
         }
         self.kinds.truncate(mark.kinds);
         self.flags.truncate(mark.kinds);
+        self.calms.truncate(mark.kinds);
         self.erased.rollback(mark.erased, mark.kinds);
         (self.settled).rollback(mark.settled, mark.kinds, mark.lists);
         let mut at = mark.lists;

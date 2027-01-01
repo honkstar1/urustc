@@ -192,30 +192,95 @@ impl Body<'_, '_> {
         Some(self.cx.out.types.subst(header, s))
     }
 
-    /// Records the normal forms of what the lifetime clauses of the
-    /// aggregates in the types of the body's expressions, bindings and
-    /// signature name, and of those around the associated constants
-    /// `consts` that it uses ([`super::Typed::clause_norms`]).
-    pub(super) fn settle_clauses(&mut self, consts: &[(u32, List)]) {
-        let mut held: Vec<TyId> = {
-            let written = &self.cx.out.node_types[self.file as usize];
-            (self.nodes.iter())
-                .filter_map(|&(node, _)| written.get(node as usize).copied())
-                .filter(|&ty| ty != NONE)
-                .collect()
-        };
-        held.extend(self.cx.out.def_ty.get(self.def as usize));
-        held.retain(|&ty| ty != NONE);
-        held.sort_unstable();
-        held.dedup();
-        let mut locals: Vec<(u32, T)> = self.locals.iter().map(|(&def, &t)| (def, t)).collect();
-        locals.sort_unstable_by_key(|&(def, _)| def);
-        for (_, t) in locals {
-            held.extend(self.resolve(t));
+    /// Whether type `ty` names no aggregate whose clauses or storage name
+    /// an associated type, itself or through what it is made of. A crate's
+    /// bodies share most of their types, so the answer is kept by type
+    /// ([`super::ty::Types::calm`]).
+    fn calms(&mut self, ty: TyId) -> bool {
+        if let Some(known) = self.cx.out.types.calm(ty) {
+            return known;
         }
+        let (mut met, mut stack) = (Vec::new(), vec![ty]);
+        let mut calm = true;
+        while let Some(t) = stack.pop() {
+            match self.cx.out.types.calm(t) {
+                Some(true) => continue,
+                Some(false) => {
+                    calm = false;
+                    break;
+                }
+                None => {}
+            }
+            // (Until the walk ends, what it met counts as calm.)
+            self.cx.out.types.set_calm(t, Some(true));
+            met.push(t);
+            match self.cx.out.types.kind(t) {
+                TyKind::Adt { def, .. }
+                    if self.cx.clauses_projected(def) || self.storage_projected(def) =>
+                {
+                    calm = false;
+                    break;
+                }
+                TyKind::FnItem { def, targs, .. } if targs != List::EMPTY => {
+                    stack.extend(self.inherent_self(def, targs));
+                }
+                _ => {}
+            }
+            self.cx.out.types.push_parts(t, &mut stack);
+        }
+        if !calm {
+            for t in met {
+                self.cx.out.types.set_calm(t, None);
+            }
+            self.cx.out.types.set_calm(ty, Some(false));
+        }
+        calm
+    }
+
+    /// The types of the body's expressions, each once, and of its bindings
+    /// that [`Body::settle_drops`] and [`Body::settle_clauses`] have to look
+    /// into: all but the calm ones ([`Body::calms`]).
+    pub(super) fn held_types(&mut self) -> (Vec<TyId>, Vec<TyId>) {
+        let out = &self.cx.out;
+        // What an early evaluation finds may not be declared yet.
+        let known = out.traits.all_indexed;
+        let loud = |ty: TyId| !known || out.types.calm(ty) != Some(true);
+        let written = &out.node_types[self.file as usize];
+        let mut values: Vec<TyId> = (self.nodes.iter())
+            .filter_map(|&(node, _)| written.get(node as usize).copied())
+            .filter(|&ty| ty != NONE && loud(ty))
+            .collect();
+        values.sort_unstable();
+        values.dedup();
+        let mut locals: Vec<(u32, T)> = (self.locals.iter())
+            .filter(|(_, t)| t.as_canon().is_none_or(loud))
+            .map(|(&def, &t)| (def, t))
+            .collect();
+        locals.sort_unstable_by_key(|&(def, _)| def);
+        let mut locals: Vec<TyId> = (locals.into_iter())
+            .filter_map(|(_, t)| self.resolve(t))
+            .collect();
+        if known {
+            values.retain(|&ty| !self.calms(ty));
+            locals.retain(|&ty| !self.calms(ty));
+        }
+        (values, locals)
+    }
+
+    /// Records the normal forms of what the lifetime clauses of the
+    /// aggregates in the types of the body's expressions and bindings,
+    /// `held` ([`Body::held_types`]), and of its signature name, and of
+    /// those around the associated constants `consts` that it uses
+    /// ([`super::Typed::clause_norms`]).
+    pub(super) fn settle_clauses(&mut self, mut held: Vec<TyId>, consts: &[(u32, List)]) {
+        let signature = self.cx.out.def_ty.get(self.def as usize).copied();
+        held.extend(signature.filter(|&ty| ty != NONE));
         for &(def, targs) in consts {
             held.extend_from_slice(self.cx.out.types.list(targs));
             held.extend(self.inherent_self(def, targs));
+        }
+        if self.cx.out.traits.all_indexed {
+            held.retain(|&ty| !self.calms(ty));
         }
         let mut met: FxMap<TyId, ()> = FxMap::default();
         let mut subjects: FxMap<u32, Vec<TyId>> = FxMap::default();

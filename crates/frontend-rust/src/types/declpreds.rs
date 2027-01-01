@@ -23,7 +23,7 @@ use super::semantic::{Bound, Pred};
 use super::traits::{TraitPred, TraitRef};
 use super::ty::{Region, TyId, TyKind};
 use super::{Cx, Predicate, Subject, TResult};
-use crate::names::{DefKind, FxMap, Ns, node_key};
+use crate::names::{DefKind, FxMap, FxSet, Ns, node_key};
 use crate::syntax::{ItemKind, Kind, NodeId};
 
 /// Written types with their sites, and the ranges of them under a binder.
@@ -420,12 +420,14 @@ impl Cx<'_> {
         // 'static`).
         let needs = self.proofs.needs.take();
         let checked = self
-            .where_projections_hold(
-                (prover, file),
-                (&written, &quantified),
-                &lifetimes,
-                (&env, unnormalized.as_deref(), &outlives),
-            )
+            .keeping_rigid(unnormalized.as_deref().unwrap_or(&env), |cx| {
+                cx.where_projections_hold(
+                    (prover, file),
+                    (&written, &quantified),
+                    &lifetimes,
+                    (&env, unnormalized.as_deref(), &outlives),
+                )
+            })
             .and_then(|()| self.bound_defaults_hold((prover, file), &defaulted, &lifetimes, &env));
         self.proofs.needs = needs;
         // (A quantified clause's are lowered under its binder only.)
@@ -690,6 +692,10 @@ impl Cx<'_> {
             }
         }
         let mut assumed = None;
+        // The uses that hold: each clause of a tuple's implementation may
+        // write out the whole projection that the one before it ends with.
+        let mut held: FxSet<Box<[u32]>> = FxSet::default();
+        let mut key: Vec<u32> = Vec::new();
         for (i, &(subject, at)) in written.iter().enumerate() {
             let binder = binders.get(i).filter(|own| !own.is_empty());
             let mut nodes = Vec::new();
@@ -716,6 +722,14 @@ impl Cx<'_> {
             for u in uses.iter_mut().filter(|u| {
                 u.projection != crate::names::NONE && applied.is_none_or(|n| u.projection == n)
             }) {
+                key.clear();
+                key.extend([u.def, u.member, u.binders, u32::from(clauses.is_some())]);
+                key.extend([u.regions.len() as u32, binder.map_or(0, Vec::len) as u32]);
+                key.extend(u.regions.iter().map(|r| r.raw()));
+                key.extend_from_slice(&u.targs);
+                if held.contains(&key[..]) {
+                    continue;
+                }
                 let written = clauses.map(|env| {
                     let of = u.targs.iter().map(|&t| self.normalize_keeping(t, env));
                     let normal = of.collect();
@@ -750,6 +764,7 @@ impl Cx<'_> {
                 let local = |n: super::declregions::RNode| matches!(n, super::declregions::RNode::Region(r) if super::quantified::is_local(r));
                 needs.retain(|&(long, short)| !local(long) && !local(short));
                 if needs.is_empty() {
+                    held.insert(key.as_slice().into());
                     continue;
                 }
                 if assumed.is_none() {
@@ -760,6 +775,7 @@ impl Cx<'_> {
                     let node = NodeId::from_index(u.projection);
                     return Err(self.error(file, node, super::assoc::LIFETIME));
                 }
+                held.insert(key.as_slice().into());
             }
         }
         Ok(())
