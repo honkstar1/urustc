@@ -2792,6 +2792,98 @@ pub(crate) fn mentions_param(types: &Types, ty: TyId, index: u32) -> bool {
     false
 }
 
+/// Marks in `mark` every type or const parameter index (`< mark.len()`)
+/// that `ty` names, returning whether any entry changed from false to true.
+pub(crate) fn collect_params(types: &Types, ty: TyId, mark: &mut [bool]) -> bool {
+    let mut changed = false;
+    let mut stack = Short::<TyId, 16>::new(NONE);
+    stack.push(ty);
+    while let Some(t) = stack.pop() {
+        if !types.has_params(t) {
+            continue;
+        }
+        match types.kind(t) {
+            TyKind::Param { index, .. } | TyKind::ConstParam { index, .. } => {
+                if let Some(slot) = mark.get_mut(index as usize)
+                    && !*slot
+                {
+                    *slot = true;
+                    changed = true;
+                }
+            }
+            TyKind::Tuple(list) => stack.extend(types.list(list).iter().copied()),
+            TyKind::Adt { targs, .. }
+            | TyKind::FnItem { targs, .. }
+            | TyKind::Projection { targs, .. }
+            | TyKind::Opaque { targs, .. }
+            | TyKind::Closure { targs, .. }
+            | TyKind::Dynamic { targs, .. } => {
+                stack.extend(types.list(targs).iter().copied());
+            }
+            TyKind::ArrayN { elem, len } => {
+                stack.push(elem);
+                stack.push(len);
+            }
+            TyKind::Array { elem, .. }
+            | TyKind::Slice(elem)
+            | TyKind::Pattern { base: elem, .. } => stack.push(elem),
+            TyKind::Reference { referent: x, .. } | TyKind::Pointer { pointee: x, .. } => {
+                stack.push(x);
+            }
+            TyKind::Function { params, result, .. } => {
+                stack.extend(types.list(params).iter().copied());
+                stack.push(result);
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// Whether `ty` names any type or const parameter whose index is marked in
+/// `mark`.
+pub(crate) fn any_marked_param(types: &Types, ty: TyId, mark: &[bool]) -> bool {
+    let mut stack = Short::<TyId, 16>::new(NONE);
+    stack.push(ty);
+    while let Some(t) = stack.pop() {
+        if !types.has_params(t) {
+            continue;
+        }
+        match types.kind(t) {
+            TyKind::Param { index, .. } | TyKind::ConstParam { index, .. } => {
+                if mark.get(index as usize).copied().unwrap_or(false) {
+                    return true;
+                }
+            }
+            TyKind::Tuple(list) => stack.extend(types.list(list).iter().copied()),
+            TyKind::Adt { targs, .. }
+            | TyKind::FnItem { targs, .. }
+            | TyKind::Projection { targs, .. }
+            | TyKind::Opaque { targs, .. }
+            | TyKind::Closure { targs, .. }
+            | TyKind::Dynamic { targs, .. } => {
+                stack.extend(types.list(targs).iter().copied());
+            }
+            TyKind::ArrayN { elem, len } => {
+                stack.push(elem);
+                stack.push(len);
+            }
+            TyKind::Array { elem, .. }
+            | TyKind::Slice(elem)
+            | TyKind::Pattern { base: elem, .. } => stack.push(elem),
+            TyKind::Reference { referent: x, .. } | TyKind::Pointer { pointee: x, .. } => {
+                stack.push(x);
+            }
+            TyKind::Function { params, result, .. } => {
+                stack.extend(types.list(params).iter().copied());
+                stack.push(result);
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The aggregate definitions `ty` names anywhere (pushed to `out`).
 pub(super) fn aggregates_named(types: &Types, ty: TyId, out: &mut Vec<u32>) {
     let mut stack = vec![ty];

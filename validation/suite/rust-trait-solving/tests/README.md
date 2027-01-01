@@ -296,3 +296,8 @@ reference/closure input contracts and their lifetime opponents. See its manifest
 and README; qualification is recorded with the implementation checkpoint.
 
 The [inferred-input repair](../../docs/pa24-inferred-inputs.md) records the new packet contracts, declared outcomes, focused/native evidence and remaining qualification.
+
+The [nested parser equalities test](hosted-nested-parser-equalities.json)
+exercises deeply nested combinator traits with shared `Output` and `Error`
+equality clauses (borrowed, inferred, concrete and mapped) plus a mismatched
+branch opponent so normalization and condition checking remain linear.

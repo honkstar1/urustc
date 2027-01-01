@@ -1261,7 +1261,7 @@ impl Body<'_, '_> {
         let mut vars = self.match_impl(imp, &targs[..parent])?;
         // Its clauses may fix what its header leaves open (`impl<U, F:
         // FnOnce() -> U> Tr for W<F>`).
-        self.bind_impl_equalities(imp, &vars, (0, NONE));
+        self.bind_impl_equalities(imp, &vars, (0, NONE), Some(template));
         vars.extend_from_slice(&targs[parent..]);
         if proved
             && let Some(t) =

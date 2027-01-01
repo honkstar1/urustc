@@ -425,6 +425,9 @@ fn binder_walk(types: &Types, a: TyId, b: TyId, strict: bool) -> Option<Mismatch
     None
 }
 
+/// An associated equality's normal form, and the impl that gives it.
+type EqualityNormal = (TyId, Option<u32>);
+
 /// Why two types do not unify.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mismatch {
@@ -571,7 +574,7 @@ pub struct Infer {
     /// inputs, valid while the type table's rollback generation is
     /// `equality_generation`: a chain of N impls that bind through each
     /// other normalized its tail once per level (cubic in N).
-    pub equality_normals: FxMap<(u32, Vec<TyId>), TyId>,
+    pub equality_normals: FxMap<(u32, List, Vec<TyId>), EqualityNormal>,
     pub equality_generation: u32,
     /// The greatest type the memo names (a key input or a normal form):
     /// a rollback to an extent above it keeps the memo valid
