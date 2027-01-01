@@ -5,6 +5,7 @@ use super::{
     aarch64_link_h::read_input as read_aarch64_input,
     analyzer_h::{AnalysisMode, Analyzer},
     backend_options_h::{Options, WasmLinkOptions},
+    coff_object_writer_cpp::{CoffLinker, write_coff_object},
     elf_object_h::{read_elf_object, write_elf_assembly, write_elf_object},
     emitter_h::{IndirectBranch, X86CodeOptions},
     host_environment_h::*,
@@ -33,13 +34,14 @@ use super::{
     pp_token_h::{PPTokenKind, kStartOfLine},
     preprocessor_h::{
         ExtensionWarnings, Preprocessor, PreprocessorOptions, SourceLexOptions, SourceOption,
+        UnitSetup,
     },
     program_lowering_h::{LoweringDefinitionSink, ProgramLowering},
     semantic_unit_h::SemanticGraph,
     source_language_h::{CEdition, SourceLanguage},
     syntax_unit_h::SyntaxUnit,
     target_h::{Target, host_target, parse_target},
-    target_model_h::{Architecture, describe, is_aarch64, is_darwin, is_i386, is_wasm},
+    target_model_h::{Architecture, describe, is_aarch64, is_darwin, is_i386, is_msvc, is_wasm},
     telemetry_h::Counter,
     toolchain_h::{CEnvironment, FloatContract, SourceExceptions},
     wasm_assembly_h::{AssemblyError, assemble},
@@ -121,6 +123,7 @@ pub struct Invocation {
     pub ignore_narrowing: bool,
     pub constexpr_step_limit: u64,
     pub syntax_only: bool,
+    pub pch: pch::Settings,
     pub dependencies: MakeDependencies,
     pub assembler_version: bool,
     pub trace_includes: bool,
@@ -198,6 +201,7 @@ impl Invocation {
             ignore_narrowing: false,
             constexpr_step_limit: Analyzer::default_constexpr_step_limit,
             syntax_only: false,
+            pch: Default::default(),
             dependencies: MakeDependencies::default(),
             assembler_version: false,
             trace_includes: false,
@@ -224,6 +228,12 @@ impl Invocation {
             standard,
             source_language,
         })
+    }
+
+    /// The command line of the unit being compiled: in a process that resumed
+    /// a precompiled header, its own.
+    fn current(&self) -> &Invocation {
+        self.pch.unit.get().map_or(self, |unit| unit)
     }
 
     fn source_preprocessor(&self, input: &Input) -> &PreprocessorOptions {
@@ -666,6 +676,45 @@ pub fn ms_anonymous_structs_option(option: &ByteString, enabled: &mut bool) -> b
     true
 }
 
+pub fn ms_compatibility_option(option: &ByteString, enabled: &mut bool) -> bool {
+    *enabled = match option.as_bytes() {
+        b"-fms-compatibility" => true,
+        b"-fno-ms-compatibility" => false,
+        _ => return false,
+    };
+    true
+}
+
+/// Clang's choice of the Microsoft C run-time library, and a library the
+/// object asks the linker for.
+pub fn ms_runtime_option(
+    option: &ByteString,
+    command_line: &mut ByteString,
+) -> Result<bool, Failure> {
+    if let Some(library) = option.as_bytes().strip_prefix(b"--dependent-lib=") {
+        for part in [b"#pragma comment(lib, \"".as_slice(), library, b"\")\n"] {
+            command_line.append(part)?;
+        }
+        return Ok(true);
+    }
+    let (macros, library): (&[u8], &[u8]) = match option.as_bytes() {
+        b"-fms-runtime-lib=static" => (b"#define _MT 1\n", b"libcmt"),
+        b"-fms-runtime-lib=static_dbg" => (b"#define _MT 1\n#define _DEBUG 1\n", b"libcmtd"),
+        b"-fms-runtime-lib=dll" => (b"#define _MT 1\n#define _DLL 1\n", b"msvcrt"),
+        b"-fms-runtime-lib=dll_dbg" => (
+            b"#define _MT 1\n#define _DLL 1\n#define _DEBUG 1\n",
+            b"msvcrtd",
+        ),
+        _ => return Ok(false),
+    };
+    command_line.append(macros)?;
+    for part in [b"#pragma comment(lib, \"".as_slice(), library] {
+        command_line.append(part)?;
+    }
+    command_line.append(b"\")\n#pragma comment(lib, \"oldnames\")\n")?;
+    Ok(true)
+}
+
 pub fn configure_c_environment(
     options: &mut PreprocessorOptions,
     target: Target,
@@ -729,6 +778,9 @@ pub fn configure_source_language(
         if options.strict {
             options.literals = NumberDialect(options.literals.0 & !number_syntax::QuadSuffix);
         }
+    }
+    if options.modes.microsoft {
+        options.literals = NumberDialect(options.literals.0 | number_syntax::SizedSuffix);
     }
     Ok(())
 }
@@ -1868,6 +1920,18 @@ pub fn run_toolchain(
     cerr: &mut StandardError<'_>,
 ) -> Result<i32, Failure> {
     let invocation = crate::compat::cpp_try!(parse(args, base));
+    run_invocation(invocation, args, parse_unit, cin, cout, cerr)
+}
+
+/// Does what `args`, parsed as `invocation`, ask for.
+fn run_invocation(
+    mut invocation: Invocation,
+    args: &[ByteString],
+    parse_unit: ParseUnit,
+    cin: &mut StandardInput,
+    cout: &mut dyn OutputStream,
+    cerr: &mut StandardError<'_>,
+) -> Result<i32, Failure> {
     if invocation.assembler_version
         && !invocation.preprocess_only
         && invocation.dependencies.mode != Mode::Only
@@ -1876,8 +1940,15 @@ pub fn run_toolchain(
             concat!("urc integrated assembler ", env!("CARGO_PKG_VERSION"), "\n").as_bytes(),
         );
     }
+    if !invocation.pch.include.is_empty()
+        && !invocation.pch.create
+        && let Some(status) = pch::use_file(&mut invocation, args, cout, cerr)?
+    {
+        return Ok(status);
+    }
+    let invocation = &invocation;
     if invocation.dependencies.mode == Mode::Only {
-        return preprocess_mode(&invocation, cin, cout, cerr);
+        return preprocess_mode(invocation, cin, cout, cerr);
     }
     let wasm_target = is_wasm(invocation.target);
     if invocation.whole_source_lto {
@@ -1913,7 +1984,12 @@ pub fn run_toolchain(
         )?);
     }
     if invocation.preprocess_only {
-        return preprocess_mode(&invocation, cin, cout, cerr);
+        return preprocess_mode(invocation, cin, cout, cerr);
+    }
+    if is_msvc(invocation.target) && !invocation.syntax_only && !invocation.compile_only {
+        return Err(Failure::invocation(
+            b"use lld-link or the Microsoft linker for this target",
+        )?);
     }
     if is_i386(invocation.target) && !invocation.syntax_only && !invocation.compile_only {
         return Err(Failure::invocation(
@@ -1926,7 +2002,7 @@ pub fn run_toolchain(
             if input.kind == InputKind::Source
                 && !crate::compat::cpp_try!(compile_native_sources(
                     std::slice::from_ref(input),
-                    &invocation,
+                    invocation,
                     EhModel::Host,
                     &mut object,
                     None,
@@ -1940,15 +2016,15 @@ pub fn run_toolchain(
         return Ok(0);
     }
     if wasm_target {
-        return wasm_mode(&invocation, parse_unit, cout, cerr);
+        return wasm_mode(invocation, parse_unit, cout, cerr);
     }
-    if link_for_host(&invocation) {
-        return host_link_mode(&invocation, parse_unit, cin, cout, cerr);
+    if link_for_host(invocation) {
+        return host_link_mode(invocation, parse_unit, cin, cout, cerr);
     }
     if invocation.compile_only {
-        compile_mode(&invocation, parse_unit, cin, cout, cerr)
+        compile_mode(invocation, parse_unit, cin, cout, cerr)
     } else {
-        link_mode(&invocation, parse_unit, cin, cout, cerr)
+        link_mode(invocation, parse_unit, cin, cout, cerr)
     }
 }
 pub fn run_query(flag: &ByteString, cout: &mut dyn OutputStream) -> Result<i32, Failure> {
@@ -2210,6 +2286,10 @@ mod source_output_owners {
             assert!(!emit.failed, "lowering phase is live");
             self.phase = AnalysisPhase::Failed;
             emit.failed = true;
+            let options = self.source.unit.linker_options();
+            emit.lowering.add_linker_options(&options);
+            emit.lowering
+                .set_segment_changes(self.source.unit.segment_changes());
             emit.lowering.lower_unit(
                 self.source.unit.parsed_tree(),
                 self.graph,
@@ -2292,6 +2372,16 @@ mod source_output_owners {
             self.lowering.set_debug_types(flags.debug_types);
         }
 
+        pub(crate) fn set_rtti(&self, enabled: bool, data: bool) {
+            assert!(!self.failed, "lowering phase is live");
+            self.lowering.set_rtti(enabled, data);
+        }
+
+        pub(crate) fn set_externc_nounwind(&self, on: bool) {
+            assert!(!self.failed, "lowering phase is live");
+            self.lowering.set_externc_nounwind(on);
+        }
+
         pub(crate) fn set_exceptions(&self, enabled: bool) {
             assert!(!self.failed, "lowering phase is live");
             self.lowering.set_exceptions(enabled);
@@ -2337,6 +2427,9 @@ pub(super) use source_output_owners::{
     with_driver_source,
 };
 
+#[path = "execution/cl_options.rs"]
+mod cl_options;
+pub use cl_options::run_cl;
 #[path = "execution/options.rs"]
 mod options;
 pub use options::parse;
@@ -2344,6 +2437,8 @@ pub(crate) use options::{append_macro_define, append_macro_undefine};
 use options::{link_for_host, native_unwind_tables, source_group_preprocessor};
 #[path = "execution/native_inputs.rs"]
 mod native_inputs;
+#[path = "execution/pch.rs"]
+mod pch;
 pub use native_inputs::{
     check_output, compile_input, compile_lowir_unit, compile_mode, default_object_name,
     find_library, object_eh_model, regular_file,

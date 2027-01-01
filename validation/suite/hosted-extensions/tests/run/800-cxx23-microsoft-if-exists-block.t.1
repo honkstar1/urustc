@@ -1,0 +1,19 @@
+// __if_exists and __if_not_exists at block scope.
+struct S { static const int m = 4; };
+int g;
+template <class T> int f() {
+  __if_exists(S::m) { return S::m; }
+  return 0;
+}
+int main() {
+  int a = 0;
+  __if_exists(a) { a += 1; }
+  __if_not_exists(b) { a += 2; }
+  __if_exists(b) { this is skipped { } }
+  __if_not_exists(a) { neither is this }
+  __if_exists(g) { int c = a; __if_exists(c) { a = c; } }
+  c = 0;
+  if (a != 3 || c != 0) return 1;
+  if (f<int>() != 4) return 2;
+  return 0;
+}

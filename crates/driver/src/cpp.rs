@@ -81,10 +81,13 @@ pub mod pptoken_scaffold_cpp;
 pub mod preproc_cpp;
 #[path = "scaffolds/preproc.rs"]
 pub mod preproc_scaffold_cpp;
+#[path = "driver/response_files.rs"]
+pub mod response_files;
 #[path = "driver/rust_command.rs"]
 mod rust_command;
 #[path = "scaffolds/common.rs"]
 pub(crate) mod scaffold_common;
+#[cfg_attr(windows, path = "test_runner_windows.rs")]
 pub mod test_runner;
 pub(crate) mod tool_arguments;
 pub mod tool_help;

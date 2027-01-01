@@ -1,0 +1,16 @@
+// Microsoft concatenates __FUNCTION__ with adjacent string literals.
+static bool same(const char* a, const char* b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+static const char* before() { return __FUNCTION__ " failed"; }
+static const char* after() { return "in " __FUNCTION__; }
+template <class T> const char* both() { return "<" __FUNCTION__ ">"; }
+int main() {
+    if (!same(before(), "before failed")) return 1;
+    if (!same(after(), "in after")) return 2;
+    if (!same("[" __FUNCTION__ "]", "[main]")) return 3;
+    if (sizeof("ab" __FUNCTION__ "cd") != 9) return 4;
+    if (!same(both<int>(), "<both>")) return 5;
+    return 0;
+}

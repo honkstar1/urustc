@@ -28,6 +28,9 @@ pub fn write_make_rule(
     source: &ByteString,
     headers: &[ByteString],
 ) -> Result<(), StringError> {
+    if options.msvc_driver {
+        return write_cl_rule(out, &options.targets, source, headers, cfg!(windows));
+    }
     let mut column = 0;
     if options.targets.is_empty() {
         let quoted = quote_make_name(default_target)?;
@@ -68,5 +71,74 @@ pub fn write_make_rule(
             out.insert_bytes(b":\n");
         }
     }
+    Ok(())
+}
+
+/// The rule as Clang writes it for `clang-cl`: targets as given, paths without
+/// a leading `./`, and continuation lines of two spaces. On a Windows host the
+/// paths have backslashes, a file that differs only in case is named once,
+/// and lines end with CR LF.
+fn write_cl_rule(
+    out: &mut dyn OutputStream,
+    targets: &[ByteString],
+    source: &ByteString,
+    headers: &[ByteString],
+    windows: bool,
+) -> Result<(), StringError> {
+    let end: &[u8] = if windows { b"\r\n" } else { b"\n" };
+    let mut column = 0;
+    for target in targets {
+        if column != 0 && column + target.len() + 2 > 75 {
+            out.insert_bytes(b" \\");
+            out.insert_bytes(end);
+            out.insert_bytes(b"  ");
+            column = target.len() + 2;
+        } else {
+            if column != 0 {
+                out.insert_char(b' ');
+                column += 1;
+            }
+            column += target.len();
+        }
+        out.insert_bytes(target.as_bytes());
+    }
+    out.insert_char(b':');
+    column += 1;
+    let mut seen = std::collections::HashSet::new();
+    for path in std::iter::once(source).chain(headers) {
+        let mut path = path.as_bytes();
+        while let Some(rest) = path.strip_prefix(b"./") {
+            path = rest;
+            while let Some(rest) = path.strip_prefix(b"/") {
+                path = rest;
+            }
+        }
+        let mut name = path.to_vec();
+        if windows {
+            for c in &mut name {
+                if *c == b'/' {
+                    *c = b'\\';
+                }
+            }
+        }
+        let key = if windows {
+            name.to_ascii_lowercase()
+        } else {
+            name.clone()
+        };
+        if path.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        if column + name.len() + 3 > 75 {
+            out.insert_bytes(b" \\");
+            out.insert_bytes(end);
+            out.insert_char(b' ');
+            column = 2;
+        }
+        out.insert_char(b' ');
+        out.insert_bytes(quote_make_name(&ByteString::from_bytes(&name)?)?.as_bytes());
+        column += name.len() + 1;
+    }
+    out.insert_bytes(end);
     Ok(())
 }

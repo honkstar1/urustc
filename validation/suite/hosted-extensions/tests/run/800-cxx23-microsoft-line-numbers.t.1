@@ -1,0 +1,22 @@
+// __LINE__ in macro invocations that span several lines, as Microsoft mode numbers them.
+#define ID(x) x
+#define LINE(...) __LINE__
+#define FORWARD(...) LINE(__VA_ARGS__)
+#define JOIN2(a, b) a##b
+#define JOIN(a, b) JOIN2(a, b)
+#define BODY(...) JOIN(name_, __LINE__)
+static_assert(LINE(1,
+  2) == 9);
+static_assert(FORWARD(1,
+
+  2) == 12);
+static_assert(ID(LINE(1,
+  2)
+
+  ) == 14);
+int BODY(meta = (1),
+  config) = 3;
+static_assert(sizeof(name_18) == sizeof(int));
+static_assert(ID(
+  __LINE__) == 21);
+int main() { return name_18 - 3; }

@@ -51,10 +51,23 @@ pub unsafe extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int 
     if let Some(startup) = crate::TOOL_STARTUP {
         startup();
     }
-    let status =
+    let compile = move || {
         urc_driver::compat::process::run_tool(entry, |args, cin, cout, cerr, clog_state| {
             urc_driver::test_runner::main(args, cin, cout, cerr, clog_state, crate::tool_main)
-        });
+        })
+    };
+    // A compile that writes a precompiled header runs where it can be saved.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let status = if urc_driver::response_files::writes_precompiled_header(std::env::args_os()) {
+        urc_host::snapshot::run(move |_| compile()).unwrap_or_else(|reason| {
+            eprintln!("urc: cannot write a precompiled header: {reason}");
+            2
+        })
+    } else {
+        compile()
+    };
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let status = compile();
     #[cfg(any(target_os = "wasi", target_os = "macos", windows))]
     urc_driver::compat::standard_streams::flush_standard_output_at_exit();
     urc_host::threads::shutdown();

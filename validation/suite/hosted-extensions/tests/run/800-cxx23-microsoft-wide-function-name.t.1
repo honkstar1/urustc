@@ -1,0 +1,21 @@
+// Microsoft's `L__FUNCTION__`: the wide `__FUNCTION__`.
+constexpr bool same(const wchar_t *a, const wchar_t *b) {
+  while (*a && *a == *b) ++a, ++b;
+  return *a == *b;
+}
+constexpr wchar_t first() { return L__FUNCTION__[0]; }
+template <class T> const wchar_t *named() { return L__FUNCTION__; }
+struct S {
+  int size() { return sizeof(L__FUNCTION__) / sizeof(wchar_t); }
+};
+int main() {
+  static_assert(same(L__FUNCTION__, L"main"));
+  static_assert(sizeof(L__FUNCTION__) == 5 * sizeof(wchar_t));
+  static_assert(first() == L'f');
+  const wchar_t *volatile p = L__FUNCTION__;
+  if (!same(p, L"main")) return 1;
+  if (!same(named<int>(), L"named")) return 2;
+  if (S().size() != 5) return 3;
+  if (__FUNCTION__[0] != 'm') return 4;
+  return 0;
+}

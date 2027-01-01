@@ -5,7 +5,8 @@ pub use super::toolchain_cpp::{
     c_environment_option, c_source_filename, configure_c_environment, configure_source_language,
     debug_info_request, debug_type_request, diagnostic_option, embed_directory_option,
     fixed_x18_option, float_contract_option, language_standard, ms_anonymous_structs_option,
-    run_query, run_toolchain, source_lex_option, sse_option, trivial_auto_var_init_option,
+    ms_compatibility_option, ms_runtime_option, run_query, run_toolchain, source_lex_option,
+    sse_option, trivial_auto_var_init_option,
 };
 
 #[repr(u8)]

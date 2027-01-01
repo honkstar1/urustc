@@ -1,0 +1,26 @@
+// Microsoft's __if_exists and __if_not_exists keep or skip their braces at namespace and class scope.
+struct A { int x; static int s; struct I { int q; }; };
+namespace N { int v = 1; }
+__if_exists(A) { typedef int yes1; }
+__if_exists(B) { typedef what no1; { } }
+__if_not_exists(B) { struct B { int m; }; }
+__if_not_exists(A) { nonsense here }
+__if_exists(N::v) { typedef int yes2; }
+__if_exists(::A::s) { typedef int yes3; }
+__if_not_exists(A::I) { nonsense }
+__if_not_exists(A::zz) { typedef int yes4; }
+struct C {
+  __if_exists(A::I) { yes1 k; }
+  __if_exists(Q) { junk }
+  B b;
+  __if_not_exists(k) { junk }
+};
+int main() {
+  C c;
+  c.k = 1;
+  c.b.m = 2;
+  yes2 a = N::v;
+  yes3 b = 3;
+  yes4 d = 4;
+  return c.k + c.b.m + a + b + d == 11 ? 0 : 1;
+}

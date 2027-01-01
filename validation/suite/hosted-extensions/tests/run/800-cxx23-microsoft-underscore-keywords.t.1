@@ -1,0 +1,9 @@
+// The single-underscore Microsoft keywords: _declspec, _cdecl, _stdcall, _inline, _forceinline and _int64.
+_declspec(noinline) int _cdecl one() { return 1; }
+int _stdcall two() { return 2; }
+_inline int three() { return 3; }
+_forceinline int four() { return 4; }
+struct _declspec(align(16)) Wide { int v; };
+_int8 a; _int16 b; _int32 c; unsigned _int64 d = 8;
+static_assert(sizeof(a) == 1 && sizeof(b) == 2 && sizeof(c) == 4 && sizeof(d) == 8 && alignof(Wide) == 16);
+int main() { return one() + two() + three() + four() + d == 18 ? 0 : 1; }

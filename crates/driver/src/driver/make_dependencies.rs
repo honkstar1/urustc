@@ -16,6 +16,8 @@ pub struct MakeDependencies {
     pub phony: bool,
     pub targets: Vec<ByteString>,
     pub file: ByteString,
+    /// The rule is written as clang-cl writes it.
+    pub msvc_driver: bool,
 }
 
 impl Default for MakeDependencies {
@@ -26,6 +28,7 @@ impl Default for MakeDependencies {
             phony: false,
             file: ByteString::new(),
             targets: Vec::new(),
+            msvc_driver: false,
         }
     }
 }

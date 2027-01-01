@@ -391,6 +391,36 @@ pub(super) fn position_option(arg: &ByteString, pic: &mut i32, pie: &mut u8) -> 
     }
     true
 }
+/// Reads `--sysroot` or `-resource-dir`, whose directory may be the next word.
+fn target_directory(
+    args: &[ByteString],
+    i: &mut usize,
+    invocation: &mut Invocation,
+) -> Result<(), Failure> {
+    let arg = &args[*i];
+    let a = arg.as_bytes();
+    let root = starts_with(arg, b"--sysroot");
+    let equal = a.iter().position(|&c| c == b'=');
+    if equal.is_none() && *i + 1 >= args.len() {
+        return Err(message(b"missing directory after ", arg)?);
+    }
+    let directory = ByteString::from_bytes(match equal {
+        Some(equal) => &a[equal + 1..],
+        None => {
+            *i += 1;
+            args[*i].as_bytes()
+        }
+    })?;
+    if directory.is_empty() {
+        return Err(Failure::invocation(b"empty target directory")?);
+    }
+    if root {
+        invocation.sysroot.assign(directory.as_bytes())?;
+    } else {
+        invocation.resource_directory.assign(directory.as_bytes())?;
+    }
+    Ok(())
+}
 pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocation, Failure> {
     let mut invocation = crate::compat::cpp_try!(Invocation::new());
     crate::compat::cpp_try!(assign_options(&mut invocation.preprocessor, base));
@@ -411,6 +441,7 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
     let base_defines = invocation.preprocessor.command_line.len();
     let mut i = 0;
     while i < args.len() {
+        let first = i;
         let arg = &args[i];
         let a = arg.as_bytes();
         if a == b"-c" {
@@ -451,26 +482,7 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
             || a == b"-resource-dir"
             || starts_with(arg, b"-resource-dir=")
         {
-            let root = starts_with(arg, b"--sysroot");
-            let equal = a.iter().position(|&c| c == b'=');
-            if equal.is_none() && i + 1 >= args.len() {
-                return Err(message(b"missing directory after ", arg)?);
-            }
-            let directory = ByteString::from_bytes(match equal {
-                Some(equal) => &a[equal + 1..],
-                None => {
-                    i += 1;
-                    args[i].as_bytes()
-                }
-            })?;
-            if directory.is_empty() {
-                return Err(Failure::invocation(b"empty target directory")?);
-            }
-            if root {
-                invocation.sysroot.assign(directory.as_bytes())?;
-            } else {
-                invocation.resource_directory.assign(directory.as_bytes())?;
-            }
+            target_directory(args, &mut i, &mut invocation)?;
         } else if a == b"-nostdlib" || a == b"-nodefaultlibs" {
             invocation.no_standard_libraries = true;
             invocation.no_startfiles = invocation.no_startfiles || a == b"-nostdlib";
@@ -483,10 +495,18 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
                 )));
             }
             i += 1;
-            let mut text =
-                crate::compat::cpp_try!(ByteString::concat(b"#include \"", args[i].as_bytes(),));
-            crate::compat::cpp_try!(text.append(b"\"\n"));
+            let text = crate::compat::cpp_try!(pch::include_line(args[i].as_bytes()));
             crate::compat::cpp_try!(forced_includes.append(text.as_bytes()));
+            vector::push_string_copy(&mut invocation.pch.forced, &args[i])?;
+        } else if a == pch::CL_UNIT {
+            invocation.pch.cl_unit = true;
+            invocation.dependencies.msvc_driver = true;
+        } else if a == b"-include-pch" {
+            if i + 1 >= args.len() {
+                return Err(Failure::invocation(b"missing file after -include-pch")?);
+            }
+            i += 1;
+            invocation.pch.include.assign(args[i].as_bytes())?;
         } else if parse_language_option(
             args,
             &mut i,
@@ -543,6 +563,11 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
         } else {
             parse_input_output_option(args, &mut i, &mut invocation, &mut value)?;
         }
+        if pch::key_word(a) {
+            for word in &args[first..=i] {
+                vector::push_string_copy(&mut invocation.pch.key, word)?;
+            }
+        }
         i += 1;
     }
     configure_x86_target(
@@ -558,6 +583,15 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
         )));
     }
     configure_compile_output(&mut invocation, assembly_output)?;
+    pch::Settings::finish_parse(&mut invocation)?;
+    if invocation.pch.create {
+        let header = pch::include_line(invocation.inputs[0].name.as_bytes())?;
+        forced_includes.append(header.as_bytes())?;
+    }
+    invocation
+        .pch
+        .forced_text
+        .assign(forced_includes.as_bytes())?;
     if invocation.pthread {
         crate::compat::cpp_try!(insert_text(
             &mut invocation.preprocessor.command_line,
@@ -753,7 +787,12 @@ fn parse_language_option(
             )));
         }
         *i += 1;
-        invocation.source_language.assign(args[*i].as_bytes())?;
+        let mut language = args[*i].as_bytes();
+        if let Some(base @ (b"c++" | b"c")) = language.strip_suffix(b"-header") {
+            invocation.pch.create = true;
+            language = base;
+        }
+        invocation.source_language.assign(language)?;
     } else if a == b"-fno-exceptions" || a == b"-fexceptions" {
         invocation.exceptions = if a == b"-fexceptions" {
             SourceExceptions::Enabled
@@ -767,8 +806,12 @@ fn parse_language_option(
         invocation.preprocessor.popcnt = a == b"-mpopcnt";
         *popcnt_explicit = true;
     } else if x86_code_option(arg, invocation)? {
+    } else if a == b"-fexternc-nounwind" || a == b"-fno-externc-nounwind" {
+        invocation.preprocessor.modes.externc_nounwind = a == b"-fexternc-nounwind";
     } else if a == b"-fno-rtti" || a == b"-frtti" {
         invocation.preprocessor.modes.rtti = a == b"-frtti";
+    } else if a == b"-fno-rtti-data" || a == b"-frtti-data" {
+        invocation.preprocessor.modes.rtti_data = a == b"-frtti-data";
     } else if a == b"-fshort-wchar" || a == b"-fno-short-wchar" {
         invocation.preprocessor.short_wchar = a == b"-fshort-wchar";
     } else if a == b"-funsigned-char"
@@ -779,9 +822,11 @@ fn parse_language_option(
         *plain_char_explicit = true;
         invocation.preprocessor.plain_char_unsigned =
             a == b"-funsigned-char" || a == b"-fno-signed-char";
-    } else if c_environment_option(arg, &mut invocation.c_environment)
+    } else if ms_runtime_option(arg, &mut invocation.preprocessor.command_line)?
+        || c_environment_option(arg, &mut invocation.c_environment)
         || trivial_auto_var_init_option(arg, &mut invocation.zero_automatic_variables)
         || ms_anonymous_structs_option(arg, &mut invocation.preprocessor.ms_anonymous_structs)
+        || ms_compatibility_option(arg, &mut invocation.preprocessor.modes.microsoft)
         || source_lex_option(arg, &mut invocation.preprocessor.source_lex)
         || diagnostic_option(
             arg,

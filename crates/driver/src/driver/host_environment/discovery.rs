@@ -3,6 +3,10 @@ use super::builtin_host_configuration;
 use super::feature_probes_h::{FeatureModes, IsLanguageFeatureMacro};
 use super::host_environment_h::StandardIncludes;
 use super::integer_predefines_h::target_integer_predefines;
+use super::microsoft_intrinsics_cpp::{
+    CONSTANT_STRINGS, INTRINSICS, UUIDOF_DECLARATIONS, UUIDOF_MACROS,
+};
+use super::number_literal_h::{NumberDialect, number_syntax};
 use super::preprocessor_h::PreprocessorOptions;
 use super::source_language_h::{CEdition, SourceLanguage};
 use super::target_h::{Target, host_target};
@@ -156,12 +160,66 @@ fn configure_target_atomics(
     options.command_line.insert_prefix(text.as_bytes())
 }
 
+/// The predefined macros and the modes of the Microsoft environment. The
+/// version of the compiler that a source tests is the host's or the command's.
+fn configure_msvc_environment(
+    options: &mut PreprocessorOptions,
+    target: Target,
+) -> Result<(), Failure> {
+    options.short_wchar = true;
+    options.modes.microsoft = true;
+    options.literals = NumberDialect(options.literals.0 | number_syntax::SizedSuffix);
+    // The Microsoft compilers predeclare `size_t`.
+    let mut declarations = ByteString::from_bytes(
+        b"typedef char* __builtin_va_list;\ntypedef unsigned __int64 size_t;\n",
+    )?;
+    if options.language == SourceLanguage::C {
+        declarations.append(b"int __noop(...);\n")?;
+        declarations.append(INTRINSICS)?;
+    } else {
+        declarations.append(b"extern \"C\" {\nint __noop(...);\n")?;
+        declarations.append(INTRINSICS)?;
+        declarations.append(b"}\n")?;
+        declarations.append(CONSTANT_STRINGS)?;
+        declarations.append(builtin_template_declarations())?;
+        declarations.append(UUIDOF_DECLARATIONS)?;
+        options.command_line.insert_prefix(UUIDOF_MACROS)?;
+    }
+    options.builtin_declarations.move_assign(declarations);
+    configure_target_atomics(options, false)?;
+    options.command_line.insert_prefix(
+        b"\
+#undef __linux__\n#undef __linux\n#undef __gnu_linux__\n#undef __ELF__\n\
+#undef __unix__\n#undef __unix\n#undef __APPLE__\n#undef __MACH__\n\
+#undef __LP64__\n#undef _LP64\n\
+#undef __STDC__\n#define __builtin_alignof __alignof__\n\
+#define _WIN32 1\n#define _WIN64 1\n#define _M_X64 100\n#define _M_AMD64 100\n\
+#define __annotation __noop\n\
+#define _INTEGRAL_MAX_BITS 64\n#define _MSC_EXTENSIONS 1\n\
+#ifndef _MSC_VER\n#define _MSC_VER 1950\n#define _MSC_FULL_VER 195000000\n\
+#define _MSC_BUILD 1\n#endif\n\
+#undef __SIZEOF_WCHAR_T__\n#define __SIZEOF_WCHAR_T__ 2\n\
+#undef __SIZEOF_WINT_T__\n#define __SIZEOF_WINT_T__ 2\n\
+#undef __SIZEOF_LONG_DOUBLE__\n#define __SIZEOF_LONG_DOUBLE__ 8\n\
+#ifdef __cplusplus\n#define _MSVC_LANG __cplusplus\n\
+#ifdef __STDCPP_DEFAULT_NEW_ALIGNMENT__\n#undef __STDCPP_DEFAULT_NEW_ALIGNMENT__\n\
+#define __STDCPP_DEFAULT_NEW_ALIGNMENT__ 16ULL\n#endif\n#endif\n",
+    )?;
+    options
+        .command_line
+        .insert_prefix(target_integer_predefines(target)?.as_bytes())?;
+    Ok(())
+}
+
 pub fn configure_target_environment(
     options: &mut PreprocessorOptions,
     target: Target,
     wasm_atomics: bool,
 ) -> Result<(), Failure> {
     options.target = target;
+    if target_model::is_msvc(target) {
+        return configure_msvc_environment(options, target);
+    }
     if options.short_wchar {
         if options.language != SourceLanguage::C {
             return Err(Failure::invocation(b"-fshort-wchar requires C input")?);
@@ -405,6 +463,13 @@ fn IsDirectory(path: &ByteString) -> bool {
         .is_some_and(|status| status.mode & 0o170000 == 0o040000)
 }
 
+/// Windows has no installation of GCC in the folders that are searched.
+#[cfg(windows)]
+fn Entries(_directory: &ByteString) -> Result<Vec<ByteString>, StringError> {
+    Ok(Vec::new())
+}
+
+#[cfg(not(windows))]
 fn Entries(directory: &ByteString) -> Result<Vec<ByteString>, StringError> {
     use crate::compat::process as host;
     let mut names = Vec::new();

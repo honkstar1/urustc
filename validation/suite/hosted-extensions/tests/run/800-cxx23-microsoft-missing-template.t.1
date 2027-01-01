@@ -1,0 +1,17 @@
+// Microsoft mode takes `<` after a member of a dependent specialization as template arguments.
+template <class... T> struct R {
+  mutable int v = 0;
+  template <int I, class U> void set(int i, U&& u) const { v = I * 100 + i * 10 + u; }
+  template <int I> int get(int n) const { return I + v + n; }
+};
+template <class... T> struct P {
+  const R<T...>* owner;
+  template <int I, class U> void set(U&& u) const { owner->set<I>(3, u); }
+  template <int I> int get() const { return owner->get<I>(0); }
+};
+int main() {
+  R<int> r;
+  P<int> p{&r};
+  p.set<2>(4);
+  return r.v == 234 && p.get<1>() == 235 ? 0 : 1;
+}

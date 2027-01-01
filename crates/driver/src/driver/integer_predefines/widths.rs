@@ -286,29 +286,28 @@ fn integer_predefines(target: Target) -> Result<ByteString, StringError> {
     integer_constant(&mut text, &ByteString::from_bytes(b"INTMAX")?, intmax)?;
     integer_constant(&mut text, &ByteString::from_bytes(b"UINTMAX")?, uintmax)?;
 
-    let i386 = target_model::is_i386(target);
-    formatted_integer_role(
-        &mut text,
-        &ByteString::from_bytes(b"INTPTR")?,
-        if i386 { kInt } else { kLong },
-        target,
-    )?;
+    let (word, unsigned_word) = match target_model::pointer_integer(target) {
+        FundamentalType::Int => (kInt, kUnsignedInt),
+        FundamentalType::LongInt => (kLong, kUnsignedLong),
+        _ => (kLongLong, kUnsignedLongLong),
+    };
+    formatted_integer_role(&mut text, &ByteString::from_bytes(b"INTPTR")?, word, target)?;
     formatted_integer_role(
         &mut text,
         &ByteString::from_bytes(b"UINTPTR")?,
-        if i386 { kUnsignedInt } else { kUnsignedLong },
+        unsigned_word,
         target,
     )?;
     formatted_integer_role(
         &mut text,
         &ByteString::from_bytes(b"PTRDIFF")?,
-        if i386 { kInt } else { kLong },
+        word,
         target,
     )?;
     formatted_integer_role(
         &mut text,
         &ByteString::from_bytes(b"SIZE")?,
-        if i386 { kUnsignedInt } else { kUnsignedLong },
+        unsigned_word,
         target,
     )?;
     let pointer_bytes = decimal::unsigned(u64::from(layout.pointer_bytes))?;
@@ -331,10 +330,10 @@ fn integer_predefines(target: Target) -> Result<ByteString, StringError> {
     wide_character(
         &mut text,
         &ByteString::from_bytes(b"WCHAR")?,
-        if target == Target::AArch64Linux {
-            kUnsignedInt
-        } else {
-            kInt
+        match target_model::wide_character_integer(target) {
+            FundamentalType::UnsignedShortInt => kUnsignedShort,
+            FundamentalType::UnsignedInt => kUnsignedInt,
+            _ => kInt,
         },
         target,
     )?;
@@ -343,7 +342,13 @@ fn integer_predefines(target: Target) -> Result<ByteString, StringError> {
     wide_character(
         &mut text,
         &ByteString::from_bytes(b"WINT")?,
-        if linux_target { kUnsignedInt } else { kInt },
+        if target_model::short_wide_character(target) {
+            kUnsignedShort
+        } else if linux_target {
+            kUnsignedInt
+        } else {
+            kInt
+        },
         target,
     )?;
 
@@ -438,8 +443,8 @@ fn integer_predefines(target: Target) -> Result<ByteString, StringError> {
 }
 
 // One independent owner per C++ local static, registered at first use.
-static PREDEFINES: [RwLock<Option<ByteString>>; 6] = [const { RwLock::new(None) }; 6];
-static INITIALIZATION: [Mutex<()>; 6] = [const { Mutex::new(()) }; 6];
+static PREDEFINES: [RwLock<Option<ByteString>>; 7] = [const { RwLock::new(None) }; 7];
+static INITIALIZATION: [Mutex<()>; 7] = [const { Mutex::new(()) }; 7];
 
 /// The host calls this once for a registered cache tag at process teardown.
 extern "C" fn drop_predefines(tag: *mut std::ffi::c_void) {
@@ -462,6 +467,8 @@ pub fn target_integer_predefines(target: Target) -> Result<IntegerPredefines, St
         (2, Target::MacOS)
     } else if target == Target::AArch64Linux {
         (3, Target::AArch64Linux)
+    } else if target_model::is_msvc(target) {
+        (6, Target::WindowsMsvc)
     } else {
         (4, Target::Linux)
     };

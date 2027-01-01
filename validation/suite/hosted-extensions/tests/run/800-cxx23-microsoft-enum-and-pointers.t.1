@@ -1,0 +1,16 @@
+// Microsoft mode: opaque unscoped enums are int, and functions convert to void pointers.
+enum Opaque;
+Opaque* p;
+enum Opaque;
+enum Opaque { first, second };
+static_assert(sizeof(Opaque) == 4);
+int f(int a) { return a; }
+struct S { void* p; };
+int main() {
+  S s;
+  s.p = f;
+  void* q = f;
+  void* r = &f;
+  const void* c = f;
+  return q == r && s.p == q && c == q && second == 1 ? 0 : 1;
+}

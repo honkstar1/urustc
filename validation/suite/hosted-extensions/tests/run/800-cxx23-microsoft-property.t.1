@@ -1,0 +1,72 @@
+// __declspec(property): reads, writes, compound assignment, ++/--, templates.
+enum Reason { None = 3 };
+struct S {
+    int stored = 5;
+    int reads = 0, writes = 0;
+    int get() { ++reads; return stored; }
+    void set(int v) { ++writes; stored = v; }
+    Reason why() const { return None; }
+    __declspec(property(get=get, put=set)) int p;
+    __declspec(property(get=why)) enum Reason reason;
+    __declspec(property(put=set)) int sink;
+};
+struct Echo {
+    int v = 0;
+    int put(int x) { v = x; return x * 2; }
+    int take() { return v; }
+    __declspec(property(get=take, put=put)) int p;
+};
+template <class T> struct Box {
+    T value{};
+    T get() { return value; }
+    void set(T v) { value = v; }
+    __declspec(property(get=get, put=set)) T p;
+};
+template <class B> int use(B& b) {
+    b.p = 10;
+    b.p += 2;
+    return b.p;
+}
+struct Name {
+    const char* text;
+    operator const char*() const { return text; }
+};
+struct Named {
+    Name name() { return {"abc"}; }
+    __declspec(property(get=name)) Name title;
+};
+static int length(const char* s) { int n = 0; while (s[n]) ++n; return n; }
+int main() {
+    S s;
+    S* q = &s;
+    if (sizeof(S) != 3 * sizeof(int)) return 1;
+    if (s.p != 5 || q->p != 5) return 2;
+    s.p = 7;
+    if (s.stored != 7) return 3;
+    q->p += 3;
+    if (s.stored != 10) return 4;
+    (*q).p -= 1;
+    if (s.stored != 9) return 5;
+    ++s.p;
+    s.p++;
+    --s.p;
+    if (s.stored != 10) return 6;
+    s.sink = 42;
+    if (s.stored != 42) return 7;
+    if (s.reason != None) return 8;
+    int r = s.reads, w = s.writes;
+    s.p = s.p + 1;
+    if (s.reads != r + 1 || s.writes != w + 1) return 9;
+    const int& bound = s.p;
+    if (bound != 43) return 10;
+    Echo e;
+    if ((e.p = 4) != 8 || e.p != 4) return 11;
+    if ((e.p += 1) != 10) return 12;
+    Box<int> b;
+    if (use(b) != 12) return 13;
+    Box<long long> c;
+    if (use(c) != 12) return 14;
+    Named n;
+    if (length(n.title) != 3) return 15;
+    return 0;
+}

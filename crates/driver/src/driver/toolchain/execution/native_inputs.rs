@@ -1,3 +1,4 @@
+use super::pch;
 use super::*;
 pub(super) fn lower_source(
     input: &Input,
@@ -8,14 +9,22 @@ pub(super) fn lower_source(
     parse_unit: ParseUnit,
     (cout, cerr): (&mut dyn OutputStream, &mut StandardError<'_>),
 ) -> Result<bool, Failure> {
-    let path = &input.name;
-    let options = invocation.source_preprocessor(input);
+    let mut path = &input.name;
+    let mut split_options;
+    let mut options = invocation.source_preprocessor(input);
+    if invocation.pch.create {
+        split_options = copy_preprocessor_options(options)?;
+        split_options.stop_after_forced_include = true;
+        options = &split_options;
+    }
     lowering.set_optimized_c_source(
         options.language == SourceLanguage::C
             && invocation.optimizer.level != 0
             && invocation.lowir_passes,
     );
     lowering.set_exceptions(options.modes.exceptions);
+    lowering.set_rtti(options.modes.rtti, options.modes.rtti_data);
+    lowering.set_externc_nounwind(options.modes.externc_nounwind);
     lowering.set_zero_automatic_variables(invocation.zero_automatic_variables);
     SyntaxUnit::with_unit(options, path, |u| {
         if !crate::compat::cpp_try!(parse_unit.parse(u)) {
@@ -25,7 +34,7 @@ pub(super) fn lower_source(
         let bindings = u.counters().bindings;
         let identifiers = u.identifiers_ref();
         let positions = u.positions();
-        let result: Result<(), Failure> = (|| -> Result<(), Failure> {
+        let result: Result<bool, Failure> = (|| -> Result<bool, Failure> {
             let mut storage = crate::compat::arena_h::MonotonicArenaStorage::new();
             let graph = crate::compat::cpp_try!(SemanticGraph::new_in(
                 storage.monotonic(),
@@ -33,7 +42,7 @@ pub(super) fn lower_source(
                 invocation.target,
             ));
             crate::compat::cpp_try!(graph.reserve_names(bindings));
-            Analyzer::with_init::<(), Failure>(
+            Analyzer::with_init::<bool, Failure>(
                 &graph,
                 identifiers,
                 AnalysisMode::Semantics,
@@ -41,7 +50,7 @@ pub(super) fn lower_source(
                     Analyzer::configure(&a, |analyzer| -> Result<(), Failure> {
                         analyzer.set_source_language(options);
                         analyzer.set_atomics_enabled(options.atomics_enabled);
-                        if options.language == SourceLanguage::Cxx {
+                        if options.language == SourceLanguage::Cxx || options.modes.microsoft {
                             analyzer.set_number_dialect(options.literals);
                         }
                         analyzer.set_hosted(options.hosted);
@@ -56,7 +65,30 @@ pub(super) fn lower_source(
                         analyzer.set_source_positions(Some(positions));
                         Ok(())
                     })?;
-                    crate::compat::cpp_try!(Analyzer::analyze(&a, u.parsed_tree()));
+                    if !options.stop_after_forced_include {
+                        u.release_scopes();
+                        crate::compat::cpp_try!(Analyzer::analyze(&a, u.parsed_tree()));
+                    } else if !analyze_split(&a, u, parse_unit, invocation, cout)? {
+                        error_line(u.error().as_bytes(), cout, cerr);
+                        return Ok(false);
+                    }
+                    // A resumed precompiled header compiles this process's unit.
+                    if let Some(unit) = invocation.pch.unit.get() {
+                        path = &unit.inputs[0].name;
+                    }
+                    let invocation = invocation.current();
+                    if invocation.pch.written.get() {
+                        // The prefix's dependencies, for the saved file.
+                        if invocation.dependencies.mode == Mode::SideFile {
+                            write_side_dependencies(
+                                invocation,
+                                path,
+                                &u.dependency_headers(invocation.dependencies.include_system)?,
+                                cout,
+                            )?;
+                        }
+                        return Ok(true);
+                    }
                     if invocation.dependencies.mode == Mode::SideFile {
                         write_side_dependencies(
                             invocation,
@@ -67,8 +99,10 @@ pub(super) fn lower_source(
                     }
                     *front_ms += milliseconds_since(start);
                     if invocation.syntax_only {
-                        return Ok(());
+                        return Ok(true);
                     }
+                    lowering.add_linker_options(&u.linker_options());
+                    lowering.set_segment_changes(u.segment_changes());
                     crate::compat::cpp_try!(lowering.lower_unit(u.parsed_tree(), &graph, &mut a,));
                     #[cfg(not(feature = "telemetry-off"))]
                     {
@@ -105,12 +139,13 @@ pub(super) fn lower_source(
                         work.resolutions.add_counter(graph.resolutions.as_ptr());
                         work.candidates.add_counter(graph.candidates.as_ptr());
                     }
-                    Ok(())
+                    Ok(true)
                 },
             )
         })();
         match result {
-            Ok(()) => {}
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
             Err(Failure::Semantic(e)) => {
                 let text = crate::compat::cpp_try!(u.describe(e.location(), e.base.what(),));
                 error_line(text.as_bytes(), cout, cerr);
@@ -129,6 +164,38 @@ pub(super) fn lower_source(
         Ok(true)
     })
 }
+/// Analyze the prefix of a precompiled header and save the compiler, or
+/// resume it as a unit and analyze the rest. False if the rest does not parse.
+fn analyze_split<'a, 'u: 'a>(
+    analyzer: &crate::compat::initialized_fields::Stationary<'_, Analyzer<'a>>,
+    unit: &mut SyntaxUnit<'u, '_, '_>,
+    parse_unit: ParseUnit,
+    invocation: &Invocation,
+    cout: &mut dyn OutputStream,
+) -> Result<bool, Failure> {
+    let mut part = Analyzer::begin(analyzer)?;
+    Analyzer::analyze_part(analyzer, &mut part, unit.parsed_tree())?;
+    cout.flush();
+    pch::checkpoint(invocation, unit.take_prefix_record())?;
+    // Without a unit to go on with, the creating process is done.
+    let Some(current) = invocation.pch.unit.get() else {
+        return Ok(true);
+    };
+    let setup = UnitSetup {
+        options: current.source_preprocessor(&current.inputs[0]),
+        path: &current.inputs[0].name,
+        includes: &current.pch.forced_text,
+        header: current.pch.cl_unit.then_some(&invocation.inputs[0].name),
+    };
+    if !crate::compat::cpp_try!(unit.resume(parse_unit, &setup)) {
+        return Ok(false);
+    }
+    unit.release_scopes();
+    Analyzer::analyze_part(analyzer, &mut part, unit.parsed_tree())?;
+    Analyzer::finish(analyzer, part)?;
+    Ok(true)
+}
+
 pub(super) fn write_unit_lowir(
     program: &Program,
     definitions: Option<&mut DefinitionStream>,
@@ -277,7 +344,9 @@ pub(super) fn compile_native_sources(
                     cerr,
                 );
             }
-            crate::compat::cpp_try!(object.path.assign(sources[0].name.as_bytes()));
+            let unit = invocation.pch.unit.get();
+            let name = &unit.map_or(&sources[0], |unit| &unit.inputs[0]).name;
+            crate::compat::cpp_try!(object.path.assign(name.as_bytes()));
             object.assembly_text = invocation.x86_code.assembly_text;
             if arm {
                 super::super::aarch64_backend_h::compile_object(
@@ -638,8 +707,8 @@ pub(super) fn write_side_dependencies(
     }
     Ok(())
 }
-pub fn object_eh_model(output: &ByteString) -> EhModel {
-    if ends_with(output, b".obj") {
+pub fn object_eh_model(output: &ByteString, target: Target) -> EhModel {
+    if ends_with(output, b".obj") && !is_msvc(target) {
         EhModel::Course
     } else {
         EhModel::Host
@@ -655,6 +724,8 @@ pub(super) fn write_native_output(
     let mut error = ByteString::new();
     let written = if invocation.x86_code.assembly_text {
         write_elf_assembly(object, output, &mut error, cout)?
+    } else if is_msvc(invocation.target) {
+        write_coff_object(object, CoffLinker::Microsoft, output, &mut error)?
     } else if is_darwin(invocation.target) {
         write_macho_object(object, output, &mut error)?
     } else {
@@ -684,7 +755,7 @@ pub(super) fn compile_lto_object(
     let eh_model = if invocation.x86_code.assembly_text {
         EhModel::Host
     } else {
-        object_eh_model(output)
+        object_eh_model(output, invocation.target)
     };
     if !compile_native_sources(
         &invocation.inputs[sources.begin..sources.end],
@@ -761,7 +832,7 @@ pub fn compile_mode(
             if invocation.x86_code.assembly_text {
                 EhModel::Host
             } else {
-                object_eh_model(&output)
+                object_eh_model(&output, invocation.target)
             },
             &mut object,
             None,
@@ -770,8 +841,16 @@ pub fn compile_mode(
         )) {
             return Ok(1);
         }
-        crate::compat::cpp_try!(check_output(invocation, &output));
-        if !write_native_output(&object, &output, invocation, cout, cerr)? {
+        if invocation.pch.written.get() {
+            continue;
+        }
+        let (unit, output) = match invocation.pch.unit.get() {
+            Some(unit) if unit.syntax_only => continue,
+            Some(unit) => (&**unit, default_output_name(unit, &unit.inputs[0])?),
+            None => (invocation, output),
+        };
+        crate::compat::cpp_try!(check_output(unit, &output));
+        if !write_native_output(&object, &output, unit, cout, cerr)? {
             return Ok(1);
         }
     }

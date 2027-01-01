@@ -1,0 +1,4 @@
+// Microsoft mode reads an unknown escape such as "\{" as the character itself.
+constexpr char a[] = "\{}\"";
+static_assert(sizeof(a) == 4 && a[0] == '{' && a[1] == '}' && a[2] == '"');
+int main() { volatile int i = 0; return a[i] == '{' ? 0 : 1; }

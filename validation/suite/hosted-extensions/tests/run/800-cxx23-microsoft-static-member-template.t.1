@@ -1,0 +1,17 @@
+// Microsoft mode takes `static` on a member template defined outside its class.
+struct S {
+  template <int V> static auto get();
+  int a = 3;
+  template <int V> int plus();
+};
+template <int V> static auto S::get() { return V; }
+template <int V> static int S::plus() { return a + V; }
+template <class T> struct U { template <class V> static int size(); };
+template <class T> template <class V> static int U<T>::size() { return sizeof(T) + sizeof(V); }
+int main() {
+  S s;
+  if (S::get<4>() != 4) return 1;
+  if (s.plus<1>() != 4) return 2;
+  if (U<char>::size<char>() != 2) return 3;
+  return 0;
+}

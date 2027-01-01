@@ -1,0 +1,67 @@
+// Microsoft's keywords, literal suffixes and preprocessor rules
+template <class A, class B> constexpr bool same = false;
+template <class A> constexpr bool same<A, A> = true;
+static_assert(same<__int64, long long> && same<unsigned __int64, unsigned long long> && same<__int64 unsigned, unsigned long long>);
+static_assert(same<unsigned __int8, unsigned char> && same<__int16, short> && same<signed __int32, int>);
+static_assert(same<decltype(1i64), long long> && same<decltype(0xffui64), unsigned long long> && same<decltype(7ui32), unsigned>);
+static_assert(same<decltype(5i8), char> && 0xffffffffffffffffui64 == ~0ull && 9'000i64 == 9000);
+
+struct __declspec(align(64)) Wide { char c; };
+struct Holder { __declspec(align(32)) int i; };
+static_assert(alignof(Wide) == 64 && sizeof(Wide) == 64 && alignof(Holder) == 32);
+struct __declspec(dllexport) __declspec(novtable) Exported { virtual int f() { return 3; } };
+__declspec(noinline) static int __cdecl called(int v) { return v + 1; }
+__declspec(dllimport noinline) int __stdcall listed(int v);
+__declspec(deprecated("old"), nothrow) int __stdcall listed(int v) { return v * 2; }
+__declspec(noreturn) void leave();
+extern "C" __declspec(selectany) int shared = 5;
+static __forceinline int inlined(int v) { return v; }
+__forceinline __int64 widened(int v) { return __int64{v}; }
+typedef int(__cdecl *Pointer)(int);
+int through(int(__fastcall *f)(int), int* __unaligned p, const char* __ptr64 q) { return f(*p) + *q; }
+
+__pragma(warning(push)) __pragma(warning(disable : 4996))
+#define PACKED_BEGIN __pragma(pack(push, 1))
+#define PACKED_END __pragma(pack(pop))
+PACKED_BEGIN
+struct Packed { char c; int i; };
+PACKED_END
+struct Loose { char c; int i; };
+__pragma(warning(pop))
+static_assert(sizeof(Packed) == 5 && sizeof(Loose) == 8);
+
+int joined(const char*, int = 1, int = 2, int = 3);
+int joined(const char*, int a, int b, int c) { return a * 100 + b * 10 + c; }
+#define CALL(name, ...) joined(name, __VA_ARGS__)
+#define PICK(a, b, c, n, ...) n
+#define COUNT(name, ...) PICK(name, __VA_ARGS__, 2, 1, 0)
+#define NESTED(name, ...) CALL(name, __VA_ARGS__)
+#define GIVEN_EMPTY(a, ...) #a #__VA_ARGS__ "|" 
+static_assert(COUNT(x) == 0 && COUNT(x, 5) == 1);
+
+extern __declspec(thread) int per_thread;
+__declspec(thread) int per_thread = 6;
+static __declspec(noinline) __declspec(thread) int hidden;
+struct Slot { static __declspec(thread) int slot; };
+__declspec(thread) int Slot::slot = 2;
+int assumed(int* p) { __assume(p != nullptr); if (*p < 0) __assume(0); return *p > 0 ? *p : (__assume(*p == 0), 0); }
+
+int later();
+static int later() { return 8; }
+
+int main() {
+  Pointer p = called;
+  int value = 4;
+  if (p(1) != 2 || listed(3) != 6 || Exported{}.f() != 3 || shared != 5) return 1;
+  if (inlined(2) + widened(3) != 5 || through(p, &value, "") != 5) return 2;
+  if (CALL("a") != 123 || CALL("a", 4) != 423 || NESTED("a") != 123 || NESTED("a", 7, 8) != 783) return 3;
+  if (later() != 8 || GIVEN_EMPTY(1)[1] != '|') return 4;
+  static __declspec(thread) int local = 1;
+  hidden += ++local;
+  if (per_thread != 6 || hidden != 2 || Slot::slot != 2 || assumed(&value) != 4) return 6;
+  int touched = 0;
+  __assume(++touched);
+  if (touched != 0) return 7;
+  for (int i = 0; i < 3; ++i) { __pragma(warning(suppress : 1)) value += i; }
+  return value == 7 ? 0 : 5;
+}

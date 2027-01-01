@@ -127,6 +127,7 @@ pub fn parse_emit_mode(args: &mut Vec<ByteString>) -> Result<EmitMode, Failure> 
 pub struct SourceOutputInvocation {
     pub source_lex: SourceLexOptions,
     pub ms_anonymous_structs: bool,
+    pub ms_compatibility: bool,
     pub warn_system_headers: bool,
     pub extension_warnings: ExtensionWarnings,
     pub optimize_size: bool,
@@ -143,6 +144,9 @@ pub struct SourceOutputInvocation {
     pub quote_include_paths: Vec<ByteString>,
     pub include_paths: Vec<ByteString>,
     pub rtti: bool,
+    /// Type data in Microsoft vftables, which `/GR-` leaves out.
+    pub rtti_data: bool,
+    pub externc_nounwind: bool,
     pub exceptions: SourceExceptions,
     pub c_environment: CEnvironment,
     pub float_contract: FloatContract,
@@ -194,11 +198,14 @@ impl SourceOutputInvocation {
             c_environment: CEnvironment::TargetDefault,
             float_contract: FloatContract::Off,
             rtti: true,
+            rtti_data: true,
+            externc_nounwind: false,
             include_paths: Vec::new(),
             quote_include_paths: Vec::new(),
             embed_paths: Vec::new(),
             source_lex: SourceLexOptions::default(),
             ms_anonymous_structs: false,
+            ms_compatibility: false,
             system_include_paths: Vec::new(),
             command_line: ByteString::new(),
             wasm_atomics: true,
@@ -530,8 +537,13 @@ fn parse_source_option(
         *i += 1;
         return Ok(true);
     }
+    if toolchain_h::ms_runtime_option(&args[*i], &mut invocation.command_line)? {
+        *i += 1;
+        return Ok(true);
+    }
     if c_environment_option(&args[*i], &mut invocation.c_environment)
         || toolchain_h::ms_anonymous_structs_option(&args[*i], &mut invocation.ms_anonymous_structs)
+        || toolchain_h::ms_compatibility_option(&args[*i], &mut invocation.ms_compatibility)
     {
         *i += 1;
         return Ok(true);
@@ -596,8 +608,18 @@ fn parse_source_option(
         *i += 1;
         return Ok(true);
     }
+    if a == b"-fexternc-nounwind" || a == b"-fno-externc-nounwind" {
+        invocation.externc_nounwind = a == b"-fexternc-nounwind";
+        *i += 1;
+        return Ok(true);
+    }
     if a == b"-fno-rtti" || a == b"-frtti" {
         invocation.rtti = a == b"-frtti";
+        *i += 1;
+        return Ok(true);
+    }
+    if a == b"-fno-rtti-data" || a == b"-frtti-data" {
+        invocation.rtti_data = a == b"-frtti-data";
         *i += 1;
         return Ok(true);
     }
@@ -661,7 +683,7 @@ pub fn consume_preprocess_option(args: &[ByteString], i: &mut usize) -> Result<b
     if consume_joined_or_separate_option(args, i, b"-U", b"macro name")? {
         return Ok(true);
     }
-    if args[*i].as_bytes() == b"-include" {
+    if matches!(args[*i].as_bytes(), b"-include" | b"-include-pch") {
         consume_required_option_argument(args, i, b"-include", b"file")?;
         return Ok(true);
     }
@@ -951,6 +973,7 @@ pub fn source_preprocessor_options_invocation(
     options.warn_system_headers = invocation.warn_system_headers;
     options.source_lex = invocation.source_lex;
     options.ms_anonymous_structs = invocation.ms_anonymous_structs;
+    options.modes.microsoft = invocation.ms_compatibility;
     options.c_contract_by_default = invocation.float_contract == FloatContract::Scoped;
     configure_source_language(
         &invocation.language,
@@ -966,6 +989,8 @@ pub fn source_preprocessor_options_invocation(
     options.short_wchar = invocation.short_wchar;
     options.popcnt = invocation.popcnt;
     options.modes.rtti = invocation.rtti;
+    options.modes.rtti_data = invocation.rtti_data;
+    options.modes.externc_nounwind = invocation.externc_nounwind;
     options.sse_level = invocation.sse_level;
     if invocation.hosted {
         add_host_environment(&mut options, invocation)?;
@@ -1261,6 +1286,8 @@ pub fn run_emit_lowir_mode(
                     let front_start = host_metrics::steady_now();
                     let options = preprocessors.for_input(input)?;
                     lowering.set_exceptions(options.modes.exceptions);
+                    lowering.set_rtti(options.modes.rtti, options.modes.rtti_data);
+                    lowering.set_externc_nounwind(options.modes.externc_nounwind);
                     with_driver_source(options, input, false, |unit| {
                         if !unit.parsed() {
                             error_line(unit.error().as_bytes(), cout, cerr);
@@ -1556,7 +1583,25 @@ pub fn main(
     cerr: &mut StandardError<'_>,
 ) -> i32 {
     let result = (|| {
+        let program = (!argv.is_empty()).then(|| argv.get(0).to_bytes().to_vec());
         let args = collect_args(argv)?;
+        let cl = crate::cpp::response_files::cl_mode(program.as_deref().unwrap_or_default(), &args);
+        // A Rust command line is `urustc`'s, which reads its own `@` files.
+        if !cl {
+            crate::cpp::rust_command::run(&args)?;
+        }
+        let args = crate::cpp::response_files::expand(args, cl)?;
+        if cl {
+            return toolchain_cpp::run_cl(
+                &args,
+                &source_preprocessor_options()?,
+                cppgm_parser(),
+                cin,
+                cout,
+                cerr,
+            );
+        }
+        // Files may name Rust sources too.
         crate::cpp::rust_command::run(&args)?;
         run_cppgm(&args, cin, cout, cerr)
     })();
