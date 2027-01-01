@@ -82,7 +82,7 @@ impl Builder<'_> {
                     merge,
                     arms,
                 });
-                self.open_owned(Some(cond));
+                self.open_operand(Some(cond));
                 self.push(Task::Expr(cond));
             }
             Kind::Loop(body) => {
@@ -128,14 +128,14 @@ impl Builder<'_> {
                     floors,
                 });
                 self.push(Task::WhileCond { node, depth, inner });
-                self.open_owned(Some(cond));
+                self.open_operand(Some(cond));
                 self.push(Task::Expr(cond));
             }
             Kind::For { iter, .. } => {
                 // The source's temporaries live through the loop and end
                 // after the hidden iterator (rustc's `DropTemps` around the
                 // desugared `match`).
-                self.open_owned(None);
+                self.open_operand(None);
                 // The `into_iter` callee, its source, then the call.
                 self.push(Task::ForInto(node));
                 self.push(Task::Expr(iter));
@@ -284,7 +284,7 @@ impl Builder<'_> {
                     depth,
                     operand,
                 });
-                self.open_owned(Some(node));
+                self.open_operand(Some(node));
                 self.push(Task::Expr(node));
             }
         }

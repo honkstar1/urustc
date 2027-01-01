@@ -261,7 +261,7 @@ impl Builder<'_> {
                 depth,
                 operand,
             });
-            self.open_owned(Some(guard));
+            self.open_operand(Some(guard));
             self.push(Task::Expr(guard));
         }
         next

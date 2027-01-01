@@ -1250,6 +1250,7 @@
     "pa43/tests/hosted-pin-macro.json",
     "pa44/tests/hosted-arc-wakers.json",
     "pa44/tests/hosted-async-closure-results.json",
+    "pa44/tests/hosted-borrows-that-end-with-conditions.json",
     "pa44/tests/hosted-future-send-held.json",
     "pa44/tests/hosted-future-send-scoped.json",
     "pa44/tests/hosted-future-send-value.json",
