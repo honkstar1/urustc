@@ -355,7 +355,7 @@ impl Cx<'_> {
         let types = &self.out.types;
         let generic = |node: NodeId, def: u32| match self.k.defs[def as usize].kind {
             DefKind::SelfType => self.self_info(def).is_some_and(|info| {
-                types.has_params(info.template) || types.has_regions(info.template)
+                types.has_params(info.template) || types.names_free_region(info.template, 0)
             }),
             // An aggregate's own, in its fields and discriminants.
             DefKind::Struct | DefKind::Enum if self.is_item_def(def) => {

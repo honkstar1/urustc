@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-concrete-self-in-lengths/main.rs",
+  "source_sha256": "29d8f4dc227622aedef577ad35a4d220056be8176e7fd3cd15bca0223ff1b4a4",
+  "opponents": [
+    {
+      "cfg": "named",
+      "oracle": "generic `Self` types are currently not permitted in anonymous constants"
+    },
+    {
+      "cfg": "elided",
+      "oracle": "generic `Self` types are currently not permitted in anonymous constants"
+    }
+  ],
+  "stdout": "8 true\n4 false\n1 false\n[116, 101, 120, 116, 115]\n3\n"
+}
