@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-traits-that-name-a-closures-result/main.rs",
+  "source_sha256": "46fa51733abce9c8d314938664d5844c3aa086d37a4ce57338cc46b6ae2736c5",
+  "opponents": [
+    {
+      "cfg": "unannotated",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "7\n++- 2\n"
+}

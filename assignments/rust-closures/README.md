@@ -374,6 +374,10 @@ LowIR instances.
   borrows what `W` borrows, not what the opaque type itself keeps.
   So does a call of an [`impl Rule` that another crate returns](../../validation/suite/rust-closures/tests/spec/hosted-imported-callable-results/main.rs).
   Import the supertraits of such a bound before you check the call's lifetimes.
+  Under a binder a supertrait such as `FnMut(A, B) -> Self::Out` gives no
+  signature, since its result depends on the closure: the closure's
+  [own annotations](../../validation/suite/rust-closures/tests/spec/hosted-traits-that-name-a-closures-result/main.rs)
+  decide it then.
   An output of `Fn(&'static str, u8) -> &str` elides the one lifetime that its
   inputs name, [as a function's does](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-outputs/main.rs).
   With [a second input](../../validation/suite/rust-closures/tests/spec/hosted-elided-callable-output-reject/main.rs)

@@ -1359,6 +1359,7 @@
     "pa23/tests/hosted-written-object-types.json",
     "pa24/tests/hosted-returned-closures-borrow-twice.json",
     "pa24/tests/hosted-trait-result-inputs.json",
+    "pa24/tests/hosted-traits-that-name-a-closures-result.json",
     "pa24/tests/hosted-undecided-argument-moves-reject.json",
     "pa24/tests/hosted-written-and-inferred-inputs-reject.json",
     "pa24/tests/hosted-written-and-inferred-inputs.json",
