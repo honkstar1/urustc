@@ -121,6 +121,9 @@ For `fn listed<T>(cells: &Vec<RefCell<T>>) -> Box<T>` under `Box<dyn Display>`, 
 `RefCell<dyn Display>` could exist, but a `Vec` cannot hold one, so the argument
 decides `T` and the result is unsized. An expected type that is unsized
 itself, such as `(u8, dyn Display)`, tells a value passed for it nothing.
+Where it is a variable, let the pending clauses decide it first: in
+[`serve(Echo, Request(Box::new("text")))`](../../validation/suite/rust-type-inference/tests/spec/hosted-expected-types-from-clauses/main.rs)
+the only `Service<_>` of `Echo` says that the request holds a `Box<dyn Body>`.
 
 Without an expected type, branches and array elements meet
 [at the type of one of them](../../validation/suite/rust-type-inference/tests/spec/hosted-joins-move-their-own-type/main.rs).

@@ -1296,6 +1296,7 @@
     "pa9/tests/hosted-borrowed-block-tails.json",
     "pa9/tests/hosted-casts-after-fallback.json",
     "pa9/tests/hosted-diverging-receivers.json",
+    "pa9/tests/hosted-expected-types-from-clauses.json",
     "pa9/tests/hosted-item-joins.json",
     "pa9/tests/hosted-literals-of-quantified-services.json",
     "pa9/tests/hosted-never-operands.json",

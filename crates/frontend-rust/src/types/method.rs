@@ -1696,6 +1696,9 @@ impl Body<'_, '_> {
         // A generic method's arguments, or a generic trait's method's, see
         // the inputs its result's expectation implies, as a call's do.
         self.unsized_hints.clear();
+        if let Some(e) = expect {
+            self.decide_expected(result, e)?;
+        }
         let mut expected = match expect {
             Some(e) if result.as_canon().is_none() => self.expected_inputs(result, e, &formals),
             _ => Vec::new(),
