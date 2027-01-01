@@ -2932,8 +2932,13 @@ impl super::Typed {
             }
             // A parameter `Self` matched by a blanket impl is the
             // parameter's assumption's to decide (rigid) unless the
-            // assumptions are known (and none applied above).
-            if nx.env.is_none() && super::traits::head_key(&self.types, self_ty).is_none() {
+            // assumptions are known (and none applied above). What an opaque
+            // type states was asked for above (`<I as IntoIterator>::IntoIter`
+            // of an `impl Iterator + Clone` is that type).
+            if nx.env.is_none()
+                && super::traits::head_key(&self.types, self_ty).is_none()
+                && !matches!(self.types.kind(self_ty), TyKind::Opaque { .. })
+            {
                 if let Some(mark) = mark {
                     self.types.rollback(mark);
                 }

@@ -632,6 +632,12 @@ shape, check its premises before deciding which result to use
 A constant result leaves the argument undetermined. Check the selected
 implementation's bounds after inferring the argument.
 
+A blanket implementation can also apply to the
+[opaque type itself](../../validation/suite/rust-generic-bounds/tests/spec/hosted-blanket-impls-of-opaque-types/main.rs).
+An `impl Iterator + Clone` is `IntoIterator` through `impl<I: Iterator>
+IntoIterator for I`, whose `IntoIter` is the opaque type again. A bound
+`I::IntoIter: Clone` then asks what the opaque type promises.
+
 At a call site, use an explicit associated equality on an opaque result
 to infer a captured argument. In the [tag example](../../validation/suite/rust-generic-bounds/tests/spec/opaque/capture-equations/cases/lowir/tag.rs),
 the consumer requires `View<u8, Tag = u16>` and the producer declares

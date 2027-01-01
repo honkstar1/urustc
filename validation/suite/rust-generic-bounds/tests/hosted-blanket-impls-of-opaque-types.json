@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-blanket-impls-of-opaque-types/main.rs",
+  "source_sha256": "7e4d985dc7f1f1c05fb21755174067c6ead7c4a7ca2e4d1f3c8f0ba13608f3af",
+  "opponents": [
+    {
+      "cfg": "unpromised",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    },
+    {
+      "cfg": "one_way",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "[5, 1, 4, 5, 1, 4]\n3 Some(('w', 'k'))\n"
+}
