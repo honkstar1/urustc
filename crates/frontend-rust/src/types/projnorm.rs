@@ -2119,109 +2119,115 @@ impl Body<'_, '_> {
             .map(|p| p.tref)
             .collect();
         for p in preds {
-            let traits = &self.cx.out.traits;
-            use super::traits::Lang;
-            let lang = traits.lang_of(p.def);
-            let copy_clone = matches!(lang, Some(Lang::Copy | Lang::Clone | Lang::TrivialClone));
-            let is_sized = lang == Some(Lang::Sized);
-            let builtin = lang.is_some_and(|l| {
-                l.callable_kind().is_none()
-                    && !matches!(
-                        l,
-                        Lang::Iterator
-                            | Lang::Index
-                            | Lang::IndexMut
-                            | Lang::Try
-                            | Lang::Deref
-                            | Lang::DerefMut
-                            | Lang::Sized
-                            | Lang::Copy
-                            | Lang::Clone
-                            | Lang::TrivialClone
-                    )
-            });
-            if traits.is_equality(p.def)
-                || builtin
-                || traits.is_auto(p.def)
-                || self.cx.out.library_traits.contains_key(&p.def)
-            {
-                continue;
-            }
             let items: Vec<TyId> = self.cx.out.types.list(p.targs).to_vec();
             let goal: Vec<T> = items
                 .into_iter()
                 .map(|t| self.inf.instantiate(&mut self.cx.out.types, t, vars))
                 .collect();
-            let Some(&first) = goal.first() else {
-                continue;
-            };
-            if is_sized {
-                if self.unsized_tail(first) {
-                    let env = self.env();
-                    let assumed = env.iter().any(|a| {
-                        a.def == p.def
-                            && self.cx.out.types.list(a.targs).len() == goal.len()
-                            && self.unify_list_probe(a.targs, &goal)
-                    });
-                    if !assumed {
-                        return true;
-                    }
-                }
-                continue;
-            }
-            // For Copy/Clone/TrivialClone, tuples, arrays, closures, and
-            // functions may hold via built-in rules without a written impl
-            // header; only refute ADTs, slices, and mutable references by
-            // header absence (`image`'s `[?B]: Clone`, `openssl`'s
-            // `KeyRef<?T>: Clone` against blanket `impl<T: Clone> ToOwned`).
-            if copy_clone
-                && !matches!(
-                    self.view(first),
-                    View::Adt(..) | View::Slice(_) | View::Reference(true, ..)
-                )
-            {
-                continue;
-            }
-            let structural = matches!(
-                self.view(first),
-                View::Prim
-                    | View::Tuple(_)
-                    | View::Array(..)
-                    | View::ArrayN(..)
-                    | View::Slice(_)
-                    | View::Pointer(..)
-                    | View::Reference(..)
-                    | View::Adt(..)
-            );
-            if !structural {
-                continue;
-            }
-            let env = self.env();
-            let assumed = env.iter().any(|a| {
-                a.def == p.def
-                    && self.cx.out.types.list(a.targs).len() == goal.len()
-                    && self.unify_list_probe(a.targs, &goal)
-            });
-            if assumed {
-                continue;
-            }
-            let candidates = self.goal_candidates(p.def, Some(first));
-            let met = candidates.into_iter().any(|c| {
-                self.inf.probe();
-                let ok = match self.match_impl(c, &goal) {
-                    Some(inner) => {
-                        depth + 1 >= REFUTE_DEPTH || !self.where_refuted(c, &inner, depth + 1)
-                    }
-                    None => false,
-                };
-                self.inf.rollback();
-                ok
-            });
-            if !met {
+            if self.goal_refuted(p.def, &goal, depth) {
                 return true;
             }
         }
         false
+    }
+
+    /// Whether nothing may meet the goal of trait `def` over `goal`, whatever
+    /// its unknowns become ([`Body::where_refuted`]).
+    pub(super) fn goal_refuted(&mut self, def: u32, goal: &[T], depth: u32) -> bool {
+        let traits = &self.cx.out.traits;
+        use super::traits::Lang;
+        let lang = traits.lang_of(def);
+        let copy_clone = matches!(lang, Some(Lang::Copy | Lang::Clone | Lang::TrivialClone));
+        let is_sized = lang == Some(Lang::Sized);
+        let builtin = lang.is_some_and(|l| {
+            l.callable_kind().is_none()
+                && !matches!(
+                    l,
+                    Lang::Iterator
+                        | Lang::Index
+                        | Lang::IndexMut
+                        | Lang::Try
+                        | Lang::Deref
+                        | Lang::DerefMut
+                        | Lang::Sized
+                        | Lang::Copy
+                        | Lang::Clone
+                        | Lang::TrivialClone
+                )
+        });
+        if traits.is_equality(def)
+            || builtin
+            || traits.is_auto(def)
+            || self.cx.out.library_traits.contains_key(&def)
+        {
+            return false;
+        }
+        let Some(&first) = goal.first() else {
+            return false;
+        };
+        if is_sized {
+            if self.unsized_tail(first) {
+                let env = self.env();
+                let assumed = env.iter().any(|a| {
+                    a.def == def
+                        && self.cx.out.types.list(a.targs).len() == goal.len()
+                        && self.unify_list_probe(a.targs, goal)
+                });
+                if !assumed {
+                    return true;
+                }
+            }
+            return false;
+        }
+        // For Copy/Clone/TrivialClone, tuples, arrays, closures, and
+        // functions may hold via built-in rules without a written impl
+        // header; only refute ADTs, slices, and mutable references by
+        // header absence (`image`'s `[?B]: Clone`, `openssl`'s
+        // `KeyRef<?T>: Clone` against blanket `impl<T: Clone> ToOwned`).
+        if copy_clone
+            && !matches!(
+                self.view(first),
+                View::Adt(..) | View::Slice(_) | View::Reference(true, ..)
+            )
+        {
+            return false;
+        }
+        let structural = matches!(
+            self.view(first),
+            View::Prim
+                | View::Tuple(_)
+                | View::Array(..)
+                | View::ArrayN(..)
+                | View::Slice(_)
+                | View::Pointer(..)
+                | View::Reference(..)
+                | View::Adt(..)
+        );
+        if !structural {
+            return false;
+        }
+        let env = self.env();
+        let assumed = env.iter().any(|a| {
+            a.def == def
+                && self.cx.out.types.list(a.targs).len() == goal.len()
+                && self.unify_list_probe(a.targs, goal)
+        });
+        if assumed {
+            return false;
+        }
+        let candidates = self.goal_candidates(def, Some(first));
+        let met = candidates.into_iter().any(|c| {
+            self.inf.probe();
+            let ok = match self.match_impl(c, goal) {
+                Some(inner) => {
+                    depth + 1 >= REFUTE_DEPTH || !self.where_refuted(c, &inner, depth + 1)
+                }
+                None => false,
+            };
+            self.inf.rollback();
+            ok
+        });
+        !met
     }
 
     /// Probes whether canonical list `list` unifies element-wise with `goal`.

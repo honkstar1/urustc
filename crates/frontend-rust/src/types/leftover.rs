@@ -253,6 +253,16 @@ impl Body<'_, '_> {
             self.found_projections(&mut found, true);
         }
         let ((end, left, _), node, open) = found.best?;
+        // What waits for a goal that nothing may meet is not what is wrong.
+        if left == Left::Projection {
+            for at in 0..self.goals.len() {
+                let (node, def) = (self.goals[at].node, self.goals[at].def);
+                let targs = self.goals[at].targs.clone();
+                if self.completing_closure(node) == end && self.goal_refuted(def, &targs, 0) {
+                    return Some((node, Left::Goal));
+                }
+            }
+        }
         match found.unnamed {
             Some((level, _, first))
                 if open && left < Left::Goal && level == end && self.takes_open_closure(node) =>

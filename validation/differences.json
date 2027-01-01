@@ -2826,5 +2826,12 @@
     "before": "ac85feb38c2559adee478f8870d9a6a7e68f3c6c",
     "after": "9883186861f68f0946c61e2039a50a757e30054d",
     "reason": "rustc expands depth first: what an invocation leaves comes before what follows it. The `concat!` in the argument of `include_str!` therefore has a lower number than the `include_bytes!` after it. The listing is the same otherwise."
+  },
+  {
+    "test": "rust-trait-solving/tests/spec/projections/array-header-arguments/wrong-length.rs",
+    "path": "rust-trait-solving/tests/spec/projections/array-header-arguments/wrong-length.rs.ref.stderr",
+    "before": "a5a797f831a0cd0dd95f9d35de9404042ccb477c",
+    "after": "dc9d9f91672696b3db0fce4c0c952a45399e0656",
+    "reason": "The report names the bound `[_; 2]: Array` that nothing meets, on the line of the `let`, as the first error of rustc does. RustGM named a field of the next line, whose type stays open because of it."
   }
 ]
