@@ -471,7 +471,10 @@ impl Cx<'_> {
     /// Whether `ty` names a member of a family's application, `<U::Mul<'a> as
     /// Mul<'a>>::Form`: what the family's bounds state of each application
     /// decides it (`type Mul<'a>: Mul<'a, Form = Self>`), which no assumption
-    /// lists. The semantic view prints it as written.
+    /// lists. Or an application of a family, `<T::Array as Array>::Value<'a>`,
+    /// that the bounds of another associated type may decide (`type Array:
+    /// for<'x> Array<Value<'x> = Self::Value<'x>>`). The semantic view prints
+    /// it as written.
     fn names_family_member(&self, ty: TyId) -> bool {
         if !self.has_families() {
             return false;
@@ -483,7 +486,10 @@ impl Cx<'_> {
                 continue;
             }
             if let TyKind::Projection { targs, .. } = types.kind(t)
-                && (types.list(targs).first()).is_some_and(|&on| self.is_family_projection(on))
+                && let Some(&on) = types.list(targs).first()
+                && (self.is_family_projection(on)
+                    || matches!(types.kind(on), TyKind::Projection { .. })
+                        && self.is_family_projection(t))
             {
                 return true;
             }
