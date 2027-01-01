@@ -104,6 +104,12 @@ prevents the future from implementing `Send`. In a
 the saved receiver precedes the written arguments. A first poll must
 recover both the captured total and the increment.
 
+The condition of an `if`, a `while` or a match guard
+[ends the temporaries that it created](../../validation/suite/rust-async-ownership/tests/spec/hosted-borrows-that-end-with-conditions/main.rs)
+before anything else runs, also those that only borrow. In
+`while rows.next().await.is_some() { pause().await; }` the future holds no row
+while the body is suspended. A `while let` holds its row to the end of the body.
+
 A future may hold [a value of a struct with lifetimes](../../validation/suite/rust-async-ownership/tests/spec/hosted-literals-held-in-futures/main.rs)
 across an await. `unsafe impl Send for Request<'_> {}` and
 `for<'a> <M as Service<Request<'a>>>::Call: Send` answer for the held

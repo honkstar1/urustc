@@ -385,8 +385,19 @@ impl Builder<'_> {
         self.owned_scopes.last().map_or(0, |scope| scope.depth)
     }
 
+    /// Opens the scope of a condition or a `for` loop's source, `root` as
+    /// for [`Self::open_owned`]: the temporaries it evaluates and borrows
+    /// end with it, before a loop tests its condition again (rustc's
+    /// terminating scopes).
+    pub(super) fn open_operand(&mut self, root: Option<NodeId>) {
+        self.open_owned(root);
+        self.temp_scopes.push(self.temp_borrows.len());
+    }
+
+    /// Ends the scope of [`Self::open_operand`].
     pub(super) fn end_operand(&mut self, source: NodeId) {
         self.end_owned(source, NONE);
+        self.tail_temps_end(NONE);
     }
 
     /// The pending owning temporaries (a transfer target's floor).
