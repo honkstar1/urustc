@@ -1425,7 +1425,7 @@ impl super::body::Body<'_, '_> {
         let cx = &mut *self.cx;
         let mark = cx.out.types.mark();
         let saved = (
-            cx.proofs.needs.replace(Vec::new()),
+            cx.proofs.needs.replace(super::needs::Needs::default()),
             cx.proofs.site,
             cx.proofs.use_site,
         );
@@ -1572,7 +1572,7 @@ impl Cx<'_> {
         (file, node): (u32, NodeId),
     ) -> super::TResult<(bool, Vec<(Region, Region)>)> {
         let saved = (
-            self.proofs.needs.replace(Vec::new()),
+            self.proofs.needs.replace(super::needs::Needs::default()),
             self.proofs.site,
             self.proofs.use_site,
         );

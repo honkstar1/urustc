@@ -1262,6 +1262,7 @@
     "pa44/tests/hosted-future-send-value.json",
     "pa44/tests/hosted-future-sync-held.json",
     "pa44/tests/hosted-futures-hold-no-results.json",
+    "pa44/tests/hosted-futures-that-await-each-other.json",
     "pa44/tests/hosted-lending-async.json",
     "pa44/tests/hosted-lending-capture-input.json",
     "pa44/tests/hosted-lifetimes-of-what-futures-give.json",

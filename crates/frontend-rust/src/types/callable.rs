@@ -615,7 +615,7 @@ impl Cx<'_> {
             let def = own.iter().find(|m| m.0 == decl).map_or(self_def, |m| m.1);
             let (file, node, _) = self.item_of(def);
             let mark = self.out.types.mark();
-            let outer = self.proofs.needs.replace(Vec::new());
+            let outer = self.proofs.needs.replace(super::needs::Needs::default());
             let site = (file, node.index(), super::declregions::ARGUMENT_LIFETIME);
             let site = std::mem::replace(&mut self.proofs.site, site);
             let held = self.own_callables_hold(&env, self_def, decl, (&targs, &regions));
@@ -1393,7 +1393,7 @@ impl Cx<'_> {
                 _ => continue,
             };
             let sig = self.out.types.subst(c.sig, s);
-            let recorded = self.proofs.needs.as_ref().map_or(0, Vec::len);
+            let recorded = self.proofs.needs.as_ref().map_or(0, |n| n.len());
             let mark = (recorded, self.proofs.existentials);
             let fresh = |cx: &mut Self| {
                 cx.proofs.existentials =

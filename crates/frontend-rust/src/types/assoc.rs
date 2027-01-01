@@ -1011,9 +1011,11 @@ impl Cx<'_> {
                 None => g.goal.clone(),
             };
             let recorded = needs.len();
-            let saved = self.proofs.needs.replace(std::mem::take(needs));
+            let saved = self.proofs.needs.replace(std::mem::take(needs).into());
             let held = self.proves(&closed, g.def, &goal, &g.regions, 0, g.file, g.node);
-            *needs = std::mem::replace(&mut self.proofs.needs, saved).unwrap_or_default();
+            *needs = std::mem::replace(&mut self.proofs.needs, saved)
+                .unwrap_or_default()
+                .into();
             // What the proof requires is checked after every goal's: a type
             // it made for that (`<Vec<T> as A>::Out: 'static`) stays.
             let made = |n: &RNode| match *n {

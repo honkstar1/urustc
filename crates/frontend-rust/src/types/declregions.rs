@@ -368,7 +368,7 @@ impl Cx<'_> {
     /// only as `'static` does: `impl<'e> Q for u8 where u8: for<'a> P<'a,
     /// 'e>` finds no `'e` in `impl<'a> P<'a, 'a> for u8`.
     pub(super) fn leave_binder(&mut self, own: u32, (from, older): (usize, u32)) {
-        let needs = self.proofs.needs.as_deref().unwrap_or_default();
+        let needs = self.proofs.needs.as_deref().map_or(&[][..], |n| &n[..]);
         let needs = needs.get(from..).unwrap_or_default();
         let inner = |n: RNode| match n {
             RNode::Region(r) if super::quantified::is_local(r) => {

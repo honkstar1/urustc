@@ -1000,7 +1000,7 @@ impl Cx<'_> {
         let env = self.assumptions(owner);
         let d = self.k.defs[owner as usize];
         let saved = (
-            self.proofs.needs.replace(Vec::new()),
+            self.proofs.needs.replace(super::needs::Needs::default()),
             self.proofs.env.replace((owner, env.clone())),
             self.proofs.owner.replace(owner),
         );

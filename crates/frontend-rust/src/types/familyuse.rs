@@ -146,7 +146,7 @@ impl Cx<'_> {
         frame: &[(u32, u32)],
     ) {
         let site = self.proofs.site;
-        let first = self.proofs.needs.as_ref().map_or(0, Vec::len);
+        let first = self.proofs.needs.as_ref().map_or(0, |n| n.len());
         for &(root, at) in values {
             let mut nodes = Vec::new();
             let mut lower = Lower::new(file, Mode::Signature, None, &mut nodes);

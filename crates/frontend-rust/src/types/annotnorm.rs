@@ -318,7 +318,7 @@ impl Cx<'_> {
         let regions: Vec<Region> = (0..count)
             .map(|at| bound.get(at).copied().flatten().unwrap_or(free(at)))
             .collect();
-        let saved = self.proofs.needs.replace(Vec::new());
+        let saved = self.proofs.needs.replace(super::needs::Needs::default());
         self.proofs.work = 0;
         let held = self.impl_holds(
             k.env,

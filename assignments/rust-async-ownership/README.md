@@ -23,8 +23,8 @@ methods. An async closure's body result is not its call's returned future.
 That body is [no coercion site](../../validation/suite/rust-async-ownership/tests/spec/hosted-async-closure-results/main.rs)
 either, unlike the body of an `async fn`. The future's output has the body's own
 type, so `async || -> Box<dyn Fn()> { Box::new(|| ()) }` is an error.
-Their captures differ as well: the future may take by value what the closure
-borrows. Keep a record for each, also where
+The captures of the two differ as well: the future may take by value what the
+closure borrows. Keep a record for each, also where
 [several threads check the bodies](../../validation/suite/rust-async-ownership/tests/spec/hosted-many-async-closures/main.rs)
 of a large crate and hand their results over.
 For a lending call, retain the receiver borrow until the returned future is
@@ -149,6 +149,12 @@ impl Send for Pinned<'static> {}` then does not apply to a held `Pinned<'_>`,
 and `impl<'a, T: Send + 'a> Send for Slot<'a, T>` needs a `T: 'static`. The
 captures are different: they keep the lifetimes of the caller's borrows, so a
 future that only captures a `Pinned<'static>` is `Send`.
+
+Async functions can [await each other](../../validation/suite/rust-async-ownership/tests/spec/hosted-futures-that-await-each-other/main.rs)
+through `Box::pin`. The proof for one future then meets the others again and
+again. Remember what a future requires of lifetimes together with the proof that
+it is `Send`, and do not prove it again: the number of ways through nine such
+functions is almost a million.
 
 A future holds the futures that it awaits. An `async fn` that awaits a call of
 itself would hold a value of its own type and have no size.

@@ -64,7 +64,7 @@ impl Cx<'_> {
             (nested.iter().find(|n| n.0 == id)).map(|&(_, labeled)| labeled)
         };
         let saved = (
-            self.proofs.needs.replace(Vec::new()),
+            self.proofs.needs.replace(super::needs::Needs::default()),
             self.proofs.site,
             self.proofs.use_site,
         );
@@ -87,7 +87,7 @@ impl Cx<'_> {
                 .iter()
                 .map(|&a| Region::from_raw(a))
                 .collect();
-            let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+            let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
             // A bound body selection could not prove reports there; its
             // partial needs are none.
             if !matches!(

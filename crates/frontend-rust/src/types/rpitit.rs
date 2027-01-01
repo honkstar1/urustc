@@ -889,7 +889,10 @@ impl Cx<'_> {
             if matches!(self.out.types.kind(template), TyKind::Opaque { .. }) {
                 env.extend(self.out.opaque_refs(template));
             }
-            let saved = (self.proofs.needs.replace(Vec::new()), self.proofs.site);
+            let saved = (
+                self.proofs.needs.replace(super::needs::Needs::default()),
+                self.proofs.site,
+            );
             self.proofs.site = (file, node.index(), "");
             for r in refs {
                 let goal: Vec<TyId> = self.out.types.list(r.targs).to_vec();
@@ -910,7 +913,7 @@ impl Cx<'_> {
                         _ => r,
                     })
                     .collect();
-                let before = self.proofs.needs.as_ref().map_or(0, Vec::len);
+                let before = self.proofs.needs.as_ref().map_or(0, |n| n.len());
                 let proved = self.proves(&env, r.def, &goal, &args, 0, file, node);
                 if !matches!(proved, Ok(true))
                     && let Some(needs) = self.proofs.needs.as_mut()

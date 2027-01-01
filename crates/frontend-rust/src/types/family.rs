@@ -364,7 +364,10 @@ impl Cx<'_> {
         let mark = self.out.types.mark();
         let env = self.close_supers(env);
         let closed = self.close_results(env);
-        let saved = std::mem::replace(&mut self.proofs.needs, regions.map(|_| Vec::new()));
+        let saved = std::mem::replace(
+            &mut self.proofs.needs,
+            regions.map(|_| super::needs::Needs::default()),
+        );
         let mut held = Ok(true);
         for g in goals {
             let targs: Vec<TyId> = self.out.types.list(g.targs).to_vec();
