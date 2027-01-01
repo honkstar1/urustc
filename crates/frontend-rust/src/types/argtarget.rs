@@ -637,16 +637,47 @@ impl Body<'_, '_> {
                     .match_impl(imp, targs)
                     .expect("the probed impl matches");
                 let outcome = self.impl_conditions(imp, &vars, 1);
+                let by_cond = !gives
+                    && outcome.as_ref().is_ok_and(|&o| o != Outcome::Failed)
+                    && self.answers(asks, target);
                 self.inf.rollback();
+                if by_cond && let Asks::Given(given) = asks {
+                    *given = None;
+                }
                 match (outcome? == Outcome::Failed, kept) {
                     (true, _) => {}
-                    (false, None) => kept = Some(gives),
+                    (false, None) => kept = Some(gives || by_cond),
                     (false, Some(_)) => return Ok(None),
                 }
             }
             return Ok((kept == Some(true)).then_some(false));
         }
+        if let &[(imp, false)] = &met[..]
+            && self.impl_has_conditions(imp)
+        {
+            self.inf.probe();
+            let vars = self
+                .match_impl(imp, targs)
+                .expect("the probed impl matches");
+            let outcome = self.impl_conditions(imp, &vars, 1);
+            let gives =
+                outcome.as_ref().is_ok_and(|&o| o != Outcome::Failed) && self.answers(asks, target);
+            self.inf.rollback();
+            if gives && let Asks::Given(given) = asks {
+                *given = None;
+            }
+            outcome?;
+            return Ok(gives.then_some(false));
+        }
         Ok(met.first().is_some_and(|m| m.1).then_some(false))
+    }
+
+    /// Whether impl `imp` declares where-clauses or callable bounds that may
+    /// bind a header variable left open by `match_impl`.
+    fn impl_has_conditions(&self, imp: u32) -> bool {
+        let self_def = self.cx.out.traits.impls[imp as usize].self_def;
+        !self.cx.out.traits.preds_of(self_def).is_empty()
+            || self.cx.callables.contains_key(&self_def)
     }
 
     /// Argument `at` that the type of object `on` gives `trait_def`, its own
@@ -721,6 +752,94 @@ impl Body<'_, '_> {
             }
         }
         vars.contains(&var)
+    }
+
+    /// Progresses the goals that can decide `formal`, an open argument of
+    /// `method`'s trait on receiver `on`, before the argument is checked,
+    /// unless `on` is a rigid type whose own bound may decide it or an
+    /// assumption of the trait in scope may apply to `on` (an opaque type's
+    /// coercion target is read by [`Body::coercion_input`] first).
+    pub(super) fn trait_input(&mut self, method: u32, on: T, formal: T) -> TResult<()> {
+        let Some(def) = self.cx.out.traits.trait_of_member(method).map(|t| t.def) else {
+            return Ok(());
+        };
+        if matches!(self.view(on), View::Rigid) && self.known_object(on).is_none() {
+            return Ok(());
+        }
+        if !std::mem::replace(&mut self.env_traits, true) {
+            let env = self.env();
+            (self.bound_traits).extend(env.iter().map(|a| (a.def, ())));
+        }
+        if self.bound_traits.contains_key(&def) && self.env_may_decide(def, on) {
+            return Ok(());
+        }
+        self.progress_goals_for(formal)
+    }
+
+    /// Whether an assumption of trait `def` in the body's environment may
+    /// decide a goal on `on`. A concrete `on` (no open variables, closures,
+    /// parameters, projections or opaque types) can only be decided by a
+    /// global assumption of `def`.
+    fn env_may_decide(&mut self, def: u32, on: T) -> bool {
+        if !self.concrete_subject(on) {
+            return true;
+        }
+        self.env()
+            .iter()
+            .any(|a| a.def == def && self.cx.out.types.is_global(a.args, a.targs))
+    }
+
+    /// Whether `t` names no inference variable, closure, parameter,
+    /// projection or opaque type.
+    fn concrete_subject(&mut self, t: T) -> bool {
+        let mut stack = vec![t];
+        while let Some(t) = stack.pop() {
+            let t = self.inf.shallow(t);
+            if let Some(c) = t.as_canon() {
+                let types = &self.cx.out.types;
+                if types.has_params(c) || types.has_projections(c) || types.has_opaques(c) {
+                    return false;
+                }
+                continue;
+            }
+            let view = self.inf.view(t, &self.cx.out.types);
+            match view {
+                View::Var(_) | View::Closure(_) => return false,
+                View::Rigid if self.known_object(t).is_none() => return false,
+                View::Rigid => stack.extend(self.inf.rigid_targs(t, &self.cx.out.types)),
+                View::Reference(_, _, inner)
+                | View::Pointer(_, inner)
+                | View::Slice(inner)
+                | View::Array(inner, _)
+                | View::Pattern(inner, _) => stack.push(inner),
+                View::ArrayN(elem, len) => {
+                    stack.push(elem);
+                    stack.push(len);
+                }
+                View::Tuple(c) | View::Adt(_, c) => {
+                    let types = &self.cx.out.types;
+                    for at in 0..self.inf.child_count(c, types) {
+                        stack.push(self.inf.child(c, types, at));
+                    }
+                }
+                View::FnItem(_, sig, c) => {
+                    stack.push(sig);
+                    let types = &self.cx.out.types;
+                    for at in 0..self.inf.child_count(c, types) {
+                        stack.push(self.inf.child(c, types, at));
+                    }
+                }
+                View::Function { params, result, .. } => {
+                    stack.push(result);
+                    let types = &self.cx.out.types;
+                    for at in 0..self.inf.child_count(params, types) {
+                        stack.push(self.inf.child(params, types, at));
+                    }
+                }
+                View::Prim | View::Never | View::Len(_) => {}
+            }
+        }
+        true
     }
 }
 

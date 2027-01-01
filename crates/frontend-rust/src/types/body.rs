@@ -596,8 +596,7 @@ pub struct Body<'c, 'a> {
     /// arguments select ([`Body::ambiguous_callee`]): its fact records
     /// the selected bound's ([`Body::selected_callable`]).
     pub ambiguous_calls: FxMap<u32, Vec<TyId>>,
-    /// The traits a member was picked of on a rigid type, whose own bound
-    /// proves it, and once `env_traits` those the body assumes
+    /// The traits the body's assumptions name, once `env_traits` is set
     /// ([`Body::trait_input`]).
     pub bound_traits: FxMap<u32, ()>,
     /// The trait's method whose argument is about to be checked, called by
@@ -1719,18 +1718,22 @@ impl<'c, 'a> Body<'c, 'a> {
         self.sem.argument_of = self.cx.semantics.then(|| (self.ungrouped(node), arguments));
         let t = self.expr(node, Expect::Has(target))?;
         let opened = self.open_target(target);
-        let mut own_input = match member {
-            Some((method, callee)) => self.open_trait_input(method, callee, target),
-            None => None,
-        }
-        .is_some_and(|(_, on)| !matches!(self.view(on), View::Var(_)));
+        let own_target = member.and_then(|(method, callee)| {
+            self.open_trait_input(method, callee, target)
+                .map(|(_, on)| (method, on))
+        });
+        let mut own_input =
+            own_target.is_some_and(|(_, on)| !matches!(self.view(on), View::Var(_)));
         if formal.is_some() {
             self.early_pins(target);
             if site.is_none() {
                 site = self.bare_target(Some(t), target)?;
             }
-            if own_input && self.open(target) {
-                self.trait_input(member.map_or(NONE, |m| m.0), target)?;
+            if own_input
+                && self.open(target)
+                && let Some((method, on)) = own_target
+            {
+                self.trait_input(method, on, target)?;
             }
             own_input &= site.is_none() && !matches!(self.view(target), View::Var(_));
         }

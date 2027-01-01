@@ -1307,6 +1307,7 @@
     "pa9/tests/hosted-pointees-decided-later.json",
     "pa9/tests/hosted-single-precision-literals.json",
     "pa9/tests/hosted-statements-decide-later-coercions.json",
+    "pa9/tests/hosted-trait-inputs-after-opaque-receivers.json",
     "pa9/tests/hosted-uninitialized-patterns.json",
     "pa10/tests/hosted-module-in-attributed-item.json",
     "pa10/tests/hosted-index-base-order.json",

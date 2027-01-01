@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-trait-inputs-after-opaque-receivers/main.rs",
+  "source_sha256": "b5e606ea6acfb94721048d6efdac013104e1ed07111dbca2f32d847a63e230d3",
+  "opponents": [
+    {
+      "cfg": "wrong",
+      "oracle": "incompatible types"
+    }
+  ],
+  "stdout": "6\n8\n5\n6\n"
+}

@@ -812,25 +812,6 @@ impl Body<'_, '_> {
         }
     }
 
-    /// Progresses the goals that can decide `formal`, an open argument of
-    /// `method`'s trait, before the argument is checked, unless an
-    /// assumption of the trait may decide it: the body assumes the trait,
-    /// or picked a member of it through an opaque type's own bound (but
-    /// for one a coercion needs, [`Body::coercion_input`]).
-    pub(super) fn trait_input(&mut self, method: u32, formal: T) -> TResult<()> {
-        let Some(def) = self.cx.out.traits.trait_of_member(method).map(|t| t.def) else {
-            return Ok(());
-        };
-        if !std::mem::replace(&mut self.env_traits, true) {
-            let env = self.env();
-            (self.bound_traits).extend(env.iter().map(|a| (a.def, ())));
-        }
-        match self.bound_traits.contains_key(&def) {
-            true => Ok(()),
-            false => self.progress_goals_for(formal),
-        }
-    }
-
     /// Progresses the goals pushed from serial `mark` on and the older
     /// ones sharing a variable with them ([`Body::progress_goals_for`]).
     pub(super) fn progress_goals_window(

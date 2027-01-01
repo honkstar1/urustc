@@ -124,6 +124,11 @@ itself, such as `(u8, dyn Display)`, tells a value passed for it nothing.
 Where it is a variable, let the pending clauses decide it first: in
 [`serve(Echo, Request(Box::new("text")))`](../../validation/suite/rust-type-inference/tests/spec/hosted-expected-types-from-clauses/main.rs)
 the only `Service<_>` of `Echo` says that the request holds a `Box<dyn Body>`.
+Calling a trait method on an opaque `impl Trait` receiver or assuming the trait
+on an unrelated type parameter must not stop a later call on a concrete receiver
+from deciding its open input parameter before coercing arguments, nor may a
+single blanket impl whose `where`-clauses bind that parameter leave it open
+([concrete receivers after opaque calls](../../validation/suite/rust-type-inference/tests/spec/hosted-trait-inputs-after-opaque-receivers/main.rs)).
 
 Without an expected type, branches and array elements meet
 [at the type of one of them](../../validation/suite/rust-type-inference/tests/spec/hosted-joins-move-their-own-type/main.rs).

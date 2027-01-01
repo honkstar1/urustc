@@ -1627,7 +1627,7 @@ impl Body<'_, '_> {
                     let _ = self.inf.unify(T::canon(input), formal, &self.cx.out.types);
                     return Ok(());
                 }
-                self.trait_input(method, formal)
+                self.trait_input(method, on, formal)
             }
         }
     }
@@ -1839,11 +1839,6 @@ impl Body<'_, '_> {
             let n = self.cx.trait_param_count(c.method);
             let own_args = turbofish.map_or_else(Vec::new, |g| self.written_args(g));
             let regions = self.member_regions(node, c.method, &[], &own_args);
-            if vars.first().is_some_and(|&on| {
-                matches!(self.view(on), View::Rigid) && self.known_object(on).is_none()
-            }) {
-                self.bound_traits.insert(trait_def, ());
-            }
             if self.cx.semantics && c.origin == Origin::Bound {
                 self.sem.picks.push((node, vars[..n].to_vec(), trait_def));
             }
