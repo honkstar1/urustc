@@ -233,11 +233,15 @@ pub fn attribute(
         return error(SPELLING);
     }
     let foreign = linter.k.foreign.contains_key(&def);
+    let platform = linter.expanded.state.config.platform;
     let linkage = &mut linter.linkage;
     match kind {
         Attr::LinkName => {
             if foreign && let Some(name) = spelling {
-                linkage.names.entry(def).or_insert_with(|| name.into());
+                linkage
+                    .names
+                    .entry(def)
+                    .or_insert_with(|| normalize_symbol_spelling(platform, name));
             }
         }
         Attr::NoMangle | Attr::ExportName => {
@@ -245,11 +249,32 @@ pub fn attribute(
                 linkage.exported.push(def);
             }
             if let Some(name) = spelling {
-                linkage.names.entry(def).or_insert_with(|| name.into());
+                linkage
+                    .names
+                    .entry(def)
+                    .or_insert_with(|| normalize_symbol_spelling(platform, name));
             }
         }
     }
     Ok(())
+}
+
+/// Normalizes LLVM's leading `\x01` literal-symbol marker for `platform`:
+/// on platforms without a C symbol prefix, `\x01name` names `name`; on
+/// Mach-O, `\x01_name` names `name` (the object writer prepends `_`), while
+/// `\x01name` without `_` stays marked so the object writer emits `name`
+/// verbatim.
+fn normalize_symbol_spelling(platform: Platform, name: String) -> Box<str> {
+    let Some(rest) = name.strip_prefix('\x01').filter(|s| !s.is_empty()) else {
+        return name.into();
+    };
+    if !platform.is_macos() {
+        return rest.into();
+    }
+    match rest.strip_prefix('_').filter(|s| !s.is_empty()) {
+        Some(unprefixed) => unprefixed.into(),
+        None => name.into(),
+    }
 }
 
 /// Whether `name` needs no quotes as a section in LowIR: it is a word, and
@@ -962,4 +987,38 @@ pub fn native_manifest(libraries: &[NativeLibrary], unwind: bool) -> String {
     }
     out.push_str("]}\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_symbol_spelling;
+    use crate::configuration::Platform;
+
+    #[test]
+    fn literal_symbol_marker_normalizes_per_platform() {
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::X86_64Linux, "\x01aws_lc_foo".into()),
+            "aws_lc_foo"
+        );
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::X86_64Windows, "\x01aws_lc_foo".into()),
+            "aws_lc_foo"
+        );
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::Wasm32Wasi, "\x01aws_lc_foo".into()),
+            "aws_lc_foo"
+        );
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::AArch64MacOS, "\x01_aws_lc_foo".into()),
+            "aws_lc_foo"
+        );
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::AArch64MacOS, "\x01raw_sym".into()),
+            "\x01raw_sym"
+        );
+        assert_eq!(
+            &*normalize_symbol_spelling(Platform::X86_64Linux, "plain_sym".into()),
+            "plain_sym"
+        );
+    }
 }

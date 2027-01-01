@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-verbatim-link-names/library.rs": "4d19c13ba75f015dedbb1e55de396eaf5a2c5f27d48c2033fd6448738a2be8de",
+    "spec/hosted-verbatim-link-names/main.rs": "7db26e0a9b8e8b580d4697ec5e5512a2360484b3cb18b13bb96be324a5fbcdbe"
+  },
+  "guests": [
+    {
+      "name": "library",
+      "edition": "2024",
+      "source": "spec/hosted-verbatim-link-names/library.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-verbatim-link-names/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "duplicate_verbatim",
+      "oracle": "multiple definitions export the same exact symbol"
+    }
+  ],
+  "stdout": "16 123 17\n"
+}

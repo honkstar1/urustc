@@ -1117,6 +1117,7 @@
     "pa30/tests/hosted-variadic-conventions.json",
     "pa30/tests/hosted-variadic-definitions.json",
     "pa30/tests/hosted-variadic-method-object-reject.json",
+    "pa30/tests/hosted-verbatim-link-names.json",
     "pa31/tests/hosted-boxed-tail-drop.json",
     "pa31/tests/hosted-call-trait-missing.json",
     "pa31/tests/hosted-call-trait-reject.json",

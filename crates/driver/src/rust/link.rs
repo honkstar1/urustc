@@ -247,7 +247,13 @@ fn shared_exports<'a>(
 pub fn exports<'a>(options: &Options, inputs: &'a Inputs<'a>) -> Result<Cow<'a, [String]>, String> {
     let own = inputs.exports.unwrap_or_default();
     let mut all = match options.platform.is_macos() {
-        true => own.iter().map(|name| format!("_{name}")).collect(),
+        true => own
+            .iter()
+            .map(|name| {
+                name.strip_prefix('\x01')
+                    .map_or_else(|| format!("_{name}"), str::to_owned)
+            })
+            .collect(),
         false => Cow::Borrowed(own),
     };
     for library in inputs

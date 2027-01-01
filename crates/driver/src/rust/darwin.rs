@@ -102,7 +102,12 @@ pub fn arguments(options: &Options, inputs: &Inputs<'_>, object: &Path) -> Vec<O
     args.push(inputs.output.into());
     args.push("-Wl,-dead_strip".into());
     let kept = inputs.kept.iter();
-    args.extend(kept.map(|name| format!("-Wl,-u,_{name}").into()));
+    args.extend(kept.map(|name| {
+        let sym = name
+            .strip_prefix('\x01')
+            .map_or_else(|| format!("_{name}"), str::to_owned);
+        format!("-Wl,-u,{sym}").into()
+    }));
     match options.codegen.strip {
         Strip::None => {}
         Strip::Debuginfo => args.push("-Wl,-S".into()),
@@ -236,5 +241,32 @@ mod tests {
         let files = listed(text, "/own".as_ref());
         assert_eq!(files, Some(vec!["/a/libz.a".into()]));
         assert_eq!(listed(b"", "/own".as_ref()), None);
+    }
+
+    #[test]
+    fn kept_symbol_prefixes_unless_verbatim() {
+        use super::{Inputs, arguments};
+        use crate::rust::options::{CrateType, parse};
+        let args = ["--target=aarch64-apple-darwin".into()];
+        let options = parse(&args).expect("a valid command line");
+        let kept = ["normal".to_owned(), "\x01verbatim".to_owned()];
+        let inputs = Inputs {
+            output: "p".as_ref(),
+            kind: CrateType::Bin,
+            exports: None,
+            object: &[],
+            interface: None,
+            archives: &[],
+            kept: &kept,
+            native: &[],
+            packed: &[],
+            provided: "".as_ref(),
+        };
+        let shown: Vec<_> = arguments(&options, &inputs, "p.o".as_ref())
+            .into_iter()
+            .filter_map(|arg| arg.into_string().ok())
+            .filter(|arg| arg.starts_with("-Wl,-u,"))
+            .collect();
+        assert_eq!(shown, ["-Wl,-u,_normal", "-Wl,-u,verbatim"]);
     }
 }

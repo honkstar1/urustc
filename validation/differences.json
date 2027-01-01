@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "7946fbd382bbb19d51430de6a909f4dbf53f1bca",
+    "after": "b975ae1703a5b1402ae2dbf27f4fd5e955d67938",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -990,7 +990,7 @@
     "test": "rust-ffi/tests/spec/hosted-clashing-declarations/main.rs",
     "path": "rust-ffi/tests/README.md",
     "before": "33f0bb90e07a8d3e163b63c1ce98c3e9f5c8088b",
-    "after": "86428b07b940c2f81a7266fe9ff3562ef980121c",
+    "after": "86df237a8743139f01f43c1cd9d64f18c4c943b3",
     "reason": "Describes the added test that declares and defines C symbols with several signatures."
   },
   {
