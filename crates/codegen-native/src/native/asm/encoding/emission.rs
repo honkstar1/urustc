@@ -1121,6 +1121,7 @@ fn encode_with_jumps(
             address_override |= (operand.address.has_base
                 && operand.address.base.bits != u16::from(inst.code_bits))
                 || (operand.address.has_index
+                    && operand.address.index.bank != RegisterBank::Vector
                     && operand.address.index.bits != u16::from(inst.code_bits));
         }
         if let Some(positions) = positions.as_deref_mut() {

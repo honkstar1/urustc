@@ -251,6 +251,8 @@ struct MemoryForwarding<'a, 'ctx> {
     replaced: bool,
     edge_loads: Vec<EdgeLoad>,
     uses_counted: bool,
+    /// How many places are known at once.
+    fact_limit: usize,
 }
 struct Pool {
     address: Vec<AddressFacts>,
@@ -323,6 +325,9 @@ impl Drop for Pool {
 }
 const kMaxZeroRanges: usize = 16;
 const kMaxFacts: usize = 64;
+/// With an object that is not split into fields, these facts are all that is
+/// known of its fields, and one store for each of them must fit.
+const kMaxFactsUnsplit: usize = 512;
 const kPendingStores: usize = 32;
 const kKnownCopyBytes: u64 = 256;
 const kKnownCopyStores: usize = 8;
@@ -361,7 +366,15 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         // empty vectors make no request, so the query may read the context first.
         let result_bytes = exclusive_result_bytes(context.program(), context.symbol);
         let noalias_params = noalias_param_mask(context.program(), context.symbol);
+        let fact_limit = if context.level >= 2
+            && super::aggregate_slots_cpp::keeps_unsplit_object(&context.body)
+        {
+            kMaxFactsUnsplit
+        } else {
+            kMaxFacts
+        };
         Self {
+            fact_limit,
             c: context,
             address: Vec::new(),
             strided: Vec::new(),

@@ -1,0 +1,13 @@
+// A null function pointer read from a constant record folds, and the call of it is never reached: what only follows it, here a function no unit defines, is dropped.
+struct Config { void (*hook)(int); int limit; };
+static const Config config = {nullptr, 100};
+void never_defined();
+static int run(const Config &c, int x) {
+  if (x > c.limit) {
+    c.hook(x);
+    never_defined();
+  }
+  return x;
+}
+volatile int input = 5;
+int main() { return run(config, input) == 5 ? 0 : 1; }

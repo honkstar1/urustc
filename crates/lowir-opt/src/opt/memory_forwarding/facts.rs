@@ -588,7 +588,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         }
         let count = self.store.live_len();
         let mut k = 0;
-        while k < count && self.store.live_len() + 1 < kMaxFacts {
+        while k < count && self.store.live_len() + 1 < self.fact_limit {
             let (at, f_type, f_value, f_typed, f_written) = {
                 let f = &self.store.live_entry(k).known;
                 let delta = f.at.offset.wrapping_sub(src.offset);
@@ -1227,7 +1227,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             &key,
             &mut state,
             |entry, s| entry.known.generation == *s.1,
-            (kMaxFacts, |s| {
+            (self.fact_limit, |s| {
                 *s.0 = s.0.wrapping_add(1);
                 *s.1 = *s.0;
                 s.2.clear();

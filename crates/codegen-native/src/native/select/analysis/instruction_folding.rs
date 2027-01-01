@@ -1086,13 +1086,10 @@ impl<'q> Selecting<'q> {
         let body = self.body();
         crate::compat::cpp_try!(vector::assign(
             &mut self.state_.rotate_,
-            if self.state_.level_ >= 1 {
-                self.state_.temps_.len()
-            } else {
-                0
-            },
+            self.state_.temps_.len(),
             0u8,
         ));
+        self.find_masked_rotates()?;
         if self.state_.level_ < 1 {
             return Ok(());
         }
@@ -1304,6 +1301,187 @@ impl<'q> Selecting<'q> {
             }));
             Ok(())
         })
+    }
+
+    /// `x << n | x >> -n` is a rotate, as a shift takes its count modulo the
+    /// width: the portable spelling by a variable count, masked or not. Found
+    /// at every level, as the rotate intrinsics are lowered to it.
+    fn find_masked_rotates(&mut self) -> Result<(), Error> {
+        let body = self.body();
+        for at in 0..body.instructions.len() {
+            let inst = &body.instructions[at];
+            if inst.op != Opcode::Binary
+                || BinaryOp(inst.sub) != BinaryOp::Or
+                || inst.result == kNoId
+                || (inst.r#type.kind() != TypeKind::I64 && inst.r#type.kind() != TypeKind::U32)
+                || self.state_.marks_[at] & IM_DEAD != 0
+                || self.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
+            {
+                continue;
+            }
+            let block = self.state_.inst_block_[at];
+            let halves = [inst.ops[0], inst.ops[1]].map(|v| self.resolve(v));
+            let (Some(a), Some(b)) = (
+                self.rotate_half(halves[0], block),
+                self.rotate_half(halves[1], block),
+            ) else {
+                continue;
+            };
+            let (up, down) = match (a.0, b.0) {
+                (BinaryOp::Shl, BinaryOp::UShr) => (a, b),
+                (BinaryOp::UShr, BinaryOp::Shl) => (b, a),
+                _ => continue,
+            };
+            if up.1 != down.1
+                || body.instructions[up.3 as usize].r#type != inst.r#type
+                || body.instructions[down.3 as usize].r#type != inst.r#type
+            {
+                continue;
+            }
+            let width = if inst.r#type.kind() == TypeKind::I64 {
+                64
+            } else {
+                32
+            };
+            let mut dropped = Vec::new();
+            let mut plain = self.count_root(up.2, block, width, &mut dropped);
+            let mut other = self.count_root(down.2, block, width, &mut dropped);
+            let mut rol = true;
+            let mut negated = self.negated_count(other, block, width, &mut dropped);
+            if negated != Some(plain) {
+                rol = false;
+                std::mem::swap(&mut plain, &mut other);
+                negated = self.negated_count(other, block, width, &mut dropped);
+            }
+            if negated != Some(plain) || plain.kind != ValueKind::Temp {
+                continue;
+            }
+            let count = self.state_.temps_[plain.index as usize];
+            if count.flags & (TF_FOLDED | TF_FUSED | TF_TESTED | TF_ROTATED | TF_RMW) != 0 {
+                continue;
+            }
+            let result = inst.result as usize;
+            let pos = self.state_.pos_[at];
+            for v in halves.into_iter().map(|v| v.index).chain(dropped) {
+                self.state_.temps_[v as usize].flags |= TF_ROTATED;
+            }
+            self.state_.rotate_[result] = if rol { 255 } else { 254 };
+            for v in [up.1, plain] {
+                if v.kind == ValueKind::Temp {
+                    let temp = &mut self.state_.temps_[v.index as usize];
+                    if temp.block == block && temp.last < pos {
+                        temp.last = pos;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The single-use definition of `v` in `block`.
+    fn rotate_part(&self, v: Value, block: u32) -> Option<u32> {
+        let body = self.body();
+        if v.kind != ValueKind::Temp || v.index < body.parameter_count {
+            return None;
+        }
+        let def = body.temps[v.index as usize].def;
+        let temp = self.state_.temps_[v.index as usize];
+        let taken = TF_GLOBAL
+            | TF_ALIAS
+            | TF_DEAD
+            | TF_LAZY
+            | TF_FOLDED
+            | TF_FUSED
+            | TF_TESTED
+            | TF_ROTATED
+            | TF_RMW;
+        (def != kNoId
+            && self.state_.marks_[def as usize] & IM_DEAD == 0
+            && self.state_.inst_block_[def as usize] == block
+            && temp.uses == 1
+            && temp.flags & taken == 0
+            && temp.cls == VClass::Gpr)
+            .then_some(def)
+    }
+
+    /// A shift half of a rotate: its operator, value, count and definition.
+    fn rotate_half(&self, v: Value, block: u32) -> Option<(BinaryOp, Value, Value, u32)> {
+        let def = self.rotate_part(v, block)?;
+        let shift = &self.body().instructions[def as usize];
+        let op = BinaryOp(shift.sub);
+        (shift.op == Opcode::Binary && (op == BinaryOp::Shl || op == BinaryOp::UShr)).then(|| {
+            (
+                op,
+                self.resolve(shift.ops[0]),
+                self.resolve(shift.ops[1]),
+                def,
+            )
+        })
+    }
+
+    /// The value whose low bits `v` takes: `v` without the single-use copies,
+    /// conversions and masks above it, which are added to `dropped`.
+    fn count_root(&self, mut v: Value, block: u32, width: u64, dropped: &mut Vec<u32>) -> Value {
+        while let Some(def) = self.rotate_part(v, block) {
+            let inst = &self.body().instructions[def as usize];
+            let kept = match inst.op {
+                Opcode::Copy => true,
+                Opcode::Convert => {
+                    let op = ConvertOp(inst.sub);
+                    op == ConvertOp::SExt || op == ConvertOp::ZExt || op == ConvertOp::Trunc
+                }
+                Opcode::Binary if BinaryOp(inst.sub) == BinaryOp::And => {
+                    let mask = self.resolve(inst.ops[1]);
+                    mask.kind == ValueKind::Integer
+                        && self.literal(mask).low & (width - 1) == width - 1
+                }
+                _ => false,
+            };
+            if !kept {
+                break;
+            }
+            dropped.push(v.index);
+            v = self.resolve(inst.ops[0]);
+        }
+        v
+    }
+
+    /// The root of `n` if `v` is `-n`.
+    fn negated_count(
+        &self,
+        v: Value,
+        block: u32,
+        width: u64,
+        dropped: &mut Vec<u32>,
+    ) -> Option<Value> {
+        let def = self.rotate_part(v, block)?;
+        let negate = &self.body().instructions[def as usize];
+        let minus = negate.op == Opcode::Unary && UnaryOp(negate.sub) == UnaryOp::Neg;
+        let from_zero = negate.op == Opcode::Binary && BinaryOp(negate.sub) == BinaryOp::Sub && {
+            let zero = self.resolve(negate.ops[0]);
+            zero.kind == ValueKind::Integer && self.literal(zero).low == 0
+        };
+        if !minus && !from_zero {
+            return None;
+        }
+        dropped.push(v.index);
+        let of = self.resolve(negate.ops[usize::from(from_zero)]);
+        Some(self.count_root(of, block, width, dropped))
+    }
+
+    /// The count of a rotate found by `find_masked_rotates`, from the count of
+    /// its shift in the same direction.
+    pub fn rotate_count(&self, mut v: Value) -> Value {
+        let body = self.body();
+        loop {
+            v = self.resolve(v);
+            if v.kind != ValueKind::Temp
+                || self.state_.temps_[v.index as usize].flags & TF_ROTATED == 0
+            {
+                return v;
+            }
+            v = body.instructions[body.temps[v.index as usize].def as usize].ops[0];
+        }
     }
 
     fn find_memory_updates<'i>(

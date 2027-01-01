@@ -805,9 +805,12 @@ fn simplify_function(
                     && object_slots
                     && run_pass(context, &READ_PACKED_FIELDS, c"read_packed_fields")?;
                 // Before a copy of an object is split into words, which the first
-                // round does.
-                changed = level >= 3
+                // round does. An object that stays whole is read through its
+                // copies from O2, so that constant fields reach their readers.
+                changed = level >= 2
                     && object_slots
+                    && (level >= 3
+                        || super::aggregate_slots_cpp::keeps_unsplit_object(&context.body))
                     && round == 1
                     && run_pass(context, &READ_ORIGINALS, c"read_originals")?
                     || changed;

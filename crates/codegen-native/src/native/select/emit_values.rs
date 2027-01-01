@@ -2027,7 +2027,7 @@ impl<'q> Selecting<'q> {
                 crate::compat::cpp_try!(self.emit_shift(inst));
                 return Ok(());
             }
-            if self.state_.level_ >= 1 {
+            {
                 let left = self.state_.rotate_[inst.result as usize] as u32;
                 if left != 0 {
                     let body = self.body();
@@ -2048,12 +2048,14 @@ impl<'q> Selecting<'q> {
                             inst.r#type,
                             self.state_.select_scratch_
                         ));
+                        let count = self.rotate_count(shift.ops[1]);
                         let c = crate::compat::cpp_try!(self.rm_operand(
-                            shift.ops[1],
-                            self.type_of(shift.ops[1]),
+                            count,
+                            self.type_of(count),
                             self.state_.emit_scratch_
                         ));
-                        crate::compat::cpp_try!(self.load_into(RCX, c, TypeKind::I64));
+                        let count = self.type_of(count).kind();
+                        crate::compat::cpp_try!(self.load_into(RCX, c, count));
                         let d = crate::compat::cpp_try!(self.result_reg(
                             inst,
                             self.dying_reg(x),
@@ -2068,11 +2070,11 @@ impl<'q> Selecting<'q> {
                                 a
                             ));
                         } else {
-                            crate::compat::cpp_try!(self.load_into(d, a, TypeKind::I64));
+                            crate::compat::cpp_try!(self.load_into(d, a, kind));
                         }
                         crate::compat::cpp_try!(self.emit2(
                             if rol { Op::Rol } else { Op::Ror },
-                            TypeKind::I64,
+                            kind,
                             Operand::make_reg(d),
                             Operand::make_reg(RCX),
                         ));

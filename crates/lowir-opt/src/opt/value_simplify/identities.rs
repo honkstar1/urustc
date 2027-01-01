@@ -1268,7 +1268,33 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
                 &mut target,
                 None,
             )? {
-                return Ok(false);
+                // Not an address; a word of zeros is the null pointer.
+                let pointer = self.c.program().pointer_type();
+                let word = Type::scalar(if storage_bytes(pointer) == 8 {
+                    TypeKind::I64
+                } else {
+                    TypeKind::I32
+                });
+                let mut c = Constant {
+                    kind: ValueKind::None,
+                    float_kind: TypeKind::Void,
+                    bits: Literal { low: 0, high: 0 },
+                };
+                if !base.is(ValueKind::Symbol)
+                    || !read_readonly_scalar(
+                        self.c.program(),
+                        base.index,
+                        offset,
+                        word,
+                        &mut c,
+                        self.c.unwritten().map(|v| v.as_slice()),
+                    )?
+                    || c.bits.low != 0
+                {
+                    return Ok(false);
+                }
+                *out = crate::compat::cpp_try!(self.literal(integer_constant(inst.r#type, c.bits)));
+                return Ok(true);
             }
             *out = Value::symbol(target);
             return Ok(true);

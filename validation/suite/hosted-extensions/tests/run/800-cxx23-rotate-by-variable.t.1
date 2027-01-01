@@ -1,0 +1,26 @@
+// Shift pairs by a variable count and its negation, masked or not, made into rotates: every count in each direction and width.
+__attribute__((noinline)) unsigned left32(unsigned x, int n) { return x << (n & 31) | x >> (-n & 31); }
+__attribute__((noinline)) unsigned right32(unsigned x, int n) { return x >> (n & 31) | x << (-n & 31); }
+__attribute__((noinline)) unsigned long long left64(unsigned long long x, unsigned n) { return x << (n & 63) | x >> (-n & 63); }
+__attribute__((noinline)) unsigned long long right64(unsigned long long x, int n) { return x >> (n & 63) | x << (-n & 63); }
+// The count is used again, so it must not be taken for a part of the rotate.
+__attribute__((noinline)) unsigned kept(unsigned x, int n) {
+  int m = n & 31;
+  return (x << m | x >> (-m & 31)) + m;
+}
+int main() {
+  unsigned a = 0x80000103u;
+  unsigned long long b = 0x8000000000000103ull;
+  for (int n = -70; n < 70; ++n) {
+    unsigned want32 = a;
+    for (int i = 0; i < (n & 31); ++i) want32 = want32 * 2 + (want32 >> 31);
+    unsigned long long want64 = b;
+    for (int i = 0; i < (n & 63); ++i) want64 = want64 * 2 + (want64 >> 63);
+    if (left32(a, n) != want32) return 1;
+    if (right32(want32, n) != a) return 2;
+    if (left64(b, n) != want64) return 3;
+    if (right64(want64, n) != b) return 4;
+    if (kept(a, n) != want32 + (n & 31)) return 5;
+  }
+  return 0;
+}

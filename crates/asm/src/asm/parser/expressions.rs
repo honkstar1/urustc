@@ -376,8 +376,12 @@ impl<'a, 'b, 'c> Parser<'a, 'b, 'c> {
         }
         if self.take(b',') {
             result.address.index = self.reg()?;
-            self.address_register(&result.address, &result.address.index)?;
-            if result.address.index.number == 4 {
+            let vector = result.address.index.bank == RegisterBank::Vector
+                && result.address.index.number < 16;
+            if !vector {
+                self.address_register(&result.address, &result.address.index)?;
+            }
+            if result.address.index.number == 4 && !vector {
                 return self.fail(b"rsp cannot be an assembly address index");
             }
             result.address.has_index = true;

@@ -289,6 +289,68 @@ fn convert_integer(inst: &Instruction, version: Prefix) -> Result<Option<Scalar>
     )))
 }
 
+/// The AVX2 gathers: destination, memory indexed by a vector (VSIB), mask.
+fn gather(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
+    const FORMS: [(&[u8], u8, u8); 8] = [
+        (b"vpgatherdd", 0x90, 0),
+        (b"vpgatherdq", 0x90, 1),
+        (b"vpgatherqd", 0x91, 0),
+        (b"vpgatherqq", 0x91, 1),
+        (b"vgatherdps", 0x92, 0),
+        (b"vgatherdpd", 0x92, 1),
+        (b"vgatherqps", 0x93, 0),
+        (b"vgatherqpd", 0x93, 1),
+    ];
+    let name = inst.mnemonic.as_bytes();
+    let Some(&(_, opcode, w)) = FORMS.iter().find(|row| row.0 == name) else {
+        return Ok(false);
+    };
+    let vector = |operand: &Operand| {
+        operand.kind == OperandKind::Register && operand.reg.bank == RegisterBank::Vector
+    };
+    if inst.prefix != 0
+        || inst.operands.len() != 3
+        || !vector(&inst.operands[0])
+        || !vector(&inst.operands[2])
+        || inst.operands[1].kind != OperandKind::Memory
+        || !inst.operands[1].address.has_base
+        || !inst.operands[1].address.has_index
+        || inst.operands[1].address.index.bank != RegisterBank::Vector
+    {
+        return fail(
+            inst,
+            b"gather requires a vector, a vector-indexed memory operand and a mask",
+        );
+    }
+    let form = VexForm {
+        mnemonic: b"",
+        layout: L::Move,
+        opcode,
+        map: 2,
+        pp: 1,
+        w,
+        lengths: 0,
+        memory_bits: 0,
+        immediate_opcode: 0,
+        group: 0,
+    };
+    let bits = inst.operands[0]
+        .reg
+        .bits
+        .max(inst.operands[1].address.index.bits);
+    let memory = rm(&inst.operands[1], inst)?;
+    emit(
+        out,
+        (&form, u32::from(bits)),
+        u32::from(inst.operands[0].reg.number),
+        u32::from(inst.operands[2].reg.number),
+        &memory,
+        opcode,
+        (false, 0),
+    )?;
+    Ok(true)
+}
+
 /// Whether `form` is the one that `inst` means, of two with its name.
 fn suits(form: &VexForm<'_>, inst: &Instruction) -> bool {
     let kind = |operand: Option<&Operand>, kind| operand.is_some_and(|it| it.kind == kind);
@@ -315,23 +377,24 @@ pub fn encode_bmi_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
         )?;
         return Ok(true);
     }
-    let prefix = if name.starts_with(b"shlx") {
-        1
-    } else if name.starts_with(b"sarx") {
-        2
-    } else if name.starts_with(b"shrx") {
-        3
-    } else {
-        0
-    };
-    let andn = name.starts_with(b"andn");
-    if (!andn && prefix == 0)
-        || (name.len() != 4 && (name.len() != 5 || !matches!(name.last(), Some(b'l' | b'q'))))
-    {
+    // Name, pp, opcode, and the index of the operand that VEX.vvvv names.
+    const FORMS: [(&[u8], u8, u8, usize); 8] = [
+        (b"andn", 0, 0xf2, 1),
+        (b"bextr", 0, 0xf7, 2),
+        (b"bzhi", 0, 0xf5, 2),
+        (b"pdep", 3, 0xf5, 1),
+        (b"pext", 2, 0xf5, 1),
+        (b"sarx", 2, 0xf7, 2),
+        (b"shlx", 1, 0xf7, 2),
+        (b"shrx", 3, 0xf7, 2),
+    ];
+    let Some(&(stem, prefix, opcode, reg)) = FORMS.iter().find(|row| {
+        name.strip_prefix(row.0)
+            .is_some_and(|suffix| matches!(suffix, b"" | b"l" | b"q"))
+    }) else {
         return Ok(false);
-    }
-    let reg = if andn { 1 } else { 2 };
-    let other = if andn { 2 } else { 1 };
+    };
+    let other = 3 - reg;
     if inst.prefix != 0
         || inst.operands.len() != 3
         || inst.operands[0].kind != OperandKind::Register
@@ -339,7 +402,7 @@ pub fn encode_bmi_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
     {
         return fail(inst, b"BMI instruction requires a register destination, register source and register or memory source");
     }
-    let suffix = if name.len() == 4 {
+    let suffix = if name.len() == stem.len() {
         0
     } else if name.last() == Some(&b'q') {
         64
@@ -353,7 +416,7 @@ pub fn encode_bmi_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
     let form = VexForm {
         mnemonic: b"",
         layout: L::Move,
-        opcode: if andn { 0xf2 } else { 0xf7 },
+        opcode,
         map: 2,
         pp: prefix,
         w: u8::from(bits == 64),
@@ -495,6 +558,9 @@ pub fn encode_vex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
             0xfc
         })?;
         out.byte(0x77)?;
+        return Ok(true);
+    }
+    if gather(out, inst)? {
         return Ok(true);
     }
     let mut forms = vex_forms();

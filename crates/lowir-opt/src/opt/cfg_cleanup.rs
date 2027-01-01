@@ -34,6 +34,24 @@ fn literal_constant_checked(body: &FunctionBody, value: Value) -> Option<Constan
     })
 }
 
+fn calls_null(body: &FunctionBody, call: &Instruction) -> bool {
+    if call.op != Opcode::Call {
+        return false;
+    }
+    let mut callee = call.ops[0];
+    // A constant pointer stays a temporary of its own.
+    if callee.is(ValueKind::Temp)
+        && let Some(temp) = body.temps.get(callee.index as usize)
+        && let Some(def) = body.instructions.get(temp.def as usize)
+        && matches!(def.op, Opcode::Const | Opcode::Copy)
+    {
+        callee = def.ops[0];
+    }
+    literal_constant_checked(body, callee).is_some_and(|callee| {
+        callee.kind == ValueKind::Integer && (callee.bits.low | callee.bits.high) == 0
+    })
+}
+
 #[cold]
 #[inline(never)]
 fn grow_passed(passed: &mut Vec<u32>, count: usize) -> Result<(), BadAlloc> {
@@ -1572,7 +1590,7 @@ impl<'a, 'ctx> CfgCleanup<'a, 'ctx> {
                     while let Some(inst) = instructions.get(i as usize) {
                         if inst.op == Opcode::Call
                             && inst.next != kNoId
-                            && program.may_end_block(inst)
+                            && (program.may_end_block(inst) || calls_null(body, inst))
                         {
                             found_call = i;
                             found_next = inst.next;
@@ -1585,6 +1603,9 @@ impl<'a, 'ctx> CfgCleanup<'a, 'ctx> {
                     }
                     let last = blk.last;
                     if found_next == last
+                        && !instructions
+                            .get(found_call as usize)
+                            .is_some_and(|call| calls_null(body, call))
                         && instructions
                             .get(last as usize)
                             .is_some_and(|l| l.op == Opcode::Unreachable)
@@ -1785,6 +1806,21 @@ fn truncate_noreturn_hit(
     }
     for &s in &dropped {
         remove_phi_incoming(body, s, b);
+    }
+    // A call of a null pointer is never reached (C17 6.3.2.3p3, C++
+    // [expr.call]), so nothing of it stays either.
+    if body
+        .instructions
+        .get(found as usize)
+        .is_some_and(|call| calls_null(body, call))
+    {
+        if let Some(inst) = body.instructions.get_mut(found as usize) {
+            *inst = make_instruction(Opcode::Unreachable, Type::scalar(TypeKind::Void));
+        }
+        if let Some(blk) = body.blocks.get_mut(b as usize) {
+            blk.last = found;
+        }
+        return Ok(());
     }
     let end = crate::compat::cpp_try!(append_instruction(
         body,

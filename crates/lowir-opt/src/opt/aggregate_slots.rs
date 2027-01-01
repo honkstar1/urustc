@@ -22,6 +22,14 @@ use std::mem;
 
 // Field lists grow on demand. The per-eightbyte masks below cover 1024 bytes.
 const kMaxFields: u32 = 128;
+
+/// Whether the body keeps an object too large to split into fields, such as a
+/// configuration record handed by value from one helper to the next.
+pub(super) fn keeps_unsplit_object(body: &FunctionBody) -> bool {
+    body.slots
+        .iter()
+        .any(|slot| storage_bytes(slot.r#type) > 8 * u64::from(kMaxFields))
+}
 // Above this an object with an indexed part gives up its carried fields alone.
 const kPartialBytes: u64 = 512;
 // Keep the old expansion limit for copies with no scalar field accesses.
