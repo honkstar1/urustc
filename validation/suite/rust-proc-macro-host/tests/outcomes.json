@@ -483,6 +483,13 @@
         "course"
       ],
       "status": 0
+    },
+    {
+      "name": "calls-that-leave-nothing",
+      "macros": [
+        "introspect"
+      ],
+      "status": 0
     }
   ],
   "scaling": {

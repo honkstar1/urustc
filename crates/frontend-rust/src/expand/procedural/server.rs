@@ -19,14 +19,14 @@ use super::wire::{
 use crate::expand::image::nested_refs;
 use crate::expand::text::Role;
 use crate::expand::{
-    ExpandError, INHERIT, MacroKind, MacroRec, MetaVar, OriginRec, Pending, Session, State,
+    ExpandError, INHERIT, InvPos, MacroKind, MacroRec, MetaVar, OriginRec, Pending, Session, State,
     physical, syntax_context,
 };
 use crate::lexer::{Lexer, Span, TokenKind};
 use crate::metadata::Artifact;
 use crate::metadata::extent::OBJECT;
 use crate::names::{Crate, DefKind, NONE, Ns, PUBLIC, ScopeKind};
-use crate::syntax::generated::OpaqueRef;
+use crate::syntax::generated::{Grammar, OpaqueRef};
 use crate::syntax::{Kind, classify};
 use crate::tree::{Forest, NodeKind};
 
@@ -303,12 +303,17 @@ impl Session<'_> {
             Err(message) => return Err(self.expansion_error(id, file, call.lo, message.into())),
         };
         self.spell_output(&p, id, &output)?;
-        self.install(&p, id, p.pos.grammar())
-            .map_err(|error| ExpandError {
-                message: format!("procedural macro output does not parse: {}", error.message)
-                    .into(),
-                ..error
-            })
+        // A block may end in a call that leaves nothing: it has no value then.
+        let ast = &self.c.krate.files[file as usize].ast;
+        let nothing = output.is_empty() && p.pos == InvPos::Expr && ast.ends_block(p.node);
+        let grammar = match nothing {
+            true => Grammar::Stmts,
+            false => p.pos.grammar(),
+        };
+        self.install(&p, id, grammar).map_err(|error| ExpandError {
+            message: format!("procedural macro output does not parse: {}", error.message).into(),
+            ..error
+        })
     }
 
     /// Starts the span table of expansion `id`, called at `call` of unit

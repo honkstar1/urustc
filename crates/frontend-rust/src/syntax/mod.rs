@@ -1595,6 +1595,20 @@ impl Ast {
         &self.nodes
     }
 
+    /// Whether expression `node` is the value of a block. The parser makes
+    /// the block right after it, or after its attributes.
+    pub fn ends_block(&self, mut node: NodeId) -> bool {
+        for next in &self.nodes[node.index() as usize + 1..] {
+            match next.kind {
+                Kind::Attributed { owned, .. } if owned == node => {
+                    node = NodeId::from_index(node.index() + 1);
+                }
+                kind => return matches!(kind, Kind::Block { tail, .. } if tail == Some(node)),
+            }
+        }
+        false
+    }
+
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.index() as usize]
     }

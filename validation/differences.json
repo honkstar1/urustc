@@ -878,22 +878,22 @@
     "test": "rust-proc-macro-host/tests/native/crate-marker.rs",
     "path": "rust-proc-macro-host/tests/README.md",
     "before": "7828e741eb6cb687e981de290f5110c17aa1ee1d",
-    "after": "e4e375b1309d4e8d150f1e7282debe8a7834a9d0",
-    "reason": "Describes the added cases for `$crate` through a function-like macro and for unbalanced text given to `from_str`. Describes the added case for located names."
+    "after": "e7aad93d90275577edf99586097f2405992d6e48",
+    "reason": "Describes the added cases for `$crate` through a function-like macro and for unbalanced text given to `from_str`. Describes the added case for located names. Describes the added case for calls that leave nothing."
   },
   {
     "test": "rust-proc-macro-host/tests/native/crate-marker.rs",
     "path": "rust-proc-macro-host/tests/outcomes.json",
     "before": "e8f3c4ec6568315dcd8e96a3aa834ee9ba11274c",
-    "after": "416fdf9ad5f5107373ccd10ed8bade25ca0043e9",
-    "reason": "Declares the library `numbers` and the added cases `crate-capture`, `unbalanced-text` and `crate-marker`. The other cases are the same. Declares the added case `located-names`."
+    "after": "97c15baeb99d298b424b54855b91d52a05a27578",
+    "reason": "Declares the library `numbers` and the added cases `crate-capture`, `unbalanced-text` and `crate-marker`. The other cases are the same. Declares the added case `located-names`. Declares the added case `calls-that-leave-nothing`."
   },
   {
     "test": "rust-proc-macro-host/tests/native/crate-marker.rs",
     "path": "rust-proc-macro-host/tests/oracles.json",
     "before": "eb73cac0f0a4087ecc62a3b2705bae050184585e",
-    "after": "95d99a6e65a64a09923de179bd482f5f6a6f45eb",
-    "reason": "Adds the hashes of the three results that rustc 1.98.0 gives for the added cases, and the hash of the extended outcomes.json. The other results are the same. Adds the hash of the result of `located-names`."
+    "after": "4ae0b7cf3bda4a7704e569557e07c3ad6c0ede2a",
+    "reason": "Adds the hashes of the three results that rustc 1.98.0 gives for the added cases, and the hash of the extended outcomes.json. The other results are the same. Adds the hash of the result of `located-names`. Adds the hash of the result for calls that leave nothing."
   },
   {
     "test": "rust-proc-macro-host/tests/expansion/unbalanced-text.rs",

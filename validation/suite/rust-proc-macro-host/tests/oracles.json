@@ -25,6 +25,7 @@
     "tests/oracles/expansion/spans.out": "83e3a6cbfcfcc9ff3333c60efd8631650cf5c57e09829e02b301c5797117d977",
     "tests/oracles/expansion/unbalanced-text.out": "a483066c5a6e05c420ecc1e47232e0fe3bd5e376c9d207b4558a5eee36ea2859",
     "tests/oracles/expansion/words.out": "766746836753692a0c6e2b2066efe37209d04959cbaf2ce2a2b3f449abaf668b",
+    "tests/oracles/native/calls-that-leave-nothing.stdout": "b5f2e66ce001a17823c9587c5e0c207e8bc868994ebb08ec2443ce5106ffff77",
     "tests/oracles/native/counter.stdout": "9a0520b187c3bb0e0bc0a7e00f7151114276d10eef40c197a1dae2c02cdf9429",
     "tests/oracles/native/course.stdout": "2851483c48673c0d8a55bf496d896412c454aec88cb83646737039b111a296b9",
     "tests/oracles/native/crate-marker.stdout": "9146b90b7bdd69c3e64ca7373ddba9880893728bd82ecdc5de5a216108045da6",
@@ -35,5 +36,5 @@
     "tests/oracles/scripts/proc-macro2.json": "e2b252cbbb351cd104b468b85cd11f0d21bf9f6768378a483317c7c37b65e142",
     "tests/oracles/scripts/quote.json": "64960201f27d0caf1e9a8a0253888a222eb82a5fda2fc7ce5f7dfafbb5cdc1ac"
   },
-  "outcomes_sha256": "d6c5970d3fc2e06e7e7540ab7390db95586873a0ffe5490f4ee827286098f454"
+  "outcomes_sha256": "fe230e3781eff317fa0a6f3639b081c0dfb795b66aba55015adc34763310ce29"
 }

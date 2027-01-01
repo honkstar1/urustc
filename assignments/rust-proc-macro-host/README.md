@@ -40,6 +40,10 @@ When a target crate invokes a function-like macro:
    their expansion.
 5. Feed the returned tokens into the ordinary expansion pipeline.
 
+A call where a block ends [may leave no tokens](../../validation/suite/rust-proc-macro-host/tests/native/calls-that-leave-nothing.rs).
+The block has no value then. This holds for procedural macros only: a
+`macro_rules!` macro has to leave an expression there.
+
 A `$crate` that a declarative macro wrote into the input is one identifier. A
 macro may return it, and it [still names the crate of that declarative macro](../../validation/suite/rust-proc-macro-host/tests/native/crate-marker.rs).
 `#[macro_export(local_inner_macros)]` adds `$crate::` to the calls that a
@@ -108,7 +112,7 @@ done
 
 ## Grading
 
-Run `make validation FEATURES=rust-proc-macro-host` at the root for all 48 checks. The suite is
+Run `make validation FEATURES=rust-proc-macro-host` at the root for all 49 checks. The suite is
 [outcomes.json](../../validation/suite/rust-proc-macro-host/tests/outcomes.json), declared before any reference existed;
 [tests/README.md](../../validation/suite/rust-proc-macro-host/tests/README.md) describes its families. The pinned rustc's
 results are recorded under `tests/oracles/`, with their hashes in

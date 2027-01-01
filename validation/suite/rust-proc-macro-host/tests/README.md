@@ -37,6 +37,9 @@ The `located-names` program reads bindings through names whose span is
 located at one token and resolved at the call site or as another token.
 Declarative macros write the calls, and one of them defines another.
 
+In `calls-that-leave-nothing`, calls where a block ends leave no tokens, and the
+blocks have no value.
+
 A new case is declared in `outcomes.json` first. A failure case also declares
 `rustc_status`, which the oracle checks. It is null where rustc has no
 counterpart, such as a host that times out or cannot start. Attribute and
