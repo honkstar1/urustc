@@ -599,6 +599,31 @@ impl Walk<'_> {
         Ok((crate::lowered::SYM_INST + i, next))
     }
 
+    /// Leaves out the body of non-generic function `def` when one of its
+    /// or its impl's where-clauses cannot hold: no code can call it, and
+    /// its own calls may have no instance (`impl FromJs for Console where
+    /// for<'a> Wrapper<'a, Self>: WrapClone`, `Console` not `Clone`).
+    pub(super) fn skip_uncallable(&mut self, def: u32) {
+        let at = self.body_of.get(def as usize).copied().unwrap_or(NONE);
+        if at == NONE || self.templated(at) {
+            return;
+        }
+        let traits = &self.typed.traits;
+        let parent = match traits.impl_member.get(&def) {
+            Some(&i) => Some(traits.impls[i as usize].self_def),
+            None => self.typed.inherent.members.get(&def).copied(),
+        };
+        for owner in [Some(def), parent].into_iter().flatten() {
+            let stated = self.typed.traits.pred_range.contains_key(&owner)
+                || self.typed.adts.fn_bounds.contains_key(&owner);
+            if stated && self.vacant(owner, List::EMPTY) {
+                self.out.template[at as usize] = true;
+                self.out.uncallable.push(def);
+                return;
+            }
+        }
+    }
+
     /// Whether method `method`'s own where-clauses under its trait's
     /// application `app` cannot hold: a user trait's selects no impl
     /// whose own conditions hold, a concrete type misses an auto trait's
@@ -630,9 +655,9 @@ impl Walk<'_> {
     }
 
     /// Whether item `item`'s source and auto trait predicates hold under
-    /// its parameters' arguments `targs` (a library trait's, or one still
-    /// naming a parameter or projection, is assumed to); a source
-    /// trait's selected impl's own conditions `depth` levels deep.
+    /// its parameters' arguments `targs` (one still naming a parameter or
+    /// projection is assumed to); a selected impl's own conditions `depth`
+    /// levels deep.
     fn preds_hold(&mut self, item: u32, targs: &[TyId], depth: u32) -> bool {
         let (start, end) = self
             .typed
@@ -646,9 +671,7 @@ impl Walk<'_> {
             let traits = &self.typed.traits;
             let d = &self.k.defs[p.def as usize];
             let auto = traits.is_auto(p.def) || self.k.library.auto_index(p.def).is_some();
-            if traits.is_equality(p.def)
-                || !auto && (d.kind != crate::names::DefKind::Trait || d.file == NONE)
-            {
+            if traits.is_equality(p.def) || !auto && d.kind != crate::names::DefKind::Trait {
                 continue;
             }
             let Some(goal) = self.concrete_goal(p.targs, targs) else {

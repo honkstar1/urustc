@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-functions-that-cannot-be-called/main.rs": "3eb7ab2d8182ade245d2bf0bf2bd8d23169fd0ecf0c15b407037161d6667ba17",
+    "spec/hosted-functions-that-cannot-be-called/screens.rs": "e2b24d060e7f8ca2e202253075a85fb3eb7885ca6974099cf6d74121c892c111"
+  },
+  "guests": [
+    {
+      "name": "screens",
+      "edition": "2024",
+      "source": "spec/hosted-functions-that-cannot-be-called/screens.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-functions-that-cannot-be-called/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "of_an_impl",
+      "oracle": "no applicable trait method for this prefix"
+    },
+    {
+      "cfg": "of_a_function",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "3 shared\n80\n"
+}

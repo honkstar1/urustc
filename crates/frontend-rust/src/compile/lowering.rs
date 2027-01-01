@@ -229,6 +229,7 @@ pub(super) fn lower_program(
     }
     let (mono, frames) =
         mono.map_err(|error| report::lowering(expanded, (&origins, &sites), &error))?;
+    (unit.provided.roots).retain(|def| !mono.uncallable.contains(def));
     // An aggregate const argument's value is a type-level term the
     // instances cannot yet build (`adt_const_params`); a crate that
     // only declares such parameters lowers (core's `atomic_*`

@@ -285,6 +285,12 @@ than the supertrait fixes, or with an [argument](../../validation/suite/rust-cra
 that lacks the bound. An [impl that meets them](../../validation/suite/rust-crate-metadata/tests/spec/hosted-library-trait-requirements/main.rs)
 may do so only under its own bounds.
 
+A function without type parameters can have a where-clause that never holds, as
+`for<'a> Borrowed<'a, Self>: Copies<Self>` for a `Self` that is not `Clone`. Its
+body may then call a method that does not exist. Check the body under the
+clause, but [generate no code for the function](../../validation/suite/rust-crate-metadata/tests/spec/hosted-functions-that-cannot-be-called/main.rs),
+since nothing can call it.
+
 An imported alias can project from its own parameters, as crypto-common's
 `Block<B> = Array<u8, <B as BlockSizeUser>::BlockSize>`. Its provider cannot
 normalize that projection, because only a use names `B`. Apply it as a local
