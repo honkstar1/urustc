@@ -133,6 +133,8 @@ pub struct DeclProofs {
     pub(super) cycles: Option<usize>,
     /// The search's proofs that lean on a goal of the stack.
     pub(super) provisional: super::provisional::Provisional,
+    /// What the structural proofs of the stack met.
+    pub(super) components: super::provisional::Components,
     /// While a goal's own conditions are asked ([`super::fulfill`]), those
     /// met so far: the prover takes them to hold.
     pub(super) step: Option<Vec<TraitRef>>,
@@ -141,6 +143,8 @@ pub struct DeclProofs {
     /// global assumption: rustc's evaluation cache. `auto_top` is the
     /// largest type it or [`DeclProofs::object_proved`] names.
     pub(super) auto_proved: crate::names::FxSet<(TyId, u32)>,
+    /// Those under assumptions with a global one.
+    pub(super) assumed: super::provisional::Assumed,
     pub(super) auto_top: TyId,
     /// The closed types whose unsizing to an object needs nothing of any
     /// region, with the object ([`Cx::object_needs`]).
@@ -262,8 +266,8 @@ pub struct DeclProofs {
 
 // Where a body typed on its own thread leaves its results ([`super::extent`]).
 census!(DeclProofs {
-    dropped: provisional auto_proved auto_top object_proved work;
-    guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of named_by_impls stack cycles step
+    dropped: provisional assumed auto_proved auto_top object_proved work;
+    guarded: queue dispatch ready supers lang_supers lifetime_supers object_owes apart undecided self_supers header_uses impls_of named_by_impls stack components cycles step
         alias_proved alias_env alias_top needs site use_site annotation slot_statics slot_written slots_whole
         exact_families env field_outlives rigid const_types const_lifetimes alias_self self_outlives
         trait_constraints implies_constraints bounds_self asked_opaque unknown
@@ -289,6 +293,7 @@ impl DeclProofs {
         self.self_supers = Default::default();
         self.provisional = Default::default();
         self.auto_proved = Default::default();
+        self.assumed = Default::default();
         self.auto_top = 0;
         self.object_proved = Default::default();
         self.alias_proved = Default::default();
@@ -2312,7 +2317,7 @@ impl Cx<'_> {
         let auto = self.out.traits.is_auto(trait_def);
         if auto
             && self.proofs.step.is_none()
-            && self.auto_proved(trait_def, raw[0])
+            && self.auto_proved(env, trait_def, raw[0])
             && !self.asks_captures(raw[0])
         {
             return Ok(true);
@@ -2403,12 +2408,37 @@ impl Cx<'_> {
         })
     }
 
+    /// Whether auto trait `trait_def` of `ty` is proved under `env`.
+    pub(super) fn settled_auto(&self, env: &[TraitRef], trait_def: u32, ty: TyId) -> bool {
+        let generation = self.out.types.rollbacks();
+        self.proofs.auto_proved.contains(&(ty, trait_def))
+            || (self.proofs.assumed).holds((trait_def, ty), env, generation)
+    }
+
+    /// Records the auto trait goals `settled`, of global types, proved
+    /// under `env`, an assumption of which could decide one if it is of a
+    /// global type.
+    pub(super) fn settle_autos(&mut self, env: &[TraitRef], settled: Vec<(u32, TyId)>) {
+        if settled.is_empty() {
+            return;
+        }
+        self.forget_rolled();
+        if assumes_global(&self.out.types, env) {
+            let generation = self.out.types.rollbacks();
+            self.proofs.assumed.add(settled, env, generation);
+            return;
+        }
+        let top = settled.iter().map(|&(_, ty)| ty).max().unwrap_or(0);
+        self.proofs.auto_top = self.proofs.auto_top.max(top);
+        (self.proofs.auto_proved).extend(settled.into_iter().map(|(def, ty)| (ty, def)));
+    }
+
     /// Whether auto trait `trait_def` of `ty` is proved, or proved leaning
     /// on a goal still on the stack ([`super::provisional`]), which an
     /// ordinary trait may use.
-    fn auto_proved(&mut self, trait_def: u32, ty: TyId) -> bool {
+    fn auto_proved(&mut self, env: &[TraitRef], trait_def: u32, ty: TyId) -> bool {
         self.forget_rolled();
-        if self.proofs.auto_proved.contains(&(ty, trait_def)) {
+        if self.settled_auto(env, trait_def, ty) {
             return true;
         }
         let generation = self.out.types.rollbacks();
@@ -2506,21 +2536,15 @@ impl Cx<'_> {
                 let global = |t: TyId| {
                     !types.has_params(t) && !types.has_regions(t) && !types.has_projections(t)
                 };
-                let mut settled: Vec<(TyId, u32)> = Vec::new();
+                let mut settled: Vec<(u32, TyId)> = Vec::new();
                 let mut settle = |(def, ty): (u32, TyId)| {
                     if global(ty) {
-                        settled.push((ty, def));
+                        settled.push((def, ty));
                     }
                 };
                 goal.into_iter().for_each(&mut settle);
                 self.proofs.provisional.settle(mark, settle);
-                // (An assumption of a global type could decide one.)
-                if !settled.is_empty() && !assumes_global(types, env) {
-                    self.forget_rolled();
-                    let top = settled.iter().map(|&(ty, _)| ty).max().unwrap_or(0);
-                    self.proofs.auto_top = self.proofs.auto_top.max(top);
-                    self.proofs.auto_proved.extend(settled);
-                }
+                self.settle_autos(env, settled);
             }
             _ => self.proofs.provisional.discard(mark),
         }

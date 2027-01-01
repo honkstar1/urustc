@@ -944,6 +944,12 @@ known. Let the proof hold for now, and prove it again when they are.
 The pointer inside a `Vec` or a `NonNull` has a pattern type, which no
 implementation names: it has the auto traits of the pointer that it restricts.
 Every proof that walks through a type's parts needs this rule.
+It should look at [each type once](../../validation/suite/rust-trait-solving/tests/spec/hosted-auto-traits-of-many-types/main.rs).
+A part that an unfinished proof above has met holds as long as that proof's goal
+does. Without this, the depth of the search for a syntax tree is the number of
+its mutually recursive types. Keep the finished proofs, also under a clause such
+as `Vec<u8>: Clone`, for later goals under the same clauses. Otherwise a chain of
+types that each hold the next one twice doubles the work at every level.
 
 When two headers meet, an auto trait condition keeps them apart only if
 [a part of the type](../../validation/suite/rust-trait-solving/tests/spec/hosted-auto-traits-refute-by-parts/main.rs) can never have the
