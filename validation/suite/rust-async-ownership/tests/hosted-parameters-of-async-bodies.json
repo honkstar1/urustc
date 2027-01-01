@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-parameters-of-async-bodies/main.rs",
+  "source_sha256": "860c0e5950b73524c26010a49d6dd9afde52924972a305fc105ba4e80fdce472",
+  "opponents": [
+    {
+      "cfg": "plain",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "returned",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "even small: 3\n13\n[3, 5, 6]\n3\n"
+}

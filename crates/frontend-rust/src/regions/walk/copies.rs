@@ -784,9 +784,15 @@ impl Walk<'_, '_> {
     /// a direct binding keeps the signature's regions (rustc reuses the
     /// argument local), whereas a destructuring pattern moves each
     /// mutable by-value binding into a fresh local whose regions the
-    /// matched value outlives.
-    pub fn bind_param(&mut self, pat: NodeId, ty: RTy) {
-        self.bind_mode(pat, ty, ty, Place::Local, !self.takes_whole(pat));
+    /// matched value outlives. The body of an async function or closure
+    /// (`is_async`) first binds the argument to a variable of its own.
+    pub fn bind_param(&mut self, pat: NodeId, mut ty: RTy, is_async: bool) {
+        let whole = self.takes_whole(pat);
+        let fixed = self.direct_binding(pat).is_some() && !self.mutable_binding(pat);
+        if is_async && !fixed {
+            ty = self.fresh_binding(ty, pat.index());
+        }
+        self.bind_mode(pat, ty, ty, Place::Local, !whole);
     }
 
     /// Binds a pattern match without a user type annotation (`match` arm,

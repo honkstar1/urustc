@@ -34,6 +34,12 @@ For `Future + 'static`, ask the captures and the arguments alone: an output of
 type `Option<&'a T>` or a captured function whose result names a shorter
 lifetime is no obstacle.
 
+The body of an async function or closure moves
+[each argument to a variable of its own](../../validation/suite/rust-async-ownership/tests/spec/hosted-parameters-of-async-bodies/main.rs),
+whose lifetimes the argument's outlive. So `mut request: Request<'_>` can be
+given a borrow of a local there. In a plain function a parameter keeps the
+lifetimes of the signature, and the same assignment is an error.
+
 Any [function whose result is a future](../../validation/suite/rust-async-ownership/tests/spec/hosted-async-callables/main.rs)
 implements the async callable traits too: an `async fn`, a method, a function
 of another calling convention or a pointer to one. The call's future is the
