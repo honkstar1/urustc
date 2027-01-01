@@ -125,6 +125,12 @@ evaluating checked constant bodies, and inspecting the resulting values.
   including the supported typed const parameters. Keep repeated elements
   as one value and a count. A pointer to an allocation retains its storage
   identity and access provenance.
+- A body can read a const parameter whose value is
+  [a struct, an enum, a tuple or an array](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-aggregate-parameters/main.rs).
+  Treat each such value as a constant of its own: reads copy it, and
+  `&PARAMETER` is the address of read-only data. Two values are
+  [two types](../../validation/suite/rust-constant-evaluation/tests/spec/hosted-aggregate-parameters-differ-reject/main.rs)
+  and select two bodies, also where only a nested field differs.
 - Bound evaluation frames, executed steps, and retained storage. Run
   recursion and loops with iterative frame/step bookkeeping. Reject an
   evaluation that exceeds a limit with a diagnostic. Apply the limit on

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-aggregate-parameters/main.rs",
+  "source_sha256": "1a14b500af3c97b47e4936e400d78daa70e590f691e3c0a3245491d06f1d767f",
+  "rustc_bootstrap": true,
+  "stdout": "Options { strict: true, rounding: To(3, true), range: (4, -5), steps: [6, 7] } 2\nOptions { strict: true, rounding: To(3, true), range: (4, -5), steps: [6, 7] } (106, 6)\n7 4\n('x', true)\ndown\ndrop Down\nto 1, yes\ndrop To(1, true)\nto 1, no\ndrop To(1, false)\n9\ndrop To(9, true)\n200\ndrop Near { offset: 4 }\n60 Rounded<Rounding::Near { offset: -60 }>\n8\ndrop Near { offset: -60 }\n"
+}

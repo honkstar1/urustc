@@ -49,12 +49,14 @@
 
 mod callable;
 mod callmember;
+mod constterm;
 mod destroy;
 mod generated;
 mod implcall;
 mod object;
 mod relay;
 pub mod share;
+mod straight;
 mod trace;
 pub mod views;
 
@@ -73,7 +75,7 @@ use crate::regions::facts::Retained;
 use crate::regions::ident::Idents;
 use crate::regions::rty::RTy;
 use crate::types::ty::{self, List, Subst, TyId, TyKind};
-use crate::types::{Bits, Scalar, Typed, const_fn_or_assoc_const};
+use crate::types::{Typed, const_fn_or_assoc_const};
 
 /// The most instances of one declaration active on the walk at once, in a
 /// crate that sets no larger `recursion_limit`.
@@ -179,9 +181,6 @@ pub struct Mono {
     pub declared: FxMap<u32, TyId>,
     /// The closure call adapters by instance.
     pub adapters: FxMap<u32, Adapter>,
-    /// Whether an instance reads an aggregate const parameter's value,
-    /// which [`Walk::scalar`] cannot materialize.
-    pub aggregate_const: bool,
     pub instances: Vec<Instance>,
     /// A generic function item type of a concrete body to its first
     /// instance (a use without its value's entry).
@@ -506,6 +505,9 @@ struct Walk<'a> {
     /// constant's reads by its provider's templates share an instance
     /// of their own, as the reference's do, version 24).
     const_keys: FxMap<(u32, List, bool), u32>,
+    /// The values of copied bodies that read a const parameter of
+    /// aggregate type, to its argument ([`constterm`]).
+    const_terms: FxMap<u32, TyId>,
     /// The associated constant initializers demanded, walked after the
     /// roots in demand order.
     const_walks: Vec<u32>,
@@ -821,6 +823,7 @@ pub fn instantiate(
         copy_args: Vec::new(),
         assoc_args: Vec::new(),
         const_keys: FxMap::default(),
+        const_terms: FxMap::default(),
         const_walks: Vec::new(),
         const_idents: FxMap::default(),
         const_key_of: FxMap::default(),
@@ -908,13 +911,18 @@ pub fn instantiate(
     }
     walk.forward_relays();
     let Walk { typed, out, .. } = walk;
+    lay_out_instances(k, typed)?;
+    Ok(out)
+}
+
+/// Completes the types that the instances came to use.
+fn lay_out_instances(k: &Crate, typed: &mut Typed) -> LResult<()> {
     typed.form_instances(false);
     typed
         .instantiate_own_records()
         .map_err(|e| LowerError::new(e.file, e.offset, e.message))?;
     crate::types::layout::extend(&typed.types, &typed.adts, k, &mut typed.layouts)
-        .map_err(|e| LowerError::new(e.file, e.offset, e.message))?;
-    Ok(out)
+        .map_err(|e| LowerError::new(e.file, e.offset, e.message))
 }
 
 /// The number of the crate's non-generic tuple constructors.
@@ -1548,6 +1556,9 @@ impl Walk<'_> {
             Ok(None)
         };
         match value.rvalue {
+            Rvalue::Constant(def) if let Some(&term) = self.const_terms.get(&(v as u32)) => {
+                return self.term_constant(frame.body, v, (def, term));
+            }
             Rvalue::Constant(def)
                 if self.k.imported.contains(def)
                     && self.k.defs[def as usize].kind == DefKind::Const =>
@@ -2169,12 +2180,7 @@ impl Walk<'_> {
         (selected, sargs, templated): (u32, List, bool),
         init: u32,
     ) -> LResult<Option<Frame>> {
-        if let Some(&key) = self.const_keys.get(&(selected, sargs, templated)) {
-            self.b.values[v].rvalue = Rvalue::Constant(key);
-            let at = self.out.const_inits[key as usize - self.k.defs.len()].1;
-            if !self.visited.get(at as usize).copied().unwrap_or(false) {
-                self.queue_const(at);
-            }
+        if self.known_constant(v, (selected, sargs, templated)) {
             return Ok(None);
         }
         let (key, at) = self.const_copy(selected, sargs, init)?;
@@ -2184,11 +2190,31 @@ impl Walk<'_> {
         Ok(None)
     }
 
+    /// Whether the constant of `ident` has an instance, which value `v`
+    /// then reads.
+    fn known_constant(&mut self, v: usize, ident: (u32, List, bool)) -> bool {
+        let Some(&key) = self.const_keys.get(&ident) else {
+            return false;
+        };
+        self.b.values[v].rvalue = Rvalue::Constant(key);
+        let at = self.out.const_inits[key as usize - self.k.defs.len()].1;
+        if !self.visited.get(at as usize).copied().unwrap_or(false) {
+            self.queue_const(at);
+        }
+        true
+    }
+
     /// A copy of constant `selected`'s template initializer `init` over
     /// `sargs`: the constant it is read as, and its body.
     fn const_copy(&mut self, selected: u32, sargs: List, init: u32) -> LResult<(u32, u32)> {
-        let key = (self.k.defs.len() + self.out.const_inits.len()) as u32;
         let at = self.copy_body(init as usize, sargs);
+        Ok((self.const_body(selected, sargs, at)?, at))
+    }
+
+    /// The constant that body `at` is the initializer of: `selected` over
+    /// `sargs`.
+    fn const_body(&mut self, selected: u32, sargs: List, at: u32) -> LResult<u32> {
+        let key = (self.k.defs.len() + self.out.const_inits.len()) as u32;
         self.out.body_instances.push(NONE);
         self.out.const_inits.push((selected, at));
         self.out.const_args.push(sargs);
@@ -2201,7 +2227,7 @@ impl Walk<'_> {
         self.const_idents.insert(at, ident);
         self.const_key_of.insert(at, key);
         self.plan_copy(ident)?;
-        Ok((key, at))
+        Ok(key)
     }
 
     /// The instance of generic closure `id` of type `ty` its called value
@@ -3483,9 +3509,15 @@ impl Walk<'_> {
                         .get(def as usize)
                         .is_some_and(|d| d.kind == DefKind::Generic) =>
                 {
-                    let index = self.const_index(def);
-                    self.out.aggregate_const |= !ty::is_scalar_param(value.ty);
-                    self.scalar(args[index as usize], value.ty)
+                    let arg = args[self.const_index(def) as usize];
+                    match ty::is_scalar_param(value.ty) {
+                        true => self.scalar(arg, value.ty),
+                        false => {
+                            let at = self.b.values.len() as u32;
+                            self.const_terms.insert(at, arg);
+                            value.rvalue
+                        }
+                    }
                 }
                 Rvalue::Assoc { def, args: list } => {
                     let mut items = std::mem::take(&mut self.assoc_args);
@@ -3584,29 +3616,10 @@ impl Walk<'_> {
             .types
             .as_value(arg)
             .expect("a concrete const argument is a value");
-        let scalar = match ty {
-            ty::BOOL => Scalar::Bool(bits != 0),
-            ty::CHAR => Scalar::Char(char::from_u32(bits as u32).unwrap_or('\0')),
-            _ => Scalar::Integer(Bits::new(bits)),
-        };
         let at = self.b.scalars.len() as u32;
-        self.b.scalars.push(scalar);
+        self.b.scalars.push(constterm::scalar(ty, bits));
         Rvalue::Scalar(at)
     }
-}
-
-/// Whether instance `i`'s arguments (its erased item type's) hold an
-/// aggregate const value, which [`Walk::scalar`] cannot materialize.
-pub fn aggregate_const_arg(types: &ty::Types, i: &Instance) -> bool {
-    if i.item == NONE {
-        return false;
-    }
-    let TyKind::FnItem { targs, .. } = types.kind(i.item) else {
-        return false;
-    };
-    types.list(targs).iter().any(
-        |&a| matches!(types.kind(a), TyKind::ConstValue { ty, .. } if !ty::is_scalar_param(ty)),
-    )
 }
 
 /// Whether `k` is a source client: a `no_core` crate over a crate graph,

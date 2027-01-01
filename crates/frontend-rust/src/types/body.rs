@@ -2350,8 +2350,15 @@ impl<'c, 'a> Body<'c, 'a> {
                 Err(self.error(place, "assignment requires a place"))
             }
             // A projection of a constant is a place of its temporary
-            // (`S::C.0 = 3`, rustc's `const_item_mutation` lint).
-            Some(def) if projected && self.cx.k.defs[def as usize].kind == DefKind::Const => {
+            // (`S::C.0 = 3`, rustc's `const_item_mutation` lint), and so is
+            // one of a const parameter.
+            Some(def)
+                if projected
+                    && matches!(
+                        self.cx.k.defs[def as usize].kind,
+                        DefKind::Const | DefKind::Generic
+                    ) =>
+            {
                 Ok(NONE)
             }
             // (So is one of a type's constant, which typing finds.)
