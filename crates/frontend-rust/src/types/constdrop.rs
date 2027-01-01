@@ -267,16 +267,19 @@ impl Cx<'_> {
         };
         let mut seen = crate::names::FxSet::default();
         let mut worklist = Vec::new();
-        for r in &self.k.refs {
-            if r.ns != Ns::Value {
-                continue;
-            }
-            let crate::names::Target::Def(def) = r.target else {
-                continue;
-            };
-            if !is_non_trait_imported_const(self, def) {
-                continue;
-            }
+        let named = self.k.refs.iter().filter_map(|r| match r.target {
+            crate::names::Target::Def(def) if r.ns == Ns::Value => Some(def),
+            _ => None,
+        });
+        let mut used: Vec<u32> = named
+            .filter(|&def| is_non_trait_imported_const(self, def))
+            .collect();
+        // Typing found those of types (`V::NONE`), in no order.
+        let first = used.len();
+        let members = self.refs.targets();
+        used.extend(members.filter(|&def| is_non_trait_imported_const(self, def)));
+        used[first..].sort_unstable();
+        for def in used {
             let ty = self.out.def_ty[def as usize];
             if ty != NONE && super::layout::may_hold_interior(layouts, ty) && seen.insert(def) {
                 worklist.push(def);
@@ -301,7 +304,8 @@ impl Cx<'_> {
                     .values
                     .iter()
                     .filter_map(|v| match v.rvalue {
-                        crate::bodies::Rvalue::Constant(dep) => Some(dep),
+                        crate::bodies::Rvalue::Constant(dep)
+                        | crate::bodies::Rvalue::Assoc { def: dep, .. } => Some(dep),
                         _ => None,
                     })
                     .collect();

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-empty-values-of-cells/main.rs": "9cb50a0d70cc6931b0aa85c8a56b0f2b6bffd437d54ec55f01586b96de710605",
+    "spec/hosted-empty-values-of-cells/values.rs": "461d57f8d2f1d62dd1f76bab5d7ca26020700182cea55c6b800d277ffd131a4b"
+  },
+  "guests": [
+    {
+      "name": "values",
+      "edition": "2024",
+      "source": "spec/hosted-empty-values-of-cells/values.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-empty-values-of-cells/main.rs"
+    }
+  ],
+  "opponents": [
+    {
+      "cfg": "counter",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "behind",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "name: text Ada\nvisits: counter 2\nvisits: counter 3\nage: late\ncity: none\ncounter 2 counter 2\nnone true\n"
+}
