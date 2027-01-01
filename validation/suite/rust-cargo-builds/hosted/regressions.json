@@ -1587,6 +1587,7 @@
     "pa8/tests/hosted-exported-macros-of-macros.json",
     "pa8/tests/hosted-include-one-expression.json",
     "pa8/tests/hosted-macro-calls-as-forwarded-patterns.json",
+    "pa8/tests/hosted-macro-crates-at-the-root.json",
     "pa8/tests/hosted-modules-of-included-macros.json",
     "pa8/tests/hosted-predicates-with-a-comma.json",
     "pa8/tests/hosted-macro-use-names.json",
