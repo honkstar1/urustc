@@ -23,6 +23,10 @@ methods. An async closure's body result is not its call's returned future.
 That body is [no coercion site](../../validation/suite/rust-async-ownership/tests/spec/hosted-async-closure-results/main.rs)
 either, unlike the body of an `async fn`. The future's output has the body's own
 type, so `async || -> Box<dyn Fn()> { Box::new(|| ()) }` is an error.
+Their captures differ as well: the future may take by value what the closure
+borrows. Keep a record for each, also where
+[several threads check the bodies](../../validation/suite/rust-async-ownership/tests/spec/hosted-many-async-closures/main.rs)
+of a large crate and hand their results over.
 For a lending call, retain the receiver borrow until the returned future is
 finished or dropped. A consuming call owns its captured environment instead.
 A call whose body uses captures only
