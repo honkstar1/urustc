@@ -1113,9 +1113,14 @@ impl<'r, 'a> Walk<'r, 'a> {
             Some(ty_node) => {
                 let mut template = self.annotation(ty_node, 0);
                 let mut hole = self.rx.rt.has_hole(template);
+                // A function among a tuple's or an array's elements is made a
+                // pointer where it is: the value's type shows no signature.
+                let within = !matches!(self.rx.rt.kind(template), TyKind::Function { .. })
+                    && self.has_function(template);
                 if hole
                     && self.outside_views()
-                    && (stmt.init).is_some_and(|init| self.coerces_branches(init, template))
+                    && (stmt.init)
+                        .is_some_and(|init| within || self.coerces_branches(init, template))
                 {
                     // Each branch reborrows into the annotation where it is,
                     // before the block around it could move its value.

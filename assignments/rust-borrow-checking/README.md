@@ -136,6 +136,12 @@ type is `_`, no branch has a target. Each block then moves its value before the
 join coerces it. Relate each branch only to the target. Two mutable references
 that a shared one reads through may refer to types with different lifetimes.
 
+A function in `let pair: (fn(_) -> _, u8) = (first, 1);` becomes
+[a pointer within the tuple](../../validation/suite/rust-borrow-checking/tests/spec/hosted-inferred-pointer-signatures/main.rs).
+The tuple's own type has the function in it, which shows no signature. So relate
+each element to its part of the annotation. Otherwise nothing ties the result of
+`pair.0(&text)` to `text`, and it could be used after `text` is gone.
+
 The type of a field can be a [projection that names a lifetime](../../validation/suite/rust-borrow-checking/tests/spec/hosted-fields-keep-projected-lifetimes/main.rs),
 as in `inner: <&'a Map<T> as IntoIterator>::IntoIter`. Keep the lifetime when you
 normalize the field's type. Reading the field, building the struct and matching
