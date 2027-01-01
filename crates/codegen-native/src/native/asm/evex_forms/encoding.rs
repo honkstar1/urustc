@@ -5,9 +5,11 @@ use super::backend_error_h::BackendError;
 use super::emitter_cpp::Error;
 use super::native_asm_operands_h::fail;
 use super::native_asm_vector_operands_h::{VectorEncodingPlan, prepare_vector_encoding};
+use super::native_asm_vex_forms_h::{Prefix, scalar_form};
 use super::registers_h::kNoReg;
 use super::x86_asm_model_h::{
-    EvexForm, VexForm, VexLayout as L, evex_forms, evex_variants, vex_fma_forms, vex_forms,
+    EvexForm, VexForm, VexLayout as L, evex_element_forms, evex_forms, evex_lane_forms,
+    evex_variants, vex_fma_forms, vex_forms, wide_evex_forms,
 };
 
 fn required(inst: &Instruction) -> bool {
@@ -22,7 +24,29 @@ fn required(inst: &Instruction) -> bool {
             return true;
         }
     }
-    false
+    // What VEX does not have: a shift of memory by an immediate, and 256 bits
+    // that a conversion narrows from 512 bits of memory.
+    let name = inst.mnemonic.as_bytes();
+    let starts = |names: [&[u8]; 3]| names.iter().any(|&prefix| name.starts_with(prefix));
+    match &inst.operands[..] {
+        [_, source, count] => {
+            source.kind == OperandKind::Memory
+                && count.kind == OperandKind::Immediate
+                && starts([b"vpsll", b"vpsrl", b"vpsra"])
+        }
+        [result, source] => {
+            source.kind == OperandKind::Memory
+                && result.bits == 256
+                && starts([b"vcvtpd2ps", b"vcvtpd2dq", b"vcvttpd2dq"])
+        }
+        _ => false,
+    }
+}
+
+/// Whether `inst` converts an unsigned integer, for which VEX has no form.
+fn unsigned(inst: &Instruction) -> bool {
+    let name = inst.mnemonic.as_bytes();
+    name.starts_with(b"vcvt") && name.windows(3).any(|part| part == b"usi")
 }
 
 fn find(inst: &Instruction, force: bool) -> Option<EvexForm> {
@@ -32,15 +56,20 @@ fn find(inst: &Instruction, force: bool) -> Option<EvexForm> {
             .get(index)
             .is_some_and(|op| op.kind == OperandKind::Register && op.reg.bank == bank)
     };
-    for extra in evex_forms() {
+    let immediate = (inst.operands.last()).is_some_and(|op| op.kind == OperandKind::Immediate);
+    let forms = (evex_forms().iter()).chain(evex_lane_forms());
+    let forms = forms.chain(evex_element_forms());
+    for extra in forms.chain(wide_evex_forms()) {
         if name != extra.form.mnemonic {
             continue;
         }
         // These forms share a mnemonic with VEX. A mask result or a
         // general-register source selects EVEX even at 128 or 256 bits.
         match extra.form.layout {
-            L::CompareMask if !force && !register(0, RegisterBank::Mask) => continue,
+            L::CompareMask | L::TestMask if !force && !register(0, RegisterBank::Mask) => continue,
             L::BroadcastGpr if !register(1, RegisterBank::Gpr) => continue,
+            // `vpermq` has an encoding of its own for a vector of indices.
+            L::Nds if immediate => continue,
             _ => return Some(*extra),
         }
     }
@@ -65,7 +94,13 @@ fn find(inst: &Instruction, force: bool) -> Option<EvexForm> {
     for variant in metadata {
         if name == variant.mnemonic {
             for base in base {
-                if name == base.mnemonic {
+                let meant = match base.layout {
+                    L::UnaryImm => immediate,
+                    L::Lane => register(0, RegisterBank::Gpr),
+                    L::Nds => !immediate,
+                    _ => true,
+                };
+                if name == base.mnemonic && meant {
                     let mut form = *base;
                     form.w = variant.w;
                     form.lengths = variant.lengths;
@@ -251,6 +286,26 @@ pub fn encode_evex_vector_transfer(
 
 pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
     let force = required(inst);
+    let scalar = match force || unsigned(inst) {
+        true => scalar_form(inst, Prefix::Evex)?,
+        false => None,
+    };
+    if let Some((form, plan)) = scalar {
+        let form = EvexForm {
+            form,
+            element_bits: 0,
+            flags: 0,
+        };
+        if inst
+            .operands
+            .iter()
+            .any(|it| it.mask != 0 || it.broadcast != 0)
+        {
+            return fail(inst, b"invalid EVEX destination mask");
+        }
+        emit(out, &form, &plan, 0, false, false)?;
+        return Ok(true);
+    }
     let Some(mut form) = find(inst, force) else {
         if force {
             return fail(inst, b"EVEX instruction form is not implemented");
@@ -278,8 +333,11 @@ pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool,
             return fail(inst, b"write mask is only valid on the destination");
         }
         if operand.broadcast != 0 {
-            let control = matches!(form.form.layout, L::NdsImm | L::UnaryImm | L::CompareMask);
+            let layout = form.form.layout;
+            let by = (inst.operands.last()).is_some_and(|it| it.kind == OperandKind::Immediate);
+            let control = matches!(layout, L::NdsImm | L::UnaryImm | L::CompareMask | L::Shift);
             if broadcast != 0
+                || layout == L::Shift && !by
                 || form.flags & 4 == 0
                 || operand.kind != OperandKind::Memory
                 || i + 1 + usize::from(control) != inst.operands.len()
@@ -290,13 +348,22 @@ pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool,
             form.form.memory_bits = u16::from(form.element_bits);
         }
     }
+    let widens = form.form.layout == L::Widen;
+    if broadcast != 0 && widens {
+        // (It reads one element, however wide the result is.)
+        form.form.layout = L::Unary;
+    }
     let mut plan = prepare_vector_encoding(inst, &form.form, 32)?;
     // The vector width comes from the source for a mask result.
-    if broadcast != 0 && plan.bits / u32::from(form.element_bits) != u32::from(broadcast) {
+    let whole = if widens { plan.bits / 2 } else { plan.bits };
+    if broadcast != 0 && whole / u32::from(form.element_bits) != u32::from(broadcast) {
         return fail(inst, b"EVEX broadcast count disagrees with vector width");
     }
     if form.form.layout == L::Shift && !plan.has_immediate {
         plan.memory_bits = 128;
+    }
+    if matches!(form.form.layout, L::Compress | L::Expand) {
+        plan.memory_bits = u32::from(form.element_bits);
     }
     emit(
         out,

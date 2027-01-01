@@ -60,8 +60,9 @@ fn width(inst: &Instruction, form: &VexForm<'_>) -> Result<u32, Error> {
     let operand = if form.layout == L::Extract
         || form.layout == L::ExtractInteger
         || form.layout == L::Mask
-        || form.layout == L::CompareMask
+        || matches!(form.layout, L::CompareMask | L::TestMask | L::ClassMask)
         || matches!(form.layout, L::Lane | L::Narrow | L::NarrowImm)
+        || matches!(form.layout, L::Truncate | L::ToMask)
         || inst.operands[0].kind == OperandKind::Memory
     {
         &inst.operands[1]
@@ -76,6 +77,9 @@ fn width(inst: &Instruction, form: &VexForm<'_>) -> Result<u32, Error> {
         }
         (L::Narrow, 0, 1) => 128,
         (L::Narrow, 0, 2) => 256,
+        // (Only 512 bits become 256.)
+        (L::Narrow, 0, _) if inst.operands[0].bits == 256 => 512,
+        (L::ClassMask, _, 1) => 128,
         (_, bits, _) => u32::from(bits),
     };
     if !matches!(bits, 128 | 256 | 512)
@@ -161,6 +165,40 @@ fn prepare_partial_vector(
             source = vector(src, bits, inst, register_count)?;
         }
         other = RM::r(vector(last, bits, inst, register_count)? as u8);
+    } else if matches!(form.layout, L::Truncate | L::Compress) {
+        if operands.len() != 2 {
+            return fail(inst, b"incorrect VEX operand count");
+        }
+        reg = vector(src, bits, inst, register_count)?;
+        other = location(dst, memory_bits.max(128), memory_bits, inst, register_count)?;
+    } else if form.layout == L::Expand {
+        if operands.len() != 2 {
+            return fail(inst, b"incorrect VEX operand count");
+        }
+        reg = vector(dst, bits, inst, register_count)?;
+        other = location(src, bits, memory_bits, inst, register_count)?;
+    } else if form.layout == L::ClassMask {
+        if operands.len() != 3 {
+            return fail(inst, b"incorrect VEX operand count");
+        }
+        reg = mask_register(dst, inst)?;
+        other = location(src, bits, memory_bits, inst, register_count)?;
+        has_immediate = true;
+        control = immediate(&operands[2], inst)?;
+    } else if matches!(form.layout, L::FromMask | L::ToMask) {
+        if operands.len() != 2 {
+            return fail(inst, b"incorrect VEX operand count");
+        }
+        (reg, other) = match form.layout {
+            L::FromMask => (
+                vector(dst, bits, inst, register_count)?,
+                RM::r(mask_register(src, inst)? as u8),
+            ),
+            _ => (
+                mask_register(dst, inst)?,
+                RM::r(vector(src, bits, inst, register_count)? as u8),
+            ),
+        };
     } else if matches!(form.layout, L::Half | L::MaskedMove) {
         // Memory comes last, or first in a store. A half that is loaded takes
         // the other one from a register.
@@ -197,7 +235,7 @@ fn prepare_partial_vector(
         }
         if has_immediate {
             reg = vector(src, bits, inst, register_count)?;
-            other = location(dst, 128, memory_bits, inst, register_count)?;
+            other = location(dst, memory_bits.max(128), memory_bits, inst, register_count)?;
             control = immediate(&operands[2], inst)?;
         } else {
             let half = if bits == 512 { 256 } else { 128 };
@@ -227,6 +265,8 @@ pub fn prepare_vector_encoding(
         u32::from(form.memory_bits) * (bits / 128)
     } else if form.layout == L::Duplicate && bits == 128 {
         64
+    } else if form.layout == L::Truncate {
+        bits / u32::from(form.group)
     } else if form.memory_bits != 0 {
         u32::from(form.memory_bits)
     } else {
@@ -247,7 +287,7 @@ pub fn prepare_vector_encoding(
     let scalar_merge = form.layout == L::ScalarMove && operands.len() == 3;
     if form.layout == L::Nds
         || form.layout == L::NdsImm
-        || form.layout == L::CompareMask
+        || matches!(form.layout, L::CompareMask | L::TestMask)
         || form.layout == L::NdsMask
         || form.layout == L::Insert
         || scalar_merge
@@ -259,7 +299,7 @@ pub fn prepare_vector_encoding(
         if operands.len() != if has_immediate { 4 } else { 3 } {
             return fail(inst, b"incorrect VEX operand count");
         }
-        reg = if form.layout == L::CompareMask {
+        reg = if matches!(form.layout, L::CompareMask | L::TestMask) {
             mask_register(dst, inst)?
         } else {
             vector(dst, bits, inst, register_count)?
@@ -284,10 +324,13 @@ pub fn prepare_vector_encoding(
             || src.kind != OperandKind::Register
             || src.reg.bank != RegisterBank::Gpr
             || src.reg.number >= 16
-            || src.bits != 32
+            || src.bits != if form.w != 0 { 64 } else { 32 }
             || src.reg.offset != 0
         {
-            return fail(inst, b"EVEX broadcast requires a 32-bit general register");
+            return fail(
+                inst,
+                b"EVEX broadcast requires a 32-bit general register, or a 64-bit one",
+            );
         }
         reg = vector(dst, bits, inst, register_count)?;
         other = rm(src, inst)?;
@@ -396,16 +439,16 @@ pub fn prepare_vector_encoding(
         }
         other = location(
             src,
-            if matches!(form.layout, L::Broadcast | L::Widen) {
-                128
-            } else {
-                bits
+            match form.layout {
+                L::Broadcast => 128,
+                L::Widen => memory_bits.max(128),
+                _ => bits,
             },
             memory_bits,
             inst,
             register_count,
         )?;
-        if form.layout == L::Broadcast && memory_bits == 128 && src.kind != OperandKind::Memory {
+        if form.layout == L::Broadcast && memory_bits >= 128 && src.kind != OperandKind::Memory {
             return fail(inst, b"128-bit lane broadcast requires memory");
         }
         if has_immediate {

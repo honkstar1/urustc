@@ -230,8 +230,17 @@ source can be a vector, full-width memory or a broadcast of four bytes
 from memory. Support merging and zeroing masks on the destination.
 For `vcmpps`, a vector result selects VEX and a mask result selects EVEX.
 The mask form takes its width from the first vector source and accepts a
-write mask without zeroing. Static rounding, suppression modifiers and other
-mask-valued comparisons remain further goals.
+write mask without zeroing. So do the other comparisons.
+
+The other instructions of AVX-512 differ in
+[few operand layouts](tests/source/200-mask-vector-encodings.t): permutations
+and blends have three vectors, `vcompressps` and `vpmovqb` can write memory,
+`vplzcntd` has one source, `kandnb` and `kshiftlq` have masks only. Give each
+instruction its opcode, its layout, and how many bits an element and the memory
+operand have, and encode them from that. A displacement that fits into one byte
+counts units of the memory operand: 64 bytes for a whole ZMM register, 8 for
+`vpmovqb` from one, and one element for a broadcast. Static rounding,
+suppression of exceptions, gathers and scatters remain further goals.
 
 Honor declared upper-vector and opmask clobbers, preserving any live values
 your allocator places there. These banks are caller-saved in the supported ABI.
