@@ -990,6 +990,9 @@ impl Body<'_, '_> {
             let form = (own, false);
             is_async.then(|| (self.cx.out).callable_super(&closure, &regions, &identity, form))?
         })?;
+        if own > 0 && self.projects_closure([inputs_tmpl, output_tmpl], targs) {
+            return None;
+        }
         let types = &mut self.cx.out.types;
         let inputs = self.inf.instantiate(types, inputs_tmpl, targs);
         let output = self.inf.instantiate(types, output_tmpl, targs);
@@ -1019,6 +1022,37 @@ impl Body<'_, '_> {
             false => sig,
         };
         Some((sig, selected))
+    }
+
+    /// Whether one of a callable supertrait's `parts` projects the closure
+    /// that the bound at `targs` is on, at lifetimes of the bound's binder:
+    /// `Self::Ret` of `trait Call<A>: Fn(A) -> Self::Ret` for `F: for<'a>
+    /// Call<&'a str>`. Only the closure's signature decides it, so none is
+    /// expected (rustc drops a deduced signature that names the closure);
+    /// without a binder it is a variable.
+    fn projects_closure(&mut self, parts: [TyId; 2], targs: &[T]) -> bool {
+        use super::{adt::mentions_param, quantified::has_local};
+        if !(targs.first()).is_some_and(|&t| matches!(self.view(t), View::Var(_))) {
+            return false;
+        }
+        let bound: Vec<bool> = (targs.iter()).map(|&t| self.own_lifetimes(t) > 0).collect();
+        let types = &self.cx.out.types;
+        let mut stack = parts.to_vec();
+        while let Some(t) = stack.pop() {
+            if !types.has_params(t) {
+                continue;
+            }
+            let kind = types.kind(t);
+            let named = |i: usize| mentions_param(types, t, i as u32);
+            if matches!(kind, TyKind::Projection { .. })
+                && named(0)
+                && (has_local(types, t) || (0..bound.len()).any(|i| bound[i] && named(i)))
+            {
+                return true;
+            }
+            super::variance::push_children(types, kind, &mut stack);
+        }
+        false
     }
 
     /// The callable kind, signature and arity of a source core's callable
