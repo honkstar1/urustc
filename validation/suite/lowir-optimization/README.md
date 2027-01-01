@@ -1412,6 +1412,17 @@ value stored by the round before, and a phi can carry it (`filled`). The store
 stays, since the cleanup reads the length. In `filled_with_odd` a call in the
 region writes the length, and each round must load it.
 
+In `853-a-guard-beside-a-cleanup` (`tests/regression/o3`), a slot is written
+after one call has returned, and the cleanup of the next call reads it
+(`guarded`). Guards look like this once they are inlined: values whose destructor
+repairs something when a call throws. A cleanup finds what the slot held at the
+call that threw. Where a block has calls with different cleanups, ask for each
+cleanup whether a call that leads to it comes before the store. If none does, the
+cleanup always finds the stored value, and the slot is not needed for it. In
+`either` and `open` the same cleanup can be entered before and after the store,
+so the slot stays. A cleanup can also stand while other blocks run: in `across`
+two of them write the slot before the next call.
+
 In `727-a-long-chain-of-tests`, 40 comparisons one after the other ask about
 the same word. One switch, or one look into a table, answers all of them
 (`length_of`). A limit on the length of such a chain is sound only to bound the

@@ -725,7 +725,11 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
         let mut work = Vec::new();
         let mut fallback = false;
         let slots = self.c.body.slots.len();
+        // 1 for a slot written in one of the blocks `late`, after the start of a
+        // region there; 2 for one written in a region that an earlier block
+        // began, or on the way from a handler.
         let mut unseen = Vec::new();
+        let mut late = Vec::new();
         let mut depth = Vec::new();
         crate::compat::cpp_try!(IndexSpace::with3(
             n,
@@ -774,6 +778,8 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
                         break;
                     };
                     let mut d = depth_d[b];
+                    // How many of the regions began in an earlier block.
+                    let mut outer = d;
                     let mut opened = false;
                     let mut i = blocks[b].first;
                     while !fallback {
@@ -790,12 +796,17 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
                                 fallback = true;
                             } else {
                                 d = d.wrapping_sub(1);
+                                outer = outer.min(d);
                             }
                         } else if inst.op == Opcode::Store
                             && inst.ops[1].is(ValueKind::Slot)
                             && (d != 0 || opened)
                         {
-                            unseen_d[slts.expect(inst.ops[1].index)] = 1;
+                            let unseen = &mut unseen_d[slts.expect(inst.ops[1].index)];
+                            *unseen = (*unseen).max(if outer == 0 { 1 } else { 2 });
+                            if late.last() != Some(&b.raw()) {
+                                crate::compat::cpp_try!(vector::push(&mut late, b.raw()));
+                            }
                         }
                         i = inst.next;
                     }
@@ -845,7 +856,7 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
                             && inst.ops[1].is(ValueKind::Slot)
                             && depth_d[b] == kNoId
                         {
-                            unseen_d[slts.expect(inst.ops[1].index)] = 1;
+                            unseen_d[slts.expect(inst.ops[1].index)] = 2;
                         }
                         if inst.op == Opcode::FrameAddress {
                             normal_loads_d = None;
@@ -895,6 +906,8 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
             &reached,
             &relevant,
             at_stake.len() as u32,
+            (|slot| fallback || unseen[slot as usize] == 2, &at_stake),
+            &late,
             &mut live,
         )) {
             crate::compat::cpp_try!(vector::assign(&mut live, at_stake.len(), 1));
@@ -929,6 +942,11 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
         }
         Ok(())
     }
+    /// Finds which of the slots `at_stake` a handler needs. Without the slot it
+    /// gets the last value that the block which threw has for it. This is wrong
+    /// if the slot is written after a call that leads to the handler. Such
+    /// stores are in the blocks `late`; for the slots with `anywhere`, nothing
+    /// is known about where the stores are.
     #[cold]
     #[inline(never)]
     fn handler_liveness(
@@ -936,6 +954,8 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
         reached: &[u8],
         relevant: &[u32],
         count: u32,
+        (anywhere, at_stake): (impl Fn(SlotId) -> bool, &[SlotId]),
+        late: &[BlockId],
         live: &mut Vec<u8>,
     ) -> Result<bool, BadAlloc> {
         let body = self.body();
@@ -1067,13 +1087,51 @@ impl<'a, 'ctx> SlotPromotion<'a, 'ctx> {
                             }
                         }
                     }
+                    // For each handler, the slots written after a call that
+                    // may lead to it.
+                    let mut early = Vec::new();
+                    crate::compat::cpp_try!(vector::assign(&mut early, n * words_usize, 0u64));
+                    let mut entered = Vec::new();
+                    for &block in late {
+                        let b = blks.expect(block);
+                        entered.clear();
+                        let mut i = blk_defs[b].first;
+                        while let Some(idx) = insts.get(i) {
+                            let inst = &instructions[idx];
+                            if matches!(inst.op, Opcode::EhTry | Opcode::EhCleanup)
+                                && inst.ops[0].is(ValueKind::Block)
+                                && !entered.contains(&inst.ops[0].index)
+                            {
+                                crate::compat::cpp_try!(vector::push(
+                                    &mut entered,
+                                    inst.ops[0].index
+                                ));
+                            } else if inst.op == Opcode::Store && inst.ops[1].is(ValueKind::Slot) {
+                                let r = relevant[inst.ops[1].index as usize];
+                                for &h in entered.iter().filter(|_| r != kNoId) {
+                                    if let Some(h) = ds.get(dense_d[blks.expect(h)]) {
+                                        early[h.usize() * words_usize + (r / 64) as usize] |=
+                                            1 << (r % 64);
+                                    }
+                                }
+                            }
+                            i = inst.next;
+                        }
+                    }
+                    let mut always = Vec::new();
+                    crate::compat::cpp_try!(vector::assign(&mut always, words_usize, 0u64));
+                    for (r, &slot) in at_stake.iter().enumerate() {
+                        always[r / 64] |= u64::from(anywhere(slot)) << (r % 64);
+                    }
                     crate::compat::cpp_try!(vector::assign(live, count as usize, 0));
                     let live_d = &mut live[..count as usize];
                     for d in ds.iter() {
                         if flags[blocks_d[d]] & BF_HANDLER != 0 {
-                            let row =
-                                &input[d.usize() * words_usize..(d.usize() + 1) * words_usize];
-                            for (w, &bits) in row.iter().enumerate() {
+                            let row = d.usize() * words_usize..(d.usize() + 1) * words_usize;
+                            for (w, (&read, &early)) in
+                                input[row.clone()].iter().zip(&early[row]).enumerate()
+                            {
+                                let bits = read & (early | always[w]);
                                 if bits == 0 {
                                     continue;
                                 }
