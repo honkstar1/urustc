@@ -28,8 +28,8 @@ def run(command, **kwargs):
 def setup(work, gcc, workers, log):
     checkout = work / 'libc-test'
     run(['git', 'init', '-q', checkout], stdout=log, stderr=log)
-    run(['git', '-C', checkout, 'fetch', '--depth=1', 'https://repo.or.cz/libc-test.git', LIBC_TEST_REVISION],
-        stdout=log, stderr=log)
+    # The server gives a commit by its name only while it is the newest one.
+    run(['git', '-C', checkout, 'fetch', 'https://repo.or.cz/libc-test.git', 'master'], stdout=log, stderr=log)
     run(['git', '-C', checkout, 'checkout', '--detach', LIBC_TEST_REVISION], stdout=log, stderr=log)
 
     archive = work / f'musl-{MUSL_VERSION}.tar.gz'
