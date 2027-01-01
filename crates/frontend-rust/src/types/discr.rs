@@ -175,7 +175,7 @@ pub enum Value {
 /// The values products and references hold.
 #[derive(Clone, Default)]
 pub struct Arena {
-    pub values: Vec<Value>,
+    pub values: super::constcells::Cells,
     pub bytes: Vec<u8>,
     /// Per referent a borrow of a place with storage identity created,
     /// that storage and the selections from it (the constants view's

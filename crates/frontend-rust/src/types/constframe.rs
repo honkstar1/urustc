@@ -1112,6 +1112,22 @@ impl Eval<'_, '_> {
         if depth > TERM_DEPTH {
             return None;
         }
+        let cells = first as usize..(first + len) as usize;
+        let plain = |v: &Value| {
+            !matches!(
+                v,
+                Value::Union(..)
+                    | Value::Tuple(..)
+                    | Value::Array(..)
+                    | Value::Repeat(..)
+                    | Value::Adt(..)
+            )
+        };
+        let at = self.arena.borrow().values.len() as u32;
+        if (self.arena.borrow().values[cells.clone()].iter()).all(plain) {
+            self.arena.borrow_mut().values.extend_from_within(cells);
+            return Some(placed(value, at));
+        }
         let mut owned = Vec::with_capacity(len as usize);
         for i in 0..len {
             owned.push(self.own(self.get(first + i), depth + 1)?);
@@ -1119,13 +1135,7 @@ impl Eval<'_, '_> {
         let mut arena = self.arena.borrow_mut();
         let at = arena.values.len() as u32;
         arena.values.extend_from_slice(&owned);
-        Some(match value {
-            Value::Tuple(_, len) => Value::Tuple(at, len),
-            Value::Array(_, len) => Value::Array(at, len),
-            Value::Repeat(_, count) => Value::Repeat(at, count),
-            Value::Adt(variant, _) => Value::Adt(variant, at),
-            other => other,
-        })
+        Some(placed(value, at))
     }
 
     /// Stores `value` into `slot`: a product of the slot's own shape
@@ -1626,6 +1636,17 @@ struct Moved {
     cells: Vec<Value>,
     /// Per moved product's first cell, its new first cell and length.
     at: FxMap<u32, (u32, u32)>,
+}
+
+/// Product `value` with its parts from `at` on.
+fn placed(value: Value, at: u32) -> Value {
+    match value {
+        Value::Tuple(_, len) => Value::Tuple(at, len),
+        Value::Array(_, len) => Value::Array(at, len),
+        Value::Repeat(_, count) => Value::Repeat(at, count),
+        Value::Adt(variant, _) => Value::Adt(variant, at),
+        other => other,
+    }
 }
 
 /// The arena's side tables' total size.
