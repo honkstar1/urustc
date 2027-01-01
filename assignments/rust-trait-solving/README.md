@@ -354,6 +354,14 @@ may wait too: `impl Mul<<Small as Curve>::Point> for Number` is for `Offset`
 only once the impl of `Curve` is read. If a signature needs the product,
 prepare the impl of `Curve` first and the one of `Mul` after it.
 
+If you normalize signatures while you still read impls, one candidate is not
+enough to choose. `impl<T: Plain> Measure for T` matches `Volts` by its header,
+but [an impl that comes later](../../validation/suite/rust-trait-solving/tests/spec/hosted-projections-before-their-impl/main.rs)
+may be the one for `Volts`. While such an impl is left to read, prove the
+candidate's bounds first. If you take it anyway, the
+[method of an impl and its callers](../../validation/suite/rust-trait-solving/tests/spec/hosted-projections-that-blanket-impls-decide/main.rs)
+can disagree about the type of the result.
+
 Normalize projections through aliases, nominal fields, callable signatures,
 method contracts and demanded bodies. Preserve declaration-time formation and
 lifetime obligations even if the resulting type no longer mentions their inputs.
