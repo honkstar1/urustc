@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-clauses-on-values-of-families/main.rs",
+  "source_sha256": "cddd292d00269aac2c324de984ff3a2e6f4399b4de33bd1779676d337b337f18",
+  "opponents": [
+    {
+      "cfg": "unstated",
+      "oracle": "no applicable method for this receiver"
+    },
+    {
+      "cfg": "no_bytes",
+      "oracle": "trait obligation requires an unambiguous matching assumption or implementation"
+    }
+  ],
+  "stdout": "5 Some(97)\ntrue false\n"
+}

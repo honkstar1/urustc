@@ -462,6 +462,13 @@ while a later annotation still determines a numeric parameter. Check the
 implementation's bounds after inference and keep the receiver's lifetime
 on the result.
 
+An associated type's bound can equate one family with another, as `type Column:
+for<'x> Column<Value<'x> = Self::Physical<'x>>` does. A clause
+[on either name](../../validation/suite/rust-generic-bounds/tests/spec/hosted-clauses-on-values-of-families/main.rs)
+is then a clause on both: normalize the type of `<K::Column as Column>::Value<'a>:
+AsRef<[u8]>` by the trait's bounds, although no clause of the function lists that
+equality.
+
 A family application's declared bounds hold wherever its
 application requirements do, without becoming premises of the scope. Like
 premises, they take precedence over impl headers: a blanket impl whose header

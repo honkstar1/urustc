@@ -1700,6 +1700,7 @@
     "pa21/tests/hosted-clauses-of-tuple-structs.json",
     "pa21/tests/hosted-clauses-on-associated-types.json",
     "pa21/tests/hosted-clauses-on-generic-associated-types.json",
+    "pa21/tests/hosted-clauses-on-values-of-families.json",
     "pa21/tests/hosted-constraints-of-supertraits.json",
     "pa21/tests/hosted-families-by-implied-bounds.json",
     "pa21/tests/hosted-families-decide-bounds.json",
