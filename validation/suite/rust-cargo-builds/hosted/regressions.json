@@ -1257,6 +1257,7 @@
     "pa44/tests/hosted-lending-async.json",
     "pa44/tests/hosted-lending-capture-input.json",
     "pa44/tests/hosted-lifetimes-of-what-futures-give.json",
+    "pa44/tests/hosted-many-async-closures.json",
     "pa44/tests/hosted-parameters-of-async-bodies.json",
     "pa44/tests/hosted-results-of-borrowing-tasks.json",
     "pa6/tests/hosted-crate-before-globs.json",

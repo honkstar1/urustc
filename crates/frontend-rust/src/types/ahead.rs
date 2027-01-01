@@ -768,8 +768,11 @@ impl Results {
         for (key, owner, file, root) in self.const_owners {
             cx.consts.record(key, owner, file, root);
         }
-        for (id, rec) in (begin.closure..).zip(self.closures) {
-            (out.closures.of_node).insert(node_key(rec.file, rec.node), id);
+        for ((id, rec), shape) in (begin.closure..).zip(self.closures).zip(&self.shapes) {
+            // (An async closure's futures have its node, which is its own.)
+            if !shape.is_call_future() {
+                (out.closures.of_node).insert(node_key(rec.file, rec.node), id);
+            }
             out.closures.recs.push(rec);
         }
         out.types.closures.truncate(begin.closure as usize);
