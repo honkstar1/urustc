@@ -119,6 +119,7 @@
     "pa23/tests/hosted-open-slices-and-objects.json",
     "pa23/tests/hosted-own-results-as-objects.json",
     "pa23/tests/hosted-projected-supertrait-objects.json",
+    "pa23/tests/hosted-rvalue-object-upcast.json",
     "pa23/tests/hosted-shortened-object-arms.json",
     "pa24/tests/hosted-attributed-field-captures.json",
     "pa24/tests/hosted-binders-below-object-binders.json",

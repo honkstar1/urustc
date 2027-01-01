@@ -35,7 +35,11 @@ impl Lower<'_> {
     fn read_value(&self, frame: Frame, mut v: u32) -> bool {
         loop {
             match self.b.values[frame.values + v as usize].rvalue {
-                Rvalue::Constrain(inner) => v = inner,
+                Rvalue::Constrain(inner)
+                    if !self.mono.objects.contains_key(&(frame.values as u32 + v)) =>
+                {
+                    v = inner
+                }
                 Rvalue::Read(_) => return true,
                 Rvalue::Borrow(Place::Projection(p)) => {
                     let proj = self.b.projections[frame.projections + p as usize];

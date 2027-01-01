@@ -140,3 +140,8 @@ compilers.
 each of twenty levels. A finite chain, a cycle and a supertrait
 requirement each have a companion in which a raw pointer defeats
 `Send`. A work limit failure cannot satisfy these rejections.
+
+[Rvalue object upcasts](hosted-rvalue-object-upcast.json) cast temporary
+trait-object references (`(arc.as_ref() as &dyn Any).downcast_ref::<T>()` and
+`(borrow_sub(&b) as &dyn Base).tag()`) across crate boundaries at both
+optimization levels, with an unrelated-trait opponent.

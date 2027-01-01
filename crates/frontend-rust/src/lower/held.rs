@@ -51,7 +51,11 @@ impl Lower<'_> {
     fn passes_on(&self, frame: Frame, span: &Span, v: u32, plan: &Direct) -> Option<(u32, u32)> {
         let record = self.b.values[frame.values + v as usize];
         let (next, uses, l) = match record.rvalue {
-            Rvalue::Constrain(inner) => (inner, 1, NONE),
+            Rvalue::Constrain(inner)
+                if !self.mono.objects.contains_key(&(frame.values as u32 + v)) =>
+            {
+                (inner, 1, NONE)
+            }
             Rvalue::Cast {
                 kind: CastKind::PointerToPointer,
                 value: inner,

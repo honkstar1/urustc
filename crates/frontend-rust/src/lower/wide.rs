@@ -335,10 +335,7 @@ impl Lower<'_> {
     ) -> LResult<Option<Operand>> {
         let (from, operand) = self.val(frame, inner);
         if self.is_wide(from) {
-            let pair = self.f.val_slots[inner as usize];
-            self.f.val_slots[value as usize] =
-                self.object_cast_upcast(frame, value, pair).unwrap_or(pair);
-            return Ok(operand);
+            return Ok(self.wide_upcast(frame, value, inner, operand));
         }
         let pointee = match self.typed.types.kind(from) {
             TyKind::Reference { referent, .. }
@@ -359,9 +356,37 @@ impl Lower<'_> {
         Ok(None)
     }
 
-    /// The wide reference a reference cast's unsizing `value` of its
-    /// operand `inner`'s address builds: the referent's constant tail
-    /// length, or an object's vtable (`nominal-reference-casts`).
+    /// Reuses wide operand `inner`'s pair for `value`, or builds an upcast
+    /// pair when `value` upcasts an object pointer.
+    fn wide_upcast(
+        &mut self,
+        frame: Frame,
+        value: u32,
+        inner: u32,
+        operand: Option<Operand>,
+    ) -> Option<Operand> {
+        let pair = match self.f.val_slots[inner as usize] {
+            NONE if let Some(held) = self.in_register(inner) => {
+                let slot = self.wide_slot();
+                let ty = self.wide_scalar();
+                self.emit(Inst::Store {
+                    ty,
+                    value: held,
+                    slot,
+                });
+                slot
+            }
+            pair => pair,
+        };
+        let upcast = self.object_cast_upcast(frame, value, pair).unwrap_or(pair);
+        self.f.val_slots[value as usize] = upcast;
+        if upcast != pair { None } else { operand }
+    }
+
+    /// The wide reference a reference cast's unsizing or object upcast
+    /// `value` of its operand `inner`'s address builds: the referent's
+    /// constant tail length, or an object's vtable
+    /// (`nominal-reference-casts`).
     pub(super) fn wide_retype(
         &mut self,
         frame: Frame,
@@ -369,7 +394,10 @@ impl Lower<'_> {
         inner: u32,
         node: u32,
     ) -> LResult<Option<Operand>> {
-        let from = self.b.values[frame.values + inner as usize].ty;
+        let (from, operand) = self.val(frame, inner);
+        if self.is_wide(from) {
+            return Ok(self.wide_upcast(frame, value, inner, operand));
+        }
         let TyKind::Reference { referent, .. } = self.typed.types.kind(from) else {
             return Err(self.error(frame, node, UNSUPPORTED));
         };
