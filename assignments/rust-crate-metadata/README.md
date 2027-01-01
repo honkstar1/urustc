@@ -340,7 +340,10 @@ checks two instances with different captures and arguments.
 A [borrow of an imported constant](../../validation/suite/rust-crate-metadata/tests/spec/promoted-array/client.rs)
 can need the initializer even when its type and size are already known.
 When deciding whether to promote the borrow, load the selected initializer
-and check the same conditions as for a local constant.
+and check the same conditions as for a local constant. The type may have a `Cell`
+in a variant that [the constant doesn't hold](../../validation/suite/rust-crate-metadata/tests/spec/hosted-empty-values-of-cells/main.rs).
+Ask the value then, and follow it through the other constants that define it,
+associated ones too.
 If you optimize the bodies that you publish, keep
 [the call in a promoted `&ptr::null_mut()`](../../validation/suite/rust-crate-metadata/tests/spec/hosted-promoted-calls-in-templates/main.rs).
 The client evaluates the borrow again. It knows which functions may be called

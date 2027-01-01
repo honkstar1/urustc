@@ -94,6 +94,12 @@ impl Refs {
         }
     }
 
+    /// What the paths name, in no order.
+    pub(super) fn targets(&self) -> impl Iterator<Item = u32> + '_ {
+        let shared = self.shared.iter().flat_map(|shared| shared.values());
+        shared.chain(self.since.values()).copied()
+    }
+
     /// Ends the sharing.
     fn rejoin(&mut self) {
         self.since = self.take();

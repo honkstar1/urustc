@@ -2486,7 +2486,7 @@ impl ImportedInterior {
                                 Some(_) => {}
                                 None => g.mark(v),
                             },
-                            Rvalue::Constant(cdef) => {
+                            Rvalue::Constant(cdef) | Rvalue::Assoc { def: cdef, .. } => {
                                 if self.query_with_budget(cdef, k, layouts, types, budget) {
                                     g.mark(v);
                                 }
