@@ -234,6 +234,31 @@ impl Patterns {
             .copied()
     }
 
+    /// Whether `pat` has a binding.
+    pub fn binds(&self, pat: u32) -> bool {
+        let mut stack = vec![pat];
+        while let Some(at) = stack.pop() {
+            match self.pats[at as usize].kind {
+                PatKind::Bind { .. } => return true,
+                PatKind::Wildcard | PatKind::Range(_) | PatKind::Text(_) => {}
+                PatKind::Deref { pat, .. } => stack.push(pat),
+                PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
+                    stack.extend(self.fields_of(first, end).iter().map(|f| f.pat));
+                }
+                PatKind::Or { first, end } => stack.extend_from_slice(self.alts_of(first, end)),
+            }
+        }
+        false
+    }
+
+    /// Whether `range` covers the whole domain of its scalar input.
+    pub fn full_range(&self, class: Option<ScalarClass>, range: u32) -> bool {
+        let r = self.ranges[range as usize];
+        class.is_some_and(|class| {
+            r.lo == 0 && r.hi == class.max_rank() && class.nan_rank().is_none()
+        })
+    }
+
     pub fn fields_of(&self, first: u32, end: u32) -> &[PField] {
         &self.fields[first as usize..end as usize]
     }

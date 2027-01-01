@@ -49,7 +49,6 @@
 //! between per-alternative capture blocks that rejoin.
 
 use super::build::{Builder, Task};
-use super::guard::StepKey;
 use super::{Place, ProjKind, Role, Rvalue, StmtKind, Term};
 use crate::literal::IntTy;
 use crate::names::{NONE, node_key};
@@ -83,18 +82,6 @@ pub struct MatchState {
     refs: bool,
     /// Whether an arm has a guard.
     guarded: bool,
-    /// The place whose tag each arm since the first guard of a run has
-    /// tested first, and that guard ([`super::TagRun`]).
-    run: Option<(Vec<StepKey>, u32)>,
-}
-
-/// What a pattern tests first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FirstTest {
-    None,
-    /// The tag of a place.
-    Tag,
-    Other,
 }
 
 /// A `let` with `else` under construction: the success block has
@@ -196,7 +183,6 @@ impl Builder<'_> {
             shallow: (NONE, NONE),
             refs: false,
             guarded: false,
-            run: None,
         });
         self.push(Task::MatchArms(node));
         self.place(scrutinee);
@@ -322,7 +308,6 @@ impl Builder<'_> {
             element: false,
         };
         let entry = self.cursor;
-        let decided = self.out.values.len() as u32;
         let selectors = self.selectors.len();
         let guarded = arm.guard != NONE;
         self.make_selectors(arm.pat, guarded);
@@ -352,83 +337,12 @@ impl Builder<'_> {
             self.subpattern_places(arm.pat, place, true);
         }
         self.capture_root(arm.pat, place, guarded, true);
-        self.tag_run(arm.pat, decided, NONE);
         self.selectors.truncate(selectors);
         let state = self.matches.last_mut().expect("the match");
         state.next += 1;
         state.resume = resume;
         self.push(Task::ArmEnd(node));
         self.push_branch(NodeId::from_index(arm.value));
-    }
-
-    /// Records the arm of `pat`, whose decision's values start at `first`,
-    /// now captured, in the run of its match that it continues or, with
-    /// guard `guard`, starts; returns the run's first guard.
-    pub(super) fn tag_run(&mut self, pat: u32, first: u32, guard: u32) -> u32 {
-        let state = self.matches.last().expect("the match");
-        if guard == NONE && state.run.is_none() {
-            return NONE;
-        }
-        let mut path = Vec::new();
-        let tag = self.first_test(pat, false, &mut path) == FirstTest::Tag;
-        let state = self.matches.last_mut().expect("the match");
-        if !tag || state.run.as_ref().is_some_and(|(place, _)| *place != path) {
-            state.run = None;
-        }
-        if tag && guard != NONE && state.run.is_none() {
-            state.run = Some((path, guard));
-        }
-        let Some((_, guard)) = state.run else {
-            return guard;
-        };
-        let values = (first, self.out.values.len() as u32);
-        self.out.tag_runs.push(super::TagRun { values, guard });
-        guard
-    }
-
-    /// The first test of `pat`, and in `path` the selections to a tag's
-    /// place. An or-pattern has one when it is all that is matched (rustc
-    /// tests those of a field after the others) and its alternatives agree.
-    fn first_test(&self, pat: u32, field: bool, path: &mut Vec<StepKey>) -> FirstTest {
-        let p = &self.typed.patterns;
-        let r = p.pats[pat as usize];
-        match r.kind {
-            PatKind::Bind { sub: NONE, .. } | PatKind::Wildcard => FirstTest::None,
-            PatKind::Bind { sub, .. } => self.first_test(sub, field, path),
-            PatKind::Range(range) if self.full_range(r.input, range) => FirstTest::None,
-            PatKind::Range(_) | PatKind::Text(_) | PatKind::Slice { .. } => FirstTest::Other,
-            PatKind::Deref { pat, .. } => {
-                path.push(StepKey(r.input, None));
-                self.first_test(pat, field, path)
-            }
-            PatKind::Product { variant, .. } if self.tested_variant(variant) => FirstTest::Tag,
-            PatKind::Product { first, end, .. } => {
-                for f in p.fields_of(first, end) {
-                    let mark = path.len();
-                    path.push(StepKey(r.input, Some(f.sel)));
-                    match self.first_test(f.pat, true, path) {
-                        FirstTest::None => path.truncate(mark),
-                        test => return test,
-                    }
-                }
-                FirstTest::None
-            }
-            PatKind::Or { .. } if field => FirstTest::Other,
-            PatKind::Or { first, end } => {
-                let mark = path.len();
-                let mut place: Option<Vec<StepKey>> = None;
-                for &alt in p.alts_of(first, end) {
-                    path.truncate(mark);
-                    let test = self.first_test(alt, field, path);
-                    let agrees = place.as_ref().is_none_or(|p| p[..] == path[mark..]);
-                    if test != FirstTest::Tag || !agrees {
-                        return FirstTest::Other;
-                    }
-                    place = Some(path[mark..].to_vec());
-                }
-                FirstTest::Tag
-            }
-        }
     }
 
     fn match_is_guarded(&self) -> bool {
@@ -654,10 +568,8 @@ impl Builder<'_> {
 
     /// Whether a range covers its scalar input's whole domain.
     pub(super) fn full_range(&self, input: TyId, range: u32) -> bool {
-        let r = self.typed.patterns.ranges[range as usize];
-        ScalarClass::of(input, self.typed.types.platform).is_some_and(|class| {
-            r.lo == 0 && r.hi == class.max_rank() && class.nan_rank().is_none()
-        })
+        let class = ScalarClass::of(input, self.typed.types.platform);
+        self.typed.patterns.full_range(class, range)
     }
 
     /// Whether a constructor of `variant` tests its enum's tag.
@@ -1002,7 +914,7 @@ impl Builder<'_> {
 
     /// Notes for the loan check that the element `sel` at `place` is one of
     /// a slice of at least `minimum` elements.
-    fn leading_element(&mut self, place: Place, sel: FieldSel, minimum: u32) {
+    pub(super) fn leading_element(&mut self, place: Place, sel: FieldSel, minimum: u32) {
         if let (FieldSel::Index(at), Place::Projection(p)) = (sel, place)
             && minimum > at + 1
             && p != NONE
@@ -1356,20 +1268,7 @@ impl Builder<'_> {
 
     /// Whether `pat` binds anything.
     pub(super) fn has_bindings(&self, pat: u32) -> bool {
-        let p = &self.typed.patterns;
-        let mut stack = vec![pat];
-        while let Some(at) = stack.pop() {
-            match p.pats[at as usize].kind {
-                PatKind::Bind { .. } => return true,
-                PatKind::Wildcard | PatKind::Range(_) | PatKind::Text(_) => {}
-                PatKind::Deref { pat, .. } => stack.push(pat),
-                PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
-                    stack.extend(p.fields_of(first, end).iter().map(|f| f.pat));
-                }
-                PatKind::Or { first, end } => stack.extend_from_slice(p.alts_of(first, end)),
-            }
-        }
-        false
+        self.typed.patterns.binds(pat)
     }
 
     /// Creates the binding locals of `pat`: an `@` binding before
@@ -1559,6 +1458,8 @@ impl Builder<'_> {
                 self.lazy_locals |= declare;
             }
             PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
+                let beside = self.chooses_beside;
+                self.chooses_beside |= guarded && self.choices_beside(first, end);
                 for at in first..end {
                     let field = self.typed.patterns.fields[at as usize];
                     let sub = self.typed.patterns.pats[field.pat as usize];
@@ -1584,6 +1485,7 @@ impl Builder<'_> {
                         self.out.stmts.truncate(formed);
                     }
                 }
+                self.chooses_beside = beside;
             }
             PatKind::Or { .. } => match self.or_mode(pat, guarded) {
                 _ if guarded && !self.view_mode && !self.binds_late(pat) => {}
@@ -1683,9 +1585,11 @@ impl Builder<'_> {
         let selector = self.selector_of(pat);
         let join = self.block_if_live();
         let count = end - first;
+        let mut bound = Vec::new();
         for at in 0..count {
             let alt = self.typed.patterns.alts[(first + at) as usize];
             if at + 1 == count {
+                bound.push((self.cursor, self.out.values.len() as u32));
                 self.capture(alt, place, guarded);
                 self.jump(join, node);
                 break;
@@ -1713,10 +1617,14 @@ impl Builder<'_> {
                 node,
             );
             self.switch_to(then, node);
+            bound.push((then, self.out.values.len() as u32));
             self.capture(alt, place, guarded);
             self.jump(join, node);
             self.switch_to(els, node);
         }
         self.switch_to(join, node);
+        if guarded {
+            self.bound_alternatives(first, &bound);
+        }
     }
 }

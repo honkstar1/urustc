@@ -28,6 +28,7 @@
     "pa16/tests/hosted-call-returning-private-reject.json",
     "pa16/tests/hosted-calls-without-return.json",
     "pa16/tests/hosted-guard-assignments.json",
+    "pa16/tests/hosted-guarded-alternatives.json",
     "pa16/tests/hosted-unread-never-places.json",
     "pa17/tests/hosted-borrowed-variant-plans.json",
     "pa17/tests/hosted-closure-results-in-destructors.json",

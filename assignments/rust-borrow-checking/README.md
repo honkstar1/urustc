@@ -322,6 +322,16 @@ that decision precedes the pattern borrow and can serve the later arms too.
 An [intervening wildcard arm](../../validation/suite/rust-borrow-checking/tests/spec/guard-reborrow/new-decision-reject.rs)
 breaks the sequence. Check the next tag read against loans that reach it.
 
+The [alternatives of a guarded arm](../../validation/suite/rust-borrow-checking/tests/spec/hosted-guarded-alternatives/main.rs)
+follow this rule too. In `Active(s) | Closing(s) if s.id == id` one test of the
+variant decides between both, so `s` can be the function's result. Try the
+alternatives in order, each with the guard: when the guard fails for the first
+one, the second one's loan is not made yet. In a loop around the `match`, loans
+from the turn before do count. Ask what a failed guard still has to test of the
+decision tree, not of the arms. Constants such as `1` and `2` are outcomes of one
+test, so `Some(2)` reads nothing again after `Some(s @ 1) if c`. Ranges are tests
+of their own, and `Some(6..=9)` after `Some(s @ 1..=5) if c` conflicts with `s`.
+
 ## Text contract
 
 ```text

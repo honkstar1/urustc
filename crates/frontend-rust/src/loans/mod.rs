@@ -16,6 +16,7 @@
 //! loans, points, region values and reached loan states.
 
 mod check;
+mod decision;
 mod flow;
 mod live;
 mod order;
@@ -235,6 +236,8 @@ impl<'a> Context<'a> {
             error: None,
             temp_ends: body_temp_ends(bodies, at as u32),
             guards: body_guards(bodies, at as u32),
+            unmade: body_unmade(bodies, at as u32),
+            absent: Vec::new(),
             drops: self.drops.map(|plan| (plan, at)),
             use_only: false,
             temp_error: None,
@@ -390,6 +393,14 @@ fn body_guards(bodies: &crate::bodies::Bodies, at: u32) -> &[crate::bodies::Guar
     let lo = guards.partition_point(|g| g.body < at);
     let hi = guards.partition_point(|g| g.body <= at);
     &guards[lo..hi]
+}
+
+/// What the guarded arms of body `at` have not bound yet where.
+fn body_unmade(bodies: &crate::bodies::Bodies, at: u32) -> &[crate::bodies::Unmade] {
+    let unmade = &bodies.unmade;
+    let lo = unmade.partition_point(|u| u.body < at);
+    let hi = unmade.partition_point(|u| u.body <= at);
+    &unmade[lo..hi]
 }
 
 /// The temporary scope ends of body `at`.

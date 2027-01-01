@@ -46,7 +46,7 @@
 
 use super::build::{Builder, Task};
 use super::{GuardRec, Place, ProjKind, Projection, Protect, Rvalue, StmtKind, Term};
-use crate::names::NONE;
+use crate::names::{NONE, node_key};
 use crate::syntax::NodeId;
 use crate::types::select::{ArmRec, FieldSel, PatKind};
 use crate::types::ty::{self, TyId, TyKind};
@@ -58,21 +58,28 @@ enum Step {
         input: TyId,
         sel: FieldSel,
         ty: TyId,
+        /// The least length of a slice pattern.
+        minimum: u32,
     },
     Deref {
         input: TyId,
     },
 }
 
-/// A selection step's identity: its kind, input and field.
+/// A selection step's identity: its kind, input, field and least length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StepKey(pub TyId, pub Option<FieldSel>);
+pub struct StepKey(TyId, Option<FieldSel>, u32);
 
 impl Step {
     fn key(self) -> StepKey {
         match self {
-            Step::Field { input, sel, .. } => StepKey(input, Some(sel)),
-            Step::Deref { input, .. } => StepKey(input, None),
+            Step::Field {
+                input,
+                sel,
+                minimum,
+                ..
+            } => StepKey(input, Some(sel), minimum),
+            Step::Deref { input, .. } => StepKey(input, None, 0),
         }
     }
 }
@@ -89,6 +96,16 @@ struct Cont {
     fr: u32,
     /// The arm's guard block, which its last subtree succeeds to.
     guard: u32,
+}
+
+/// Alternative `alt` of an or-pattern of a guarded arm.
+#[derive(Clone, Copy, Debug)]
+pub struct Tried {
+    alt: u32,
+    /// The block in which a failed guard resumes it.
+    resume: u32,
+    /// The values that bind the alternatives after it before the guard.
+    later: (u32, u32),
 }
 
 /// A guarded arm whose guard is being built.
@@ -108,6 +125,8 @@ pub struct GuardState {
     pub rec: u32,
     /// The arm's views: [`super::Bodies::view_binds`] `first..end`.
     pub views: (u32, u32),
+    /// The arm's [`Builder::trying`].
+    pub trying: (usize, u32),
     /// The storage depth its let chain's bindings start at, or [`NONE`]
     /// without `let` operands.
     pub chain: u32,
@@ -126,7 +145,7 @@ impl Builder<'_> {
         let selectors = self.selectors.len() as u32;
         let outer = self.depth();
         self.make_selectors(arm.pat, true);
-        let decided = self.out.values.len() as u32;
+        let trying = (self.tried.len(), start);
         // The arm's entry is a false edge whose imaginary successor is
         // its failure, as if the arm were bypassed (the reference's
         // `false-edge real=START imaginary=FAIL`).
@@ -172,6 +191,7 @@ impl Builder<'_> {
         let first_view = self.out.view_binds.len() as u32;
         let bound = self.out.values.len() as u32;
         self.rebound = self.bound_anew(arm.pat);
+        self.trying = trying;
         self.views(arm.pat, place);
         self.rebound.clear();
         let bound = (bound, self.out.values.len() as u32);
@@ -188,10 +208,10 @@ impl Builder<'_> {
             NONE
         };
         if then != NONE {
-            let run = self.tag_run(arm.pat, decided, rec);
+            let key = node_key(self.file, node.index());
             self.out.guards.push(GuardRec {
                 body: self.out.bodies.len() as u32 - 1,
-                run,
+                matched: self.typed.patterns.match_of[&key],
                 start: body,
                 then,
                 els,
@@ -211,6 +231,7 @@ impl Builder<'_> {
             selectors,
             rec,
             views,
+            trying,
             chain: match self.is_chain(guard) {
                 true => self.depth(),
                 false => NONE,
@@ -271,7 +292,9 @@ impl Builder<'_> {
         let chain = (g.chain, self.depth());
         self.ref_arms = self.match_binds_by_reference();
         self.rebound = self.bound_anew(g.arm.pat);
+        self.trying = g.trying;
         self.capture_root(g.arm.pat, g.place, true, true);
+        self.tried.truncate(g.trying.0);
         self.rebound.clear();
         self.ref_arms = false;
         if g.chain != NONE {
@@ -337,6 +360,72 @@ impl Builder<'_> {
         }
         early.retain(|def| chooses && late.contains(def));
         early
+    }
+
+    /// Whether more than one of the fields `first..end` chooses between
+    /// alternatives.
+    pub(super) fn choices_beside(&self, first: u32, end: u32) -> bool {
+        let p = &self.typed.patterns;
+        let fields = p.fields_of(first, end).iter();
+        fields.filter(|f| self.chooses(f.pat)).count() > 1
+    }
+
+    /// Whether `pat` has an or-pattern.
+    fn chooses(&self, pat: u32) -> bool {
+        let p = &self.typed.patterns;
+        let mut stack = vec![pat];
+        while let Some(at) = stack.pop() {
+            match p.pats[at as usize].kind {
+                PatKind::Or { .. } => return true,
+                PatKind::Bind { sub: NONE, .. }
+                | PatKind::Wildcard
+                | PatKind::Range(_)
+                | PatKind::Text(_) => {}
+                PatKind::Bind { sub: pat, .. } | PatKind::Deref { pat, .. } => stack.push(pat),
+                PatKind::Product { first, end, .. } | PatKind::Slice { first, end, .. } => {
+                    stack.extend(p.fields_of(first, end).iter().map(|f| f.pat));
+                }
+            }
+        }
+        false
+    }
+
+    /// Records what the guarded arm has not made where it binds the
+    /// alternatives from `first` of an or-pattern: each one's block and the
+    /// values made before it are in `bound`. Before the guard they are the
+    /// alternative's own values, too, unless it is bound again for another
+    /// choice in it, and those of the later ones; once the guard has
+    /// succeeded only these.
+    pub(super) fn bound_alternatives(&mut self, first: u32, bound: &[(u32, u32)]) {
+        let body = self.out.bodies.len() as u32 - 1;
+        let end = self.out.values.len() as u32;
+        let (from, start) = self.trying;
+        for (at, &(block, own)) in bound.iter().enumerate() {
+            let alt = first + at as u32;
+            let Some(tried) = (from..self.tried.len()).find(|&t| self.tried[t].alt == alt) else {
+                continue;
+            };
+            let mut unmade = [(NONE, (0, 0)); 2];
+            if self.view_mode {
+                let later = (bound.get(at + 1).map_or(end, |b| b.1), end);
+                self.tried[tried].later = later;
+                let again = self.chooses(self.typed.patterns.alts[alt as usize]);
+                let own = if again { later } else { (own, end) };
+                unmade = [(self.tried[tried].resume, later), (block, own)];
+            } else {
+                unmade[0] = (block, self.tried[tried].later);
+            }
+            for (block, values) in unmade {
+                if block != NONE && values.0 < values.1 && !self.chooses_beside {
+                    self.out.unmade.push(super::Unmade {
+                        body,
+                        start,
+                        block,
+                        values,
+                    });
+                }
+            }
+        }
     }
 
     /// Whether `pat` has a binding that a guarded arm makes once its guard
@@ -662,6 +751,9 @@ impl Builder<'_> {
                         return root;
                     }
                     place = Place::Projection(p);
+                    if let Step::Field { sel, minimum, .. } = step {
+                        self.leading_element(place, sel, minimum);
+                    }
                 }
                 let Place::Projection(proj) = place else {
                     return root;
@@ -826,6 +918,7 @@ impl Builder<'_> {
                 input,
                 sel: field.sel,
                 ty: sub.input,
+                minimum: length.map_or(0, |(minimum, _)| minimum),
             });
             let fc = Cont {
                 start,
@@ -879,6 +972,11 @@ impl Builder<'_> {
             let alt_fail = if last { fail } else { self.reached_block() };
             let next_dispatch = if last { NONE } else { self.reached_block() };
             let id = first + at as u32;
+            self.tried.push(Tried {
+                alt: id,
+                resume,
+                later: (0, 0),
+            });
             self.switch_to(dispatch, node);
             if last {
                 self.jump(resume, node);
