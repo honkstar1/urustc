@@ -23,7 +23,9 @@
 //!
 //! Each cell's blocks are found by a walk of its own from its readers (or
 //! its starts), so the work is the sum of the ranges, not the product of
-//! the cells and the blocks.
+//! the cells and the blocks. What a body's suspensions hold is asked of
+//! every one of its cells, before its destruction says which live on: there
+//! 64 cells share a walk ([`Flow`]).
 
 use crate::bodies::{
     Block, Bodies, EndKind, ExtLink, Place, ProjKind, Role, Rvalue, StmtKind, Term,
@@ -189,6 +191,189 @@ struct Event {
     act: Act,
 }
 
+/// What a walk over a body's blocks knows of 64 cells, a bit for each.
+#[derive(Clone, Copy, Debug, Default)]
+struct Cells {
+    /// Needed at the entry.
+    needed: u64,
+    /// Written, or its storage begun: not needed before because of what
+    /// follows.
+    closed: u64,
+    /// Whether its storage is required at the entry, and borrowed as well.
+    entry: [u64; 2],
+    /// The cells the block has events of.
+    own: u64,
+}
+
+/// The walks of [`Analysis::suspended`], their storage kept between them.
+struct Flow {
+    blocks: Vec<Cells>,
+    /// For each block with events, what it leaves required, and borrowed as
+    /// well, of a cell that was neither at its entry, the first, or both.
+    after: Vec<[[u64; 2]; 3]>,
+    /// The blocks that were written to since the last [`Flow::clear`].
+    touched: Vec<u32>,
+    /// The blocks, each after those that lead to it but for loops, and each
+    /// one's place among them: a walk that takes them in this order, or in
+    /// the opposite one, meets a block once for each loop around it.
+    order: Vec<u32>,
+    places: Vec<u32>,
+    /// The places of the blocks to visit, a bit for each.
+    queued: Vec<u64>,
+    waiting: u32,
+    /// The place the walk is at, and whether it goes back.
+    at: u32,
+    back: bool,
+}
+
+impl Flow {
+    fn new(blocks: &[Block]) -> Flow {
+        let count = blocks.len();
+        let (mut reached, mut stack, mut order) = (Vec::new(), Vec::new(), Vec::new());
+        crate::bodies::reverse_postorder_all(blocks, &mut reached, &mut stack, &mut order);
+        // (What only an unwinding call reaches comes last.)
+        order.extend((0..count as u32).filter(|&block| !reached[block as usize]));
+        let mut places = vec![0; count];
+        for (place, &block) in order.iter().enumerate() {
+            places[block as usize] = place as u32;
+        }
+        Flow {
+            blocks: vec![Cells::default(); count],
+            after: vec![[[0; 2]; 3]; count],
+            touched: Vec::new(),
+            order,
+            places,
+            queued: vec![0; count.div_ceil(64)],
+            waiting: 0,
+            at: 0,
+            back: false,
+        }
+    }
+
+    /// Forgets the cells of the last walks; the next one goes back.
+    fn clear(&mut self) {
+        for block in self.touched.drain(..) {
+            self.blocks[block as usize] = Cells::default();
+            self.after[block as usize] = [[0; 2]; 3];
+        }
+        self.back = true;
+        self.at = self.order.len() as u32;
+    }
+
+    fn push(&mut self, block: u32) {
+        let place = self.places[block as usize];
+        let (word, bit) = (&mut self.queued[place as usize / 64], 1 << (place % 64));
+        if *word & bit == 0 {
+            *word |= bit;
+            self.waiting += 1;
+            self.touched.push(block);
+        }
+    }
+
+    /// The next block in the walk's direction, then again from its start.
+    fn next(&mut self) -> Option<u32> {
+        if self.waiting == 0 {
+            return None;
+        }
+        let (words, mut word) = (self.queued.len(), self.at as usize / 64);
+        // (What is behind the place in its own word comes last.)
+        let here = self.at % 64;
+        let ahead = match self.back {
+            true => (1 << here) - 1,
+            false => u64::MAX << here,
+        };
+        let mut mask = ahead;
+        loop {
+            let found = self.queued.get(word).map_or(0, |w| w & mask);
+            if found != 0 {
+                let bit = match self.back {
+                    true => 63 - found.leading_zeros(),
+                    false => found.trailing_zeros(),
+                };
+                self.queued[word] &= !(1 << bit);
+                self.waiting -= 1;
+                let place = word as u32 * 64 + bit;
+                self.at = place;
+                return Some(self.order[place as usize]);
+            }
+            mask = u64::MAX;
+            word = match self.back {
+                true => word.checked_sub(1).unwrap_or(words - 1),
+                false if word + 1 < words => word + 1,
+                false => 0,
+            };
+        }
+    }
+
+    /// Adds the `events` of one block about the cell of `bit`, whose storage
+    /// begins required if it is a `parameter`.
+    fn add(&mut self, events: &[Event], bit: u64, parameter: bool) {
+        const REQUIRED: u8 = 1;
+        const BORROWED: u8 = 2;
+        let block = events[0].block;
+        self.touched.push(block);
+        let reads = |e: &Event| matches!(e.act, Act::Use | Act::Borrow | Act::Part);
+        let mut acts = (events.iter()).filter(|e| !matches!(e.act, Act::Move | Act::End));
+        let needed = acts.clone().next().is_some_and(reads);
+        let of = &mut self.blocks[block as usize];
+        of.own |= bit;
+        if acts.any(|e| !reads(e)) {
+            of.closed |= bit;
+        }
+        let afters = &mut self.after[block as usize];
+        for (entry, after) in [0, REQUIRED, REQUIRED | BORROWED].into_iter().zip(afters) {
+            let mut state = entry;
+            for e in events {
+                match e.act {
+                    Act::Use => {}
+                    Act::Def | Act::Part => state |= REQUIRED,
+                    Act::Borrow => state |= REQUIRED | BORROWED,
+                    Act::Move if state & BORROWED == 0 => state = 0,
+                    Act::Move => {}
+                    Act::Start => state = if parameter { REQUIRED } else { 0 },
+                    Act::End => state = 0,
+                }
+            }
+            for (known, flag) in after.iter_mut().zip([REQUIRED, BORROWED]) {
+                if state & flag != 0 {
+                    *known |= bit;
+                }
+            }
+        }
+        if needed {
+            of.needed |= bit;
+            self.push(block);
+        }
+    }
+
+    /// Turns to the forward walk, from the blocks that leave a cell's storage
+    /// required whatever it was before.
+    fn start(&mut self) {
+        (self.back, self.at) = (false, 0);
+        for at in 0..self.touched.len() {
+            let block = self.touched[at];
+            if self.after[block as usize][0][0] != 0 {
+                self.push(block);
+            }
+        }
+    }
+
+    /// What is required, and borrowed as well, at the end of `block`.
+    fn after(&self, block: u32) -> [u64; 2] {
+        let of = &self.blocks[block as usize];
+        if of.own == 0 {
+            return of.entry;
+        }
+        let ([required, borrowed], after) = (of.entry, &self.after[block as usize]);
+        [0, 1].map(|i| {
+            let own = after[0][i] & !required
+                | after[1][i] & required & !borrowed
+                | after[2][i] & borrowed;
+            own | of.entry[i] & !of.own
+        })
+    }
+}
+
 /// The cells of a body: its locals, its values, then (to find where they
 /// are formed again, never saved) its projections.
 struct Analysis<'a> {
@@ -209,6 +394,10 @@ struct Analysis<'a> {
     borrowed: Vec<bool>,
     preds: Vec<Vec<u32>>,
     succs: Vec<[u32; 2]>,
+    /// What the last walks that met each block noted there, numbers from
+    /// `mark` on being the present one's.
+    marks: Vec<u32>,
+    mark: u32,
     /// Whether what its suspensions hold is found as rustc does, before
     /// destruction is elaborated ([`Analysis::held`]).
     built: bool,
@@ -242,6 +431,8 @@ impl<'a> Analysis<'a> {
             borrowed: vec![false; (counts[0] + counts[1]) as usize],
             preds: vec![Vec::new(); blocks.len()],
             succs: Vec::new(),
+            marks: vec![0; blocks.len()],
+            mark: 0,
             built: false,
         }
     }
@@ -282,15 +473,26 @@ impl<'a> Analysis<'a> {
         let mut seen = FxMap::default();
         let cells = self.counts[0] + self.counts[1];
         let mut out: Vec<(TyId, bool)> = Vec::new();
-        for run in events.chunk_by(|a, b| a.cell == b.cell) {
+        let mut runs = events.chunk_by(|a, b| a.cell == b.cell).filter(|run| {
             let cell = run[0].cell;
-            if cell == 0 || cell >= cells {
-                continue;
+            cell != 0 && cell < cells
+        });
+        let mut flow = Flow::new(&self.b.blocks[self.blocks..self.blocks + self.preds.len()]);
+        loop {
+            // Cells of a type that one before them gave are held already.
+            let batch: Vec<&[Event]> = (runs.by_ref())
+                .filter(|run| !seen.contains_key(&self.cell_ty(run[0].cell)))
+                .take(64)
+                .collect();
+            if batch.is_empty() {
+                break;
             }
-            let ty = self.cell_ty(cell);
-            if !seen.contains_key(&ty) && self.suspended(run, immovable)? {
-                seen.insert(ty, ());
-                out.push(ty);
+            let held = self.suspended(&batch, immovable, &mut flow)?;
+            for (at, run) in batch.iter().enumerate() {
+                let ty = self.cell_ty(run[0].cell);
+                if held >> at & 1 != 0 && seen.insert(ty, ()).is_none() {
+                    out.push(ty);
+                }
             }
         }
         for ty in self.yielded() {
@@ -301,65 +503,72 @@ impl<'a> Analysis<'a> {
         Some(out)
     }
 
-    /// Whether a suspension holds the cell of `run` ([`Analysis::held`]).
-    fn suspended(&mut self, run: &[Event], immovable: bool) -> Option<bool> {
-        const REQUIRED: u8 = 1;
-        const BORROWED: u8 = 2;
-        let live = self.needed(run)?;
-        let live: FxMap<u32, ()> = live.into_iter().map(|b| (b, ())).collect();
-        let mut of_block: FxMap<u32, &[Event]> = FxMap::default();
-        of_block.extend((run.chunk_by(|a, b| a.block == b.block)).map(|e| (e[0].block, e)));
-        // A parameter's storage begins with its argument in it.
-        let cell = run[0].cell as usize;
-        let parameter = cell < self.counts[0] as usize
-            && matches!(self.b.locals[self.locals + cell].role, Role::Parameter(_));
-        let started = if parameter { REQUIRED } else { 0 };
-        let after = |block: u32, mut state: u8| {
-            for e in of_block.get(&block).copied().unwrap_or_default() {
-                match e.act {
-                    Act::Use => {}
-                    Act::Def | Act::Part => state |= REQUIRED,
-                    Act::Borrow => state |= REQUIRED | BORROWED,
-                    Act::Move if state & BORROWED == 0 => state = 0,
-                    Act::Move => {}
-                    Act::Start => state = started,
-                    Act::End => state = 0,
+    /// Which of the cells of `runs`, at most 64, a suspension holds
+    /// ([`Analysis::held`]), a bit for each: one walk answers for all of
+    /// them, as a body of N awaits has as many cells that live long.
+    fn suspended(&mut self, runs: &[&[Event]], immovable: bool, flow: &mut Flow) -> Option<u64> {
+        flow.clear();
+        for (at, run) in runs.iter().enumerate() {
+            let bit = 1 << at;
+            // A parameter's storage begins with its argument in it.
+            let cell = run[0].cell as usize;
+            let parameter = cell < self.counts[0] as usize
+                && matches!(self.b.locals[self.locals + cell].role, Role::Parameter(_));
+            for events in run.chunk_by(|a, b| a.block == b.block) {
+                flow.add(events, bit, parameter);
+            }
+        }
+        // Backward: where each is needed ([`Analysis::needed`]).
+        while let Some(block) = flow.next() {
+            let preds = &self.preds[block as usize];
+            *self.work += 1 + preds.len() as u64;
+            if *self.work > MAX_WORK {
+                return None;
+            }
+            let needed = flow.blocks[block as usize].needed;
+            for &p in preds {
+                let of = &mut flow.blocks[p as usize];
+                let open = needed & !of.closed & !of.needed;
+                if open != 0 {
+                    of.needed |= open;
+                    flow.push(p);
                 }
             }
-            state
-        };
-        // Each reached block's state at its entry: the union of its
-        // predecessors' at their ends.
-        let mut entry: FxMap<u32, u8> = FxMap::default();
-        let mut work: Vec<u32> = of_block.keys().copied().collect();
-        work.retain(|&b| after(b, 0) != 0);
-        while let Some(block) = work.pop() {
+        }
+        // Forward: where each has its storage required, or borrowed as well;
+        // each block's state at its entry is the union of its predecessors'
+        // at their ends.
+        flow.start();
+        let mut held = 0;
+        while let Some(block) = flow.next() {
             self.spend(1)?;
-            let state = after(block, entry.get(&block).copied().unwrap_or(0));
-            if state == 0 {
+            let after = flow.after(block);
+            if after == [0; 2] {
                 continue;
             }
-            let required = state & REQUIRED != 0;
-            if let Term::Suspend { next, cancel, .. } = self.block(block).term
-                && required
-                && (immovable && state & BORROWED != 0
-                    || live.contains_key(&next)
-                    || live.contains_key(&cancel))
-            {
-                return Some(true);
+            let [required, borrowed] = after;
+            if let Term::Suspend { next, cancel, .. } = self.block(block).term {
+                let needed = |at: u32| match at {
+                    NONE => 0,
+                    at => flow.blocks[at as usize].needed,
+                };
+                let live = needed(next) | needed(cancel);
+                held |= required & (live | if immovable { borrowed } else { 0 });
             }
             for s in self.succs[block as usize] {
                 if s == NONE {
                     continue;
                 }
-                let known = entry.entry(s).or_insert(0);
-                if *known | state != *known {
-                    *known |= state;
-                    work.push(s);
+                let entry = &mut flow.blocks[s as usize].entry;
+                let known = *entry;
+                entry[0] |= required;
+                entry[1] |= borrowed;
+                if *entry != known {
+                    flow.push(s);
                 }
             }
         }
-        Some(false)
+        Some(held)
     }
 
     /// The types of the yielded values that destroying runs code for:
@@ -800,19 +1009,22 @@ impl<'a> Analysis<'a> {
     /// destroy it (`let r = &*Box::new(v);`, the box extended).
     fn needed(&mut self, run: &[Event]) -> Option<Vec<u32>> {
         let mut out = Vec::new();
-        let mut seen: FxMap<u32, ()> = FxMap::default();
-        // The blocks the walk stops in: the cell is written there.
-        let mut closed: FxMap<u32, ()> = FxMap::default();
+        self.mark += 2;
+        // The blocks it was met in, and those the walk stops in: the cell is
+        // written there.
+        let (seen, closed) = (self.mark, self.mark + 1);
         let reads = |e: &Event| matches!(e.act, Act::Use | Act::Borrow | Act::Part);
         for events in run.chunk_by(|a, b| a.block == b.block) {
             let block = events[0].block;
             let mut acts = (events.iter()).filter(|e| !matches!(e.act, Act::Move | Act::End));
-            if acts.clone().next().is_some_and(reads) {
-                seen.insert(block, ());
+            let read = acts.clone().next().is_some_and(reads);
+            if read {
                 out.push(block);
             }
             if acts.any(|e| !reads(e)) {
-                closed.insert(block, ());
+                self.marks[block as usize] = closed;
+            } else if read {
+                self.marks[block as usize] = seen;
             }
         }
         let mut at = 0;
@@ -820,7 +1032,9 @@ impl<'a> Analysis<'a> {
             at += 1;
             self.spend(1 + self.preds[block as usize].len() as u64)?;
             for &p in &self.preds[block as usize] {
-                if !closed.contains_key(&p) && seen.insert(p, ()).is_none() {
+                let mark = &mut self.marks[p as usize];
+                if *mark < seen {
+                    *mark = seen;
                     out.push(p);
                 }
             }
@@ -845,15 +1059,19 @@ impl<'a> Analysis<'a> {
                 }
             }
         }
-        let mut known: FxMap<u32, ()> = out.iter().map(|&b| (b, ())).collect();
-        let mut seen: FxMap<u32, ()> = FxMap::default();
+        self.mark += 2;
+        // The blocks of `out`, and those the walk met.
+        let (known, met) = (self.mark, self.mark + 1);
+        for &block in out.iter() {
+            self.marks[block as usize] = known;
+        }
         while let Some(block) = work.pop() {
             self.spend(1)?;
             for s in self.succs[block as usize] {
-                if s == NONE || seen.insert(s, ()).is_some() {
+                if s == NONE || self.marks[s as usize] == met {
                     continue;
                 }
-                if known.insert(s, ()).is_none() {
+                if std::mem::replace(&mut self.marks[s as usize], met) != known {
                     out.push(s);
                 }
                 if !after.contains_key(&s) {
