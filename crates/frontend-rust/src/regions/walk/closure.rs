@@ -275,9 +275,11 @@ impl Walk<'_, '_> {
         use crate::syntax::Kind;
         // An async or `gen` block has no parameters.
         let own = NodeId::from_index(rec.node);
-        let nodes = match self.ast.node(own).kind {
-            Kind::Closure { params, .. } => Some(params),
-            Kind::Block { .. } => None,
+        let (nodes, is_async) = match self.ast.node(own).kind {
+            Kind::Closure {
+                params, is_async, ..
+            } => (Some(params), is_async),
+            Kind::Block { .. } => (None, false),
             _ => return,
         };
         // A coroutine is resumed with one type, whose elided lifetimes
@@ -354,7 +356,7 @@ impl Walk<'_, '_> {
                 continue;
             };
             if let Some(&ty) = inputs.get(at) {
-                self.bind_param(pat, ty);
+                self.bind_param(pat, ty, is_async);
             }
         }
         let saved_ret = self.ret.replace(result);

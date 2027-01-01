@@ -1126,7 +1126,7 @@ impl Rx<'_> {
         for (&node, &ty) in param_nodes.iter().zip(&inputs) {
             if let Kind::Parameter { pat, .. } = ast.node(node).kind {
                 let pat = crate::types::drops::receiver_binding(ast, node).unwrap_or(pat);
-                w.bind_param(pat, ty);
+                w.bind_param(pat, ty, sig.is_async);
             }
         }
         w.body(root, result);
