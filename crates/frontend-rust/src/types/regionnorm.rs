@@ -987,7 +987,9 @@ impl Typed {
                 None => self.closure_regions(output),
             };
         }
-        let open = self.types.has_projections(found) && !self.types.has_params(found);
+        let open = self.types.has_projections(found)
+            && !self.types.has_params(found)
+            && !self.rigid_projections(found, &[]);
         // No parameter names a lifetime of the clause's own binder.
         if !open && own.is_none_or(|own| slot_count(&self.types, found) <= own) {
             bind.parts(&self.types, value, found);

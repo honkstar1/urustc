@@ -538,6 +538,11 @@ early ones with early ones and late ones with late ones. In
 `'shelf` is declared first. If the two trade places, the result borrows the keys
 [in place of the shelf](../../validation/suite/rust-generic-bounds/tests/spec/hosted-trait-results-keep-the-receiver/main.rs), and safe
 code can read a text after the end of its shelf.
+A parameter bound in this way may also be a projection of an opaque type.
+`impl<R, I: Walk<Rest = R>> Steps for Checked<I>` applies to an
+[`impl Walk<Entry = u8>`](../../validation/suite/rust-generic-bounds/tests/spec/hosted-impls-over-opaque-projections/main.rs),
+although nothing says what its `Rest` is. The projection is in normal form
+then. Bind `R` to it, and prove of it only what the bounds say.
 
 An opaque type has the auto traits of its hidden type, under
 [the lifetimes that a use gives](../../validation/suite/rust-generic-bounds/tests/spec/hosted-lifetimes-of-hidden-types/main.rs).

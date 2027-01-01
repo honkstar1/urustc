@@ -1693,6 +1693,7 @@
     "pa21/tests/hosted-families-under-implied-lifetimes.json",
     "pa21/tests/hosted-families-write-their-lifetimes.json",
     "pa21/tests/hosted-implied-bounds-without-end.json",
+    "pa21/tests/hosted-impls-over-opaque-projections.json",
     "pa21/tests/hosted-inferred-family-arguments.json",
     "pa21/tests/hosted-lifetimes-of-hidden-types.json",
     "pa21/tests/hosted-lifetimes-of-trait-method-results.json",

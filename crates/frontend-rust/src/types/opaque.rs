@@ -346,6 +346,39 @@ impl Typed {
         false
     }
 
+    /// Whether every projection reachable in `ty` is a rigid projection
+    /// whose trait application is assumed in `env` (or by an opaque's
+    /// bounds): each distinct `TyId` is visited once.
+    pub(super) fn rigid_projections(&mut self, ty: TyId, env: &[TraitRef]) -> bool {
+        let mut seen: FxMap<TyId, ()> = FxMap::default();
+        let mut stack = vec![ty];
+        while let Some(t) = stack.pop() {
+            let types = &self.types;
+            if !types.has_projections(t) || seen.insert(t, ()).is_some() {
+                continue;
+            }
+            if let TyKind::Projection { owner, targs, .. } = types.kind(t) {
+                let items = types.list(targs);
+                let assumed = env.iter().any(|a| {
+                    a.def == owner && {
+                        let given = types.list(a.targs);
+                        given.len() == items.len()
+                            && given
+                                .iter()
+                                .zip(items)
+                                .all(|(&x, &y)| super::assoc::same_erased(types, x, y))
+                    }
+                });
+                let first = items.first().copied();
+                if !assumed && !first.is_some_and(|s| self.opaque_bounds_name(s, owner)) {
+                    return false;
+                }
+            }
+            self.types.parts(t, &mut stack);
+        }
+        true
+    }
+
     /// The bounds opaque application `ty` publishes: its declaration's,
     /// under its type arguments (regions never decide a selection).
     pub fn opaque_refs(&mut self, ty: TyId) -> Vec<TraitRef> {
