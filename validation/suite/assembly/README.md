@@ -253,6 +253,12 @@ gathers of AVX2 take a third vector in place of the mask. Reject a vector as
 index everywhere else. `{vex}` and `{evex}` before a name ask for that encoding
 where an instruction has both; reject one that the operands do not fit.
 
+VEX also begins [some instructions on integers](tests/source/200-bit-field-encodings.t):
+`pext`, `mulx`, `bzhi`, `blsr` and their kind. Three operands stand in
+ModRM.reg, VEX.vvvv and ModRM.rm in two different orders, depending on which
+source may be in memory. `blsr`, `blsi` and `blsmsk` share an opcode, which
+ModRM.reg tells apart, and have their result in VEX.vvvv.
+
 Honor declared upper-vector and opmask clobbers, preserving any live values
 your allocator places there. These banks are caller-saved in the supported ABI.
 Typed integer operands use GNU `k` (k0..k7) or `Yk` (k1..k7) constraints.

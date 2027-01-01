@@ -299,53 +299,62 @@ fn suits(form: &VexForm<'_>, inst: &Instruction) -> bool {
     }
 }
 
+/// Which operand of a BMI instruction is where: ModRM.reg, VEX.vvvv, ModRM.rm.
+#[derive(Clone, Copy)]
+enum BmiOperands {
+    /// The result, the first source, and the second, which may be in memory.
+    SecondMemory,
+    /// The result, the second source, and the first, which may be in memory.
+    FirstMemory,
+    /// A part of the opcode, the result, and the source.
+    Group(u32),
+}
+
+fn bmi_form(stem: &[u8]) -> Option<(u8, u8, BmiOperands)> {
+    use BmiOperands::{FirstMemory, Group, SecondMemory};
+    Some(match stem {
+        b"andn" => (0xf2, 0, SecondMemory),
+        b"pdep" => (0xf5, 3, SecondMemory),
+        b"pext" => (0xf5, 2, SecondMemory),
+        b"mulx" => (0xf6, 3, SecondMemory),
+        b"bzhi" => (0xf5, 0, FirstMemory),
+        b"bextr" => (0xf7, 0, FirstMemory),
+        b"shlx" => (0xf7, 1, FirstMemory),
+        b"sarx" => (0xf7, 2, FirstMemory),
+        b"shrx" => (0xf7, 3, FirstMemory),
+        b"blsr" => (0xf3, 0, Group(1)),
+        b"blsmsk" => (0xf3, 0, Group(2)),
+        b"blsi" => (0xf3, 0, Group(3)),
+        _ => return None,
+    })
+}
+
 pub fn encode_bmi_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
     let name = inst.mnemonic.as_bytes();
-    if matches!(name, b"rorx" | b"rorxl" | b"rorxq") {
-        rotate_immediate(
-            out,
-            inst,
-            if name.len() == 4 {
-                0
-            } else if name.last() == Some(&b'q') {
-                64
-            } else {
-                32
-            },
-        )?;
+    let (stem, suffix) = match name {
+        [stem @ .., b'l'] => (stem, 32),
+        [stem @ .., b'q'] => (stem, 64),
+        _ => (name, 0),
+    };
+    if stem == b"rorx" {
+        rotate_immediate(out, inst, suffix)?;
         return Ok(true);
     }
-    let prefix = if name.starts_with(b"shlx") {
-        1
-    } else if name.starts_with(b"sarx") {
-        2
-    } else if name.starts_with(b"shrx") {
-        3
-    } else {
-        0
-    };
-    let andn = name.starts_with(b"andn");
-    if (!andn && prefix == 0)
-        || (name.len() != 4 && (name.len() != 5 || !matches!(name.last(), Some(b'l' | b'q'))))
-    {
+    let Some((opcode, pp, operands)) = bmi_form(stem) else {
         return Ok(false);
-    }
-    let reg = if andn { 1 } else { 2 };
-    let other = if andn { 2 } else { 1 };
+    };
+    let (registers, memory): (&[usize], usize) = match operands {
+        BmiOperands::SecondMemory => (&[0, 1], 2),
+        BmiOperands::FirstMemory => (&[0, 2], 1),
+        BmiOperands::Group(_) => (&[0], 1),
+    };
+    let register = |&at: &usize| inst.operands[at].kind == OperandKind::Register;
     if inst.prefix != 0
-        || inst.operands.len() != 3
-        || inst.operands[0].kind != OperandKind::Register
-        || inst.operands[reg].kind != OperandKind::Register
+        || inst.operands.len() != registers.len() + 1
+        || !registers.iter().all(register)
     {
         return fail(inst, b"BMI instruction requires a register destination, register source and register or memory source");
     }
-    let suffix = if name.len() == 4 {
-        0
-    } else if name.last() == Some(&b'q') {
-        64
-    } else {
-        32
-    };
     let bits = integer_width(inst, suffix, 5)?;
     if bits != 32 && bits != 64 {
         return fail(inst, b"BMI instruction requires 32-bit or 64-bit operands");
@@ -353,26 +362,31 @@ pub fn encode_bmi_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, 
     let form = VexForm {
         mnemonic: b"",
         layout: L::Move,
-        opcode: if andn { 0xf2 } else { 0xf7 },
+        opcode,
         map: 2,
-        pp: prefix,
+        pp,
         w: u8::from(bits == 64),
         lengths: 0,
         memory_bits: 0,
         immediate_opcode: 0,
         group: 0,
     };
-    let other = rm(&inst.operands[other], inst)?;
-    let reg = physical(&inst.operands[reg].reg, inst)?;
-    let dst = physical(&inst.operands[0].reg, inst)?;
+    let other = rm(&inst.operands[memory], inst)?;
+    let result = u32::from(physical(&inst.operands[0].reg, inst)?);
+    let (reg, source) = match (operands, registers) {
+        (BmiOperands::Group(group), _) => (group, result),
+        (_, &[_, at]) => (result, u32::from(physical(&inst.operands[at].reg, inst)?)),
+        _ => (result, 0),
+    };
+    let control = (false, 0);
     emit(
         out,
         (&form, bits),
-        u32::from(dst),
-        u32::from(reg),
+        reg,
+        source,
         &other,
         form.opcode,
-        (false, 0),
+        control,
     )?;
     Ok(true)
 }
