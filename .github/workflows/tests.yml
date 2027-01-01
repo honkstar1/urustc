@@ -98,7 +98,7 @@ jobs:
   rust-course:
     name: Rust course and self-hosting
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
