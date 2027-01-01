@@ -833,8 +833,9 @@ impl Cx<'_> {
             });
         }
         // So do the bounds of the traits it assumes (`N: 'static` of `N: Tr`
-        // with `trait Tr: 'static`).
-        if !requirements.is_empty() {
+        // with `trait Tr: 'static`): the associated types its own types name
+        // may need them (`<&'static W<N> as Tr>::Out`).
+        if !requirements.is_empty() || !own_normal.is_empty() {
             assumptions.extend(self.implied_outlives(own));
         }
         let (file, node, _) = self.item_of(own);

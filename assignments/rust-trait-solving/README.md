@@ -300,6 +300,11 @@ to rely on it. rustc still implies the bound for
 [the `ParamSet` of a crate named `bevy_ecs`](../../validation/suite/rust-trait-solving/tests/spec/hosted-implied-bounds-of-parameter-sets/main.rs),
 by itself or behind references. Programs that use the crate need this exception.
 
+What a trait bound says about lifetimes counts as an assumption too, also where
+only the [signature of an impl's method](../../validation/suite/rust-trait-solving/tests/spec/hosted-lifetimes-implied-in-contracts/main.rs)
+needs it. With `N: Label` and `trait Label: 'static`, an input may be
+`<&'static Tagged<N> as Query>::State`.
+
 An implementation can require `S::Item: 'static`. Where it is
 [used](../../validation/suite/rust-trait-solving/tests/spec/hosted-projected-lifetime-conditions/main.rs),
 normalize the projection and apply the requirement to the result: a stream
