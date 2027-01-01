@@ -261,6 +261,10 @@ pub struct FileInfo {
     pub spelled: Vec<(u32, procedural::tokens::Spacing, bool)>,
     /// The `tt` substitutions of the image, by offset.
     pub forwards: Vec<Forward>,
+    /// What each identifier or lifetime a `$x` substituted captured, by its
+    /// offset in the image: its span as a procedural macro sees it
+    /// ([`procedural::fragments::span_of`]).
+    captured: Vec<(u32, procedural::fragments::SpanAt)>,
     /// A macro output is empty or ends in an expression statement without
     /// `;`, and may end a block ([`Ast::settle_tails`]).
     pub open_output: bool,
@@ -2095,6 +2099,7 @@ impl Expanded {
             info.def_site = Vec::new();
             info.spelled = Vec::new();
             info.forwards = Vec::new();
+            info.captured = Vec::new();
             info.retired = Vec::new();
             image::join_origins(&mut info.origins);
         }

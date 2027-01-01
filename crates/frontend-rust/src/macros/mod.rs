@@ -854,6 +854,27 @@ impl Engine {
         }
     }
 
+    /// Forgets the transcription and captures of the last expansion, once
+    /// its image is built: a macro that passes a list on to itself, one
+    /// element shorter each time, otherwise kept them all. What the image
+    /// holds of `parsed` fragments still names their captures.
+    pub fn forget(&mut self, expansion: &Expansion, parsed: bool) {
+        let m = &mut self.macros;
+        let (start, end) = expansion.pieces;
+        if end as usize != m.pieces.len() {
+            return;
+        }
+        m.pieces.truncate(start as usize);
+        m.tt_sites
+            .truncate(m.tt_sites.partition_point(|s| s.0 < start));
+        let sites = m.opaque_sites.partition_point(|s| s.0 < start);
+        m.opaque_sites.truncate(sites);
+        let (start, end) = expansion.captures;
+        if !parsed && end as usize == m.captures.len() {
+            m.captures.truncate(start as usize);
+        }
+    }
+
     /// Matches the invocation input read last (at offset `at`) against
     /// definition `def` and transcribes the selected rule.
     pub fn expand(&mut self, def: u32, at: u32) -> Result<Expansion, SourceError> {

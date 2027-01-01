@@ -186,7 +186,7 @@ pub(super) enum View {
 /// keeps, or a `$x` (`site`) that a substitution or move gave it, and
 /// its syntax context.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct SpanAt {
+pub(in crate::expand) struct SpanAt {
     pub file: u32,
     pub lo: u32,
     pub hi: u32,
@@ -198,7 +198,7 @@ pub(super) struct SpanAt {
 
 /// What syntax gives a span its hygiene, by unit and offset.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Hygiene {
+pub(in crate::expand) enum Hygiene {
     /// The syntax there has the same.
     Of(u32, u32),
     /// The rules of the context's macro wrote it there.
@@ -237,6 +237,10 @@ impl SpanAt {
 /// substitution gives the token its `$x`'s span while its identifier
 /// keeps the captured one, and a procedural macro sees and returns that
 /// identifier's. A fragment's group starts at its substitution.
+///
+/// What an identifier was when its `$x` captured it is noted there
+/// ([`FileInfo::captured`]): a macro that passes its identifiers on to
+/// itself N times made each replay N steps long.
 pub(super) fn span_of(
     units: &[SourceFile],
     infos: &[FileInfo],
@@ -245,6 +249,7 @@ pub(super) fn span_of(
     view: View,
 ) -> SpanAt {
     let mut steps = Vec::new();
+    let mut known = None;
     loop {
         let info = &infos[file as usize];
         if lo < info.src_len {
@@ -256,6 +261,12 @@ pub(super) fn span_of(
         if let Some(var) = substituted(info, lo, hi, group) {
             steps.push(Step::Var(var));
             if group {
+                break;
+            }
+            if view != View::Token
+                && let Ok(at) = info.captured.binary_search_by_key(&lo, |c| c.0)
+            {
+                known = Some(info.captured[at].1);
                 break;
             }
         }
@@ -274,15 +285,14 @@ pub(super) fn span_of(
         (lo, hi) = through(origin, lo, hi);
         file = origin.file;
     }
-    let context = syntax_context(infos, file, lo);
-    let mut token = SpanAt {
+    let mut token = known.unwrap_or_else(|| SpanAt {
         file,
         lo,
         hi,
-        context,
+        context: syntax_context(infos, file, lo),
         site: false,
         hygiene: Hygiene::Of(file, lo),
-    };
+    });
     // The identifier of an `NtIdent` (or `NtLifetime`) token.
     let mut ident = None;
     for step in steps.into_iter().rev() {
@@ -325,8 +335,13 @@ enum Record {
         site: Span,
     },
     /// An identifier, lifetime or fragment substitution of the range of
-    /// the invocation by its `$x`.
-    Var { source: Span, site: Span },
+    /// the invocation by its `$x`, and where the image has the identifier or
+    /// lifetime.
+    Var {
+        source: Span,
+        site: Span,
+        token: Option<u32>,
+    },
 }
 
 /// The metavariable span records of one transcription, collected while
@@ -390,10 +405,14 @@ impl<'a> Recorder<'a> {
     }
 
     /// Notes the substitution of the invocation's `source` for the `$x`
-    /// at `site`.
-    pub(in crate::expand) fn var(&mut self, source: Span, site: Span) {
+    /// at `site`, an identifier or lifetime as image `token`.
+    pub(in crate::expand) fn var(&mut self, source: Span, site: Span, token: Option<u32>) {
         if self.on {
-            self.records.push(Record::Var { source, site });
+            self.records.push(Record::Var {
+                source,
+                site,
+                token,
+            });
         }
     }
 
@@ -403,17 +422,18 @@ impl<'a> Recorder<'a> {
     /// substitution's span to its `$t` when the table already holds the
     /// span (a group's open, close or whole span) for another `$x`: a span
     /// substituted or moved before, or one a procedural macro returned.
-    /// A `$t` of another crate moves nothing.
+    /// A `$t` of another crate moves nothing. Also gives the spans of the
+    /// identifiers that its `$x`s captured ([`FileInfo::captured`]).
     pub(in crate::expand) fn finish(
         self,
         (units, infos): (&[SourceFile], &[FileInfo]),
         table: &mut FxMap<Key, [u32; 4]>,
         (file, unit, context, imported): (u32, u32, u32, bool),
-    ) -> Vec<Forward> {
-        let mut out = Vec::new();
+    ) -> (Vec<Forward>, Vec<(u32, SpanAt)>) {
+        let (mut out, mut captured) = (Vec::new(), Vec::new());
         for record in self.records {
             let (source, site) = match record {
-                Record::Var { source, site } => (source, site),
+                Record::Var { source, site, .. } => (source, site),
                 Record::Tt { first, site, .. } => (first, site),
             };
             let value = [unit, site.lo, site.hi, context];
@@ -423,7 +443,14 @@ impl<'a> Recorder<'a> {
                 image, last, kind, ..
             } = record
             else {
-                insert(span_of(units, infos, range, false, View::Ident));
+                let span = span_of(units, infos, range, false, View::Ident);
+                insert(span);
+                if let Record::Var {
+                    token: Some(lo), ..
+                } = record
+                {
+                    captured.push((lo, span));
+                }
                 continue;
             };
             use crate::lexer::Punct::{OpenBrace, OpenBracket, OpenParen};
@@ -470,6 +497,6 @@ impl<'a> Recorder<'a> {
                 moved,
             });
         }
-        out
+        (out, captured)
     }
 }
