@@ -614,7 +614,10 @@ impl Walk<'_, '_> {
             TyKind::FnItem { targs, .. } => targs,
             _ => ty::List::EMPTY,
         };
-        let sig = self.use_sig(node, &[], targs);
+        // (`call` and `call_mut` have the lifetime of their receiver.)
+        let own = self.rx.typed.generics_of(def).0.len();
+        let own: Vec<Rg> = (0..own).map(|_| self.rx.g.var()).collect();
+        let sig = self.use_sig(node, &own, targs);
         self.use_step = 0;
         let TyKind::Function { result, .. } = self.rx.rt.kind(sig?) else {
             return None;
