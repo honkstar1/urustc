@@ -54,6 +54,24 @@ pub fn traced(_: TokenStream, function: TokenStream) -> TokenStream {
     function.into_iter().map(rebuild).collect()
 }
 
+/// Passes what a function's body gives to `identity`. The braces around it have
+/// the place of the body's own.
+#[proc_macro_attribute]
+pub fn passed(_: TokenStream, function: TokenStream) -> TokenStream {
+    let rebuild = |tree| match tree {
+        TokenTree::Group(body) if body.delimiter() == Delimiter::Brace => {
+            let mut value = Group::new(Delimiter::Brace, body.stream());
+            value.set_span(body.span());
+            let value = TokenTree::from(value).into();
+            let mut inner: TokenStream = "core::convert::identity".parse().unwrap();
+            inner.extend([TokenTree::from(Group::new(Delimiter::Parenthesis, value))]);
+            Group::new(Delimiter::Brace, inner).into()
+        }
+        tree => tree,
+    };
+    function.into_iter().map(rebuild).collect()
+}
+
 /// Returns its input.
 #[proc_macro]
 pub fn unchanged(items: TokenStream) -> TokenStream {

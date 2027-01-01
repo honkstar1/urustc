@@ -1,7 +1,8 @@
 //! `unreachable_pub` is about the `pub` of an item. The crate that wrote the
 //! item is the one that can change it.
-//! The same goes for an unsafe operation in an unsafe function.
-#![deny(unreachable_pub, unsafe_op_in_unsafe_fn)]
+//! The same goes for an unsafe operation in an unsafe function. Braces that are
+//! not needed count only if they are on one line of the source.
+#![deny(unreachable_pub, unsafe_op_in_unsafe_fn, unused_braces)]
 
 mod parts {
     // The macro writes the whole function.
@@ -13,6 +14,16 @@ mod parts {
     pub fn size() -> u32 {
         4
     }
+
+    #[macro_items::passed]
+    pub(crate) fn height() -> u32 {
+        4 + 1
+    }
+
+    #[cfg(one_line)]
+    #[rustfmt::skip]
+    #[macro_items::passed]
+    pub(crate) fn depth() -> u32 { 4 + 2 }
 
     // This program writes every token of this one.
     #[cfg(own_item)]
@@ -36,5 +47,6 @@ mod parts {
 fn main() {
     let _part = parts::Part;
     println!("{} {}", parts::registrations(), parts::size());
+    println!("{}", parts::height());
     println!("{}", unsafe { parts::Part::count() });
 }

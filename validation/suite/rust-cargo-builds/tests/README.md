@@ -53,7 +53,9 @@ failing case keeps its folders for diagnosis.
     braces of another. In the diagnostic case `macro-item-lints-own` the
     program writes the item itself. It also denies `unsafe_op_in_unsafe_fn`:
     a macro's call `Part::first()` has only its first name from the program,
-    and in `macro-item-lints-own-call` the whole call is the program's.
+    and in `macro-item-lints-own-call` the whole call is the program's. Of
+    braces that a macro gives the place of a function's body,
+    `unused_braces` reports those on one line, as in `macro-item-lints-one-line`.
   - `macro-module-input` gives [attribute macros](direct/module_input.rs)
     [items with module files](direct/module_input_user.rs) in them, and an
     `unsafe mod` that the macro replaces. Only the compiled source may not

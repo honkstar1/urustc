@@ -535,6 +535,17 @@ impl Session<'_> {
     }
 }
 
+/// The unit and the end of the source of the one-byte token that ends at `hi`
+/// of unit `file`.
+pub(in crate::expand) fn source_end(
+    infos: &[crate::expand::FileInfo],
+    file: u32,
+    hi: u32,
+) -> (u32, u32) {
+    let source = resolve(infos, file, hi - 1, hi);
+    (source.file, source.hi)
+}
+
 /// The physical source of `lo..hi` of unit `file`: through each origin
 /// record a token covers whole, to the record's whole source (a
 /// desugared documentation comment's tokens are its comment).
