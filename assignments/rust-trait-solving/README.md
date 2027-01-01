@@ -903,6 +903,9 @@ A clause that cannot hold keeps two impls apart. `Paper: Render<T>` may hold for
 [supertrait that `Paper` does not implement](../../validation/suite/rust-trait-solving/tests/spec/hosted-supertraits-keep-impls-apart/main.rs)
 and only this crate could, no one can write the impl. When a goal is open to other
 crates, ask for the supertraits of its trait before you count it as possible.
+`Sized` counts among them: with `trait Never: Sized`,
+[`[T]: Never`](../../validation/suite/rust-trait-solving/tests/spec/hosted-unsized-types-keep-impls-apart/main.rs)
+can never hold. A type uses such a clause to say that it is not `Unpin`.
 
 What can't hold may lie [some impls further down](../../validation/suite/rust-trait-solving/tests/spec/hosted-clauses-refuted-below-others/main.rs).
 `impl TryFrom<Json> for Document` can stand beside the library's `impl<T, U:
