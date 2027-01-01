@@ -119,6 +119,7 @@
     "pa23/tests/hosted-object-supertrait-lifetimes.json",
     "pa23/tests/hosted-objects-before-their-types.json",
     "pa23/tests/hosted-opaque-object-items.json",
+    "pa23/tests/hosted-open-pointers-join-as-objects.json",
     "pa23/tests/hosted-open-slices-and-objects.json",
     "pa23/tests/hosted-own-results-as-objects.json",
     "pa23/tests/hosted-projected-supertrait-objects.json",

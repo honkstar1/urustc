@@ -241,8 +241,8 @@ impl Body<'_, '_> {
         Ok(true)
     }
 
-    /// The type branches `ta` and `tb`, applications of one struct whose
-    /// arguments do not unify, meet at (rustc's `CoerceMany`): the
+    /// The type branches `ta` and `tb`, applications of one struct that do
+    /// not unify with each other and what is expected, meet at (rustc's `CoerceMany`): the
     /// expected application, which each branch coerces to (`Box<[u8]>` of
     /// `Box::new([1])` and a `let`'s `Box::new([1, 1])`), else the least
     /// upper bound: the earlier branch's when the later one unsizes to
@@ -251,13 +251,24 @@ impl Body<'_, '_> {
         let (View::Adt(a, _), View::Adt(b, _)) = (self.view(ta), self.view(tb)) else {
             return Ok(None);
         };
-        if a != b || self.referents_unify(ta, tb) {
+        if a != b {
             return Ok(None);
         }
-        if let Expect::Has(target) = expect
-            && matches!(self.view(target), View::Adt(def, _) if def == a)
-        {
-            return Ok(Some(target));
+        let expected = match expect {
+            Expect::Has(t) if matches!(self.view(t), View::Adt(def, _) if def == a) => Some(t),
+            _ => None,
+        };
+        if self.referents_unify(ta, tb) {
+            // An open pointee is the expected one, not the other branch's:
+            // `Arc::from(boxed)` is the `Arc<dyn A>` that `Arc::new(x)`
+            // unsizes to.
+            return Ok(match expected {
+                Some(t) if self.referents_unify(ta, t) != self.referents_unify(tb, t) => Some(t),
+                _ => None,
+            });
+        }
+        if expected.is_some() {
+            return Ok(expected);
         }
         let Some(trait_def) = self
             .cx
