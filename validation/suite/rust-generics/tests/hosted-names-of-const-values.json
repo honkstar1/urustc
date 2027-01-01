@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-names-of-const-values/main.rs",
+  "source_sha256": "d382456d197c13881262d2e4f4f45a97ef481060fa288d49afc0a713636bb1c4",
+  "stdout": "Small<0>\nSmall<254>\nSmall<u8::MAX>\nWide<u128::MAX>\nWide<18446744073709551615>\nSigned<i8::MIN>\nSigned<-127>\nSigned<-1>\nSigned<i8::MAX>\n[(); usize::MAX]\n[u8; 255]\nLetter<'\\n'>\nLetter<'\\''>\nFlag<true>\n"
+}

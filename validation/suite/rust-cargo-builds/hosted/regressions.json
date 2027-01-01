@@ -1866,6 +1866,7 @@
     "pa8/tests/hosted-attribute-values-across-files.json",
     "pa22/tests/hosted-members-of-sized-types.json",
     "pa24/tests/hosted-annotated-family-inputs.json",
-    "pa40/tests/hosted-argument-panics-beside-a-boxed-callee.json"
+    "pa40/tests/hosted-argument-panics-beside-a-boxed-callee.json",
+    "pa18/tests/hosted-names-of-const-values.json"
   ]
 }

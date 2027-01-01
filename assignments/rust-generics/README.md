@@ -318,6 +318,8 @@ ownership and loan checks independent of the number of callers.
 `fn(&u8)` is `fn(&'_ u8)` and `fn(&'static u8)` is `fn(&u8)`. An instance has no
 other lifetimes left, so keep with a function pointer or an object where its own
 are. An argument for `T` in `fn(T, &T)` has none of them.
+It names [an integer type's last value](../../validation/suite/rust-generics/tests/spec/hosted-names-of-const-values/main.rs)
+and a signed one's first: `Small<255>` is `Small<u8::MAX>`.
 
 ## Bounds, efficiency and later assignments
 

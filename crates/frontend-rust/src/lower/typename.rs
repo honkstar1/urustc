@@ -15,8 +15,10 @@ use crate::metadata::marks::Within;
 use crate::metadata::{DeclKind, ROOT};
 use crate::names::{Crate, DefKind, NONE, PRIMITIVES, ScopeKind};
 use crate::types::Typed;
-use crate::types::ty::{Binders, Conv, Link, NEVER, Places, Step, TyId, TyKind};
+use crate::types::ty::{Binders, Conv, Link, NEVER, Places, Step, TyId, TyKind, USIZE};
 use std::rc::Rc;
+
+mod values;
 
 /// The printer of one name.
 struct Names<'a> {
@@ -121,8 +123,10 @@ impl Names<'_> {
             } => {
                 self.out.push('[');
                 self.part_ty(Step::Part(0), elem, env);
+                self.out.push_str("; ");
                 let len = u64::from(len_hi) << 32 | u64::from(len_lo);
-                self.out.push_str(&format!("; {len}]"));
+                self.constant(USIZE, u128::from(len));
+                self.out.push(']');
             }
             TyKind::ArrayN { elem, len } => {
                 self.out.push('[');
@@ -218,10 +222,7 @@ impl Names<'_> {
                     None => self.out.push('_'),
                 }
             }
-            TyKind::ConstValue { ty, value } => {
-                let text = self.constant(ty, types.value(value));
-                self.out.push_str(&text);
-            }
+            TyKind::ConstValue { ty, value } => self.constant(ty, types.value(value)),
             TyKind::Pattern { base, .. } => self.part_ty(Step::Part(0), base, env),
             _ => self.out.push('_'),
         }
@@ -389,26 +390,6 @@ impl Names<'_> {
             self.out.push('<');
             self.out.push_str(&items.join(", "));
             self.out.push('>');
-        }
-    }
-
-    /// A constant argument's value of type `ty`.
-    fn constant(&self, ty: TyId, bits: u128) -> String {
-        let name = match self.typed.types.kind(ty) {
-            TyKind::Prim(p) => PRIMITIVES[p as usize],
-            _ => return "_".to_owned(),
-        };
-        match name {
-            "bool" => (bits != 0).to_string(),
-            "char" => match char::from_u32(bits as u32) {
-                Some(c) => format!("{c:?}"),
-                None => "_".to_owned(),
-            },
-            _ if name.starts_with('i') => {
-                let unused = 128 - 8 * self.typed.layouts.get(ty).size as u32;
-                ((bits << unused) as i128 >> unused).to_string()
-            }
-            _ => bits.to_string(),
         }
     }
 
