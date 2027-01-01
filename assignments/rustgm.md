@@ -39,6 +39,8 @@ Inside an exported course directory, use the numbered folders (`make -C 02-rust-
 
 ### Test layers
 
+Across the 51 lessons (one lesson, `rust-frontend-acceptance`, includes both a case manifest and a suite descriptor):
+
 - **38 case manifests (~15,800 cases):** Verify exit status, diagnostics, canonical text/LowIR (with `--exact` for full LowIR text checks), pattern-coverage counters, and native execution.
 - **14 suite descriptors:** Exercise `core`/`alloc`/`std` bootstrap, build scripts, upstream crate graphs, proc-macro hosts, derives, Cargo workspaces, incremental builds, cross-targets (Arm64, WASI, macOS, Windows), and two-stage [reproducible self-hosting](rust-frontend-acceptance/README.md#reproducible-builds).
 - **1,800+ hosted programs (`tests/hosted-*.json`):** Compile and execute against the candidate's own standard library across Linux x86-64, Arm64, WASI, macOS, and Windows.
@@ -118,4 +120,4 @@ Each row names one test owner under `validation/suite/`. Rows marked `own` are `
 | own | [rust-macos](rust-macos/README.md) | 21 | — | macOS Mach-O objects, sections, assembly and Cargo builds |
 | own | [rust-windows](rust-windows/README.md) | 25 | — | 64-bit Windows COFF objects, unwind tables, import libraries and assembly |
 | PA46 | [rust-frontend-acceptance](rust-frontend-acceptance/README.md) | 52 | 10 | Cross-feature programs, hosted execution and full self-hosting |
-| **Total** | **51 groups** | **83,590** | **15,818** | 38 case manifests and 14 suite descriptors |
+| **Total** | **51 groups** | **83,590** | **15,818** | 38 case manifests and 14 suite descriptors (1 lesson has both) |
