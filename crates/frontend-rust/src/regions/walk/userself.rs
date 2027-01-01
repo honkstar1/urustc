@@ -637,16 +637,21 @@ impl Walk<'_, '_> {
         Some(ty)
     }
 
-    /// The region arguments of a struct expression rooted at `Self` in a
-    /// member of an impl of aggregate `def`: the impl's, as the body's
-    /// universals.
-    pub(super) fn self_struct_args(&mut self, path: NodeId, def: u32) -> Option<Vec<Rg>> {
+    /// The region arguments of aggregate `def` at expression `node`, whose
+    /// path `path` is rooted at `Self`: the impl's, or those of the
+    /// associated type it names ([`Walk::named_type`]).
+    pub(super) fn self_struct_args(
+        &mut self,
+        node: NodeId,
+        path: NodeId,
+        def: u32,
+    ) -> Option<Vec<Rg>> {
         if !self.rooted_at_self(path) {
             return None;
         }
-        let user = self.impl_self()?;
+        let user = self.named_type(node, path, def)?;
         match self.rx.rt.kind(user) {
-            TyKind::Adt { def: d, args, .. } if d == def => Some(self.rx.region_args(args)),
+            TyKind::Adt { args, .. } => Some(self.rx.region_args(args)),
             _ => None,
         }
     }

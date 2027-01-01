@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-literals-of-named-families/main.rs",
+  "source_sha256": "6bfb31233f7a88fb3dccdf197a45eed59d2cbfd87e860b9ece82e5bce830aaf3",
+  "opponents": [
+    {
+      "cfg": "short_family",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "short_static",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "short_self",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "short_part",
+      "oracle": "required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "short_argument",
+      "oracle": "required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "Local { address: \"http://a/b\", path: \"/b\" } Local { address: \"a\", path: \"p\" }\nLocal { address: \"http://a/b\", path: \"/c\" }\n38\n"
+}

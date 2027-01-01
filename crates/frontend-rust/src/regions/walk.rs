@@ -3414,13 +3414,22 @@ impl<'r, 'a> Walk<'r, 'a> {
                 place: Place::Local,
             };
         };
-        let args = self.path_lifetimes(path, def);
+        let args = self.path_lifetimes(node, path, def);
+        // (`Self { .. }` is `G<'a, &'a str>` in `impl Tr for G<'a, &'a str>`.)
+        let named = match self.rooted_at_self(path) {
+            true => self.named_type(node, path, def),
+            false => None,
+        };
         let fields: Vec<(NodeId, NodeId)> =
             crate::names::walk::field_inits(self.ast, self.configured, fields).collect();
         let targs = self.fresh_targs(node);
         let ty = self.as_written(path, |walk| {
             walk.written_path(path);
-            walk.written_aggregate(path, (def, def), &args, targs)
+            let ty = walk.written_aggregate(path, (def, def), &args, targs);
+            if let Some(user) = named {
+                walk.rx.relate(ty, user, Variance::Inv, path.index());
+            }
+            ty
         });
         let mut written = std::mem::take(&mut self.written);
         self.local_needs(path);
