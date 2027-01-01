@@ -1323,12 +1323,8 @@ impl Lower<'_> {
         // A by-value object is passed by its wide pointer's address, as
         // the object call shim takes it.
         if matches!(self.typed.types.kind(t), TyKind::Dynamic { .. }) {
-            let dst = self.temp();
-            self.emit(Inst::SlotAddr {
-                dst,
-                slot: self.f.val_slots[arg as usize],
-            });
-            self.p.args.push(Operand::Temp(dst));
+            let address = self.slot_addr(self.f.val_slots[arg as usize]);
+            self.p.args.push(address);
             return Ok(());
         }
         let c_abi = abi.is_c();

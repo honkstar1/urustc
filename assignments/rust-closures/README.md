@@ -1248,6 +1248,10 @@ function-pointer ABI. Borrowed callable objects use checked method tables and
 the existing data/table pair. Use the course's environment layout and
 callable symbol rules for LowIR.
 
+A call `f(x)` of a `Box<dyn FnOnce(..)>` takes `f` before it evaluates `x`. If
+`x` [returns, breaks or continues](../../validation/suite/rust-closures/tests/spec/hosted-boxed-callees-wait-for-arguments/main.rs),
+the call never begins. Destroy the closure and its captures on that way out.
+
 ## Implementation and performance
 
 Consume typed uses and places produced by the ordinary body checker. Capture

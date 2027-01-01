@@ -81,6 +81,11 @@ needs no cleanup path. That holds for a C function and for one with
 crate's metadata. The promise binds the function too. A panic that would
 leave its body aborts there, so no caller has to clean up.
 
+A call takes its callee before it evaluates the arguments. If an argument
+panics, clean up [a callee that owns something](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-argument-panics-beside-a-boxed-callee/main.rs),
+such as a `Box<dyn FnOnce()>`. Once the call has begun, the callee belongs to
+the called function, which also destroys it on a panic.
+
 [Objects that are passed by value](../../validation/suite/rust-panic-unwinding/tests/spec/hosted-objects-for-a-landing-pad/main.rs)
 can share their places in the frame. Work out what is still needed on both ways
 out of a call. A value that the next instruction overwrites can still be dropped

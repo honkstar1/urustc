@@ -87,6 +87,21 @@ impl Lower<'_> {
         op: Op,
     ) -> LResult<()> {
         match op {
+            // An object moved out of its box to be called is its wide
+            // pointer.
+            Op::Whole { recipe, flag }
+                if let Base::Place(Place::Temporary(v), _) = base
+                    && let content = self.plan.recipes.list[recipe as usize].ty
+                    && !self.typed.layouts.get(content).is_sized() =>
+            {
+                let join = self.flag_test(flag);
+                let wide = self.slot_addr(self.f.val_slots[v as usize]);
+                let data = self.load_ptr(Ty::Ptr, wide);
+                let meta = self.offset_ptr(wide, self.word_size());
+                let meta = self.load_ptr(self.meta_ty(content), meta);
+                self.unsized_drop(recipe, data, meta);
+                self.flag_join(join);
+            }
             Op::Whole { recipe, flag } => {
                 let at = self.base_at(frame, base)?;
                 let at = self.offset_at(frame, at, offset);

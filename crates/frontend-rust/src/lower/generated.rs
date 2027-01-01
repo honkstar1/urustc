@@ -312,6 +312,7 @@ impl<'a> Lower<'a> {
             match self.repr(ty) {
                 Some(Repr::Scalar(_)) => scalars.push(v),
                 Some(Repr::Obj { .. }) => {}
+                _ if matches!(self.typed.types.kind(ty), TyKind::Dynamic { .. }) => {}
                 _ => continue,
             }
             self.f.val_slots[v as usize] = FRAME_SLOT + 1 + cell;
@@ -533,10 +534,22 @@ impl<'a> Lower<'a> {
             return;
         }
         let ty = self.b.values[frame.values + v as usize].ty;
+        let own = self.saved_slot(v);
+        // An unsized value is its wide pointer.
+        if matches!(self.typed.types.kind(ty), TyKind::Dynamic { .. }) {
+            if let Some(own) = own.filter(|&own| own != slot) {
+                let (src, dst) = (self.copy_slot(slot), self.copy_slot(own));
+                let word = self.typed.types.platform.word();
+                let obj = self.p.objs.len() as u32;
+                self.p.objs.push((word * 2, word as u32));
+                self.emit(Inst::CopyObj { obj, src, dst });
+                self.f.val_slots[v as usize] = own;
+            }
+            return;
+        }
         let Some(Repr::Obj { size, align, .. }) = self.repr(ty) else {
             return;
         };
-        let own = self.saved_slot(v);
         let to = match own {
             Some(own) if own == slot => return,
             Some(own) => own,

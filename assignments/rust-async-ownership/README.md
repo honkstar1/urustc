@@ -79,6 +79,11 @@ dropping the future and again afterward. Only the second example has
 a live guard to destroy on cancellation. Compare with unwinding from a
 poll after resumption and check that each guard is dropped once.
 
+A call [`f(x.await)`](../../validation/suite/rust-async-ownership/tests/spec/hosted-boxed-callees-across-suspensions/main.rs)
+with `f: Box<dyn FnOnce(u32)>` has already taken `f` when it suspends. Save the
+object's pointer and table in the future, and destroy the object if the future
+is dropped there.
+
 Use the actual source `AsyncDrop` declarations and checked Pin receiver.
 Implement the compiler-generated operation for `async_drop_in_place`.
 Retain its suspension and cleanup behavior, including recursive cleanup

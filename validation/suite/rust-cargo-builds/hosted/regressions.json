@@ -128,6 +128,7 @@
     "pa24/tests/hosted-attributed-field-captures.json",
     "pa24/tests/hosted-binders-below-object-binders.json",
     "pa24/tests/hosted-borrows-decided-by-earlier-calls.json",
+    "pa24/tests/hosted-boxed-callees-wait-for-arguments.json",
     "pa24/tests/hosted-boxed-foreign-functions.json",
     "pa24/tests/hosted-boxed-writers-of-open-types.json",
     "pa24/tests/hosted-by-value-methods-through-deref.json",
@@ -1251,6 +1252,7 @@
     "pa44/tests/hosted-arc-wakers.json",
     "pa44/tests/hosted-async-closure-results.json",
     "pa44/tests/hosted-borrows-that-end-with-conditions.json",
+    "pa44/tests/hosted-boxed-callees-across-suspensions.json",
     "pa44/tests/hosted-future-send-held.json",
     "pa44/tests/hosted-future-send-scoped.json",
     "pa44/tests/hosted-future-send-value.json",
@@ -1821,6 +1823,7 @@
     "pa20/tests/hosted-aliased-associated-signatures.json",
     "pa8/tests/hosted-attribute-values-across-files.json",
     "pa22/tests/hosted-members-of-sized-types.json",
-    "pa24/tests/hosted-annotated-family-inputs.json"
+    "pa24/tests/hosted-annotated-family-inputs.json",
+    "pa40/tests/hosted-argument-panics-beside-a-boxed-callee.json"
   ]
 }

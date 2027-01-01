@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-argument-panics-beside-a-boxed-callee/main.rs",
+  "source_sha256": "91000c94224fe87ec1ac0943c53cee1fcf777936c7c5556b4e775df6b53893c2",
+  "stdout": "  call given\n  drop argument\n  drop given\n  drop local\nSome(2)\n  drop given\n  drop local\nNone\n  drop temporary\nNone\n  drop captured\nNone\n  call failing\n  drop argument\n  drop failing\n  drop local\nNone\n"
+}

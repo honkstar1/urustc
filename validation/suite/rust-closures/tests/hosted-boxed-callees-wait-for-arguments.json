@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-boxed-callees-wait-for-arguments/main.rs",
+  "source_sha256": "5b4f84a1ddb0de2816c49b4ca0577902b708f6433de45592f35a3ba723b62236",
+  "stdout": "  call a\n  with argument\n  drop argument\n  drop a\n  still local\n  drop local\nSome(2)\n  drop b\n  drop local\nNone\n  call c\n  with argument\n  drop argument\n  drop c\n  drop d\n  drop e\n1\n  call second\n  with inner\n  drop inner\n  drop second\n  call first\n  with outer\n  drop outer\n  drop first\nSome(7)\n  drop second\n  drop first\nNone\n"
+}

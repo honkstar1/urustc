@@ -127,6 +127,7 @@
       "pa26/boxed-callable-objects",
       "pa26/trivial-clone-derive",
       "pa31/destructuring-order",
+      "pa40/argument-panics-beside-a-boxed-callee",
       "pa40/calls-without-cleanup",
       "pa40/conditional-move",
       "pa40/copy-cleanup",

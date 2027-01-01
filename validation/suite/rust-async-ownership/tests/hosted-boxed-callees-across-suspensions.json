@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-boxed-callees-across-suspensions/main.rs",
+  "source_sha256": "edc8f50592608bf862f581a4ec3c23db4e231667790a5d7df03946b378771036",
+  "stdout": "  cancel\n  drop h\nNone\n  cancel\n  drop h\nNone\n  call h\n  cancel\n  drop h\nNone\n  call h\n  end h\n  drop h\nSome(40)\n  cancel\n  drop b\n  drop a\nNone\n  call b\n  cancel\n  drop b\n  drop a\nNone\n  call b\n  end b\n  drop b\n  call a\n  cancel\n  drop a\nNone\n  call b\n  end b\n  drop b\n  call a\n  end a\n  drop a\nSome(16)\n"
+}

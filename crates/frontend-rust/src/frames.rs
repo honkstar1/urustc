@@ -375,7 +375,7 @@ impl<'a> Analysis<'a> {
                 continue;
             }
             let value = self.b.values[self.values + value as usize];
-            let owns = self.typed.layouts.get(value.ty).needs_drop();
+            let owns = self.typed.owns_value(value.ty);
             if owns && !matches!(value.rvalue, Rvalue::Constant(_)) {
                 out.push(value.ty);
             }
@@ -669,7 +669,7 @@ impl<'a> Analysis<'a> {
     fn moved(&mut self, place: Place) {
         if let (true, Place::Local(_) | Place::Temporary(_)) = (self.built, place)
             && let Some((cell, _)) = self.root(place)
-            && self.typed.layouts.get(self.cell_ty(cell).0).needs_drop()
+            && self.typed.owns_value(self.cell_ty(cell).0)
         {
             self.event(cell, Act::Move);
         }
@@ -950,11 +950,15 @@ impl<'a> Analysis<'a> {
                 (_, true) => NONE,
                 (ty, false) => ty,
             };
-            // A by-value object callee is its wide pointer.
-            if ty != NONE && matches!(self.typed.types.kind(ty), TyKind::Dynamic { .. }) {
-                unreachable!("a saved unsized value");
+            // An unsized value (a boxed object that is called) is its wide
+            // pointer.
+            let wide = ty != NONE && matches!(self.typed.types.kind(ty), TyKind::Dynamic { .. });
+            let ty = if wide { NONE } else { ty };
+            Saved {
+                ty,
+                wide,
+                conflicts,
             }
-            Saved { ty, conflicts }
         });
         Some(Frame {
             flags: self.plan.bodies.get(self.at).map_or(0, |b| b.flags),

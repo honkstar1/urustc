@@ -1600,6 +1600,15 @@ impl Typed {
         }
     }
 
+    /// Whether destroying a value of type `ty` that a body evaluated runs
+    /// code. One without a size is a boxed object moved out to be called
+    /// (`f(x?)` for `f: Box<dyn FnOnce(u8)>`), whose table says how.
+    pub fn owns_value(&self, ty: TyId) -> bool {
+        let layout = self.layouts.get(ty);
+        layout.needs_drop()
+            || !layout.is_sized() && matches!(self.types.kind(ty), ty::TyKind::Dynamic { .. })
+    }
+
     /// An aggregate's parameter variances in index order.
     pub fn variances_of(&self, def: u32) -> &[variance::Variance] {
         let g = self.generics.get(&def).copied().unwrap_or_default();
