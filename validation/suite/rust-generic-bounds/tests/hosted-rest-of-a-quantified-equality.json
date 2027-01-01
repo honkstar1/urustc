@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-rest-of-a-quantified-equality/main.rs",
+  "source_sha256": "cb5c4e3283e223162b86dc8908b562bdeaa5d9a5c6e5f2f0059e7fa4225b4525",
+  "opponents": [
+    {
+      "cfg": "escapes",
+      "oracle": "access conflicts with a live reference loan"
+    }
+  ],
+  "stdout": "4 numbers 21 11\n9\n"
+}

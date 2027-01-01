@@ -1496,6 +1496,7 @@
     "pa21/tests/hosted-projections-in-hidden-types.json",
     "pa21/tests/hosted-quantified-supertrait-constraints.json",
     "pa21/tests/hosted-requirements-of-quantified-bounds.json",
+    "pa21/tests/hosted-rest-of-a-quantified-equality.json",
     "pa21/tests/hosted-results-that-share-keys.json",
     "pa21/tests/hosted-shorthands-through-supertraits.json",
     "pa21/tests/hosted-sized-self-in-clauses.json",

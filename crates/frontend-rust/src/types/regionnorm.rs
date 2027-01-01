@@ -990,10 +990,20 @@ impl Typed {
         let open = self.types.has_projections(found)
             && !self.types.has_params(found)
             && !self.rigid_projections(found, &[]);
-        // No parameter names a lifetime of the clause's own binder.
-        if !open && own.is_none_or(|own| slot_count(&self.types, found) <= own) {
-            bind.parts(&self.types, value, found);
-            bind.lift(&mut self.types);
+        if open {
+            return true;
+        }
+        // No parameter names a lifetime of the clause's own binder: only the
+        // rest of its value may (`L: for<'s> Lend<'s, Out = Part<'s, R>>`).
+        let own = own.filter(|&own| slot_count(&self.types, found) > own);
+        let given = own.map(|own| (own, bind.types.clone(), bind.regions.clone()));
+        bind.parts(&self.types, value, found);
+        bind.lift(&mut self.types);
+        if let Some((own, types, regions)) = given {
+            let bound = bind.regions.iter().copied().flatten();
+            if self.types.slots_given(&bind.types, bound) > own {
+                (bind.types, bind.regions) = (types, regions);
+            }
         }
         true
     }
