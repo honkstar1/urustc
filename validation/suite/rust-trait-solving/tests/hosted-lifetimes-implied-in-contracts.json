@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-lifetimes-implied-in-contracts/main.rs",
+  "source_sha256": "3a5e992c1b54d11f11c0a27d71503895f0c5a21a8b9a98393fd32d1c16e31e99",
+  "opponents": [
+    {
+      "cfg": "unlabelled",
+      "oracle": "associated type lifetime requirement is not satisfied: required lifetime does not outlive its target"
+    },
+    {
+      "cfg": "unpromised",
+      "oracle": "implementation method lifetime contract does not satisfy trait: required lifetime does not outlive its target"
+    }
+  ],
+  "stdout": "left [4, 5][4, 5]\n[6, 7][6, 7]\n"
+}
