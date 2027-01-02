@@ -869,7 +869,8 @@ impl<'a, 'ctx> SelectFormation<'a, 'ctx> {
     fn min_or_max(&self, cond: Value, a: Value, b: Value, out: &mut MinMax) -> bool {
         let body = self.body();
         // out is written only on success.
-        if !cond.is(ValueKind::Temp) || cond.index < body.parameter_count {
+        // The choice is made between the lanes of two vectors.
+        if !self.c.vectorize || !cond.is(ValueKind::Temp) || cond.index < body.parameter_count {
             return false;
         }
         let test = body.instructions[body.temps[cond.index as usize].def as usize];

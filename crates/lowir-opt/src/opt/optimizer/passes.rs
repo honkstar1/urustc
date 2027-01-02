@@ -583,7 +583,8 @@ fn verify_kept_analyses(context: &FunctionContext, pass: &CStr) -> Result<(), Ba
     crate::compat::process::exit(3)
 }
 
-fn enable_verify<'a>(context: &mut FunctionContext<'a>, options: &'a OptimizerOptions) {
+fn take_options<'a>(context: &mut FunctionContext<'a>, options: &'a OptimizerOptions) {
+    context.vectorize = options.vectorize;
     context.verify = options.verify_passes;
     let dump = if options.verify_dump.is_empty() {
         None
@@ -696,7 +697,7 @@ fn remove_lost_argument(
     with_context_pool(|pool| {
         let pooled = PooledContext::new(&mut owned, pool);
         let context = &mut *pooled.context;
-        enable_verify(context, options);
+        take_options(context, options);
         verify(context, c"lost arguments")?;
         run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
         context.compact_body()?;
@@ -716,7 +717,7 @@ fn simplify_snapshot_caller(
     with_context_pool(|pool| {
         let pooled = PooledContext::new(&mut owned, pool);
         let context = &mut *pooled.context;
-        enable_verify(context, options);
+        take_options(context, options);
         verify(context, c"snapshot arguments")?;
         run_pass(context, &SIMPLIFY_VALUES, c"simplify_values")?;
         run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
@@ -752,7 +753,7 @@ fn simplify_function(
         context.set_unwritten(Some(unwritten));
         context.set_sealed(Some(sealed));
         context.set_return_table_names(Some(return_table_names));
-        enable_verify(context, options);
+        take_options(context, options);
         crate::compat::cpp_try!(verify(context, c"inlining"));
         record_switch_types(&mut context.body);
         context.switches_ahead = !addressed;
@@ -1578,7 +1579,7 @@ fn finish_function(
             context.set_return_table_names(Some(return_table_names));
             context.float_selects = options.level >= 3;
             context.finishing = true;
-            enable_verify(context, options);
+            take_options(context, options);
             // Rotation itself excludes loops containing an indirect entry.
             if addressed {
                 let rotate = if options.level >= 3 && !options.minimize_size {
@@ -2223,7 +2224,7 @@ fn finish_constant_probes(
             with_context_pool(|pool| -> Result<(), StringError> {
                 let pooled = PooledContext::new(&mut owned_context, pool);
                 let context = &mut *pooled.context;
-                enable_verify(context, options);
+                take_options(context, options);
                 if context.body.code_labels.is_empty() {
                     scalar_rounds(context)?;
                 } else {
@@ -2317,7 +2318,7 @@ fn finish_exception_effects(
                 let pooled = PooledContext::new(&mut owned_context, pool);
                 let context = &mut *pooled.context;
                 context.set_nounwind(Some(&mut nounwind));
-                enable_verify(context, options);
+                take_options(context, options);
                 if run_pass(context, &STRIP_DEAD_REGIONS, c"strip_dead_regions")? {
                     run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
                     run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
@@ -2347,7 +2348,7 @@ fn merge_exits(
     with_context_pool(|pool| {
         let pooled = PooledContext::new(&mut owned_context, pool);
         let context = &mut *pooled.context;
-        enable_verify(context, options);
+        take_options(context, options);
         let (merged, created_slot) = super::cfg_cleanup_cpp::tail_merge_pre_inline(context)?;
         if merged {
             run_pass(context, &CLEANUP_CFG, c"cleanup_cfg")?;
@@ -2856,7 +2857,7 @@ fn finish_o1_function(
     with_context_pool(|pool| -> Result<(), StringError> {
         let pooled = PooledContext::new(&mut owned_context, pool);
         let context = &mut *pooled.context;
-        enable_verify(context, options);
+        take_options(context, options);
         let mut changed = false;
         for _round in 0..kSelectRounds {
             if !crate::compat::cpp_try!(run_pass(context, &FORM_SELECTS, c"form_selects")) {

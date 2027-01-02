@@ -324,6 +324,8 @@ pub struct FunctionContext<'a> {
     bit_tables: Option<&'a mut super::bit_recurrences_h::BitTablePool>,
     return_table_names: Option<&'a mut u32>,
     pub split_integer_reductions: bool,
+    /// Whether vectors may take the place of scalar values.
+    pub vectorize: bool,
     pub verify: bool,
     verify_dump: Option<&'a [u8]>,
     pub cfg: Cfg,
@@ -607,6 +609,7 @@ impl<'a> FunctionContext<'a> {
             bit_tables: None,
             return_table_names: None,
             split_integer_reductions: false,
+            vectorize: true,
             verify: false,
             verify_dump: None,
             cfg: Cfg::default(),
