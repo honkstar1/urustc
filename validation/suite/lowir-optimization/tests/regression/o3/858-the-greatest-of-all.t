@@ -8,6 +8,68 @@
 # what one round has found out by itself, and stay as they are. @pairs stores the
 # greater of two numbers of 64 bits and may use AVX2, which can compare those. A
 # comparison of 32-bit lanes says nothing about them.
+
+assembly @identify att none 1 0 1 6 {
+operand i32 -1 0 2 0 0 {
+ alternative 1 0 -1 {
+group (eax:0)
+}
+}
+operand i32 -1 1 2 0 0 {
+ alternative 1 0 -1 {
+group (r10d:0)
+}
+}
+operand i32 -1 2 2 0 0 {
+ alternative 1 0 -1 {
+group (ecx:0)
+}
+}
+operand i32 -1 3 2 0 0 {
+ alternative 1 0 -1 {
+group (edx:0)
+}
+}
+operand i32 4 -1 1 0 0 {
+ alternative 0 0 0 {
+}
+}
+operand i32 5 -1 1 0 0 {
+ alternative 0 0 2 {
+}
+}
+text "xchgq %rbx, %r10; cpuid; xchgq %rbx, %r10"
+}
+
+function @has_avx2() -> i1 [no_inline=yes] {
+  slot $a : i32
+  slot $b : i32
+  slot $c : i32
+  slot $d : i32
+  block ^entry:
+    %pa = addr $a
+    %pb = addr $b
+    %pc = addr $c
+    %pd = addr $d
+    asm @identify(%pa, %pb, %pc, %pd, 0, 0)
+    %leaves = load i32 %pa
+    %seven = cmp uge i32 %leaves, 7
+    branch %seven, ^ask, ^no
+  block ^ask:
+    asm @identify(%pa, %pb, %pc, %pd, 1, 0)
+    %one = load i32 %pc
+    %saved = binary and i32 %one, 134221824
+    %all = cmp eq i32 %saved, 134221824
+    asm @identify(%pa, %pb, %pc, %pd, 7, 0)
+    %extended = load i32 %pb
+    %bit = binary and i32 %extended, 32
+    %there = cmp ne i32 %bit, 0
+    %both = select i1 %all, %there, 0
+    return i1 %both
+  block ^no:
+    return i1 0
+}
+
 function @bytes(%p : ptr, %n : i64) -> i64 [no_inline=yes] {
   block ^entry:
     jump ^loop
@@ -179,7 +241,7 @@ function @pairs(%p : ptr, %q : ptr, %to : ptr, %n : i64) -> void [avx2=yes, no_i
 }
 
 # In each of eight pairs one number has the greater upper half, and the other one
-# the greater lower half.
+# the greater lower half. A processor without AVX2 cannot run @pairs.
 function @right_pairs() -> i64 [no_inline=yes] {
   slot $p : obj<64x16>
   slot $q : obj<64x16>
@@ -189,7 +251,11 @@ function @right_pairs() -> i64 [no_inline=yes] {
     %p = addr $p
     %q = addr $q
     %t = addr $t
-    jump ^fill
+    %ready = call i1 @has_avx2()
+    branch %ready, ^fill, ^skip
+
+  block ^skip:
+    return i64 1
 
   block ^fill:
     %k = phi i64 [^entry: 0, ^fill: %k1]
