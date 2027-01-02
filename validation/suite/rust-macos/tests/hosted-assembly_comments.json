@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "target": "aarch64-apple-darwin",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/assembly_comments/main.rs",
+  "source_sha256": "f448fad4319e54896b2a49979b6d005fe49ea62c795ef88f152c8cdc054e15ef",
+  "opponents": [
+    {
+      "cfg": "behind_an_instruction",
+      "oracle": "cannot compile the program's object"
+    }
+  ],
+  "stdout": "9 93 42\n"
+}

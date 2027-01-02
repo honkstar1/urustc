@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "aarch64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/assembly-comments/main.rs",
+  "source_sha256": "957d8e45ce0596979dc1bb5da915145799539bfb2ba7668a73005bf9785232a6",
+  "opponents": [
+    {
+      "cfg": "behind_an_instruction",
+      "oracle": "inline assembly line 1: unexpected token"
+    },
+    {
+      "cfg": "behind_an_operand",
+      "oracle": "inline assembly line 1: unexpected token"
+    },
+    {
+      "cfg": "before_a_comma",
+      "oracle": "inline assembly line 1: expected an AArch64 operand separator"
+    },
+    {
+      "cfg": "behind_a_directive",
+      "oracle": "module assembly line 1: unexpected token"
+    }
+  ],
+  "stdout": "5 10 15\n2 10\n"
+}

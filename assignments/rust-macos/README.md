@@ -138,10 +138,15 @@ of 16 and no more, whatever its section says.
 | Address on Arm64 | `adrp x0, f` and `:lo12:f` | `adrp x0, _f@PAGE` and `_f@PAGEOFF` |
 | Address from the table | `:got:f`, `:got_lo12:f` | `_f@GOTPAGE`, `_f@GOTPAGEOFF` |
 | Two statements on a line, on Arm64 | `;` | `%%`: a `;` begins a comment |
+| Comment on Arm64 | `//`, or `#` where a statement begins | the same, and `;` anywhere |
 | Section | `.section .rodata` | `.section __TEXT,__const`, or `.const` |
 | `.type`, `.size`, `.hidden`, `.weak` | known | unknown: `.private_extern`, `.weak_definition` |
 
 `sym` writes the name with its underscore.
+Neither `;` nor `%%` means anything in a string, in a comment or in a character like `#';'`,
+and in the latter two a quote begins no string.
+[`assembly_comments`](../../validation/suite/rust-macos/tests/spec/assembly_comments/main.rs)
+has all of these.
 [`assembly`](../../validation/suite/rust-macos/tests/spec/assembly/main.rs) has functions that go
 on at a label, and [`assembly_sections`](../../validation/suite/rust-macos/tests/spec/assembly_sections/main.rs)
 defines data, also a thread's.

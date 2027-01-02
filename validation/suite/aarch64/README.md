@@ -126,11 +126,15 @@ translation units use the regular AArch64 profile.
 
 Compile the supplied `.S` input directly to ELF with the integrated assembler.
 Reuse PA29's macro, symbol and section rules. Preserve `#` as an immediate
-prefix and emit four bytes for `.word`, two for `.hword` and eight for `.xword`
-and `.dword`. `.inst` writes an instruction by its number.
+prefix. Where a statement could begin it begins a comment instead, up to the end
+of the line: at a line's start, and behind a label, a `;` or a block comment.
+`300-assembly-comments` has one in each of these places, in a `.S` file, a
+file-scope declaration and an inline statement. Anywhere else `# text` is an
+error, unlike on x86-64. Emit four bytes for `.word`, two for `.hword` and eight
+for `.xword` and `.dword`. `.inst` writes an instruction by its number.
 `300-data-directives` has all of them. Support the register aliases, scalar and
-SIMD instructions, local branches, external calls and address relocations in
-the control. Any assembler that observes those rules can supply the separately
+SIMD instructions, local branches, external calls and address relocations in the
+control. Any assembler that observes those rules can supply the separately
 compiled caller or callee.
 
 Use the same assembler for file-scope and inline instructions in `-c` output. Keep macros

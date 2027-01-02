@@ -142,6 +142,14 @@ A naked function has no `ret` of its own.
 through one, which takes the right `.cfi` lines. In `global_asm!`, `.word` has four bytes on
 Arm64 and two on x86-64.
 
+On x86-64 a `#` begins a comment wherever it stands. On Arm64 it usually belongs to a
+number, as in `mov x0, #5`. Only where a statement could begin, so at the start of a line
+or behind a label or a `;`, does it begin a comment. This one goes on to the end of the
+line, `;` or not. `asm!("# {}", in(reg) pointer)` is a common way to keep a value in memory,
+and its operand counts although nothing is assembled. Refuse `nop # text`, as other
+assemblers do. [`assembly-comments`](../../validation/suite/rust-aarch64/tests/spec/assembly-comments/main.rs)
+has the allowed places and the refused ones.
+
 ## Code that a program leaves out
 
 The linker drops the functions of a library that nothing refers to, if each has a
