@@ -592,3 +592,35 @@ fn bytes_shift_by_one_count_as_a_whole() {
         assert!(!text.contains(shift), "{lane} {op}:\n{text}");
     }
 }
+
+#[test]
+fn one_byte_all_over_an_array_is_one_fill() {
+    for (array, element, fill) in [
+        ("[u8; 79]", "0", true),
+        ("[u32; 40]", "0", true),
+        ("[[u16; 9]; 11]", "[0; 9]", true),
+        ("[u8; 79]", "byte", true),
+        ("[u32; 40]", "word", false),
+        ("[u32; 40]", "1", false),
+        ("[u8; 16]", "0", false),
+    ] {
+        let core = format!(
+            "{CORE}#[inline(never)] pub fn make(byte: u8, word: u32) -> {array} {{
+    let count = [{element}; {}];
+    count
+}}
+",
+            array.trim_end_matches(']').rsplit("; ").next().unwrap(),
+        );
+        let role = SourceRole::Core {
+            profile: Some(HOSTED_CORE_PROFILE.into()),
+        };
+        let text = library(("core", core), role, Graph::default(), 0).1;
+        assert_eq!(
+            text.contains("call ptr @memset("),
+            fill,
+            "{element}:\n{text}"
+        );
+        assert_eq!(text.contains("cmp ult"), !fill, "{element}:\n{text}");
+    }
+}

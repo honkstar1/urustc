@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-repeated-bytes/main.rs",
+  "source_sha256": "d633dd300b451c66e50d9192be4a88fcee09eda63e35ca6b18aba86eaab2b14f",
+  "stdout": "[0, 1, 16, 17]\n[79, 200, 1024]\n0\n-50\n70\n33\n30\n30\n40\n40\n90\n33\n33\n99\n200\n0\n0\n1 1\n6 6\n"
+}

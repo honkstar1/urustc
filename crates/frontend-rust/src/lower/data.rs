@@ -541,6 +541,23 @@ impl Lower<'_> {
         }
     }
 
+    /// Whether every byte of body value `value` is known to be zero: a literal,
+    /// a constant that nothing else is written of, or an array of one.
+    pub(super) fn is_zero(&self, frame: Frame, value: u32) -> bool {
+        match self.b.values[frame.values + value as usize].rvalue {
+            Rvalue::Scalar(at) => match self.b.scalars[at as usize] {
+                Scalar::Integer(bits) | Scalar::Float(_, bits) => bits.get() == 0,
+                Scalar::Bool(value) => !value,
+                Scalar::Char(value) => value == '\0',
+            },
+            Rvalue::Constant(def) => {
+                (self.data.values.get(&def)).is_some_and(|held| held.iter().next().is_none())
+            }
+            Rvalue::Repeat(element) => self.is_zero(frame, element),
+            _ => false,
+        }
+    }
+
     /// The data global of constant or static `def`, materialized on
     /// first demand.
     pub(super) fn def_global(&mut self, def: u32) -> LResult<u32> {

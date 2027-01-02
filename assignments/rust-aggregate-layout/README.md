@@ -49,6 +49,14 @@ or [different length](../../validation/suite/rust-aggregate-layout/tests/spec/re
 Array repetition evaluates its operand once, including lengths zero and one.
 Larger repeats require a Copy operand or an eligible constant operand. Keep one
 operand and a canonical length, never one body-IR entry per repeated element.
+
+Most repeats are buffers such as `[0u8; 1024]`. When you lower one, [fill it with one
+call of `memset`](../../validation/suite/rust-aggregate-layout/tests/spec/hosted-repeated-bytes/main.rs)
+if the element has one byte, or if each byte of it is zero. A loop over the elements
+takes twenty times as long in an unoptimized program, and an optimizer has to find
+out what it does. Look at the bytes of the element, not at its value: `-0.0` has a
+bit that is set.
+
 rust-borrow-checking covers closed constant/static materialization and reference storage with
 their lifetime and loan proofs. rust-aggregate-layout supports array lengths written as
 usize-compatible integer literals or grouped literals. In a local
