@@ -311,6 +311,11 @@ not written there. Slots with a larger alignment than the stack's lie in an area
 of their own and share places there (`aligned`). Large values are common in Rust,
 and a frame that holds each of them at its own place uses up a thread's stack.
 
+A load of a slot that nothing in the function writes can become zero, as
+uninitialized bytes may have any value. This does not hold for arguments on the
+stack. They are above the frame, and the caller has written them
+(`500-two-words-from-the-caller` in `tests/behavior/o1`).
+
 In `541-words-divided-by-a-constant` at O3, unsigned words are divided by
 constants. A quotient is the upper part of a product with a rounded-up
 reciprocal. For a word of 32 bits that factor can need 33 bits, as for 7, 50,000
