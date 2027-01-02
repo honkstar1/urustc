@@ -568,16 +568,6 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<bool, SymbolFailure> {
         let type_view = ty;
         let list_len = list.map_or(0, |list| list.elements.len());
-        if type_view.kind == SemanticKind::Class
-            && !type_view
-                .unqualified_type()
-                .class_entity()
-                .must()
-                .bases
-                .is_null()
-        {
-            return Ok(false);
-        }
         if type_view.kind == SemanticKind::Array {
             return self.static_array_elements(type_view, list, list_len, next, out);
         }
@@ -599,7 +589,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         } else {
             self.size_of(ty, 0)?
         };
+        let derived = !entity.bases.is_null();
         let mut position = 0u64;
+        if derived
+            && (plan.is_some() || !self.static_bases(entity, list, next, &mut position, out)?)
+        {
+            return Ok(false);
+        }
         let mut trailing = 0u64;
         let mut bits = Vec::new();
         let mut unit_at = 0u64;
@@ -707,6 +703,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             let offset = crate::compat::cpp_try!(self.member_offset(variable.get(), 0));
             if offset > position {
                 crate::compat::cpp_try!(ProgramLowering::append_zero(offset - position, out));
+            } else if derived && offset < position {
+                // The member lies in the padding at the end of a base.
+                return Ok(false);
             }
             if let Some(child) = child {
                 if !self.static_c_initializer(child, out)? {
@@ -781,6 +780,45 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 size.wrapping_add(trailing) - position,
                 out,
             ));
+        }
+        Ok(true)
+    }
+
+    /// The bases of an aggregate, which its list initializes before its
+    /// members. They end at `position`.
+    fn static_bases(
+        &self,
+        entity: &'u super::super::entity_records_h::ClassEntity,
+        list: Option<Node<'u, BracedInitList>>,
+        next: &mut u32,
+        position: &mut u64,
+        out: &mut StaticData,
+    ) -> Result<bool, SymbolFailure> {
+        if !super::super::aggregates_h::IsAggregateClass(entity) {
+            return Ok(false);
+        }
+        let list = list.filter(|list| list.member_ordinals.is_empty());
+        let mut bases = entity.bases.get();
+        while let Some(record) = bases {
+            let base = record.class();
+            let ty = base.base.r#type.get().must();
+            if base.empty.get() {
+                // It takes no space, but its list may run something.
+                if !self.static_item_list(ty, false, list, next, &mut StaticData::default())? {
+                    return Ok(false);
+                }
+            } else {
+                let offset = self.base_offset(entity, base, 0)?;
+                if offset < *position {
+                    return Ok(false);
+                }
+                ProgramLowering::append_zero(offset - *position, out)?;
+                if !self.static_item_list(ty, false, list, next, out)? {
+                    return Ok(false);
+                }
+                *position = offset + self.size_of(ty, 0)?;
+            }
+            bases = record.next.get();
         }
         Ok(true)
     }

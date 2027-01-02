@@ -54,12 +54,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                     out.offset = 0;
                     return Ok(true);
                 }
+                // A class's variable here is a static data member.
                 if variable.member.get()
                     || variable
                         .base
                         .owner
                         .get()
-                        .is_none_or(|o| o.kind != ScopeKind::Namespace)
+                        .is_none_or(|o| !matches!(o.kind, ScopeKind::Namespace | ScopeKind::Class))
                     || variable.is_thread_local().get()
                 {
                     return Ok(false);
@@ -714,7 +715,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         self.end_temporary_names(&names);
         let dynamic = outcome.dynamic;
         if unplaced {
-            self.place_in_segment(variable, symbol, location, initialized, dynamic)?;
+            let changes = dynamic || outcome.filled;
+            self.place_in_segment(variable, symbol, location, initialized, changes)?;
         }
         let table_only = outcome.table_only;
         let evaluated = outcome.evaluated;

@@ -1,0 +1,41 @@
+// [basic.start.static]: an aggregate with bases and the address of a static
+// data member are constants, so an object that is initialized earlier at run
+// time already finds them in place.
+extern "C" int printf(const char*, ...);
+struct Holder { static int value; static const int table[3]; static int call(int x) { return x + value; } };
+struct Empty {};
+struct Base { int a; const int* p; };
+struct Middle : Base { short b; };
+struct Other { const char* name; };
+struct Full : Middle, Empty, Other { int c; int more[2]; int (*call)(int); };
+struct Nested { Full one; Base two[2]; };
+int probe();
+int early = probe();
+extern Full full;
+extern Nested nested;
+extern const int* const where[3];
+int probe()
+{
+	return full.a + *full.p + full.b + full.name[1] + full.c + full.more[1] + full.call(1) + nested.one.c + *nested.two[1].p + *where[2];
+}
+Full full = { { { 1, &Holder::value }, 2 }, {}, { "xyz" }, 3, { 4, 5 }, &Holder::call };
+Nested nested = { { { { 6, Holder::table + 2 }, 7 }, {}, { "n" }, 8, { 9 }, Holder::call }, { { 10, nullptr }, { 11, &Holder::table[1] } } };
+const int* const where[3] = { &Holder::value, Holder::table, &Holder::table[1] + 1 };
+int Holder::value = 100;
+const int Holder::table[3] = { 21, 22, 23 };
+template<class T> struct Shared { static T data; static const Full made; };
+template<class T> T Shared<T>::data = T(30);
+template<class T> const Full Shared<T>::made = { { { 12, &Holder::value }, sizeof(T) }, {}, { "shared" }, 13, {}, nullptr };
+int main()
+{
+	printf("%d\n", early);
+	printf("%d %d %d %s %d %d %d %d\n", full.a, *full.p, full.b, full.name, full.c, full.more[0], full.more[1], full.call(7));
+	printf("%d %d %d %s %d %d %d\n", nested.one.a, *nested.one.p, nested.one.b, nested.one.name, nested.one.c, nested.one.more[0], nested.one.more[1]);
+	printf("%d %d %d %d\n", nested.two[0].a, nested.two[0].p == nullptr, nested.two[1].a, *nested.two[1].p);
+	printf("%d %d %d\n", *where[0], *where[1], *where[2]);
+	const Full& s = Shared<char>::made;
+	printf("%d %d %d %s %d %d %d\n", s.a, *s.p, s.b, s.name, s.c, s.more[1], s.call == nullptr);
+	static const Full local = { { { 14, &Shared<int>::data }, 15 }, {}, { "local" }, 16, { 17 }, &Holder::call };
+	printf("%d %d %d %s %d %d\n", local.a, *local.p, local.b, local.name, local.more[0], local.call(0));
+	return 0;
+}
