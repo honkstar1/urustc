@@ -1104,6 +1104,41 @@
       }
     },
     {
+      "name": "linker-flavor",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=gcc"
+      ],
+      "status": 0,
+      "compare": "stdout"
+    },
+    {
+      "name": "linker-flavor-unknown",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=gold"
+      ],
+      "status": 1,
+      "compare": "status"
+    },
+    {
+      "name": "linker-flavor-other",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=ld.lld"
+      ],
+      "status": 0,
+      "compare": "status",
+      "difference": {
+        "status": 1,
+        "names": "-C linker-flavor=ld.lld",
+        "class": "rejected: the C compiler calls the linker"
+      }
+    },
+    {
       "name": "target-cpu-missing",
       "args": [
         "--print",

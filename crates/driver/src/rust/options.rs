@@ -200,6 +200,8 @@ pub struct Codegen {
     pub save_temps: bool,
     /// `-C relocation-model`, checked against the target's once all is read.
     relocation_model: Option<String>,
+    /// `-C linker-flavor`, which is checked in the same way.
+    linker_flavor: Option<String>,
     /// `-C target-cpu`.
     pub processor: Option<String>,
     /// The words of every `-C target-feature`, in order.
@@ -485,6 +487,11 @@ const RELOCATION_MODELS: &[&str] = &[
     "rwpi",
     "ropi-rwpi",
     "default",
+];
+
+/// What rustc knows by way of linkers on its stable channel.
+const LINKER_FLAVORS: &[&str] = &[
+    "em", "gcc", "ld", "ld.lld", "ld64.lld", "lld-link", "msvc", "wasm-ld",
 ];
 
 /// The one relocation model that code for `platform` has, rustc's default.
@@ -811,6 +818,10 @@ impl Parser {
                 )?;
                 codegen.relocation_model = given.map(str::to_owned);
             }
+            "linker-flavor" => {
+                one_of(LINKER_FLAVORS, "one of supported linker flavors")?;
+                codegen.linker_flavor = given.map(str::to_owned);
+            }
             "lto" if !matches!(given, Some("thin" | "fat")) => drop(boolean()?),
             // `lto=thin|fat`, and `linker-plugin-lto`'s switch or path.
             _ => {}
@@ -877,6 +888,14 @@ impl Parser {
         let mut model = codegen.relocation_model.iter();
         if let Some(model) = model.find(|model| !own.contains(&model.as_str())) {
             return Err(unsupported(&format!("-C relocation-model={model}")));
+        }
+        let own = match options.platform == Platform::Wasm32Wasi {
+            true => "wasm-ld",
+            false => "gcc",
+        };
+        let mut flavor = codegen.linker_flavor.iter();
+        if let Some(flavor) = flavor.find(|flavor| *flavor != own) {
+            return Err(unsupported(&format!("-C linker-flavor={flavor}")));
         }
         let processor = codegen.processor.as_deref();
         (options.features, options.doubts) =

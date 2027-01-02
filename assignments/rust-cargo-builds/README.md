@@ -329,7 +329,9 @@ because Cargo and build scripts parse them.
 - **Relocation model.** `-C relocation-model=pic` asks for the position-independent
   code that you write anyway, so accept it, and `default` too. The last of several
   settings counts. Refuse `static` by its name: a program that asks for it may
-  rely on fixed addresses. On WebAssembly, `static` is the default.
+  rely on fixed addresses. On WebAssembly, `static` is the default. Treat
+  `-C linker-flavor` the same way. It is `gcc` if the C compiler links, and `wasm-ld`
+  for WebAssembly.
 - **Static programs.** `-C target-feature=+crt-static` puts the
   [C library into the program](../../validation/suite/rust-cargo-builds/tests/direct/static_libc.rs):
   link with `-static-pie`. The standard library names `gcc_s` or `gcc_eh` by a `cfg(..)` in

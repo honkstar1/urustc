@@ -46,7 +46,7 @@ pub const CODEGEN: &[(&str, Class)] = &[
     ("link-self-contained", Accepted),
     ("linker", Accepted),
     ("linker-features", Rejected),
-    ("linker-flavor", Rejected),
+    ("linker-flavor", Accepted),
     ("linker-plugin-lto", Accepted),
     ("llvm-args", Rejected),
     ("lto", Accepted),
