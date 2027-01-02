@@ -224,6 +224,8 @@ pub struct FileInfo {
     /// The length of the unit's own normalized source.
     pub src_len: u32,
     pub origins: Vec<OriginRec>,
+    /// The origins that the last searches found, by level of expansion.
+    near: [std::sync::atomic::AtomicU32; places::LEVELS],
     /// For a cached include source, the grammar it was parsed for.
     pub template: Option<&'static str>,
     /// Where the text after its one expression starts.
@@ -1228,12 +1230,14 @@ impl State {
     pub(crate) fn mark_at(&self, file: u32, offset: u32) -> Option<(u32, Option<(u32, u32)>)> {
         let mut f = file;
         let mut off = offset;
+        let mut level = 0;
         let origin = loop {
             let info = &self.files[f as usize];
             if off < info.src_len {
                 return None;
             }
-            let origin = find_origin(info, off)?;
+            let origin = places::find_origin_at(info, off, level)?;
+            level += 1;
             if origin.context != INHERIT {
                 if origin.context == 0 {
                     return None;
