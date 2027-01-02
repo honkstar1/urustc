@@ -41,6 +41,9 @@ pub fn compile(
         optimizer: Some(&optimizer),
         // Without threads an atomic access is a plain one.
         wasm_atomics: false,
+        // `wasm-bindgen` runs functions of such a module in an interpreter that
+        // knows loads, but no comparisons and no branches.
+        wasm_stack_probes: program.target == Target::Wasm32,
         ..Options::default()
     };
     let mut object = Object::default();

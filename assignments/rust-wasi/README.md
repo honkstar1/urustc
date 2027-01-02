@@ -243,6 +243,12 @@ wasmtime run --invoke area shapes.wasm 2.5 3
 - **Vectors.** A host that lacks them refuses a module with a single one, and some do. Without
   `-C target-feature=+simd128`, use them only in functions that ask for them: vectorize no
   loop, and copy no 16 bytes at once.
+- **Stack.** `wasm-bindgen` runs some functions of a module in an interpreter of its own, which
+  knows constants, sums, loads, stores and calls, but no comparison and no `if`. So don't
+  begin a function with a small frame by comparing the stack pointer. Load a word from the
+  start of the frame and drop it: the stack begins at address 0, so without room the
+  address wraps to one that no memory has, and the load
+  [traps](../../validation/suite/rust-wasi/tests/no-system/spec/deep-stack/main.rs).
 - **Features.** The custom section `target_features` has the number of features and then
   each name, with a `+` in front, in order. `wasm-opt` and others read it. State the ones
   of the command line and those that the linked functions use. `-C strip=symbols` leaves the

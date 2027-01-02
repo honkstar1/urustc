@@ -228,3 +228,49 @@ fn the_host_has_undefined_functions_only_if_asked() {
     let wasm = linked(&[ALONE], &["alone"], shared).unwrap();
     assert_eq!((names(&wasm, 2, "env"), names(&wasm, 2, "nowhere")), (1, 1));
 }
+
+/// Describes a type as the functions of `wasm-bindgen` do, which hand over a part of
+/// their frame.
+const DESCRIPTION: &str = r#"
+target wasm32 1
+import @describe "__wbindgen_placeholder__" "__wbindgen_describe"
+import @cast "__wbindgen_placeholder__" "__wbindgen_describe_cast"
+declare function @describe(%n : i32) -> void [unwind=no]
+declare function @cast(%n : i32, %p : ptr) -> ptr [unwind=no]
+function @description(%a : i32, %b : i32) -> i32 {
+  slot $both : obj<8x4>
+  block ^entry:
+    call void @describe(15)
+    %first = addr $both
+    store i32 %a, %first
+    %second = index i8 %first, 4
+    store i32 %b, %second
+    %p = call ptr @cast(48, %first)
+    %r = load i32 %p
+    return i32 %r
+}
+"#;
+
+/// `i32.load`, `drop`.
+const PROBE: [u8; 4] = [0x28, 2, 0, 0x1a];
+/// `i32.lt_s`, `if`, `unreachable`, `end`.
+const TEST: [u8; 5] = [0x48, 4, 0x40, 0, 0x0b];
+
+#[test]
+fn a_small_frame_is_tested_without_a_branch() {
+    let found = |source: &str, level| {
+        let object = compile(parse(source), level, false, Threads::exactly(1)).unwrap();
+        let has = |code: &[u8]| object.windows(code.len()).any(|part| part == code);
+        (has(&PROBE), has(&TEST))
+    };
+    let sized = |bytes: u32| DESCRIPTION.replace("<8x4>", &format!("<{bytes}x4>"));
+    for level in 0..4 {
+        assert_eq!(found(DESCRIPTION, level), (true, false), "level {level}");
+        assert_eq!(found(&sized(1 << 16), level), (true, false));
+        // A larger one may begin where a large memory still is.
+        assert_eq!(found(&sized((1 << 16) + 16), level), (false, true));
+        // The stack of a program for WASI may be elsewhere.
+        let wasi = DESCRIPTION.replace("wasm32 1", "wasi 1");
+        assert_eq!(found(&wasi, level), (false, true));
+    }
+}

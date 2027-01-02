@@ -138,6 +138,9 @@ pub struct Options<'a> {
     pub wasm_link: WasmLinkOptions,
     pub assembly_text: bool,
     pub wasm_atomics: bool,
+    /// Whether a small frame finds out by a load that the stack has room, which
+    /// needs a stack at the start of the memory.
+    pub wasm_stack_probes: bool,
     pub general_regs_only: bool,
     pub wasm_stack_size: u32,
     pub no_startfiles: bool,
@@ -174,6 +177,7 @@ impl Default for Options<'_> {
             no_startfiles: false,
             wasm_stack_size: 1024 * 1024,
             wasm_atomics: true,
+            wasm_stack_probes: false,
             assembly_text: false,
             general_regs_only: false,
             wasm_link: WasmLinkOptions::default(),

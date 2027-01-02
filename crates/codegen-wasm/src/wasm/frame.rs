@@ -16,6 +16,10 @@ use super::{
 use crate::compat::{BadAlloc, vector};
 
 const kOneTestFrame: u32 = 1 << 30;
+/// The largest frame that a load tests. If the stack begins at address 0 and has
+/// no room, the frame begins at most this far below 4 GiB. There is no memory
+/// unless the module has grown it to the very last page.
+const kProbedFrame: u32 = 1 << 16;
 
 impl Selector<'_> {
     pub(super) fn prepare_locals(&mut self) -> Result<(), Error> {
@@ -369,18 +373,23 @@ impl Selector<'_> {
             .emit(Op::I32Const, &[self.out_.frame_bytes.into()])?;
         self.out_.emit(Op::I32Sub, &[])?;
         self.out_.emit(Op::LocalTee, &[self.frame_.into()])?;
-        self.out_
-            .emit(Op::I32Const, &[self.module_.stack_floor.into()])?;
-        self.out_.relocate(
-            RelocationKind::MemoryAddressSigned,
-            self.module_.stack_low_symbol,
-            0,
-            0,
-        )?;
-        self.out_.emit(Op::I32LtS, &[])?;
-        self.out_.emit(Op::If, &[block_type(ValueType::Void)])?;
-        self.out_.emit(Op::Unreachable, &[])?;
-        self.out_.emit(Op::End, &[])?;
+        if self.module_.stack_probes && self.out_.frame_bytes <= kProbedFrame {
+            self.out_.emit(Op::I32Load, &[2, 0])?;
+            self.out_.emit(Op::Drop, &[])?;
+        } else {
+            self.out_
+                .emit(Op::I32Const, &[self.module_.stack_floor.into()])?;
+            self.out_.relocate(
+                RelocationKind::MemoryAddressSigned,
+                self.module_.stack_low_symbol,
+                0,
+                0,
+            )?;
+            self.out_.emit(Op::I32LtS, &[])?;
+            self.out_.emit(Op::If, &[block_type(ValueType::Void)])?;
+            self.out_.emit(Op::Unreachable, &[])?;
+            self.out_.emit(Op::End, &[])?;
+        }
         if !self.keeps_stack_ {
             self.out_.emit(Op::LocalGet, &[self.frame_.into()])?;
             self.out_.emit(Op::GlobalSet, &[0])?;

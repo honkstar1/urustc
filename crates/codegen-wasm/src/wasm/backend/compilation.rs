@@ -160,6 +160,7 @@ pub fn compile_program(
         wasm_stack_size: options.wasm_stack_size,
         general_regs_only: options.general_regs_only,
         wasm_atomics: options.wasm_atomics,
+        wasm_stack_probes: options.wasm_stack_probes,
         assembly_text: options.assembly_text,
         wasm_link: options.wasm_link.try_copy()?,
         optimizer: options.optimizer,

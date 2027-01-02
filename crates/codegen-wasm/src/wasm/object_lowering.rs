@@ -533,6 +533,7 @@ pub fn make_object(
     discard_unused_declarations(program, options.target == Target::Wasm64)?;
     module.relocatable = true;
     module.atomics = options.wasm_atomics;
+    module.stack_probes = options.wasm_stack_probes;
     prepare_exception_runtime(program, &mut module)?;
     prepare_module(program, &mut module)?;
     if !options.machine_ir.is_empty() {
