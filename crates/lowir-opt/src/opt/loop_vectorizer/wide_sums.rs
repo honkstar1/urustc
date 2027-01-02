@@ -29,6 +29,13 @@ pub(super) enum WideSum {
     },
     /// Add the absolute distance between corresponding unsigned bytes.
     Distance([Value; 2]),
+    /// Add the products of two narrower integers each, which have twice the
+    /// width or less.
+    Products {
+        factors: [Value; 2],
+        from: Type,
+        signed: [bool; 2],
+    },
     /// Add integers of a narrower type.
     Wider {
         value: Value,
@@ -149,6 +156,11 @@ impl LoopVectorizer<'_, '_> {
                 });
             }
         }
+        if !r.conditional
+            && let Some(products) = self.products(r)
+        {
+            return unread().then_some(products);
+        }
         let (tested, between, by, holds) = if r.conditional {
             let left = next.ops[1] == Value::temp(r.phi);
             let by = (r.operand.is(ValueKind::Integer))
@@ -190,8 +202,59 @@ impl LoopVectorizer<'_, '_> {
         })
     }
 
+    /// Reads what `r` adds as a product of two extended numbers.
+    fn products(&self, r: &Reduction) -> Option<WideSum> {
+        let p = self.body();
+        let product = self.product_of(r)?;
+        let factor = |v: Value| {
+            let wide = self
+                .in_body(v)
+                .then(|| r!(p, instructions, r!(p, temps, v.index).def))?;
+            let signed = ConvertOp(wide.sub) == ConvertOp::SExt;
+            (wide.op == Opcode::Convert
+                && (signed || ConvertOp(wide.sub) == ConvertOp::ZExt)
+                && self.in_body(wide.ops[0]))
+            .then(|| (wide.ops[0], convert_source_type(&wide), signed))
+        };
+        let (a, b) = (factor(product.ops[0])?, factor(product.ops[1])?);
+        let (width, to) = (lane_bytes(a.1), lane_bytes(r.r#type));
+        let arm = is_aarch64(self.c.program().target);
+        // A single sum of signed products takes half a register of bytes, or
+        // words, in a shorter round of its own (`can_pair_products`).
+        if !arm && to == 4 && a.2 && b.2 && self.reductions.len() == 1 {
+            return None;
+        }
+        let multiplies = match (width, a.2 && b.2) {
+            // The product of a signed and an unsigned byte fits in a word.
+            (1, _) | (2, true) => to >= 4,
+            (2, false) => a.2 == b.2 && to >= 4,
+            (4, true) => to == 8 && self.has(VectorOp::Pmuldq),
+            (4, false) => a.2 == b.2 && to == 8,
+            _ => false,
+        };
+        (multiplies
+            && lane_bytes(b.1) == width
+            && a.1.is_integer()
+            && b.1.is_integer()
+            && self.has_lanes_of(width))
+        .then_some(WideSum::Products {
+            factors: [a.0, b.0],
+            from: a.1,
+            signed: [a.2, b.2],
+        })
+    }
+
+    /// The multiplication in the loop whose result `r` adds.
+    fn product_of(&self, r: &Reduction) -> Option<Instruction> {
+        let p = self.body();
+        let product = self
+            .in_body(r.operand)
+            .then(|| r!(p, instructions, r!(p, temps, r.operand.index).def))?;
+        (product.op == Opcode::Binary && BinaryOp(product.sub) == BinaryOp::Mul).then_some(product)
+    }
+
     /// Whether the loop reads and stores only numbers of `width` bytes, and no
-    /// other number than what a sum adds is the wider form of one.
+    /// other number than what a sum adds or multiplies is the wider form of one.
     fn has_lanes_of(&self, width: u32) -> bool {
         let p = self.body();
         self.code.iter().all(|&id| {
@@ -199,7 +262,10 @@ impl LoopVectorizer<'_, '_> {
             let made = Value::temp(inst.result);
             match inst.op {
                 Opcode::Load | Opcode::Store => lane_bytes(inst.r#type) == width,
-                Opcode::Convert => self.reductions.iter().any(|r| r.operand == made),
+                Opcode::Convert => self.reductions.iter().any(|r| {
+                    let product = self.product_of(r);
+                    r.operand == made || product.is_some_and(|p| p.ops[..2].contains(&made))
+                }),
                 _ => true,
             }
         })
@@ -211,7 +277,7 @@ impl LoopVectorizer<'_, '_> {
             WideSum::Matches { test, .. } => {
                 lane_bytes(r!(self.body(), instructions, *test).r#type)
             }
-            WideSum::Wider { from, .. } => lane_bytes(*from),
+            WideSum::Wider { from, .. } | WideSum::Products { from, .. } => lane_bytes(*from),
             WideSum::Distance(_) => 1,
         }
     }
@@ -228,7 +294,10 @@ impl LoopVectorizer<'_, '_> {
         for k in 0..self.wide_sums.len() {
             let update = made == self.reductions[k].next;
             match self.wide_sums[k] {
-                WideSum::Distance(inputs) if update => {
+                WideSum::Distance(inputs)
+                | WideSum::Products {
+                    factors: inputs, ..
+                } if update => {
                     for input in inputs {
                         self.mark(input, true);
                     }
@@ -259,13 +328,14 @@ impl LoopVectorizer<'_, '_> {
         (0..self.wide_sums.len()).find(|&k| self.reductions[k].next == sum)
     }
 
-    /// The width of the lanes that hold the `k`th sum. Words that are added to
-    /// a word need one step, and all others go on to the halves.
+    /// The width of the lanes that hold the `k`th sum. Where the numbers reach
+    /// four bytes on the way to eight, a sum of four bytes ends there.
     fn summed_bytes(&self, k: usize) -> u32 {
         match self.wide_sums[k] {
             WideSum::Wider { from, .. } if lane_bytes(from) == 2 => {
                 lane_bytes(self.reductions[k].r#type)
             }
+            WideSum::Products { .. } => lane_bytes(self.reductions[k].r#type),
             _ => 8,
         }
     }
@@ -331,6 +401,111 @@ impl LoopVectorizer<'_, '_> {
         self.vector(add, first, second, -1)
     }
 
+    /// The sums, in lanes of `to` bytes, of the products of all lanes.
+    fn product_sums(
+        &mut self,
+        [a, b]: [Value; 2],
+        width: u32,
+        [first, second]: [bool; 2],
+        to: u32,
+    ) -> Result<Value, BadAlloc> {
+        let signed = first || second;
+        let arm = is_aarch64(self.c.program().target);
+        let add = match to {
+            4 => VectorOp::Paddd,
+            _ => VectorOp::Paddq,
+        };
+        let mut sums = [Value::none(); 2];
+        if width == 4 && !arm {
+            // The instruction multiplies the even lanes.
+            let multiply = match signed {
+                true => VectorOp::Pmuldq,
+                false => VectorOp::Pmuludq,
+            };
+            sums[0] = self.vector(multiply, a, b, -1)?;
+            let odd = self.vector(VectorOp::Psrlqi, a, Value::none(), 32)?;
+            let other = match a == b {
+                true => odd,
+                false => self.vector(VectorOp::Psrlqi, b, Value::none(), 32)?,
+            };
+            sums[1] = self.vector(multiply, odd, other, -1)?;
+        } else if width == 2 && !arm && signed && to == 4 {
+            return self.vector(VectorOp::Pmaddwd, a, b, -1);
+        } else if width == 2 && !arm {
+            let upper = match signed {
+                true => VectorOp::Pmulhw,
+                false => VectorOp::Pmulhuw,
+            };
+            let low = self.vector(VectorOp::Pmullw, a, b, -1)?;
+            let high = self.vector(upper, a, b, -1)?;
+            for (sum, join) in sums
+                .iter_mut()
+                .zip([VectorOp::Punpcklwd, VectorOp::Punpckhwd])
+            {
+                let products = self.vector(join, low, high, -1)?;
+                *sum = self.lane_sums(products, 4, signed, to)?;
+            }
+        } else {
+            // PMADDWD adds two products of words that were bytes.
+            let (multiply, made) = match (arm, width) {
+                (false, _) => (VectorOp::Pmaddwd, to),
+                (true, 1) => (VectorOp::Pmullw, 2),
+                (true, 2) => (VectorOp::Pmulld, 4),
+                (true, _) if signed => (VectorOp::Pmuldq, 8),
+                (true, _) => (VectorOp::Pmuludq, 8),
+            };
+            for (half, sum) in sums.iter_mut().enumerate() {
+                let left = self.extended_half(a, width, first, half != 0)?;
+                let right = match a == b && first == second {
+                    true => left,
+                    false => self.extended_half(b, width, second, half != 0)?,
+                };
+                let products = self.vector(multiply, left, right, -1)?;
+                *sum = self.lane_sums(products, made, signed, to)?;
+            }
+            if !arm {
+                let both = self.vector(VectorOp::Paddd, sums[0], sums[1], -1)?;
+                return self.lane_sums(both, 4, signed, to);
+            }
+        }
+        self.vector(add, sums[0], sums[1], -1)
+    }
+
+    /// The lower or the upper half of a register with lanes of `width` bytes,
+    /// each extended to twice the width. Only Arm64 has more than bytes.
+    fn extended_half(
+        &mut self,
+        mut v: Value,
+        width: u32,
+        signed: bool,
+        upper: bool,
+    ) -> Result<Value, BadAlloc> {
+        if is_aarch64(self.c.program().target) {
+            if upper {
+                v = self.vector(VectorOp::Pshufd, v, Value::none(), 0xee)?;
+            }
+            let extend = match (width, signed) {
+                (1, true) => VectorOp::Pmovsxbw,
+                (1, false) => VectorOp::Pmovzxbw,
+                (2, true) => VectorOp::Pmovsxwd,
+                (2, false) => VectorOp::Pmovzxwd,
+                (_, true) => VectorOp::Pmovsxdq,
+                (_, false) => VectorOp::Pmovzxdq,
+            };
+            return self.vector(extend, v, Value::none(), -1);
+        }
+        let join = match upper {
+            true => VectorOp::Punpckhbw,
+            false => VectorOp::Punpcklbw,
+        };
+        if !signed {
+            let zero = self.zeros()?;
+            return self.vector(join, v, zero, -1);
+        }
+        let twice = self.vector(join, v, v, -1)?;
+        self.vector(VectorOp::Psrawi, twice, Value::none(), 8)
+    }
+
     fn zeros(&mut self) -> Result<Value, BadAlloc> {
         let zero = self.literal(0)?;
         self.broadcast(zero, Type::scalar(TypeKind::I32))
@@ -353,6 +528,14 @@ impl LoopVectorizer<'_, '_> {
             } => {
                 let v = self.wide(value, from)?;
                 self.lane_sums(v, lane_bytes(from), signed, lanes)?
+            }
+            WideSum::Products {
+                factors: [a, b],
+                from,
+                signed,
+            } => {
+                let v = [self.wide(a, from)?, self.wide(b, from)?];
+                self.product_sums(v, lane_bytes(from), signed, lanes)?
             }
             WideSum::Matches {
                 test, by, holds, ..

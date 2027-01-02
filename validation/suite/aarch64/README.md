@@ -459,6 +459,10 @@ sequence and register assignments to meet those budgets.
   lanes of 64 bits. In LowIR such a step extends both halves of a register and adds
   them. Recognize the whole chain, and check that nothing else reads the halves
   (`700-neighbors-in-wider-lanes`).
+- `smull` and `umull` multiply the lower halves of two registers and give lanes of
+  twice the width, and `smull2` and `umull2` the upper halves. In LowIR this is an
+  extension of each half and a multiplication. `smlal` and its relatives also add
+  the products (`700-products-in-wider-lanes`).
 - Two registers that lie in a row are one `ldp` if both addresses are one register
   plus a constant. So let later rounds of a wide loop count from the address of the
   first one, not from a new index (`700-rounds-in-a-row`).

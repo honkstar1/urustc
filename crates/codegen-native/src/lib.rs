@@ -68,6 +68,8 @@ pub mod aarch64_lifetimes_h;
 pub mod aarch64_link_cpp;
 #[path = "aarch64/link.rs"]
 pub mod aarch64_link_h;
+#[path = "aarch64/long_products.rs"]
+pub mod aarch64_long_products;
 #[path = "aarch64/mir.rs"]
 pub mod aarch64_mir_h;
 #[path = "aarch64/mir_writer.rs"]

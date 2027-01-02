@@ -1768,6 +1768,13 @@ of signed ones, and take off 128 for each. `pmaddwd` with ones adds signed words
 For all others extend both halves and add them. A count of tests on wider numbers
 leaves a one in the lowest byte of a lane, and `psadbw` adds these as well.
 
+In `863-products-of-narrow-numbers`, the sum adds products. Extend bytes to words,
+which `pmaddwd` multiplies and adds in pairs. Put the two halves of word products
+together from `pmullw` and `pmulhw` or `pmulhuw`. `pmuludq` takes each second number
+of 32 bits, so shift the others down for a second one. Before you choose an
+instruction, look at the largest products: two of them must fit in the lane. SSE2
+cannot multiply signed numbers of 32 bits this way, so `unsupported` stays as it is.
+
 In `753-an-empty-block-in-a-loop`, the assembly block has no text and one
 pointer operand. It is there to be opaque: its memory effect holds, but it leaves
 all registers alone, unlike a call. So an address that is cheap to make again

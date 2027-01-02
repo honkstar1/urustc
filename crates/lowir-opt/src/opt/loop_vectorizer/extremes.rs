@@ -59,7 +59,7 @@ impl LoopVectorizer<'_, '_> {
     }
 
     /// Whether the function may use `op`.
-    fn has(&self, op: VectorOp) -> bool {
+    pub(super) fn has(&self, op: VectorOp) -> bool {
         let program = self.c.program();
         let facts = &program.symbols[self.c.symbol as usize].metadata.facts;
         vector_is_baseline(op) || facts.avx2 || !is_x86_64(program.target)

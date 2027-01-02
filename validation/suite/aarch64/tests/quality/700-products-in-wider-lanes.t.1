@@ -1,0 +1,55 @@
+// Compares each sum with one that reads volatile numbers, for up to 70 numbers from
+// the whole range of their type. Some of the greatest and the least are beside each
+// other in both arrays.
+extern "C" {
+unsigned bytes(const unsigned char*, const unsigned char*, int);
+int signed_bytes(const signed char*, const signed char*, int);
+int mixed_bytes(const unsigned char*, const signed char*, int);
+unsigned words(const unsigned short*, const unsigned short*, int);
+long long long_words(const short*, const short*, int);
+unsigned long long ints(const unsigned*, const unsigned*, int);
+long long signed_ints(const int*, const int*, int);
+long long squares(const int*, int);
+}
+template <class S, class A, class B> static S slow(const volatile A* p, const volatile B* q, int n) {
+  S s = 5;
+  for (int i = 0; i < n; ++i) s += (S)p[i] * q[i];
+  return s;
+}
+int main() {
+  alignas(16) static unsigned first[70], second[70];
+  unsigned x = 12345;
+  for (int i = 0; i < 70; ++i) {
+    first[i] = (x = x * 1664525u + 1013904223u) ^ x >> 15;
+    second[i] = (x = x * 1664525u + 1013904223u) ^ x >> 15;
+    if (i % 9 == 2) first[i] = second[i] = 0x80808080u;
+    if (i % 9 == 5) first[i] = second[i] = 0xffffffffu;
+    if (i % 9 == 6) first[i] = second[i] = 0x80008000u;
+  }
+  const void *p = first, *q = second;
+  for (int n = 0; n <= 70; ++n) {
+    if (bytes((const unsigned char*)p, (const unsigned char*)q, n) !=
+        slow<unsigned>((const unsigned char*)p, (const unsigned char*)q, n))
+      return 1;
+    if (signed_bytes((const signed char*)p, (const signed char*)q, n) !=
+        slow<int>((const signed char*)p, (const signed char*)q, n))
+      return 2;
+    if (mixed_bytes((const unsigned char*)p, (const signed char*)q, n) !=
+        slow<int>((const unsigned char*)p, (const signed char*)q, n))
+      return 3;
+    if (words((const unsigned short*)p, (const unsigned short*)q, n) !=
+        slow<unsigned>((const unsigned short*)p, (const unsigned short*)q, n))
+      return 4;
+    if (long_words((const short*)p, (const short*)q, n) !=
+        slow<long long>((const short*)p, (const short*)q, n))
+      return 5;
+    if (ints((const unsigned*)p, (const unsigned*)q, n) !=
+        slow<unsigned long long>((const unsigned*)p, (const unsigned*)q, n))
+      return 6;
+    if (signed_ints((const int*)p, (const int*)q, n) !=
+        slow<long long>((const int*)p, (const int*)q, n))
+      return 7;
+    if (squares((const int*)p, n) != slow<long long>((const int*)p, (const int*)p, n)) return 8;
+  }
+  return 37;
+}

@@ -38,18 +38,18 @@ fn across(op: VectorOp) -> Option<(Op, u32)> {
 
 impl<'a> Selector<'a> {
     /// The operation after `inst`, if it is the `count`th and last reader.
-    fn sole_reader(&self, inst: &Instruction, count: u32) -> Option<&'a Instruction> {
+    pub(super) fn sole_reader(&self, inst: &Instruction, count: u32) -> Option<&'a Instruction> {
         let body = self.body_;
         let next = body.instructions.get(inst.next as usize)?;
         (self.uses_[inst.result as usize] == count && next.op == Opcode::Vector).then_some(next)
     }
 
     /// Whether `inst` is `op` of the two values, in either order.
-    fn joins(inst: &Instruction, op: VectorOp, a: Value, b: Value) -> bool {
+    pub(super) fn joins(inst: &Instruction, op: VectorOp, a: Value, b: Value) -> bool {
         inst.sub == op.0 && [[a, b], [b, a]].contains(&[inst.ops[0], inst.ops[1]])
     }
 
-    fn immediate_is(&self, inst: &Instruction, bits: u64) -> bool {
+    pub(super) fn immediate_is(&self, inst: &Instruction, bits: u64) -> bool {
         inst.ops[2].is(ValueKind::Integer)
             && self.body_.literals[inst.ops[2].index as usize].low == bits
     }
@@ -119,18 +119,7 @@ impl<'a> Selector<'a> {
         };
         let sum = &self.body_.instructions[at as usize];
         let lanes = self.vector_value(source, 16)?;
-        let added = Value::temp(sum.result);
-        if let Some(next) = self.sole_reader(sum, 1)
-            && next.sub == sum.sub
-            && let Some(so_far) = match next.ops {
-                [other, own, _] | [own, other, _] if own == added && other.is(ValueKind::Temp) => {
-                    Some(self.vectors_[other.index as usize])
-                }
-                _ => None,
-            }
-            && so_far != kNoId
-            && so_far == self.vectors_[next.result as usize]
-        {
+        if let Some(so_far) = self.added_in_place(sum, VectorOp(sum.sub)) {
             let op = if signed { Op::VSadalp } else { Op::VUadalp };
             self.out_.emit(op, so_far, lanes, 0, size << 22)?;
             return Ok(sum.next);
@@ -143,6 +132,20 @@ impl<'a> Selector<'a> {
         self.out_.emit(op, dest, lanes, 0, size << 22)?;
         self.save_vector(dest, sum.result)?;
         Ok(at)
+    }
+
+    /// The register to which the next instruction adds `inst`, if the sum stays
+    /// in it and nothing else reads `inst`.
+    pub(super) fn added_in_place(&self, inst: &Instruction, add: VectorOp) -> Option<u32> {
+        let sum = self.sole_reader(inst, 1)?;
+        let added = Value::temp(inst.result);
+        let other = match sum.ops {
+            [other, own, _] | [own, other, _] if own == added => other,
+            _ => return None,
+        };
+        let held = |v: u32| Some(self.vectors_[v as usize]).filter(|&reg| reg != kNoId);
+        let so_far = held(other.is(ValueKind::Temp).then_some(other.index)?)?;
+        (sum.sub == add.0 && other != added && held(sum.result)? == so_far).then_some(so_far)
     }
 
     /// The sum that the sequence from `first` on makes, the register whose

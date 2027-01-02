@@ -384,7 +384,7 @@ impl LoopVectorizer<'_, '_> {
             if !self.wide_sums_fit() {
                 return false;
             }
-            self.paired_product = self.can_pair_products();
+            self.paired_product = self.wide_sums.is_empty() && self.can_pair_products();
             self.lanes = if self.paired_product {
                 8
             } else {

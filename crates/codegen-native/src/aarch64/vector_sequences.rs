@@ -112,10 +112,14 @@ impl Selector<'_> {
                 self.out_.emit(Op::VTbl, dest, left, 17, 0)?;
                 dest
             }
-            VectorOp::Pmuludq => {
+            VectorOp::Pmuludq | VectorOp::Pmuldq => {
+                let multiply = match op {
+                    VectorOp::Pmuldq => Op::VSmull,
+                    _ => Op::VUmull,
+                };
                 self.out_.emit(Op::VXtn, 16, left, 0, sized(2))?;
                 self.out_.emit(Op::VXtn, 17, right, 0, sized(2))?;
-                self.out_.emit(Op::VUmull, dest, 16, 17, sized(2))?;
+                self.out_.emit(multiply, dest, 16, 17, sized(2))?;
                 dest
             }
             VectorOp::Psadbw => {

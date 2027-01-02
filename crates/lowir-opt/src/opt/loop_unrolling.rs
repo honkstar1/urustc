@@ -595,6 +595,19 @@ impl ShortLoopUnrolling<'_, '_> {
         }
         target_model_h::is_aarch64(self.c.program().target) && (keeps || 2 * computed < moved)
     }
+    /// Whether `inst` takes part in extending half a register. Arm64 multiplies
+    /// such halves in one instruction.
+    fn extends_in_a_product(&self, inst: &Instruction) -> bool {
+        let extends = |inst: &Instruction| {
+            inst.op == Opcode::Vector
+                && (VectorOp::Pmovsxbw.0..=VectorOp::Pmovzxdq.0).contains(&inst.sub)
+        };
+        let moved = inst.sub == VectorOp::Pshufd.0 && inst.next != kNoId && {
+            let next = r!(self.body(), instructions, inst.next);
+            extends(&next) && next.ops[0] == Value::temp(inst.result)
+        };
+        target_model_h::is_aarch64(self.c.program().target) && (moved || extends(inst))
+    }
     pub(super) fn sized(&self, s: &mut Shape) -> bool {
         // Only shared reads of the body and context; Shape is separate.
         let body = self.body();
@@ -755,6 +768,7 @@ impl ShortLoopUnrolling<'_, '_> {
                             }
                             match inst.op {
                                 Opcode::Copy | Opcode::Addr => {}
+                                Opcode::Vector if self.extends_in_a_product(&inst) => {}
                                 Opcode::Index => {
                                     size += if c.costs.scaled_memory_operands {
                                         if inst.ops[1].is(ValueKind::Integer) {

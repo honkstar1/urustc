@@ -58,7 +58,14 @@ impl Selector<'_> {
                 }
             }
             VectorOp::Psrlwi | VectorOp::Psrldi | VectorOp::Psrlqi => self.shift_accumulate(inst),
+            _ if (VectorOp::Pmovsxbw.0..=VectorOp::Pmovzxdq.0).contains(&inst.sub) => {
+                self.multiply_long(inst)
+            }
             VectorOp::Pshufd => {
+                let product = self.multiply_long(inst)?;
+                if product != kNoId {
+                    return Ok(product);
+                }
                 let pair = self.horizontal_double_sum(inst)?;
                 if pair != kNoId {
                     return Ok(pair);
