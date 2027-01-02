@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "source": "spec/hosted-atomics-through-pointers/main.rs",
+  "source_sha256": "39821072a776612cf30871c7cab68401451fc84e6e985ca7e67395ab7c0be192",
+  "stdout": "added 7: 12 7\nstored 7: 5 1\nswapped 7: 9 7\nloaded 7: 7 7\nadded 8: 0 8\nstored 8: 0 1\nswapped 8: 0 8\nloaded 8: 0 8\n(108, 1, 1)\n"
+}

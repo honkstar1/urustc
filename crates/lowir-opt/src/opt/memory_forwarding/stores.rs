@@ -11,6 +11,17 @@ fn cover(bits: &mut [u64], start: usize, end: usize) {
     }
 }
 
+/// Whether `inst` makes an address from another at a known distance. The
+/// facts about the result name the same object.
+fn known_step(inst: &Instruction) -> bool {
+    match inst.op {
+        Opcode::Addr => true,
+        Opcode::Copy => inst.r#type.is_pointer(),
+        Opcode::Index => inst.ops[1].is(ValueKind::Integer),
+        _ => false,
+    }
+}
+
 impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
     #[inline(never)]
     pub(super) fn absorb_zero_store(
@@ -714,12 +725,94 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         });
         Ok(())
     }
+    /// Whether `inst` uses an address in the slot for anything but the place
+    /// of a load, a store, a copy or a clear.
+    fn names_slot(&self, inst: &Instruction, slot: u32) -> bool {
+        let mut named = false;
+        let mut position = 0u32;
+        let body = &*self.c.body;
+        let result = for_each_operand_const(
+            body,
+            inst,
+            #[inline(always)]
+            |v| {
+                let at = position;
+                position = position.wrapping_add(1);
+                let address_use = (inst.op == Opcode::Load && at == 0)
+                    || (inst.op == Opcode::Store && at == 1)
+                    || (inst.op == Opcode::CopyObject && at <= 1)
+                    || (inst.op == Opcode::ZeroInit && at == 0);
+                if !address_use {
+                    let f = Self::facts_in(&self.address, body, *v);
+                    named = named || (f.base == ValueKind::Slot && f.index == slot);
+                }
+                Ok::<(), std::convert::Infallible>(())
+            },
+        );
+        let Ok(()) = result;
+        named
+    }
+    /// Whether the slot's address may be held elsewhere when the end of
+    /// `block` is reached: some instruction on a way there gave it away.
+    fn given_away_before(&mut self, slot: u32, block: BlockId) -> Result<bool, BadAlloc> {
+        if self.escaped.get(slot as usize).copied() == Some(0) {
+            return Ok(false);
+        }
+        if let Some((known_slot, known_block, answer)) = self.given_away
+            && known_slot == slot
+            && known_block == block
+        {
+            return Ok(answer);
+        }
+        let answer = self.find_giver(slot, block)?;
+        self.given_away = Some((slot, block, answer));
+        Ok(answer)
+    }
+    fn find_giver(&self, slot: u32, block: BlockId) -> Result<bool, BadAlloc> {
+        let body = &*self.c.body;
+        let cfg = &self.c.cfg;
+        let mut ways = crate::compat::cpp_try!(sequence::copy(&[block]));
+        let mut at = 0;
+        while let Some(&b) = ways.get(at) {
+            at += 1;
+            let (Some(&flags), Some(row)) =
+                (cfg.flags.get(b as usize), body.blocks.get(b as usize))
+            else {
+                return Ok(true);
+            };
+            if flags & BF_HANDLER != 0 {
+                return Ok(true);
+            }
+            let mut i = row.first;
+            while let Some(inst) = body.instructions.get(i as usize) {
+                if !known_step(inst) && self.names_slot(inst, slot) {
+                    return Ok(true);
+                }
+                i = inst.next;
+            }
+            for &before in cfg.pred.row_slice(b) {
+                if ways.contains(&before) {
+                    continue;
+                }
+                if ways.len() >= kSinkBlocks {
+                    return Ok(true);
+                }
+                crate::compat::cpp_try!(vector::push(&mut ways, before));
+            }
+        }
+        Ok(false)
+    }
+    /// Whether `inst` may read the slot, or write it in another way than
+    /// `may_write_slot` sees. `from` is the block with the store in question.
+    /// A call counts as a read, as it may arrive at a handler, and so does
+    /// assembly.
     #[inline(never)]
     pub(super) fn may_read_slot(
         &mut self,
         inst: &Instruction,
         slot: u32,
         bytes: u64,
+        from: BlockId,
     ) -> Result<bool, BadAlloc> {
         if inst.op == Opcode::Asm
             || inst.op == Opcode::Call
@@ -729,10 +822,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         {
             return Ok(true);
         }
-        if inst.op == Opcode::Addr
-            || inst.op == Opcode::Index
-            || (inst.op == Opcode::Copy && inst.r#type.is_pointer())
-        {
+        if known_step(inst) {
             return Ok(false);
         }
         let own = AddressFacts {
@@ -766,31 +856,16 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                 return Ok(true);
             }
         }
-        let mut named = false;
-        let mut position = 0u32;
-        let body = &*self.c.body;
-        let address = &self.address;
-        // The visitor mutates only local scalars.
-        let result = for_each_operand_const(
-            body,
-            inst,
-            #[inline(always)]
-            |v| {
-                let at = position;
-                position = position.wrapping_add(1);
-                let address_use = (inst.op == Opcode::Load && at == 0)
-                    || (inst.op == Opcode::Store && at == 1)
-                    || (inst.op == Opcode::CopyObject && at <= 1)
-                    || (inst.op == Opcode::ZeroInit && at == 0);
-                if !address_use {
-                    let f = Self::facts_in(address, body, *v);
-                    named = named || (f.base == ValueKind::Slot && f.index == slot);
-                }
-                Ok::<(), std::convert::Infallible>(())
-            },
-        );
-        let Ok(()) = result;
-        Ok(named)
+        if self.names_slot(inst, slot) {
+            return Ok(true);
+        }
+        // What an atomic operation or a fence reaches is known only for a
+        // slot whose address is nowhere else yet.
+        let sees_memory = !matches!(
+            inst.op,
+            Opcode::Store | Opcode::CopyObject | Opcode::ZeroInit
+        ) && may_write_memory(self.c.program(), inst);
+        Ok(sees_memory && self.given_away_before(slot, from)?)
     }
     pub(super) fn may_write_slot(
         &mut self,
@@ -798,9 +873,6 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         slot: u32,
         bytes: u64,
     ) -> Result<bool, BadAlloc> {
-        if inst.op == Opcode::Asm {
-            return Ok(true);
-        }
         let (target, size) = if inst.op == Opcode::Store {
             (inst.ops[1], storage_bytes(inst.r#type))
         } else if inst.op == Opcode::ZeroInit || inst.op == Opcode::CopyObject {
@@ -851,6 +923,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         start: BlockId,
         slot: u32,
         bytes: u64,
+        from: BlockId,
     ) -> Result<bool, BadAlloc> {
         let mut work = crate::compat::cpp_try!(sequence::copy(&[start]));
         let mut seen = crate::compat::cpp_try!(sequence::copy(&[start]));
@@ -876,7 +949,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
                     let Some(&inst) = self.c.body.instructions.get(i as usize) else {
                         break;
                     };
-                    if crate::compat::cpp_try!(self.may_read_slot(&inst, slot, bytes)) {
+                    if crate::compat::cpp_try!(self.may_read_slot(&inst, slot, bytes, from)) {
                         return Ok(false);
                     }
                     overwritten = self.overwrites_slot(&inst, slot, bytes);
@@ -972,13 +1045,14 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             else {
                 break;
             };
+            self.given_away = None;
             let mut prev = store;
             while i != kNoId {
                 let Some(&inst) = self.c.body.instructions.get(i as usize) else {
                     break;
                 };
                 if store != kNoId
-                    && (crate::compat::cpp_try!(self.may_read_slot(&inst, slot, slot_bytes))
+                    && (crate::compat::cpp_try!(self.may_read_slot(&inst, slot, slot_bytes, block))
                         || crate::compat::cpp_try!(self.may_write_slot(&inst, slot, slot_bytes)))
                 {
                     store = kNoId;
@@ -1009,9 +1083,10 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             if !self.overwrites_slot(&store_inst, slot, slot_bytes) {
                 continue;
             }
-            let live = if crate::compat::cpp_try!(self.slot_dead_from(s1, slot, slot_bytes)) {
+            let live = if crate::compat::cpp_try!(self.slot_dead_from(s1, slot, slot_bytes, block))
+            {
                 Some(s0)
-            } else if crate::compat::cpp_try!(self.slot_dead_from(s0, slot, slot_bytes)) {
+            } else if crate::compat::cpp_try!(self.slot_dead_from(s0, slot, slot_bytes, block)) {
                 Some(s1)
             } else {
                 None

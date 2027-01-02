@@ -1,0 +1,7 @@
+# explicit-outcomes
+
+# The local has its value before anything reads it through the pointer.
+count(store) >= 2 in @added ^entry
+count(store) >= 2 in @swapped ^entry
+count(store) >= 2 in @loaded ^entry
+count(store) >= 2 in @stored ^entry

@@ -944,6 +944,13 @@ memory orders. A merged block would have one of them and could lose the order
 that the other threads rely on, so keep both (`announce`, `look`, `count`).
 Paths that also agree in the order still merge (`same`).
 
+A store that only one way behind a branch reads can move to that way. Before it
+passes an atomic operation or a fence, find out whether these can reach the slot.
+In `860-an-atomic-through-a-pointer` (`tests/regression/o2`), the address of the
+local was given away, and each atomic operation gets to the local through a pointer.
+The store has to stay in front of it, although no instruction in between names the
+slot.
+
 In `708-a-large-slot-copied-out-whole-with-one-field-updated-stays-one-copy`,
 `pick` chooses between two 256-byte objects and updates one word. Copy the
 chosen object into the result once per path and update the word there.

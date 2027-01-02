@@ -49,6 +49,11 @@ reified calls must select the same typed operation.
   Passing the record to a function through a pointer must preserve the same
   bytes as a direct call, even for sizes such as three or fifteen bytes.
 
+- An [atomic operation through a pointer](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-atomics-through-pointers/main.rs)
+  can read and write a local that the function also uses by its name. Once the
+  address was given away, a plain store to the local has to be done before the
+  operation, and a plain load after it sees the result.
+
 - Support the graded scalar `read_volatile` and `write_volatile` types,
   including thin pointer values. Keep ignored reads observable. Volatile
   calls require unsafe permission and are runtime-only, even in an
