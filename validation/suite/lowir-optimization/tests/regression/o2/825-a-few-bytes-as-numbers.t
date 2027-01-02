@@ -1,6 +1,7 @@
 # Whether a few bytes are the same shows in a word or two of them. The second
 # piece ends where the bytes end: one byte for nine, and four that overlap the
-# word for eleven.
+# word for eleven. Up to 32 bytes take less than a call: the 21 bytes of a name
+# are two words and a third one that ends with the name.
 declare function @memcmp(%a : ptr, %b : ptr, %n : i64) -> i32 [linkage=c]
 global @text : obj<16x1> = {
   i64 7306080436612131181
@@ -27,6 +28,22 @@ function @five(%a : ptr, %b : ptr) -> i1 [no_inline=yes] {
     %order = call i32 @memcmp(%a, %b, 5)
     %differ = cmp ne i32 %order, 0
     return i1 %differ
+}
+global @long : obj<24x1> = {
+  i64 7306080436612131181
+  i64 8387227943140615968
+  i64 7306080436612131181
+}
+global @longer : obj<24x1> = {
+  i64 7306080436612131181
+  i64 8387227943140615968
+  i64 7378697629483820646
+}
+function @twenty_one(%a : ptr, %b : ptr) -> i1 [no_inline=yes] {
+  block ^entry:
+    %order = call i32 @memcmp(%a, %b, 21)
+    %same = cmp eq i32 %order, 0
+    return i1 %same
 }
 
 # A pair of an address and a length often moves as two numbers. The address in
@@ -64,5 +81,11 @@ function @main() -> i32 [role=entry] {
     %three = select i32 %five, 3, %two
     %four = select i32 %name, %three, 4
     %five_ = select i32 %no_name, 5, %four
-    return i32 %five_
+    %c = addr @long
+    %d = addr @longer
+    %not = call i1 @twenty_one(%c, %d)
+    %also = call i1 @twenty_one(%c, %c)
+    %six = select i32 %not, 6, %five_
+    %seven = select i32 %also, %six, 7
+    return i32 %seven
 }

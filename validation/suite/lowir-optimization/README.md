@@ -1720,9 +1720,15 @@ two words.
 
 In `825-a-few-bytes-as-numbers` (`tests/regression/o2`), only the equality of a few
 bytes is asked for. Load a word of each side, and for what is left the smallest
-piece that ends where the bytes end. The address of a text is known where it was
+piece that ends where the bytes end: 21 bytes are two words and a third that
+overlaps the second (`twenty_one`). The address of a text is known where it was
 loaded from a constant table, even as a number that is then copied to a pointer:
 the bytes of `is_the_name` are part of the comparison.
+
+An array of 24 or 56 bytes is as good a number. In `772-equal-bytes-in-words`
+(`tests/o2`) the equality of up to 64 bytes is the `or` of eight pairs of words at
+most, which costs less than a call and the registers that it takes. Stop there
+(`equal_65`). Which side is less is another question, and stays a call (`less_32`).
 
 In `756-an-object-reached-one-way`, a parameter has the fact `alias=exclusive`
 (`../pa8/lowir.md`). A store through a pointer from memory then leaves the

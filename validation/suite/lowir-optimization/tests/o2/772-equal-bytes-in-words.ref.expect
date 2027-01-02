@@ -1,0 +1,30 @@
+# explicit-outcomes
+
+# budget from 772-equal-bytes-in-words.ref: the course solution's count, widened by 10% and rounded up, plus one, and at least three more than the count
+instructions <= 237
+blocks <= 16
+count(call) <= 12
+count(load) <= 53
+count(store) <= 14
+count(phi) <= 6
+instructions <= 21 in @equal_17
+instructions <= 20 in @equal_24
+instructions <= 27 in @equal_31
+instructions <= 53 in @equal_64
+instructions <= 37 in @twice
+instructions <= 6 in @equal_65
+instructions <= 6 in @less_32
+instructions <= 80 in @main
+
+none(/call .*@memcmp/) in @equal_17
+count(/load i64/) == 4 in @equal_17
+count(/load u8/) == 2 in @equal_17
+none(/call .*@memcmp/) in @equal_24
+count(/load i64/) == 6 in @equal_24
+none(/call .*@memcmp/) in @equal_31
+count(/load i64/) == 8 in @equal_31
+none(/call .*@memcmp/) in @equal_64
+count(/load i64/) == 16 in @equal_64
+none(/call .*@memcmp/) in @twice
+count(/call .*@memcmp/) == 1 in @equal_65
+count(/call .*@memcmp/) == 1 in @less_32

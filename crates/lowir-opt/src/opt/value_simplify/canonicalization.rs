@@ -2158,6 +2158,78 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         inst.flags = 0;
         Ok(true)
     }
+    /// The most bytes whose equality is worth comparing word by word: eight
+    /// pairs of words cost less than the call and the registers that it takes.
+    /// A 32-bit processor has none to spare for more than two pairs.
+    fn equality_bytes(&self) -> u64 {
+        let words = self.body().pointer_bytes == 8
+            || super::super::target_model_h::is_wasm(self.c.program().target);
+        if words { 64 } else { 16 }
+    }
+    /// Whether the result of `call` is only tested for being zero.
+    fn only_equality(&self, call: &Instruction) -> Result<bool, BadAlloc> {
+        let (body, result) = (&*self.c.body, call.result);
+        let tests = |user: &Instruction| {
+            let mut zero = Constant {
+                kind: ValueKind::None,
+                float_kind: TypeKind::Void,
+                bits: Literal { low: 0, high: 0 },
+            };
+            user.op == Opcode::Compare
+                && user.ops[0] == Value::temp(result)
+                && user.ops[1] != Value::temp(result)
+                && literal_constant(body, user.ops[1], &mut zero)
+                && is_integer(Type::scalar(TypeKind::I32), &zero, 0)
+                && matches!(
+                    ComparePredicate(user.sub),
+                    ComparePredicate::Eq | ComparePredicate::Ne
+                )
+        };
+        // Mostly the next instruction is the only test.
+        let uses = self.uses[result as usize];
+        if uses == 1 && call.next != kNoId && tests(self.inst(call.next)) {
+            return Ok(true);
+        }
+        let mut compares = 0u32;
+        let all_eq = {
+            IndexSpace::with2(
+                body.blocks.len(),
+                body.instructions.len(),
+                |blks, insts| -> Result<bool, BadAlloc> {
+                    let blocks = blks.slice(&body.blocks);
+                    let instructions = insts.slice(&body.instructions);
+                    for &b2 in &body.layout {
+                        let b2_idx = blks.expect(b2);
+                        let mut i = blocks[b2_idx].first;
+                        while let Some(uid) = insts.next_link(i) {
+                            let user = &instructions[uid];
+                            let mut reads = false;
+                            crate::compat::cpp_try!(for_each_operand_const(
+                                body,
+                                user,
+                                #[inline(always)]
+                                |v| {
+                                    reads = reads || *v == Value::temp(result);
+                                    Ok::<(), BadAlloc>(())
+                                },
+                            ));
+                            if !reads {
+                                i = user.next;
+                                continue;
+                            }
+                            if !tests(user) {
+                                return Ok(false);
+                            }
+                            compares = compares.wrapping_add(1);
+                            i = user.next;
+                        }
+                    }
+                    Ok(true)
+                },
+            )?
+        };
+        Ok(all_eq && compares == uses)
+    }
     pub(super) fn equality_memcmp(
         &mut self,
         block: BlockId,
@@ -2189,7 +2261,7 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
             || n.kind != ValueKind::Integer
             || n.bits.high != 0
             || n.bits.low == 0
-            || n.bits.low > 16
+            || n.bits.low > self.equality_bytes()
         {
             return Ok(false);
         }
@@ -2197,63 +2269,18 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         if result as usize >= self.uses.len() || self.uses[result as usize] == 0 {
             return Ok(false);
         }
-        let mut compares = 0u32;
-        let all_eq = {
-            let body = &*self.c.body;
-            IndexSpace::with2(
-                body.blocks.len(),
-                body.instructions.len(),
-                |blks, insts| -> Result<bool, BadAlloc> {
-                    let blocks = blks.slice(&body.blocks);
-                    let instructions = insts.slice(&body.instructions);
-                    for &b2 in &body.layout {
-                        let b2_idx = blks.expect(b2);
-                        let mut i = blocks[b2_idx].first;
-                        while let Some(uid) = insts.next_link(i) {
-                            let user = &instructions[uid];
-                            let mut reads = false;
-                            crate::compat::cpp_try!(for_each_operand_const(
-                                body,
-                                user,
-                                #[inline(always)]
-                                |v| {
-                                    reads = reads || *v == Value::temp(result);
-                                    Ok::<(), BadAlloc>(())
-                                },
-                            ));
-                            if !reads {
-                                i = user.next;
-                                continue;
-                            }
-                            let mut zero = n;
-                            if user.op != Opcode::Compare
-                                || user.ops[0] != Value::temp(result)
-                                || user.ops[1] == Value::temp(result)
-                                || !literal_constant(body, user.ops[1], &mut zero)
-                                || !is_integer(Type::scalar(TypeKind::I32), &{ zero }, 0)
-                                || !matches!(
-                                    ComparePredicate(user.sub),
-                                    ComparePredicate::Eq | ComparePredicate::Ne
-                                )
-                            {
-                                return Ok(false);
-                            }
-                            compares = compares.wrapping_add(1);
-                            i = user.next;
-                        }
-                    }
-                    Ok(true)
-                },
-            )?
-        };
-        if !all_eq || compares != self.uses[result as usize] {
+        if !self.only_equality(&call)? {
             return Ok(false);
         }
         let bytes = n.bits.low;
-        // A word, and the smallest piece that ends where the bytes end. That
-        // may overlap the word.
+        // Words, and the smallest piece that ends where the bytes end. That may
+        // overlap the last word.
         let chunk = [8, 4, 2, 1].into_iter().find(|&c| c <= bytes).unwrap_or(1);
-        let rest = (bytes - chunk).next_power_of_two();
+        let words = if chunk == 8 { bytes / 8 } else { 1 };
+        let rest = match bytes - chunk * words {
+            0 => 0,
+            left => left.next_power_of_two(),
+        };
         let piece = |size: u64| {
             Type::scalar(match size {
                 8 => TypeKind::I64,
@@ -2317,8 +2344,8 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         let differs = {
             let body = &mut *self.c.body;
             let mut diff = Value::none();
-            let pieces = [(0, r#type), (bytes - rest.min(bytes), piece(rest))];
-            for &at in &pieces[..if bytes == chunk { 1 } else { 2 }] {
+            let last = (rest != 0).then(|| (bytes - rest, piece(rest)));
+            for at in (0..words).map(|k| (chunk * k, r#type)).chain(last) {
                 let mut x = make_instruction(Opcode::Binary, at.1);
                 x.sub = BinaryOp::Xor.0;
                 x.ops[0] = crate::compat::cpp_try!(load_at(body, a, at, prev));
