@@ -970,7 +970,7 @@ impl<'a> Analyzer<'a> {
             self.current_epoch_.set(saved_epoch);
             Ok::<(), AnalyzerFailure>(())
         }));
-        self.typed_inheriting_plans(member_ref)
+        self.typed_constructor_plans(member_ref)
     }
     pub(in super::super) fn check_member_initializer_constructor(
         &self,
@@ -1001,7 +1001,32 @@ impl<'a> Analyzer<'a> {
         }
         Ok(true)
     }
-    pub(in super::super) fn typed_inheriting_plans(
+    fn typed_default_plan(
+        &self,
+        constructor: InArena<'a, FunctionEntity>,
+        member: &'a VariableEntity,
+    ) -> Result<(), AnalyzerFailure> {
+        let function = constructor.as_ref();
+        let inits = req(constructor.packed_cell_slice(|f| &f.inits));
+        if typed_member_inits(inits, member) {
+            function.temporary_reference_initializer.set(true);
+        }
+        if (function.implicit.get() || function.defaulted.get())
+            && (member.throwing_initializer().get()
+                || match member.constructor.get() {
+                    Some(called) => !self.function_nothrow(called)?,
+                    None => false,
+                })
+        {
+            function.nothrow.set(false);
+        }
+        Ok(())
+    }
+
+    /// Completes the constructors that were planned before the type of this
+    /// member's initializer was known: the inheriting ones, and a default one that
+    /// the enclosing class asked about before its end.
+    pub(in super::super) fn typed_constructor_plans(
         &self,
         member: &'a VariableEntity,
     ) -> Result<(), AnalyzerFailure> {
@@ -1013,11 +1038,21 @@ impl<'a> Analyzer<'a> {
         {
             cls = req(owner.entity.get_as::<ClassEntity>());
         }
-        if cls.inherits_constructors.is_null() {
+        let planned = cls
+            .default_constructor
+            .get()
+            .filter(|constructor| !constructor.inits.is_null());
+        if planned.is_none() && cls.inherits_constructors.is_null() {
             return Ok(());
         }
         if cls.literal_state.get() != 3 {
             cls.literal_state.set(0);
+        }
+        if let Some(constructor) = planned {
+            self.typed_default_plan(self.arena_.own_ref(constructor), member)?;
+        }
+        if cls.inherits_constructors.is_null() {
+            return Ok(());
         }
         if member.constructor.is_null() && !member.temporary_reference_initializer().get() {
             return Ok(());

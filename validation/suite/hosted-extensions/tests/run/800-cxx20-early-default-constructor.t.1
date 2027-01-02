@@ -1,0 +1,34 @@
+// A template asks whether a nested class can be made before the class around it
+// is complete, and with that before the default values of its members are known.
+extern "C" int printf(const char*, ...);
+inline int live;
+struct Text { int n; Text(int v) noexcept(false) : n(v * 10) { if (v == 9) throw v; } Text() noexcept : n(-1) {} };
+struct Quiet { int n; constexpr Quiet(int v) noexcept : n(v) {} };
+struct Count { Count() noexcept { ++live; } ~Count() { --live; } };
+template <class T> struct Holder { static constexpr bool made = __is_constructible(T); T* make(void* p) { return new (p) T(); } };
+void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+struct Outer {
+  struct Data { Text t = 4; int d = 5; };
+  struct Bad { Count c; Text t = 9; };
+  struct Still { Quiet q = 6; union { int i = 8; float f; }; };
+  struct Two { Data data; Quiet u = 7; };
+  struct Written { Text t = 2; Written() = default; };
+  Holder<Data> h; static constexpr bool z = Holder<Data>::made;
+  Holder<Bad> b; static constexpr bool z1 = Holder<Bad>::made;
+  Holder<Two> h2; static constexpr bool z2 = Holder<Two>::made;
+  Holder<Still> h3; static constexpr bool z3 = Holder<Still>::made;
+  Holder<Written> h4; static constexpr bool z4 = Holder<Written>::made;
+};
+struct Derived : Outer::Data { using Data::Data; int k = 3; };
+constexpr Outer::Still still{};
+constexpr int folded = Outer::Still().q.n;
+int main() {
+  alignas(8) char s[64]; Outer o;
+  auto* d = o.h.make(s); printf("%d %d\n", d->t.n, d->d);
+  auto* t = o.h2.make(s); printf("%d %d %d\n", t->data.t.n, t->data.d, t->u.n);
+  auto* q = o.h3.make(s); printf("%d %d %d %d\n", q->q.n, q->i, still.q.n, folded);
+  printf("%d\n", o.h4.make(s)->t.n);
+  Derived e; printf("%d %d\n", e.t.n, e.k);
+  printf("%d %d %d\n", noexcept(Outer::Data()), noexcept(Outer::Still()), noexcept(Outer::Written()));
+  try { o.b.make(s); printf("no\n"); } catch (int v) { printf("%d live %d\n", v, live); }
+}
