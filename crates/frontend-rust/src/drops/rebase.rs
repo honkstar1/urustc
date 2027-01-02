@@ -5,7 +5,7 @@
 //! fields after it in every aggregate that holds one, so the parts of the
 //! destructions planned before take the new layouts' offsets.
 
-use super::{Op, Plan, fields_of};
+use super::{Op, Plan};
 use crate::bodies::{Bodies, Place, StmtKind};
 use crate::names::NONE;
 use crate::types::Typed;
@@ -45,11 +45,19 @@ impl Plan {
         match op {
             Op::Whole { .. } | Op::Interval { .. } | Op::Nothing => {}
             Op::Fields { first, end } => {
-                let mut fields = Vec::new();
-                fields_of(typed, ty, &mut fields);
-                let parts = &mut self.parts[first as usize..end as usize];
-                for (part, (_, field, offset)) in parts.iter_mut().zip(fields) {
-                    part.offset = offset;
+                // (A plan may have only some of the fields.)
+                let adt = typed.adts.of_ty(&typed.types, ty);
+                let fields = adt.map(|adt| {
+                    let first = typed.adts.adts[adt as usize].first;
+                    typed.adts.variant_fields(first)
+                });
+                let product = typed.types.product(ty);
+                for part in &mut self.parts[first as usize..end as usize] {
+                    let field = match fields {
+                        Some(fields) => fields[part.field as usize].ty,
+                        None => product[part.field as usize],
+                    };
+                    part.offset = typed.layouts.offset(ty, part.field);
                     stack.push((part.op, field));
                 }
             }
@@ -93,12 +101,9 @@ impl Plan {
         let adts = &typed.adts;
         let variant = adts.variants[v as usize];
         let start = adts.variants[adts.adts[variant.adt as usize].first as usize].first;
-        let fields = (variant.first..variant.first + variant.count)
-            .filter(|&f| (typed.layouts.get(adts.fields[f as usize].ty)).needs_drop());
-        let parts = &mut self.parts[first as usize..end as usize];
-        for (part, f) in parts.iter_mut().zip(fields) {
-            part.offset = typed.layouts.offset(ty, f - start);
-            stack.push((part.op, adts.fields[f as usize].ty));
+        for part in &mut self.parts[first as usize..end as usize] {
+            part.offset = typed.layouts.offset(ty, part.field);
+            stack.push((part.op, adts.fields[(start + part.field) as usize].ty));
         }
     }
 }

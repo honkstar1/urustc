@@ -918,6 +918,15 @@ fn share_compatible_slots(
         return Ok(false);
     }
 
+    // A debugger could not tell which of its variables a shared slot holds.
+    let symbol = context.symbol as usize;
+    if let Some(debug) = context.program_mut().debug.get_mut()
+        && let Some(function) = debug.functions.get_mut(symbol)
+    {
+        (function.locals)
+            .retain(|local| !remap.contains(&local.slot) && remap[local.slot as usize] == kNoId);
+    }
+
     // 11. Rewrite slot operands to their group leaders, without the moves
     // that copy nothing.
     let body = &mut *context.body;
@@ -1426,7 +1435,7 @@ pub fn share_nonescaping_slots(context: &mut FunctionContext) -> Result<bool, Ba
     let slot_count = context.body.slots.len();
     if slot_count < 2
         || !context.body.code_labels.is_empty()
-        || !context.program().debug.is_null()
+        || context.program().keeps_variables()
         || context.body.layout.is_empty()
     {
         return Ok(false);

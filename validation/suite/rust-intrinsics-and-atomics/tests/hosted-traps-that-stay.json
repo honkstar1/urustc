@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "rustc_bootstrap": true,
+  "source": "spec/hosted-traps-that-stay/main.rs",
+  "source_sha256": "ba62b42ed6c8c226e04f1542fb27dbf7fffb3a1d198f1797d854acf421d344bf",
+  "stdout": "checked 0: Some(0) None \"6\"\nchecked 1: None Some(4) \"\"\nshared 0: Some(0) None \"8000000000000000\"\nshared 1: None Some(4) \"\"\ncounted 0: Some(0) None \"ffffffffffffffff\"\ncounted 1: None Some(4) \"\"\nupgraded 0: Some(0) None \"2\"\nupgraded 1: None Some(4) \"\"\n"
+}

@@ -139,6 +139,7 @@ fn reads_flags(op: Op) -> bool {
             | Op::CcmpIW
             | Op::Adc
             | Op::Sbc
+            | Op::Sbcs
             | Op::BCond
     )
 }
@@ -164,6 +165,7 @@ fn writes_flags(op: Op) -> bool {
             | Op::CcmpW
             | Op::CcmpI
             | Op::CcmpIW
+            | Op::Sbcs
             | Op::Fcmp
             | Op::FcmpZero
     )

@@ -1,0 +1,74 @@
+// Puts an extreme number in each place of arrays of up to 80 numbers, and
+// compares every result with the one of a loop over volatile numbers.
+extern "C" {
+unsigned char most_u8(const unsigned char*, int);
+signed char most_s8(const signed char*, int);
+unsigned short least_u16(const unsigned short*, int);
+short least_s16(const short*, int);
+unsigned most_u32(const unsigned*, int);
+int least_s32(const int*, int);
+long long most_s64(const long long*, int);
+unsigned char sum_8(const unsigned char*, int);
+unsigned short sum_16(const unsigned short*, int);
+void pairs(long long*, const long long*, const long long*, int);
+unsigned char any_8(const unsigned char*, int);
+}
+
+static volatile long long value[80];
+
+static long long expected(int n, long long start, int kind) {
+  long long m = start;
+  for (int i = 0; i < n; ++i) {
+    long long x = value[i];
+    if (kind == 0) m = x > m ? x : m;
+    if (kind == 1) m = x < m ? x : m;
+    if (kind == 2) m += x;
+    if (kind == 3) m |= x;
+  }
+  return m;
+}
+
+template <class T, class F>
+static bool right(F f, int n, int at, long long start, long long odd, int kind) {
+  static T p[80];
+  for (int i = 0; i < n; ++i) {
+    T x = (T)(i * 37 & 63);
+    if (kind == 3) x = (T)(1 << (i & 3));
+    if (i == at) x = (T)odd;
+    p[i] = x;
+    value[i] = (long long)x;
+  }
+  return f(p, n) == (T)expected(n, start, kind);
+}
+
+// One number of each pair has the greater upper half, and the other one the
+// greater lower half.
+static bool right_pairs() {
+  static long long a[9], b[9], d[9];
+  for (int i = 0; i < 9; ++i) {
+    a[i] = i & 1 ? (1LL << 32) + 5 : 20;
+    b[i] = i & 1 ? 20 : (1LL << 32) + 5;
+  }
+  pairs(d, a, b, 9);
+  for (int i = 0; i < 9; ++i)
+    if (d[i] != (1LL << 32) + 5) return false;
+  return true;
+}
+
+int main() {
+  if (!right_pairs()) return 11;
+  for (int n = 0; n <= 80; ++n)
+    for (int at = 0; at < n || at == 0; ++at) {
+      if (!right<unsigned char>(most_u8, n, at, 3, 255, 0)) return 1;
+      if (!right<signed char>(most_s8, n, at, -100, 127, 0)) return 2;
+      if (!right<unsigned short>(least_u16, n, at, 60000, 0, 1)) return 3;
+      if (!right<short>(least_s16, n, at, 20000, -32768, 1)) return 4;
+      if (!right<unsigned>(most_u32, n, at, 3, 4294967295LL, 0)) return 5;
+      if (!right<int>(least_s32, n, at, 2000000000, -2147483647LL - 1, 1)) return 6;
+      if (!right<long long>(most_s64, n, at, -3, 1LL << 62, 0)) return 7;
+      if (!right<unsigned char>(sum_8, n, at, 9, 200, 2)) return 8;
+      if (!right<unsigned short>(sum_16, n, at, 9, 65000, 2)) return 9;
+      if (!right<unsigned char>(any_8, n, at, 0, 128, 3)) return 10;
+    }
+  return 37;
+}

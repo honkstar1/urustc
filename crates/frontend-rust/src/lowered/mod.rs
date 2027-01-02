@@ -8,6 +8,7 @@
 
 pub mod convert;
 pub mod hostimport;
+pub mod places;
 pub mod refs;
 pub mod text;
 
@@ -184,6 +185,10 @@ pub const SYM_MAIN: Sym = u32::MAX - 4;
 /// The host unwinder's `_Unwind_Resume`, which an unwinding body's
 /// resume block calls.
 pub const SYM_UNWIND_RESUME: Sym = u32::MAX - 5;
+/// The trap that `core::intrinsics::abort` is, which no library defines: the
+/// backends know its function by the name of its object, [`TRAP_OBJECT`].
+pub const SYM_TRAP: Sym = u32::MAX - 6;
+pub const TRAP_OBJECT: &str = "cppgm_builtin_trap";
 /// The first destructor glue symbol: `rg.drop.N` is `SYM_DROP + N`.
 pub const SYM_DROP: Sym = 1 << 31;
 
@@ -404,7 +409,7 @@ pub const REIFIED: u32 = u32::MAX - 2;
 
 /// Whether `sym` is a virtual call shim.
 pub fn is_virtual(sym: Sym) -> bool {
-    (SYM_VIRTUAL..SYM_UNWIND_RESUME).contains(&sym)
+    (SYM_VIRTUAL..SYM_TRAP).contains(&sym)
 }
 
 /// An instruction operand: 8 bytes.
@@ -649,6 +654,12 @@ pub enum UnOp {
     Ctz,
     /// The zero bits above the highest set bit, as [`UnOp::Ctz`].
     Clz,
+    /// The zero bits below the lowest set bit, or the operand width for zero.
+    Tzcnt,
+    /// The zero bits above the highest set bit, or the operand width for zero.
+    Lzcnt,
+    /// The set bits of a `u32` or `i64`.
+    Popcnt,
     /// The bytes of a 16-, 32- or 64-bit integer in reverse order.
     Bswap,
     /// The square root of a float, without the C library's `errno`.
@@ -1315,6 +1326,10 @@ pub struct Program {
     /// functions, whatever is linked with it: rustc's `compiler_builtins`.
     pub hidden: bool,
     pub(crate) native: Option<Box<convert::Bodies>>,
+    /// Where the code is in the source, if a debugger is told, and what that
+    /// names.
+    pub places: Option<Box<places::Log>>,
+    pub debug: Option<Box<places::Tables>>,
     pub symbols: Symbols,
     /// What the attributes of the unit's functions ask of the backend,
     /// by definition ([`crate::lints::linkage::HINT_INLINE`] and the

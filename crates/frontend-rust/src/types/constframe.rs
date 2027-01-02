@@ -291,7 +291,7 @@ impl Eval<'_, '_> {
         self.charge_steps(cells.div_ceil(2))?;
         let base = self.machine.borrow().base;
         let held = self.arena.borrow().values.len() as u64 - u64::from(base);
-        if held + more <= self.cx.k.room(MAX_CELLS as u64) {
+        if held.saturating_add(more) <= self.cx.k.room(MAX_CELLS as u64) {
             return Ok(());
         }
         self.limit(STORAGE)

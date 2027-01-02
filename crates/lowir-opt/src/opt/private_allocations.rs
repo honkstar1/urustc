@@ -633,6 +633,7 @@ impl<F: FnMut(&mut Program, &mut OptimizerStats, SymbolId) -> Result<(), BadAllo
         self.program.functions.reserve_one()?;
         self.program.functions.add(function)?;
         self.program.order.add(copy)?;
+        self.program.name_copy(source, copy)?;
         let detail = self.program.symbols[copy as usize].detail;
         let body = self.program.functions[detail as usize]
             .body

@@ -250,7 +250,7 @@ impl Recipes {
     }
 
     /// The form of `ty` its layout is of.
-    fn erased(typed: &Typed, ty: TyId) -> TyId {
+    pub fn erased(typed: &Typed, ty: TyId) -> TyId {
         typed.types.find_erased(ty).unwrap_or(ty)
     }
 

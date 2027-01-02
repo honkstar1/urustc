@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "source": "spec/hosted-empty-elements-reject/main.rs",
+  "source_sha256": "d60924353f496d5ad04ee1f17a08165967efe07c233f475055c81f44c5b5ae26",
+  "compile_error": {
+    "rustc_status": 1,
+    "rustgm": "constant counted pointer is unaligned"
+  }
+}

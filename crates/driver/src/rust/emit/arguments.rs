@@ -136,6 +136,7 @@ pub fn parse(args: &[OsString]) -> Parsed<Invocation> {
         },
         threads: inspect::threads(),
         session: None,
+        debug: None,
     };
     let mut reading = Reading {
         view,

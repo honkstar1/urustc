@@ -74,6 +74,8 @@ fn check_types(debug: &DebugInfo, diagnostic: &mut DebugDiagnostic) -> Result<bo
                 && parent != DebugKind::Namespace
                 && parent != DebugKind::Subroutine
                 && parent != DebugKind::Method
+                && parent != DebugKind::VariantPart
+                && parent != DebugKind::Variant
             {
                 return Ok(report(
                     diagnostic,
@@ -139,6 +141,18 @@ fn check_locals(program: &Program, diagnostic: &mut DebugDiagnostic) -> bool {
         true
     }
 }
+/// The methods that functions are the code of are some.
+fn check_methods(program: &Program, debug: &DebugInfo, diagnostic: &mut DebugDiagnostic) -> bool {
+    let functions = program.debug_names.get().map(|names| &names.functions);
+    for (function, id) in functions.into_iter().flatten().zip(0u32..) {
+        let record = debug.types.get(function.method as usize);
+        if function.method != 0 && record.is_none_or(|record| record.kind != DebugKind::Method) {
+            let place = record.map_or(0, |_| function.method);
+            return report(diagnostic, c"debug function of no method", place, id);
+        }
+    }
+    true
+}
 /// The program has a debug owner. Its scopes and functions are linked while
 /// find_symbol reads the program: the owner, a separate allocation, is held
 /// out of the program for that time and put back before returning.
@@ -188,5 +202,6 @@ pub fn validate_debug_info(
     if !crate::compat::cpp_try!(check_types(program.debug.get().unwrap(), diagnostic)) {
         return Ok(false);
     }
-    Ok(check_locals(program, diagnostic))
+    let debug = program.debug.get().unwrap();
+    Ok(check_methods(program, debug, diagnostic) && check_locals(program, diagnostic))
 }

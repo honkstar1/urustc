@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-empty-elements/main.rs",
+  "source_sha256": "17e0936930a78e74c79f7d542da7ed61b13469a9fd9dd01edfd34de17cd98970",
+  "stdout": "() [[], []] [2, 2, 2]\n"
+}

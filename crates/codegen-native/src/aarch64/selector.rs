@@ -1,6 +1,7 @@
 //! Frame, exception, placement and edge-query state.
 use super::aarch64_abi_h::{Argument, Arguments};
 use super::aarch64_mir_h::{BitTest, BranchEstimate, Function, Op};
+use super::aarch64_pairs_cpp::Order;
 use super::aarch64_shrink_wrap_h::FrameCode;
 use super::aarch64_words::{Word, Words};
 use super::lowir_instruction_h::{Instruction, Value};
@@ -68,9 +69,9 @@ pub struct Selector<'a> {
     pub(super) has_fused_multiply_add_: bool,
     pub(super) general_regs_only_: bool,
     pub(super) loaded_: bool,
-    /// All loads and stores are seen again once their registers are known, and
-    /// the best pairs are made of them then.
-    pub(super) pairs_later_: bool,
+    /// Unless all of them keep their order, the loads and stores are seen again
+    /// once their registers are known, and the best pairs are made of them then.
+    pub(super) order_: Order,
     pub(super) movable_: bool,
     /// Touch every page of a frame in turn while it is taken.
     pub(super) probed_: bool,

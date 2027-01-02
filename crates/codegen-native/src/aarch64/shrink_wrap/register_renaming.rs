@@ -94,6 +94,7 @@ fn arithmetic_operands(ins: &Instruction, out: &mut Operands) -> bool {
         | Op::UDivW
         | Op::Adc
         | Op::Sbc
+        | Op::Sbcs
         | Op::Csel
         | Op::CselW
         | Op::Csinc

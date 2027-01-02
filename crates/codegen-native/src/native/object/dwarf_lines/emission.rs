@@ -5,8 +5,10 @@ use super::dwarf_format_h::{
 };
 use super::dwarf_lines_h::{DwarfLines, Function, Variable};
 use super::dwarf_scopes_h::DwarfScopes;
+use super::dwarf_types_cpp::{kBareFunction, kBareMethod, kMain, kMethod, kSpace};
 use super::dwarf_types_h::{DwarfTypes, EntryTargets};
 use super::flat_map_h::{FlatMap, FlatMapHash};
+use super::lowir_debug_info_h::{DebugFunctionName, DebugNames};
 use super::lowir_instruction_h::{DebugLocation, SymbolId, kNoId};
 use super::lowir_name_table_h::NameId;
 use super::lowir_program_h::Program;
@@ -17,6 +19,8 @@ use super::object_file_h::{
 };
 use crate::compat::{BadAlloc, owned::Owned, vector};
 use std::ffi::CStr;
+/// DWARF's number of Rust.
+const RUST: u32 = 0x1c;
 
 #[derive(Default)]
 struct FileHash;
@@ -24,6 +28,12 @@ impl FlatMapHash<NameId> for FileHash {
     fn hash(&self, file: &NameId) -> u64 {
         u64::from(*file)
     }
+}
+/// The first space in each one, and the next beside it.
+#[derive(Default)]
+struct Spaces {
+    first: Vec<u32>,
+    next: Vec<u32>,
 }
 struct LineEncoder<'a> {
     types_: Option<Owned<DwarfTypes<'a>>>,
@@ -73,6 +83,20 @@ impl<'a> LineEncoder<'a> {
             abbreviation_symbol_: 0,
             ranges_symbol_: 0,
         }
+    }
+    /// The program's names for debuggers, if it states them.
+    fn names(&self) -> Option<&'a DebugNames> {
+        let program: &'a Program = self.program_;
+        program
+            .debug_names
+            .get()
+            .filter(|names| names.language != 0)
+    }
+    /// What a debugger calls function `symbol`, and its space.
+    fn named(&self, symbol: SymbolId) -> DebugFunctionName {
+        let names = self.names();
+        let found = names.and_then(|names| names.functions.get(symbol as usize));
+        found.copied().unwrap_or_default()
     }
     fn file(&mut self, name: NameId) -> Result<u32, BadAlloc> {
         if name == 0 {
@@ -156,7 +180,9 @@ impl<'a> LineEncoder<'a> {
             [A::StatementList.0, F::SectionOffset.0],
             [A::Ranges.0, F::SectionOffset.0],
             [A::LowPc.0, F::Address.0],
+            [A::CompilationDirectory.0, F::StringPointer.0],
         ];
+        let named = self.names().is_some();
         let function = [
             [A::Name.0, F::StringPointer.0],
             [A::LinkageName.0, F::StringPointer.0],
@@ -191,16 +217,38 @@ impl<'a> LineEncoder<'a> {
             T::CompileUnit.0,
             true,
             &unit,
-            unit.len()
+            unit.len() - usize::from(!named)
         ));
-        crate::compat::cpp_try!(entry(
-            &mut out,
-            2,
-            T::Subprogram.0,
-            true,
-            &function,
-            function.len(),
-        ));
+        if named {
+            // What calls a function is not its name here.
+            let [name, _, rest @ ..] = function;
+            let [low, high, file, line, external, frame] = rest;
+            let declared = [name, low, high, file, line, external, frame];
+            entry(&mut out, 2, T::Subprogram.0, true, &declared, 7)?;
+            let begins = [A::MainSubprogram.0, F::FlagPresent.0];
+            let main = [name, low, high, file, line, external, frame, begins];
+            entry(&mut out, kMain, T::Subprogram.0, true, &main, 8)?;
+            let bare = [name, low, high, external, frame];
+            entry(&mut out, kBareFunction, T::Subprogram.0, true, &bare, 5)?;
+            let method = [A::Specification.0, F::Reference4.0];
+            let declared = [method, low, high, file, line, external, frame];
+            entry(&mut out, kMethod, T::Subprogram.0, true, &declared, 7)?;
+            let bare = [method, low, high, external, frame];
+            entry(&mut out, kBareMethod, T::Subprogram.0, true, &bare, 5)?;
+        } else {
+            crate::compat::cpp_try!(entry(
+                &mut out,
+                2,
+                T::Subprogram.0,
+                true,
+                &function,
+                function.len(),
+            ));
+        }
+        if named {
+            let space = [[A::Name.0, F::StringPointer.0]];
+            entry(&mut out, kSpace, T::Namespace.0, true, &space, 1)?;
+        }
         if let Some(types) = &mut self.types_ {
             crate::compat::cpp_try!(types.get_mut().abbreviations(&mut out));
             let lexical = [[A::Ranges.0, F::SectionOffset.0]];
@@ -237,7 +285,7 @@ impl<'a> LineEncoder<'a> {
         crate::compat::cpp_try!(out.fixed(0, 1));
         out.patch32(6, out.size().wrapping_sub(10));
         for function in self.functions_ {
-            if self.symbols_[function.symbol as usize] != kNoId {
+            if self.symbols_[function.symbol as usize] != kNoId && function.count != 0 {
                 crate::compat::cpp_try!(self.sequence(&mut out, relocations, function));
             }
         }
@@ -263,8 +311,20 @@ impl<'a> LineEncoder<'a> {
         ));
         let (mut pc, mut current_file, mut column) = (0u32, 1u32, 0u32);
         let mut line = 1i64;
-        for i in 0..function.count {
-            let row = &self.locations_[function.first.wrapping_add(i) as usize];
+        // A breakpoint at a line is where the line begins, not where code
+        // returns to another column of it.
+        let (mut statement, mut continued) = (true, None);
+        // The code of the first statement follows what the declaration's place
+        // has: it puts the parameters in theirs.
+        let mut before = self.names().is_some();
+        let rows = &self.locations_[function.first as usize..][..function.count as usize];
+        // The code before the first row makes the frame.
+        let frame = CodeLocation {
+            offset: 0,
+            location: function.declaration,
+        };
+        let framed = frame.location.present() && rows.first().is_some_and(|r| r.offset != 0);
+        for row in framed.then_some(&frame).into_iter().chain(rows) {
             let index = crate::compat::cpp_try!(self.file(row.location.file));
             if index != current_file {
                 crate::compat::cpp_try!(out.fixed(u64::from(L::SetFile.0), 1));
@@ -285,6 +345,23 @@ impl<'a> LineEncoder<'a> {
                 crate::compat::cpp_try!(out.fixed(u64::from(L::AdvancePc.0), 1));
                 crate::compat::cpp_try!(out.uleb(u64::from(row.offset.wrapping_sub(pc))));
                 pc = row.offset;
+            }
+            let (place, declared) = (row.location, function.declaration);
+            // (Without a column no statement begins.)
+            let quiet = place.column == 0;
+            let body =
+                before && !quiet && (place.line, place.column) != (declared.line, declared.column);
+            if self.names().is_some() {
+                let at = Some((index, place.line));
+                if statement != (body || !quiet && continued != at) {
+                    statement = !statement;
+                    out.fixed(u64::from(L::NegateStatement.0), 1)?;
+                }
+                continued = at;
+            }
+            if body {
+                before = false;
+                out.fixed(u64::from(L::SetPrologueEnd.0), 1)?;
             }
             crate::compat::cpp_try!(out.fixed(u64::from(L::Copy.0), 1));
         }
@@ -311,33 +388,48 @@ impl<'a> LineEncoder<'a> {
         let name_offset = symbols[symbol as usize].name;
         let spelling = CStr::from_bytes_until_nul(&names[name_offset as usize..])
             .expect("symbol name inside the string table");
-        let name = crate::compat::cpp_try!(DwarfBytes::new(targets.strings).text(spelling));
-        crate::compat::cpp_try!(out.uleb(2));
-        crate::compat::cpp_try!(Self::reference(
-            out,
-            targets.relocations,
-            self.strings_symbol_,
-            4,
-            i64::from(name),
-        ));
-        crate::compat::cpp_try!(Self::reference(
-            out,
-            targets.relocations,
-            self.strings_symbol_,
-            4,
-            i64::from(name),
-        ));
+        let shown = self.named(function.symbol);
+        let bare = function.count == 0;
+        if shown.method != 0
+            && let Some(types) = &mut self.types_
+        {
+            out.uleb(u64::from(if bare { kBareMethod } else { kMethod }))?;
+            types.get_mut().reference(out, shown.method)?;
+        } else {
+            let spelling = match shown.name {
+                0 => spelling,
+                shown => self.program_.spelling_cstr(shown),
+            };
+            let name = DwarfBytes::new(targets.strings).text(spelling)?;
+            let main = self.names().map(|names| names.main) == Some(function.symbol);
+            out.uleb(u64::from(match (bare, main) {
+                (true, _) => kBareFunction,
+                (false, true) => kMain,
+                (false, false) => 2,
+            }))?;
+            for _ in 0..2 - usize::from(self.names().is_some()) {
+                crate::compat::cpp_try!(Self::reference(
+                    out,
+                    targets.relocations,
+                    self.strings_symbol_,
+                    4,
+                    i64::from(name),
+                ));
+            }
+        }
         crate::compat::cpp_try!(Self::reference(out, targets.relocations, symbol, 8, 0));
         crate::compat::cpp_try!(out.fixed(u64::from(function.size), 8));
-        let declared = if function.declaration.present() {
-            function.declaration
-        } else {
-            self.locations_[function.first as usize].location
-        };
-        crate::compat::cpp_try!(
-            out.uleb(u64::from(crate::compat::cpp_try!(self.file(declared.file))))
-        );
-        crate::compat::cpp_try!(out.uleb(u64::from(declared.line)));
+        if !bare {
+            let declared = if function.declaration.present() {
+                function.declaration
+            } else {
+                self.locations_[function.first as usize].location
+            };
+            crate::compat::cpp_try!(
+                out.uleb(u64::from(crate::compat::cpp_try!(self.file(declared.file))))
+            );
+            crate::compat::cpp_try!(out.uleb(u64::from(declared.line)));
+        }
         crate::compat::cpp_try!(out.fixed(
             u64::from(symbols[symbol as usize].binding != Binding::Local),
             1,
@@ -369,6 +461,75 @@ impl<'a> LineEncoder<'a> {
         }
         crate::compat::cpp_try!(out.uleb(0));
         Ok(())
+    }
+    /// The functions of space `space`, by `order`, which has them sorted by
+    /// their spaces, and the spaces in it.
+    fn space_info(
+        &mut self,
+        out: &mut DwarfBytes,
+        targets: &mut EntryTargets<'_>,
+        ranges: &mut Section,
+        (symbols, names): (&[Symbol], &[u8]),
+        (space, spaces, order): (u32, &Spaces, &[(u32, u32)]),
+    ) -> Result<(), BadAlloc> {
+        if space != 0 {
+            let name = (self.names()).map_or(0, |names| names.spaces[space as usize].name);
+            let text = self.program_.spelling_cstr(name);
+            let text = DwarfBytes::new(targets.strings).text(text)?;
+            out.uleb(u64::from(kSpace))?;
+            let strings = self.strings_symbol_;
+            Self::reference(out, targets.relocations, strings, 4, i64::from(text))?;
+        }
+        let functions = self.functions_;
+        let first = order.partition_point(|&(of, _)| of < space);
+        for &(_, at) in order[first..].iter().take_while(|&&(of, _)| of == space) {
+            self.function_info(
+                out,
+                targets,
+                ranges,
+                symbols,
+                names,
+                &functions[at as usize],
+            )?;
+        }
+        let mut child = spaces.first[space as usize];
+        while child != 0 {
+            let inside = (child, spaces, order);
+            self.space_info(out, targets, ranges, (symbols, names), inside)?;
+            child = spaces.next[child as usize];
+        }
+        if space != 0 {
+            out.uleb(0)?;
+        }
+        Ok(())
+    }
+    /// Each function of the object by its space, and the spaces with any.
+    fn spaces(&self) -> Result<(Vec<(u32, u32)>, Spaces), BadAlloc> {
+        let count = self.names().map_or(1, |names| names.spaces.len());
+        let mut order = Vec::new();
+        let mut spaces = Spaces::default();
+        vector::assign(&mut spaces.first, count, 0)?;
+        vector::assign(&mut spaces.next, count, 0)?;
+        let mut needed = Vec::new();
+        vector::assign(&mut needed, count, false)?;
+        for (function, at) in self.functions_.iter().zip(0u32..) {
+            if self.symbols_[function.symbol as usize] != kNoId {
+                let space = self.named(function.symbol).space;
+                vector::push(&mut order, (space, at))?;
+                needed[space as usize] = true;
+            }
+        }
+        order.sort_unstable();
+        // A parent is before its children.
+        for id in (1..count).rev().filter(|_| self.names().is_some()) {
+            if needed[id] {
+                let parent = self.names().map_or(0, |names| names.spaces[id].parent) as usize;
+                needed[parent] = true;
+                spaces.next[id] = spaces.first[parent];
+                spaces.first[parent] = id as u32;
+            }
+        }
+        Ok((order, spaces))
     }
     fn information(&mut self, object: &mut ObjectFile) -> Result<(), BadAlloc> {
         let ObjectFile {
@@ -404,9 +565,11 @@ impl<'a> LineEncoder<'a> {
         ));
         crate::compat::cpp_try!(out.fixed(8, 1));
         crate::compat::cpp_try!(out.uleb(1));
-        let name = crate::compat::cpp_try!(
-            DwarfBytes::new(targets.strings).text(self.program_.spelling_cstr(self.files_[0]))
-        );
+        let (source, language) = match self.names() {
+            Some(names) => (names.source, names.language),
+            None => (self.files_[0], 4),
+        };
+        let name = DwarfBytes::new(targets.strings).text(self.program_.spelling_cstr(source))?;
         crate::compat::cpp_try!(Self::reference(
             &mut out,
             targets.relocations,
@@ -414,7 +577,10 @@ impl<'a> LineEncoder<'a> {
             4,
             i64::from(name),
         ));
-        let producer = crate::compat::cpp_try!(DwarfBytes::new(targets.strings).text(c"cppgm"));
+        let producer = (self.names()).map_or(c"cppgm", |names| {
+            self.program_.spelling_cstr(names.producer)
+        });
+        let producer = DwarfBytes::new(targets.strings).text(producer)?;
         crate::compat::cpp_try!(Self::reference(
             &mut out,
             targets.relocations,
@@ -422,7 +588,7 @@ impl<'a> LineEncoder<'a> {
             4,
             i64::from(producer),
         ));
-        crate::compat::cpp_try!(out.fixed(4, 2));
+        crate::compat::cpp_try!(out.fixed(u64::from(language), 2));
         crate::compat::cpp_try!(Self::reference(
             &mut out,
             targets.relocations,
@@ -438,6 +604,13 @@ impl<'a> LineEncoder<'a> {
             0,
         ));
         crate::compat::cpp_try!(out.fixed(0, 8));
+        if let Some(names) = self.names() {
+            let text = self.program_.spelling_cstr(names.directory);
+            let text = DwarfBytes::new(targets.strings).text(text)?;
+            let strings = self.strings_symbol_;
+            let relocations = &mut *targets.relocations;
+            Self::reference(&mut out, relocations, strings, 4, i64::from(text))?;
+        }
         for function in self.functions_ {
             if self.symbols_[function.symbol as usize] != kNoId {
                 let Section {
@@ -462,18 +635,10 @@ impl<'a> LineEncoder<'a> {
         }
         crate::compat::cpp_try!(DwarfBytes::new(&mut ranges.bytes).fixed(0, 8));
         crate::compat::cpp_try!(DwarfBytes::new(&mut ranges.bytes).fixed(0, 8));
-        for function in self.functions_ {
-            if self.symbols_[function.symbol as usize] != kNoId {
-                crate::compat::cpp_try!(self.function_info(
-                    &mut out,
-                    &mut targets,
-                    ranges,
-                    symbols,
-                    names,
-                    function,
-                ));
-            }
-        }
+        let (order, spaces) = self.spaces()?;
+        let parts = (&symbols[..], &names[..]);
+        let all = (0, &spaces, &order[..]);
+        self.space_info(&mut out, &mut targets, ranges, parts, all)?;
         if let Some(types) = &mut self.types_ {
             crate::compat::cpp_try!(types.get_mut().entries(&mut out, &mut targets));
             types.get_mut().finish(&mut out);
@@ -517,6 +682,27 @@ impl<'a> LineEncoder<'a> {
             let target = &mut object.sections[section as usize];
             target.size = target.bytes.len() as u64;
         }
+        if self.names().is_some() {
+            // The linker leaves one of each text, which the crates share.
+            let strings = &mut object.sections[self.strings_ as usize];
+            (strings.merge_size, strings.merge_strings) = (1, true);
+        }
+        self.printers(object)
+    }
+    /// Has GDB load what prints the types of Rust's library (`rust-gdb` says
+    /// where that is).
+    fn printers(&self, object: &mut ObjectFile) -> Result<(), BadAlloc> {
+        // A file of Python, by its name.
+        const PRINTERS: &[u8] = b"\x01gdb_load_rust_pretty_printers.py\0";
+        if self.names().is_none_or(|names| names.language != RUST) {
+            return Ok(());
+        }
+        let index = object.add_section_name(c".debug_gdb_scripts", SectionKind::Metadata, 1)?;
+        let section = &mut object.sections[index as usize];
+        vector::insert_copy(&mut section.bytes, PRINTERS)?;
+        section.size = section.bytes.len() as u64;
+        // The linker leaves one of all the objects'.
+        (section.merge_size, section.merge_strings) = (1, true);
         Ok(())
     }
 }
@@ -537,7 +723,7 @@ impl DwarfLines {
         declaration: DebugLocation,
         locations: &[CodeLocation],
         machine: &MachineFunction,
-        frame_base: i32,
+        (frame_base, named): (i32, bool),
     ) -> Result<(), BadAlloc> {
         let first = self.locations_.len() as u32;
         for row in locations {
@@ -546,7 +732,7 @@ impl DwarfLines {
             }
         }
         let count = (self.locations_.len() as u32).wrapping_sub(first);
-        if count != 0 {
+        if count != 0 || named {
             let first_variable = self.variables_.len() as u32;
             for slot in &machine.debug_slots {
                 let aligned = in_aligned_region(machine, slot.offset);

@@ -659,6 +659,7 @@ fn private_copy(program: &mut Program, f: SymbolId, names: &mut u32) -> Result<S
     symbol.metadata.facts.flags &= !(SF_OBJECT_ROOT.0 | SF_KEEP_ALIAS.0);
     crate::compat::cpp_try!(program.functions.add(function));
     crate::compat::cpp_try!(program.order.add(copy));
+    program.name_copy(f, copy)?;
     Ok(copy)
 }
 

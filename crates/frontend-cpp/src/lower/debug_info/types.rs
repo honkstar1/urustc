@@ -137,6 +137,9 @@ impl DebugInfo {
                     name,
                     declaration,
                     scope: lexical_scope,
+                    parameter: 0,
+                    path: Default::default(),
+                    offset: 0,
                 },
             )
         }));

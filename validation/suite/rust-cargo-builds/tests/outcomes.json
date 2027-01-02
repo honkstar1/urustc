@@ -301,6 +301,58 @@
       "stdin": "probe.rs"
     },
     {
+      "name": "collapse-macro-debuginfo-external",
+      "args": [
+        "-C",
+        "collapse-macro-debuginfo=external",
+        "--crate-type=lib",
+        "--emit=dep-info=-",
+        "-"
+      ],
+      "status": 0,
+      "compare": "status",
+      "stdin": "probe.rs"
+    },
+    {
+      "name": "collapse-macro-debuginfo-on",
+      "args": [
+        "-C",
+        "collapse-macro-debuginfo=on",
+        "--crate-type=lib",
+        "--emit=dep-info=-",
+        "-"
+      ],
+      "status": 0,
+      "compare": "status",
+      "stdin": "probe.rs"
+    },
+    {
+      "name": "collapse-macro-debuginfo-wrong",
+      "args": [
+        "-C",
+        "collapse-macro-debuginfo=maybe",
+        "--crate-type=lib",
+        "--emit=dep-info=-",
+        "-"
+      ],
+      "status": 1,
+      "compare": "status",
+      "stdin": "probe.rs"
+    },
+    {
+      "name": "collapse-macro-debuginfo-alone",
+      "args": [
+        "-C",
+        "collapse-macro-debuginfo",
+        "--crate-type=lib",
+        "--emit=dep-info=-",
+        "-"
+      ],
+      "status": 1,
+      "compare": "status",
+      "stdin": "probe.rs"
+    },
+    {
       "name": "removed-codegen-option",
       "args": [
         "-C",

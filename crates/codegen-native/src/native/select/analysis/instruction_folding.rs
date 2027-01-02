@@ -1086,10 +1086,14 @@ impl<'q> Selecting<'q> {
         let body = self.body();
         crate::compat::cpp_try!(vector::assign(
             &mut self.state_.rotate_,
-            self.state_.temps_.len(),
+            if self.state_.level_ >= 1 {
+                self.state_.temps_.len()
+            } else {
+                0
+            },
             0u8,
         ));
-        self.find_masked_rotates()?;
+        self.state_.kept_condition_.clear();
         if self.state_.level_ < 1 {
             return Ok(());
         }
@@ -1103,7 +1107,7 @@ impl<'q> Selecting<'q> {
                 | TF_TESTED
                 | TF_ROTATED
                 | TF_RMW;
-            let single = |this: &Self, v: Value, b: u32, also: u16| -> u32 {
+            let counted = |this: &Self, v: Value, b: u32, also: u16, uses: u32| -> u32 {
                 if v.kind != ValueKind::Temp || v.index < body.parameter_count {
                     return kNoId;
                 }
@@ -1112,7 +1116,7 @@ impl<'q> Selecting<'q> {
                 if def == kNoId
                     || this.state_.marks_[def as usize] & IM_DEAD != 0
                     || this.state_.inst_block_[def as usize] != b
-                    || t.uses != 1
+                    || t.uses != uses
                     || t.flags & (taken | also) != 0
                     || t.cls != VClass::Gpr
                 {
@@ -1120,79 +1124,15 @@ impl<'q> Selecting<'q> {
                 }
                 def
             };
-            crate::compat::cpp_try!(self.find_memory_updates(body, insts, &body_insts, single));
-            // Variable i64 rotates use x86's modulo-64 counts. Only OR
-            // retains its result when a zero count makes both shifts overlap.
-            crate::compat::cpp_try!(self.for_each_inst_idx(insts, |this, id, b| {
-                let inst = &body_insts[id];
-                if this.state_.marks_[id.usize()] & IM_DEAD != 0
-                    || inst.op != Opcode::Binary
-                    || inst.result == kNoId
-                    || BinaryOp(inst.sub) != BinaryOp::Or
-                    || inst.r#type.kind() != TypeKind::I64
-                    || this.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
-                {
-                    return Ok::<_, Error>(());
-                }
-                for k in 0..2 {
-                    let l = this.resolve(inst.ops[k]);
-                    let r = this.resolve(inst.ops[1 - k]);
-                    let li = single(this, l, b, TF_FOLDED);
-                    let ri = single(this, r, b, TF_FOLDED);
-                    if li == kNoId || ri == kNoId {
-                        continue;
-                    }
-                    let ls = &body.instructions[li as usize];
-                    let rs = &body.instructions[ri as usize];
-                    if ls.op != Opcode::Binary
-                        || rs.op != Opcode::Binary
-                        || ls.r#type != inst.r#type
-                        || rs.r#type != inst.r#type
-                        || BinaryOp(ls.sub) != BinaryOp::Shl
-                        || BinaryOp(rs.sub) != BinaryOp::UShr
-                        || this.resolve(ls.ops[0]) != this.resolve(rs.ops[0])
-                    {
-                        continue;
-                    }
-                    let counts = [this.resolve(ls.ops[1]), this.resolve(rs.ops[1])];
-                    for side in 0..2 {
-                        let ci = single(this, counts[side], b, TF_FOLDED);
-                        if ci == kNoId
-                            || body.instructions[ci as usize].r#type.kind() != TypeKind::I64
-                        {
-                            continue;
-                        }
-                        let sub = &body.instructions[ci as usize];
-                        let width = this.resolve(sub.ops[0]);
-                        if sub.op != Opcode::Binary
-                            || BinaryOp(sub.sub) != BinaryOp::Sub
-                            || width.kind != ValueKind::Integer
-                            || this.literal(width).high != 0
-                            || this.literal(width).low != 64
-                            || this.resolve(sub.ops[1]) != counts[1 - side]
-                            || counts[1 - side].kind == ValueKind::Integer
-                        {
-                            continue;
-                        }
-                        this.state_.temps_[l.index as usize].flags |= TF_ROTATED;
-                        this.state_.temps_[r.index as usize].flags |= TF_ROTATED;
-                        this.state_.temps_[counts[side].index as usize].flags |= TF_ROTATED;
-                        this.state_.rotate_[inst.result as usize] =
-                            if side == 0 { 254 } else { 255 };
-                        let pos = this.state_.pos_[id.usize()];
-                        for v in [this.resolve(ls.ops[0]), counts[1 - side]] {
-                            if v.kind == ValueKind::Temp {
-                                let temp = &mut this.state_.temps_[v.index as usize];
-                                if temp.block == b && temp.last < pos {
-                                    temp.last = pos;
-                                }
-                            }
-                        }
-                        return Ok(());
-                    }
-                }
-                Ok(())
-            }));
+            let single = |this: &Self, v: Value, b: u32, also: u16| counted(this, v, b, also, 1);
+            crate::compat::cpp_try!(self.find_memory_updates(body, insts, &body_insts, counted));
+            crate::compat::cpp_try!(self.find_variable_rotates(
+                body,
+                insts,
+                &body_insts,
+                taken,
+                single
+            ));
             let folded = taken | TF_FOLDED;
             let shift = |this: &Self,
                          v: Value,
@@ -1303,185 +1243,266 @@ impl<'q> Selecting<'q> {
         })
     }
 
-    /// `x << n | x >> -n` is a rotate, as a shift takes its count modulo the
-    /// width: the portable spelling by a variable count, masked or not. Found
-    /// at every level, as the rotate intrinsics are lowered to it.
-    fn find_masked_rotates(&mut self) -> Result<(), Error> {
-        let body = self.body();
-        for at in 0..body.instructions.len() {
-            let inst = &body.instructions[at];
-            if inst.op != Opcode::Binary
-                || BinaryOp(inst.sub) != BinaryOp::Or
-                || inst.result == kNoId
-                || (inst.r#type.kind() != TypeKind::I64 && inst.r#type.kind() != TypeKind::U32)
-                || self.state_.marks_[at] & IM_DEAD != 0
-                || self.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
-            {
-                continue;
+    fn find_variable_rotates<'i>(
+        &mut self,
+        body: &FunctionBody,
+        insts: IndexSpace<'i>,
+        body_insts: &DenseSlice<'i, '_, Instruction>,
+        taken: u16,
+        single: impl Fn(&Self, Value, u32, u16) -> u32,
+    ) -> Result<(), Error> {
+        let is_lit = |this: &Self, v: Value, want: u64| {
+            v.kind == ValueKind::Integer && this.literal(v).high == 0 && this.literal(v).low == want
+        };
+        let and_mask = |this: &Self, def: &Instruction, mask: u64| -> Option<Value> {
+            if def.op != Opcode::Binary || BinaryOp(def.sub) != BinaryOp::And {
+                return None;
             }
-            let block = self.state_.inst_block_[at];
-            let halves = [inst.ops[0], inst.ops[1]].map(|v| self.resolve(v));
-            let (Some(a), Some(b)) = (
-                self.rotate_half(halves[0], block),
-                self.rotate_half(halves[1], block),
-            ) else {
-                continue;
-            };
-            let (up, down) = match (a.0, b.0) {
-                (BinaryOp::Shl, BinaryOp::UShr) => (a, b),
-                (BinaryOp::UShr, BinaryOp::Shl) => (b, a),
-                _ => continue,
-            };
-            if up.1 != down.1
-                || body.instructions[up.3 as usize].r#type != inst.r#type
-                || body.instructions[down.3 as usize].r#type != inst.r#type
-            {
-                continue;
-            }
-            let width = if inst.r#type.kind() == TypeKind::I64 {
-                64
+            let (a0, a1) = (this.resolve(def.ops[0]), this.resolve(def.ops[1]));
+            if is_lit(this, a1, mask) {
+                Some(a0)
+            } else if is_lit(this, a0, mask) {
+                Some(a1)
             } else {
-                32
-            };
-            let mut dropped = Vec::new();
-            let mut plain = self.count_root(up.2, block, width, &mut dropped);
-            let mut other = self.count_root(down.2, block, width, &mut dropped);
-            let mut rol = true;
-            let mut negated = self.negated_count(other, block, width, &mut dropped);
-            if negated != Some(plain) {
-                rol = false;
-                std::mem::swap(&mut plain, &mut other);
-                negated = self.negated_count(other, block, width, &mut dropped);
+                None
             }
-            if negated != Some(plain) || plain.kind != ValueKind::Temp {
-                continue;
+        };
+        let masked = |this: &Self, v: Value, mask: u64| {
+            v.kind == ValueKind::Temp && v.index >= body.parameter_count && {
+                let def = body.temps[v.index as usize].def;
+                def != kNoId && and_mask(this, &body.instructions[def as usize], mask).is_some()
             }
-            let count = self.state_.temps_[plain.index as usize];
-            if count.flags & (TF_FOLDED | TF_FUSED | TF_TESTED | TF_ROTATED | TF_RMW) != 0 {
-                continue;
+        };
+        let not_folded = |this: &Self, v: Value| {
+            v.kind != ValueKind::Temp || this.state_.temps_[v.index as usize].flags & TF_FOLDED == 0
+        };
+        // Variable rotates across u8/u16/u32/i64 use x86's modulo-width counts.
+        // Only OR retains its result when a zero count makes both shifts overlap.
+        self.for_each_inst_idx(insts, |this, id, b| {
+            let inst = &body_insts[id];
+            let kind = inst.r#type.kind();
+            if this.state_.marks_[id.usize()] & IM_DEAD != 0
+                || inst.op != Opcode::Binary
+                || inst.result == kNoId
+                || BinaryOp(inst.sub) != BinaryOp::Or
+                || !matches!(
+                    kind,
+                    TypeKind::U8 | TypeKind::U16 | TypeKind::U32 | TypeKind::I64
+                )
+                || this.state_.temps_[inst.result as usize].flags & (TF_ALIAS | TF_DEAD) != 0
+            {
+                return Ok::<_, Error>(());
             }
-            let result = inst.result as usize;
-            let pos = self.state_.pos_[at];
-            for v in halves.into_iter().map(|v| v.index).chain(dropped) {
-                self.state_.temps_[v as usize].flags |= TF_ROTATED;
-            }
-            self.state_.rotate_[result] = if rol { 255 } else { 254 };
-            for v in [up.1, plain] {
-                if v.kind == ValueKind::Temp {
-                    let temp = &mut self.state_.temps_[v.index as usize];
-                    if temp.block == block && temp.last < pos {
-                        temp.last = pos;
+            let width = crate::compat::cpp_try!(value_bytes(inst.r#type)).wrapping_mul(8) as u64;
+            let mask = width - 1;
+            for k in 0..2 {
+                let l = this.resolve(inst.ops[k]);
+                let r = this.resolve(inst.ops[1 - k]);
+                let li = single(this, l, b, TF_FOLDED);
+                let ri = single(this, r, b, TF_FOLDED);
+                if li == kNoId || ri == kNoId {
+                    continue;
+                }
+                let ls = &body.instructions[li as usize];
+                let rs = &body.instructions[ri as usize];
+                if ls.op != Opcode::Binary
+                    || rs.op != Opcode::Binary
+                    || ls.r#type != inst.r#type
+                    || rs.r#type != inst.r#type
+                    || BinaryOp(ls.sub) != BinaryOp::Shl
+                    || BinaryOp(rs.sub) != BinaryOp::UShr
+                    || this.resolve(ls.ops[0]) != this.resolve(rs.ops[0])
+                {
+                    continue;
+                }
+                let x = this.resolve(ls.ops[0]);
+                let counts = [this.resolve(ls.ops[1]), this.resolve(rs.ops[1])];
+                for side in 0..2 {
+                    let (comp, fwd) = (counts[side], counts[1 - side]);
+                    let ci = single(this, comp, b, TF_FOLDED);
+                    // A register of 32 or 64 bits shifts by the count modulo
+                    // its width, as it rotates. A narrow value is shifted in
+                    // 32 bits, so that a larger count moves every bit out.
+                    if ci == kNoId || width < 32 && !masked(this, fwd, mask) {
+                        continue;
                     }
+                    let cinst = &body.instructions[ci as usize];
+                    let (outer_elide, neg_temp, ninst) =
+                        if let Some(inner) = and_mask(this, cinst, mask) {
+                            let ni = single(this, inner, b, TF_FOLDED);
+                            if ni == kNoId {
+                                continue;
+                            }
+                            (Some(comp), inner, &body.instructions[ni as usize])
+                        } else if matches!(kind, TypeKind::I64 | TypeKind::U32)
+                            && cinst.r#type.kind() == kind
+                        {
+                            (None, comp, cinst)
+                        } else {
+                            continue;
+                        };
+                    let rhs = if ninst.op == Opcode::Binary && BinaryOp(ninst.sub) == BinaryOp::Sub
+                    {
+                        let lhs = this.resolve(ninst.ops[0]);
+                        if is_lit(this, lhs, width) || is_lit(this, lhs, 0) {
+                            Some(this.resolve(ninst.ops[1]))
+                        } else {
+                            None
+                        }
+                    } else if ninst.op == Opcode::Unary && UnaryOp(ninst.sub) == UnaryOp::Neg {
+                        Some(this.resolve(ninst.ops[0]))
+                    } else {
+                        None
+                    };
+                    let Some(rhs) = rhs else {
+                        continue;
+                    };
+                    let single_masked = |v: Value| {
+                        let vi = single(this, v, b, TF_FOLDED);
+                        (vi != kNoId)
+                            .then(|| and_mask(this, &body.instructions[vi as usize], mask))
+                            .flatten()
+                    };
+                    let mut extra_elide = None;
+                    let mut live_count;
+                    if fwd == rhs {
+                        live_count = fwd;
+                        if fwd.kind == ValueKind::Temp && fwd.index >= body.parameter_count {
+                            let fdef = body.temps[fwd.index as usize].def;
+                            let ft = this.state_.temps_[fwd.index as usize];
+                            if fdef != kNoId
+                                && this.state_.marks_[fdef as usize] & IM_DEAD == 0
+                                && this.state_.inst_block_[fdef as usize] == b
+                                && ft.uses == 2
+                                && ft.flags & (taken | TF_FOLDED) == 0
+                                && ft.cls == VClass::Gpr
+                                && let Some(raw_s) =
+                                    and_mask(this, &body.instructions[fdef as usize], mask)
+                                && not_folded(this, raw_s)
+                            {
+                                extra_elide = Some(fwd);
+                                live_count = raw_s;
+                            }
+                        }
+                    } else if single_masked(fwd) == Some(rhs) && not_folded(this, rhs) {
+                        extra_elide = Some(fwd);
+                        live_count = rhs;
+                    } else if single_masked(rhs) == Some(fwd) {
+                        extra_elide = Some(rhs);
+                        live_count = fwd;
+                    } else {
+                        continue;
+                    }
+                    let mut conv_elide = None;
+                    let cvi = single(this, live_count, b, TF_FOLDED);
+                    if cvi != kNoId {
+                        let cv_inst = &body.instructions[cvi as usize];
+                        let src_ty = convert_source_type(cv_inst);
+                        if cv_inst.op == Opcode::Convert
+                            && matches!(
+                                ConvertOp(cv_inst.sub),
+                                ConvertOp::ZExt | ConvertOp::SExt | ConvertOp::Trunc
+                            )
+                            && src_ty.is_integer()
+                            && !matches!(src_ty.kind(), TypeKind::I1 | TypeKind::I128)
+                        {
+                            let s0 = this.resolve(cv_inst.ops[0]);
+                            if s0.kind != ValueKind::Integer && not_folded(this, s0) {
+                                conv_elide = Some(live_count);
+                                live_count = s0;
+                            }
+                        }
+                    }
+                    if live_count.kind == ValueKind::Integer {
+                        continue;
+                    }
+                    for v in [
+                        Some(l),
+                        Some(r),
+                        Some(neg_temp),
+                        outer_elide,
+                        extra_elide,
+                        conv_elide,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        this.state_.temps_[v.index as usize].flags |= TF_ROTATED;
+                    }
+                    this.state_.rotate_[inst.result as usize] = if side == 0 { 254 } else { 255 };
+                    let pos = this.state_.pos_[id.usize()];
+                    for v in [x, live_count] {
+                        if v.kind == ValueKind::Temp {
+                            let temp = &mut this.state_.temps_[v.index as usize];
+                            if temp.block == b && temp.last < pos {
+                                temp.last = pos;
+                            }
+                        }
+                    }
+                    return Ok(());
                 }
             }
-        }
-        Ok(())
-    }
-
-    /// The single-use definition of `v` in `block`.
-    fn rotate_part(&self, v: Value, block: u32) -> Option<u32> {
-        let body = self.body();
-        if v.kind != ValueKind::Temp || v.index < body.parameter_count {
-            return None;
-        }
-        let def = body.temps[v.index as usize].def;
-        let temp = self.state_.temps_[v.index as usize];
-        let taken = TF_GLOBAL
-            | TF_ALIAS
-            | TF_DEAD
-            | TF_LAZY
-            | TF_FOLDED
-            | TF_FUSED
-            | TF_TESTED
-            | TF_ROTATED
-            | TF_RMW;
-        (def != kNoId
-            && self.state_.marks_[def as usize] & IM_DEAD == 0
-            && self.state_.inst_block_[def as usize] == block
-            && temp.uses == 1
-            && temp.flags & taken == 0
-            && temp.cls == VClass::Gpr)
-            .then_some(def)
-    }
-
-    /// A shift half of a rotate: its operator, value, count and definition.
-    fn rotate_half(&self, v: Value, block: u32) -> Option<(BinaryOp, Value, Value, u32)> {
-        let def = self.rotate_part(v, block)?;
-        let shift = &self.body().instructions[def as usize];
-        let op = BinaryOp(shift.sub);
-        (shift.op == Opcode::Binary && (op == BinaryOp::Shl || op == BinaryOp::UShr)).then(|| {
-            (
-                op,
-                self.resolve(shift.ops[0]),
-                self.resolve(shift.ops[1]),
-                def,
-            )
+            Ok(())
         })
     }
 
-    /// The value whose low bits `v` takes: `v` without the single-use copies,
-    /// conversions and masks above it, which are added to `dropped`.
-    fn count_root(&self, mut v: Value, block: u32, width: u64, dropped: &mut Vec<u32>) -> Value {
-        while let Some(def) = self.rotate_part(v, block) {
-            let inst = &self.body().instructions[def as usize];
-            let kept = match inst.op {
-                Opcode::Copy => true,
-                Opcode::Convert => {
-                    let op = ConvertOp(inst.sub);
-                    op == ConvertOp::SExt || op == ConvertOp::ZExt || op == ConvertOp::Trunc
+    /// Whether nothing between instructions `from` and `to` of a block writes
+    /// to memory or leaves the block.
+    fn computes_only(&self, body: &FunctionBody, from: u32, to: u32) -> bool {
+        let mut i = body.instructions[from as usize].next;
+        while i != to && i != kNoId {
+            let inst = &body.instructions[i as usize];
+            if self.state_.marks_[i as usize] & IM_DEAD == 0 {
+                match inst.op {
+                    Opcode::Binary
+                    | Opcode::Unary
+                    | Opcode::Convert
+                    | Opcode::Compare
+                    | Opcode::Select
+                    | Opcode::Index
+                    | Opcode::Addr
+                    | Opcode::Copy
+                    | Opcode::Const => {}
+                    Opcode::Load if inst.flags & IF_VOLATILE == 0 => {}
+                    _ => return false,
                 }
-                Opcode::Binary if BinaryOp(inst.sub) == BinaryOp::And => {
-                    let mask = self.resolve(inst.ops[1]);
-                    mask.kind == ValueKind::Integer
-                        && self.literal(mask).low & (width - 1) == width - 1
-                }
-                _ => false,
-            };
-            if !kept {
-                break;
             }
-            dropped.push(v.index);
-            v = self.resolve(inst.ops[0]);
+            i = inst.next;
         }
-        v
+        true
     }
 
-    /// The root of `n` if `v` is `-n`.
-    fn negated_count(
-        &self,
-        v: Value,
-        block: u32,
-        width: u64,
-        dropped: &mut Vec<u32>,
-    ) -> Option<Value> {
-        let def = self.rotate_part(v, block)?;
-        let negate = &self.body().instructions[def as usize];
-        let minus = negate.op == Opcode::Unary && UnaryOp(negate.sub) == UnaryOp::Neg;
-        let from_zero = negate.op == Opcode::Binary && BinaryOp(negate.sub) == BinaryOp::Sub && {
-            let zero = self.resolve(negate.ops[0]);
-            zero.kind == ValueKind::Integer && self.literal(zero).low == 0
-        };
-        if !minus && !from_zero {
+    /// The condition under which `compare` of the result of operation `op`
+    /// with zero holds, by the flags of the operation.
+    fn condition_of_result(&self, op: BinaryOp, compare: &Instruction) -> Option<Cond> {
+        let flags = matches!(
+            op,
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor
+        );
+        if !flags || self.literal(self.resolve(compare.ops[1])).low != 0 {
             return None;
         }
-        dropped.push(v.index);
-        let of = self.resolve(negate.ops[usize::from(from_zero)]);
-        Some(self.count_root(of, block, width, dropped))
+        match ComparePredicate(compare.sub) {
+            ComparePredicate::Eq => Some(CC_E),
+            ComparePredicate::Ne => Some(CC_NE),
+            _ => None,
+        }
     }
 
-    /// The count of a rotate found by `find_masked_rotates`, from the count of
-    /// its shift in the same direction.
-    pub fn rotate_count(&self, mut v: Value) -> Value {
-        let body = self.body();
-        loop {
-            v = self.resolve(v);
-            if v.kind != ValueKind::Temp
-                || self.state_.temps_[v.index as usize].flags & TF_ROTATED == 0
-            {
-                return v;
-            }
-            v = body.instructions[body.temps[v.index as usize].def as usize].ops[0];
+    /// Whether `index` moves its address by a constant that fits an
+    /// instruction.
+    fn steps_by_constant(&self, index: &Instruction) -> Result<bool, Error> {
+        let count = self.resolve(index.ops[1]);
+        if count.kind != ValueKind::Integer {
+            return Ok(false);
         }
+        let count = self.literal(count);
+        let size = crate::compat::cpp_try!(value_bytes(index.r#type)) as u64;
+        Ok(
+            count.high == 0
+                && count.low <= 0x7fffffff
+                && count.low.wrapping_mul(size) <= 0x7fffffff,
+        )
     }
 
     fn find_memory_updates<'i>(
@@ -1489,7 +1510,7 @@ impl<'q> Selecting<'q> {
         body: &FunctionBody,
         insts: IndexSpace<'i>,
         body_insts: &DenseSlice<'i, '_, Instruction>,
-        single: impl Fn(&Self, Value, u32, u16) -> u32,
+        counted: impl Fn(&Self, Value, u32, u16, u32) -> u32,
     ) -> Result<(), Error> {
         let convert = |inst: &Instruction, a: ConvertOp, c: ConvertOp| {
             let op = ConvertOp(inst.sub);
@@ -1502,6 +1523,9 @@ impl<'q> Selecting<'q> {
         };
         crate::compat::cpp_try!(self.for_each_inst_idx(insts, |this, id, b| {
             let store = &body_insts[id];
+            if store.op == Opcode::AtomicAddFetch {
+                return this.find_fetched_test(id.raw());
+            }
             if store.op != Opcode::Store
                 || this.state_.marks_[id.usize()] & IM_DEAD != 0
                 || store.flags & IF_VOLATILE != 0
@@ -1524,6 +1548,14 @@ impl<'q> Selecting<'q> {
                         && crate::compat::cpp_try!(value_bytes(ty)) == bytes))
             };
             let v = this.resolve(store.ops[0]);
+            // A branch right behind may read the old or the new value too.
+            let compare = this
+                .compare_at_branch(id.raw())
+                .map(|compare| &body.instructions[compare as usize]);
+            let tested = compare.map_or(Value::none(), |compare| this.resolve(compare.ops[0]));
+            let single = |this: &Self, v: Value, b: u32, also: u16| {
+                counted(this, v, b, also, if v == tested { 2 } else { 1 })
+            };
             let mut op_id = single(this, v, b, TF_FOLDED);
             if op_id == kNoId {
                 return Ok(());
@@ -1648,16 +1680,7 @@ impl<'q> Selecting<'q> {
                     return Ok(());
                 }
             } else if op.op == Opcode::Index && kind == TypeKind::Ptr && trunc_id == kNoId {
-                let c = this.resolve(op.ops[1]);
-                if c.kind != ValueKind::Integer
-                    || this.literal(c).high != 0
-                    || this.literal(c).low > 0x7fffffff
-                    || this
-                        .literal(c)
-                        .low
-                        .wrapping_mul(crate::compat::cpp_try!(value_bytes(op.r#type)) as u64)
-                        > 0x7fffffff
-                {
+                if !this.steps_by_constant(op)? {
                     return Ok(());
                 }
                 load_id = crate::compat::cpp_try!(load_of(this.resolve(op.ops[0])));
@@ -1665,37 +1688,43 @@ impl<'q> Selecting<'q> {
             if load_id == kNoId {
                 return Ok(());
             }
-            let mut i = body.instructions[load_id as usize].next;
-            while i != id.raw() && i != kNoId {
-                if this.state_.marks_[i as usize] & IM_DEAD != 0 {
-                    i = body.instructions[i as usize].next;
-                    continue;
+            let old = Value::temp(body.instructions[load_id as usize].result);
+            let between = [trunc_id, ext_id].map(|id| {
+                body.instructions
+                    .get(id as usize)
+                    .map_or(Value::none(), |inst| Value::temp(inst.result))
+            });
+            let mut kept = None;
+            if let Some(compare) = compare
+                && (tested == old || tested == v || between.contains(&tested))
+            {
+                if narrow || op.op != Opcode::Binary || !same_width(compare.r#type)? {
+                    return Ok(());
                 }
-                match body.instructions[i as usize].op {
-                    Opcode::Binary
-                    | Opcode::Unary
-                    | Opcode::Convert
-                    | Opcode::Compare
-                    | Opcode::Select
-                    | Opcode::Index
-                    | Opcode::Addr
-                    | Opcode::Copy
-                    | Opcode::Const => {}
-                    Opcode::Load if body.instructions[i as usize].flags & IF_VOLATILE == 0 => {}
-                    _ => return Ok(()),
-                }
-                i = body.instructions[i as usize].next;
+                let bop = BinaryOp(op.sub);
+                let cond = match tested == old {
+                    true => this.condition_after_step(bop, other, compare)?,
+                    false => this.condition_of_result(bop, compare),
+                };
+                let Some(cond) = cond else {
+                    return Ok(());
+                };
+                kept = Some((compare, cond));
+            }
+            if !this.computes_only(body, load_id, id.raw()) {
+                return Ok(());
             }
             this.state_.temps_[body.instructions[load_id as usize].result as usize].flags |=
                 TF_FOLDED;
             this.state_.temps_[op.result as usize].flags |= TF_RMW;
-            if ext_id != kNoId {
-                this.state_.temps_[body.instructions[ext_id as usize].result as usize].flags |=
-                    TF_RMW;
+            if let Some((compare, cond)) = kept {
+                crate::compat::cpp_try!(this.keep_condition(compare, cond));
             }
-            if trunc_id != kNoId {
-                this.state_.temps_[body.instructions[trunc_id as usize].result as usize].flags |=
-                    TF_RMW;
+            for id in [ext_id, trunc_id] {
+                if id != kNoId {
+                    let result = body.instructions[id as usize].result;
+                    this.state_.temps_[result as usize].flags |= TF_RMW;
+                }
             }
             #[cfg(not(feature = "telemetry-off"))]
             {

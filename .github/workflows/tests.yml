@@ -75,7 +75,7 @@ jobs:
           cd "$RUNNER_TEMP/rust-course"
           (cd 01-rust-tokens && perl test.pl --check)
           test -L 06-rust-name-resolution/tests/spec/modules/requested_root_alias/lib.rs
-          test -f 51-rust-frontend-acceptance/tests/suite.json
+          test -f 52-rust-frontend-acceptance/tests/suite.json
       # Clippy and rustdoc work with rustc's metadata, so the steps above and
       # the documentation's examples use rustc.
       - run: |
@@ -104,11 +104,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rust
-      - name: Get the linkers for Arm64 and Windows and what runs their programs, and Wasmtime and the C library for WASI
+      - name: Get GDB, the linkers for Arm64 and Windows and what runs their programs, and Wasmtime and the C library for WASI
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user \
-            gcc-mingw-w64-x86-64 wine
+            gcc-mingw-w64-x86-64 gdb wine
           perl validation/suite/scripts/install_wasm_tools.pl --prefix "$RUNNER_TEMP/wasm-tools"
           echo "$RUNNER_TEMP/wasm-tools/bin" >> "$GITHUB_PATH"
           echo "WASI_SDK_PATH=$RUNNER_TEMP/wasm-tools/wasi-sdk" >> "$GITHUB_ENV"
@@ -154,11 +154,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rust
-      - name: Get the linkers for Arm64 and Windows and what runs their programs, and Wasmtime and the C library for WASI
+      - name: Get GDB, the linkers for Arm64 and Windows and what runs their programs, and Wasmtime and the C library for WASI
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user \
-            gcc-mingw-w64-x86-64 wine
+            gcc-mingw-w64-x86-64 gdb wine
           perl validation/suite/scripts/install_wasm_tools.pl --prefix "$RUNNER_TEMP/wasm-tools"
           echo "$RUNNER_TEMP/wasm-tools/bin" >> "$GITHUB_PATH"
           echo "WASI_SDK_PATH=$RUNNER_TEMP/wasm-tools/wasi-sdk" >> "$GITHUB_ENV"

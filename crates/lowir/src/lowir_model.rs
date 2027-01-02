@@ -111,8 +111,23 @@ impl UnaryOp {
     pub const Truncate: Self = Self(11);
     /// To the nearest integral value, a half to the even one.
     pub const Nearest: Self = Self(12);
+    /// Zero bits below the lowest set bit, or the operand width for zero.
+    pub const Tzcnt: Self = Self(13);
+    /// Zero bits above the highest set bit, or the operand width for zero.
+    pub const Lzcnt: Self = Self(14);
 }
 impl UnaryOp {
+    /// Whether the operation counts bits of an integer.
+    pub const fn counts_bits(self) -> bool {
+        matches!(
+            self,
+            Self::CountTrailingZeros
+                | Self::CountLeadingZeros
+                | Self::CountOnes
+                | Self::Tzcnt
+                | Self::Lzcnt
+        )
+    }
     /// Whether the operation gives the integral value of a float in some direction.
     pub fn rounds(self) -> bool {
         (Self::Floor..=Self::Nearest).contains(&self)
@@ -307,8 +322,11 @@ impl Keyword {
     pub const Export: Self = Self(20);
     pub const Tail: Self = Self(21);
     pub const Unaligned: Self = Self(22);
-    pub const Prefix: Self = Self(23);
-    pub const LinkerOptions: Self = Self(24);
+    pub const DebugUnit: Self = Self(23);
+    pub const DebugSpace: Self = Self(24);
+    pub const DebugFunction: Self = Self(25);
+    pub const Prefix: Self = Self(26);
+    pub const LinkerOptions: Self = Self(27);
 }
 
 /// Fixed-underlying C++ byte enum; unnamed byte values remain representable.
@@ -354,7 +372,7 @@ pub const kTypeKindCount: u32 = TypeKind::V256.0 as u32 + 1;
 
 pub const kOpcodeCount: u32 = Opcode::FusedMultiplyAdd.0 as u32 + 1;
 
-pub const kUnaryOpCount: u32 = UnaryOp::Nearest.0 as u32 + 1;
+pub const kUnaryOpCount: u32 = UnaryOp::Lzcnt.0 as u32 + 1;
 
 pub const kBinaryOpCount: u32 = BinaryOp::UShr.0 as u32 + 1;
 
@@ -454,6 +472,8 @@ pub const fn spelling_UnaryOp(value: UnaryOp) -> &'static CStr {
         c"ceil",
         c"ftrunc",
         c"nearest",
+        c"tzcnt",
+        c"lzcnt",
     ];
     kUnaryOps[value.0 as usize]
 }
@@ -512,6 +532,9 @@ pub fn spelling_Keyword(value: Keyword) -> &'static CStr {
         c"export",
         c"tail",
         c"unaligned",
+        c"debug_unit",
+        c"debug_space",
+        c"debug_function",
         c"prefix",
         c"linker_options",
     ];

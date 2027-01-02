@@ -116,6 +116,12 @@ require path-sensitive cleanup; loops must refresh the appropriate state.
 Real successor edges can carry cleanup. Imaginary pattern proof edges must not
 execute cleanup or become runtime branches.
 
+A write such as `seen[3] = true` gives the place behind the box `seen` a state of
+its own. If [only some ways move the box](../../validation/suite/rust-drop/tests/spec/hosted-boxes-written-in-part/main.rs)
+after it, the others destroy what is behind it and then free the allocation.
+Ask there, as you do for a field, whether the type needs destruction at all. A
+`[bool; 256]` does not, so it has no glue to call and its box only an allocation.
+
 Run initialization, storage, region and loan checking against the ordered cleanup
 plan. Destructor uses can keep a loan live beyond the last ordinary read. Keep
 ordinary use requirements distinct from destructor requirements. Whole moves

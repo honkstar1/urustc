@@ -80,6 +80,31 @@ pub struct Local {
     pub parent: u32,
     pub source: u32,
     pub mutable: bool,
+    pub known: Known,
+}
+
+/// What a debugger knows a local as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Known {
+    /// By its definition's name, if it has one.
+    #[default]
+    Defined,
+    /// Not at all: a `super let` binding, which is off the storage stack.
+    /// What the library's macros bind so ends with their block, which has no
+    /// mark.
+    Held,
+    /// As [`AWAITED`]: the future that an `.await` polls.
+    Awaited,
+}
+
+/// What a debugger calls the future that an `.await` polls.
+pub const AWAITED: &str = "__awaitee";
+
+impl Local {
+    /// Whether a debugger knows it, if it has a name.
+    pub fn is_variable(&self) -> bool {
+        matches!(self.role, Role::Binding | Role::Parameter(_)) && self.known != Known::Held
+    }
 }
 
 /// A place a body reads, stores or borrows.
@@ -740,6 +765,21 @@ pub struct Template {
     /// Its guards' binding views, which its statements index (version
     /// 27).
     pub view_binds: Vec<ViewBind>,
+    /// What its provider says of it to a debugger, if it did of itself.
+    pub told: Option<std::sync::Arc<Told>>,
+}
+
+/// What a debugger is told of an imported body.
+#[derive(Debug, Default)]
+pub struct Told {
+    /// Where each node is, as in a [`Site`]: first the body itself, where it
+    /// is declared. One that is nowhere has no file ([`crate::names::NONE`]).
+    pub places: Vec<(u32, u32, u32)>,
+    /// The locals that have names.
+    pub names: Vec<(u32, String)>,
+    /// What a closure's body calls each of its captures, and whether it holds
+    /// a reference to that.
+    pub captures: Vec<(String, bool)>,
 }
 
 /// An imported template's site that passes a location (a call that may

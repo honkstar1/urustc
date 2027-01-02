@@ -174,6 +174,8 @@ pub mod static_init_cpp;
 pub mod store_motion_cpp;
 #[path = "opt/strength_reduction.rs"]
 pub mod strength_reduction_cpp;
+#[path = "opt/sum_order.rs"]
+pub mod sum_order;
 #[path = "opt/switch_formation.rs"]
 pub mod switch_formation_cpp;
 #[path = "opt/switch_plan/tables.rs"]

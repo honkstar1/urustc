@@ -102,7 +102,8 @@ rust-async-lowering = { rustgm = 43, coverage = "Async lowering" }
 rust-async-ownership = { rustgm = 44, coverage = "Async ownership" }
 rust-cargo-builds = { rustgm = 45, coverage = "Cargo builds" }
 rust-incremental-builds = { after = "rust-cargo-builds", coverage = "Incremental builds" }
-rust-aarch64 = { after = "rust-incremental-builds", coverage = "Rust for Arm64 Linux" }
+rust-debug-info = { after = "rust-incremental-builds", coverage = "Debug information" }
+rust-aarch64 = { after = "rust-debug-info", coverage = "Rust for Arm64 Linux" }
 rust-wasi = { after = "rust-aarch64", coverage = "Rust for WASI" }
 rust-macos = { after = "rust-wasi", coverage = "Rust for macOS" }
 rust-windows = { after = "rust-macos", coverage = "Rust for Windows" }

@@ -4,5 +4,7 @@ none(/call [^\n]*@memcmp/)
 count(load u8) == 2 in @nine
 count(load u32) == 2 in @eleven
 count(load u8) == 2 in @five
+count(load i64) == 6 in @twenty_one
+none(load u) in @twenty_one
 count(load) == 2 in @is_the_name
 none(@table) in @is_the_name

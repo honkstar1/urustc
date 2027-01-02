@@ -1,0 +1,1026 @@
+{
+  "sessions": [
+    {
+      "name": "scopes",
+      "sources": [
+        "scopes.rs"
+      ],
+      "stops": [
+        {
+          "at": "before",
+          "callers": [
+            "scopes::main"
+          ],
+          "variables": {
+            "x": "1"
+          }
+        },
+        {
+          "at": "shadowed",
+          "variables": {
+            "x": "1",
+            "y": "2"
+          }
+        },
+        {
+          "at": "inner",
+          "variables": {
+            "x": "\"inner\"",
+            "y": "2"
+          }
+        },
+        {
+          "at": "after",
+          "variables": {
+            "x": "20",
+            "y": "2"
+          }
+        },
+        {
+          "at": "loop",
+          "callers": [
+            "scopes::sum",
+            "scopes::main"
+          ],
+          "variables": {
+            "doubled": "40",
+            "start": "20",
+            "total": "20",
+            "value": "20",
+            "values": "&[u32] [20, 2]"
+          },
+          "from": "after"
+        },
+        {
+          "at": "sum",
+          "variables": {
+            "start": "20",
+            "total": "64",
+            "values": "&[u32] [20, 2]"
+          }
+        },
+        {
+          "at": "pattern",
+          "callers": [
+            "scopes::main"
+          ],
+          "variables": {
+            "last": "60",
+            "total": "64",
+            "x": "20",
+            "y": "2"
+          }
+        },
+        {
+          "at": "arm",
+          "variables": {
+            "total": "64",
+            "x": "20",
+            "y": "2"
+          }
+        },
+        {
+          "at": "end",
+          "variables": {
+            "first": "20",
+            "rest": "2",
+            "total": "64",
+            "x": "20",
+            "y": "2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "after a println",
+      "sources": [
+        "scopes.rs"
+      ],
+      "stops": [
+        {
+          "at": "printed",
+          "variables": {
+            "label": "\"total\"",
+            "total": "64"
+          }
+        },
+        {
+          "at": "second",
+          "variables": {
+            "label": "\"total\"",
+            "total": "64"
+          }
+        },
+        {
+          "at": "formatted",
+          "variables": {
+            "label": "\"total\"",
+            "total": "64"
+          }
+        },
+        {
+          "at": "asserted",
+          "variables": {
+            "half": "32",
+            "label": "\"total\"",
+            "text": "alloc::string::String {vec: alloc::vec::Vec<u8, alloc::alloc::Global> {buf: alloc::raw_vec::RawVec<u8, alloc::alloc::Global> {inner: alloc::raw_vec::RawVecInner<alloc::alloc::Global> {ptr: core::ptr::non_null::NonNull<u8> {pointer: ADDRESS}, cap: core::num::niche_types::UsizeNoHighBit (8), alloc: alloc::alloc::Global}, _marker: core::marker::PhantomData<u8>}, len: 8}}",
+            "total": "64"
+          }
+        },
+        {
+          "at": "again",
+          "variables": {
+            "half": "32",
+            "label": "\"total\"",
+            "text": "alloc::string::String {vec: alloc::vec::Vec<u8, alloc::alloc::Global> {buf: alloc::raw_vec::RawVec<u8, alloc::alloc::Global> {inner: alloc::raw_vec::RawVecInner<alloc::alloc::Global> {ptr: core::ptr::non_null::NonNull<u8> {pointer: ADDRESS}, cap: core::num::niche_types::UsizeNoHighBit (8), alloc: alloc::alloc::Global}, _marker: core::marker::PhantomData<u8>}, len: 8}}",
+            "total": "64"
+          }
+        },
+        {
+          "at": "length",
+          "variables": {
+            "label": "\"total\"",
+            "text": "alloc::string::String {vec: alloc::vec::Vec<u8, alloc::alloc::Global> {buf: alloc::raw_vec::RawVec<u8, alloc::alloc::Global> {inner: alloc::raw_vec::RawVecInner<alloc::alloc::Global> {ptr: core::ptr::non_null::NonNull<u8> {pointer: ADDRESS}, cap: core::num::niche_types::UsizeNoHighBit (8), alloc: alloc::alloc::Global}, _marker: core::marker::PhantomData<u8>}, len: 8}}",
+            "total": "64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "function entry",
+      "sources": [
+        "scopes.rs"
+      ],
+      "stops": [
+        {
+          "function": "scopes::sum",
+          "at": "enter",
+          "callers": [
+            "scopes::sum",
+            "scopes::main"
+          ],
+          "variables": {
+            "start": "20",
+            "values": "&[u32] [20, 2]"
+          }
+        },
+        {
+          "at": "twice",
+          "callers": [
+            "scopes::twice",
+            "scopes::main"
+          ],
+          "variables": {
+            "value": "7"
+          }
+        }
+      ]
+    },
+    {
+      "name": "step into a function",
+      "sources": [
+        "scopes.rs"
+      ],
+      "stops": [
+        {
+          "at": "after",
+          "callers": [
+            "scopes::main"
+          ]
+        },
+        {
+          "at": "enter",
+          "callers": [
+            "scopes::sum",
+            "scopes::main"
+          ],
+          "step": true,
+          "variables": {
+            "start": "20",
+            "values": "&[u32] [20, 2]"
+          }
+        }
+      ]
+    },
+    {
+      "name": "numbers",
+      "sources": [
+        "types.rs"
+      ],
+      "stops": [
+        {
+          "at": "numbers",
+          "callers": [
+            "types::numbers",
+            "types::main"
+          ],
+          "variables": {
+            "byte": "200",
+            "half": "0.5",
+            "huge": "1180591620717411303424",
+            "letter": "122 'z'",
+            "real": "2.5",
+            "size": "9",
+            "small": "-5",
+            "truth": "true",
+            "wide": "-3"
+          },
+          "types": {
+            "small": "i8",
+            "byte": "u8",
+            "letter": "char",
+            "truth": "bool",
+            "real": "f64",
+            "half": "f32",
+            "wide": "i64",
+            "huge": "u128",
+            "size": "usize"
+          }
+        }
+      ]
+    },
+    {
+      "name": "records",
+      "sources": [
+        "types.rs"
+      ],
+      "stops": [
+        {
+          "at": "records",
+          "variables": {
+            "array": "[types::Point {x: 3, y: -4}, types::Point {x: 3, y: -4}]",
+            "bits": "types::Bits {int: 1065353216, float: 1}",
+            "boxed": "ADDRESS",
+            "hidden": "types::inner::Hidden {depth: 2}",
+            "near": "ADDRESS",
+            "nothing": "()",
+            "pair": "types::Pair<u8, types::Point> (7, types::Point {x: 3, y: -4})",
+            "point": "types::Point {x: 3, y: -4}",
+            "table": "types::Table<2> {rows: [[1, 2], [3, 4]]}",
+            "tuple": "(1, 120 'x', [1, 2, 3])",
+            "unit": "types::Unit"
+          },
+          "values": {
+            "*near": "types::Point {x: 3, y: -4}",
+            "*boxed": "types::Point {x: 3, y: -4}",
+            "pair.__1.y": "-4",
+            "tuple.__2[1]": "2",
+            "bits.int": "1065353216",
+            "table.rows[1][0]": "3",
+            "array[1].x": "3",
+            "hidden.depth": "2"
+          },
+          "types": {
+            "point": "types::Point",
+            "pair": "types::Pair<u8, types::Point>",
+            "tuple": "(u16, char, [u8; 3])",
+            "nothing": "()",
+            "unit": "types::Unit",
+            "table": "types::Table<2>",
+            "hidden": "types::inner::Hidden",
+            "near": "*mut types::Point",
+            "boxed": "*mut types::Point",
+            "array": "[types::Point; 2]"
+          }
+        }
+      ]
+    },
+    {
+      "name": "choices",
+      "sources": [
+        "types.rs"
+      ],
+      "stops": [
+        {
+          "at": "choices",
+          "variables": {
+            "bad": "core::result::Result<u8, types::Point>::Err(types::Point {x: 1, y: 2})",
+            "circle": "types::Shape::Circle(8)",
+            "empty": "types::Shape::Empty",
+            "good": "core::result::Result<u8, types::Point>::Ok(1)",
+            "green": "types::Color::Green",
+            "missing": "core::option::Option<&types::Color>::None",
+            "none": "core::option::Option<u32>::None",
+            "nonzero": "core::option::Option<core::num::nonzero::NonZero<u32>>::Some(core::num::nonzero::NonZero<u32> (core::num::niche_types::NonZeroU32Inner (5)))",
+            "only": "types::Only::One(4)",
+            "rect": "types::Shape::Rect{wide: 2, high: 3}",
+            "red": "types::Color::Red",
+            "reference": "core::option::Option<&types::Color>::Some(ADDRESS)",
+            "some": "core::option::Option<u32>::Some(6)",
+            "zero": "core::option::Option<core::num::nonzero::NonZero<u32>>::None"
+          },
+          "values": {
+            "rect.wide": "2",
+            "circle.__0": "error: Attempting to access named field __0 of tuple variant types::Shape::Circle, which has only anonymous fields"
+          },
+          "types": {
+            "red": "types::Color",
+            "circle": "types::Shape",
+            "some": "core::option::Option<u32>",
+            "nonzero": "core::option::Option<core::num::nonzero::NonZero<u32>>",
+            "good": "core::result::Result<u8, types::Point>",
+            "reference": "core::option::Option<&types::Color>"
+          }
+        }
+      ]
+    },
+    {
+      "name": "slices and trait objects",
+      "sources": [
+        "types.rs"
+      ],
+      "stops": [
+        {
+          "at": "views",
+          "callers": [
+            "types::views",
+            "types::main"
+          ],
+          "values": {
+            "text": "\"text\"",
+            "slice": "&[i32] [5, 6]",
+            "text.length": "error: Attempt to extract a component of a value that is not a structure.",
+            "slice.length": "error: Attempt to extract a component of a value that is not a structure."
+          },
+          "types": {
+            "text": "&str",
+            "slice": "&[i32]",
+            "shown": "&dyn core::fmt::Debug",
+            "call": "*mut fn () -> u32"
+          }
+        },
+        {
+          "at": "tails",
+          "callers": [
+            "types::tails",
+            "types::main"
+          ],
+          "values": {
+            "list.count": "3",
+            "object.pointer.count": "4",
+            "object.pointer.tail": "dyn core::fmt::Debug",
+            "shared.ptr.pointer.strong.value.value": "1"
+          },
+          "types": {
+            "list": "&types::Tailed<[u16]>",
+            "object": "&types::Tailed<dyn core::fmt::Debug>",
+            "object.pointer": "*mut types::Tailed<dyn core::fmt::Debug>",
+            "shared": "alloc::rcs::rc::Rc<str, alloc::alloc::Global>"
+          }
+        }
+      ]
+    },
+    {
+      "name": "functions",
+      "sources": [
+        "calls.rs"
+      ],
+      "stops": [
+        {
+          "at": "method",
+          "callers": [
+            "calls::Stack<u8>::push(<u8>)?",
+            "calls::main"
+          ],
+          "values": {
+            "self.items.len": "2",
+            "item": "2"
+          }
+        },
+        {
+          "at": "area",
+          "callers": [
+            "<calls::Square as calls::Area>::area|calls::\\{impl#\\d+\\}::area(<.*>)?",
+            "<calls::Square as calls::Area>::twice|calls::Area::twice<calls::Square>",
+            "calls::main"
+          ],
+          "variables": {
+            "self": "ADDRESS",
+            "side": "3"
+          }
+        },
+        {
+          "at": "provided",
+          "variables": {
+            "once": "9",
+            "self": "ADDRESS"
+          }
+        },
+        {
+          "at": "nested",
+          "callers": [
+            "calls::deep::down::below::nested",
+            "calls::deep::down::below",
+            "calls::main"
+          ],
+          "variables": {
+            "n": "4"
+          }
+        },
+        {
+          "at": "generic",
+          "callers": [
+            "calls::largest<f32, 3>",
+            "calls::main"
+          ],
+          "variables": {
+            "best": "7.5",
+            "values": "ADDRESS"
+          }
+        },
+        {
+          "at": "drop",
+          "callers": [
+            "<calls::Noisy(<'_>)? as core::ops::drop::Drop>::drop|calls::\\{impl#\\d+\\}::drop(<.*>)?",
+            "core::ptr::drop_(glue|in_place)<calls::Noisy>",
+            "calls::leave",
+            "calls::main"
+          ],
+          "values": {
+            "*(*self).__0": "0"
+          }
+        },
+        {
+          "at": "foreign",
+          "callers": [
+            "calls::foreign",
+            "calls::main"
+          ],
+          "variables": {
+            "n": "3"
+          }
+        },
+        {
+          "at": "end",
+          "callers": [
+            "calls::main"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "closures",
+      "sources": [
+        "closures.rs"
+      ],
+      "stops": [
+        {
+          "at": "borrowed",
+          "callers": [
+            "closures::main::\\{closure#0\\}",
+            "closures::main"
+          ],
+          "variables": {
+            "by": "1",
+            "count": "3",
+            "scale": "3"
+          }
+        },
+        {
+          "at": "field",
+          "callers": [
+            "closures::main::\\{closure#1\\}",
+            "closures::apply<closures::main::\\{closure_env#1\\}>",
+            "closures::main"
+          ],
+          "variables": {
+            "more": "9",
+            "pair__left": "4",
+            "x": "5"
+          }
+        },
+        {
+          "at": "nested",
+          "callers": [
+            "closures::main::\\{closure#2\\}::\\{closure#0\\}",
+            "closures::main::\\{closure#2\\}"
+          ],
+          "variables": {
+            "scale": "3",
+            "x": "5",
+            "y": "1"
+          }
+        },
+        {
+          "at": "end",
+          "callers": [
+            "closures::main"
+          ],
+          "variables": {
+            "bump": "closures::main::{closure_env#0} {_ref__count: ADDRESS, _ref__scale: ADDRESS}",
+            "count": "9",
+            "moved": "10",
+            "pair": "closures::Pair {left: 4, right: alloc::string::String {vec: alloc::vec::Vec<u8, alloc::alloc::Global> {buf: alloc::raw_vec::RawVec<u8, alloc::alloc::Global> {inner: alloc::raw_vec::RawVecInner<alloc::alloc::Global> {ptr: core::ptr::non_null::NonNull<u8> {pointer: ADDRESS}, cap: core::num::niche_types::UsizeNoHighBit (1), alloc: alloc::alloc::Global}, _marker: core::marker::PhantomData<u8>}, len: 1}}}",
+            "part": "9",
+            "scale": "3"
+          }
+        },
+        {
+          "at": "returned",
+          "callers": [
+            "closures::adder::\\{closure#0\\}",
+            "closures::main"
+          ],
+          "variables": {
+            "by": "2",
+            "sum": "9",
+            "to": "7"
+          }
+        }
+      ]
+    },
+    {
+      "name": "async bodies",
+      "sources": [
+        "futures.rs"
+      ],
+      "stops": [
+        {
+          "at": "started",
+          "callers": [
+            "futures::work::\\{async_fn#0\\}",
+            "futures::main::\\{async_block#0\\}"
+          ],
+          "variables": {
+            "name": "\"ab\"",
+            "start": "7"
+          }
+        },
+        {
+          "at": "resumed",
+          "callers": [
+            "futures::work::\\{async_fn#0\\}"
+          ],
+          "variables": {
+            "got": "40",
+            "kept": "8",
+            "name": "\"ab\"",
+            "start": "7",
+            "sum": "48"
+          }
+        },
+        {
+          "at": "alone",
+          "callers": [
+            "futures::main::\\{async_block#0\\}"
+          ],
+          "variables": {
+            "first": "50",
+            "outside": "7"
+          }
+        },
+        {
+          "at": "block",
+          "callers": [
+            "futures::main::\\{async_block#0\\}",
+            "futures::run<u32, futures::main::\\{async_block_env#0\\}>",
+            "futures::main"
+          ],
+          "variables": {
+            "first": "50",
+            "outside": "7",
+            "second": "40"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a future and its state",
+      "sources": [
+        "futures.rs"
+      ],
+      "stops": [
+        {
+          "function": "futures::work",
+          "at": "called",
+          "callers": [
+            "futures::work",
+            "futures::main::\\{async_block#0\\}"
+          ],
+          "variables": {
+            "name": "\"ab\"",
+            "start": "7"
+          }
+        },
+        {
+          "at": "unresumed",
+          "callers": [
+            "futures::paused"
+          ],
+          "values": {
+            "*work.pointer": "futures::work::{async_fn_env#0}::Unresumed{start: 9, name: \"abc\"}"
+          }
+        },
+        {
+          "at": "suspended",
+          "values": {
+            "(*work.pointer).kept": "10",
+            "(*work.pointer).name": "\"abc\"",
+            "(*work.pointer).__awaitee.__0": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "arms and returns",
+      "sources": [
+        "arms.rs"
+      ],
+      "stops": [
+        {
+          "at": "size",
+          "variables": {
+            "of": "0"
+          }
+        },
+        {
+          "at": "tests",
+          "step": true,
+          "variables": {
+            "of": "0",
+            "rest": "0"
+          }
+        },
+        {
+          "at": "none",
+          "step": true,
+          "variables": {
+            "of": "0",
+            "rest": "0"
+          }
+        },
+        {
+          "at": "sized",
+          "step": true
+        },
+        {
+          "at": "guard",
+          "variables": {
+            "of": "7",
+            "rest": "7"
+          }
+        },
+        {
+          "at": "odd",
+          "variables": {
+            "odd": "7",
+            "of": "7",
+            "rest": "7"
+          }
+        },
+        {
+          "at": "high",
+          "variables": {
+            "of": "6",
+            "rest": "6"
+          }
+        },
+        {
+          "at": "early",
+          "variables": {
+            "above": "3",
+            "limit": "2"
+          }
+        },
+        {
+          "at": "zero",
+          "step": true,
+          "variables": {
+            "above": "3",
+            "limit": "2"
+          }
+        },
+        {
+          "at": "one",
+          "variables": {
+            "above": "4",
+            "limit": "3"
+          }
+        },
+        {
+          "at": "fifty",
+          "variables": {
+            "above": "5",
+            "limit": "4"
+          }
+        },
+        {
+          "at": "found",
+          "step": true,
+          "variables": {
+            "above": "5",
+            "found": "50",
+            "limit": "4"
+          }
+        },
+        {
+          "at": "apart",
+          "variables": {
+            "pair": "(3, [5, 6, 7])"
+          }
+        },
+        {
+          "at": "both",
+          "variables": {
+            "left": "3",
+            "one": "5",
+            "pair": "(3, [5, 6, 7])",
+            "three": "7"
+          }
+        },
+        {
+          "at": "two",
+          "variables": {
+            "both": "(4, 12)",
+            "high": "12",
+            "left": "3",
+            "low": "4",
+            "one": "5",
+            "pair": "(3, [5, 6, 7])",
+            "three": "7"
+          }
+        },
+        {
+          "at": "range",
+          "variables": {
+            "both": "(4, 12)",
+            "high": "12",
+            "left": "3",
+            "low": "4",
+            "n": "12",
+            "one": "5",
+            "pair": "(3, [5, 6, 7])",
+            "three": "7"
+          }
+        },
+        {
+          "at": "chained",
+          "variables": {
+            "at": "7"
+          }
+        },
+        {
+          "at": "high bound",
+          "variables": {
+            "at": "7",
+            "low": "true"
+          }
+        },
+        {
+          "at": "bounds",
+          "variables": {
+            "at": "7",
+            "high": "false",
+            "low": "true"
+          }
+        },
+        {
+          "at": "end",
+          "callers": [
+            "arms::main"
+          ],
+          "variables": {
+            "bounds": "(true, false, true)",
+            "sizes": "(\"none\", \"odd\", \"high\")",
+            "sum": "84"
+          }
+        }
+      ]
+    },
+    {
+      "name": "lines",
+      "sources": [
+        "lines.rs"
+      ],
+      "stops": [
+        {
+          "at": "inside",
+          "callers": [
+            "lines::main"
+          ]
+        },
+        {
+          "at": "report",
+          "callers": [
+            "lines::report",
+            "lines::main"
+          ],
+          "from": "reported",
+          "variables": {
+            "sum": "110"
+          }
+        },
+        {
+          "at": "quiet",
+          "callers": [
+            "lines::main"
+          ]
+        },
+        {
+          "at": "report",
+          "from": "quiet"
+        },
+        {
+          "at": "call"
+        },
+        {
+          "at": "brace",
+          "callers": [
+            "lines::guarded"
+          ]
+        },
+        {
+          "at": "dropped"
+        },
+        {
+          "at": "chain",
+          "callers": [
+            "lines::main"
+          ]
+        },
+        {
+          "at": "mapped",
+          "callers": [
+            "lines::chained::\\{closure#0\\}"
+          ],
+          "variables": {
+            "n": "ADDRESS"
+          }
+        },
+        {
+          "at": "end"
+        }
+      ]
+    },
+    {
+      "name": "macros at their calls",
+      "sources": [
+        "lines.rs"
+      ],
+      "options": [
+        "-Ccollapse-macro-debuginfo=yes"
+      ],
+      "stops": [
+        {
+          "at": "macro",
+          "callers": [
+            "lines::main"
+          ]
+        },
+        {
+          "at": "report",
+          "from": "macro"
+        }
+      ]
+    },
+    {
+      "name": "lines alone",
+      "sources": [
+        "scopes.rs"
+      ],
+      "options": [
+        "-Cdebuginfo=1"
+      ],
+      "stops": [
+        {
+          "at": "loop",
+          "callers": [
+            "scopes::sum",
+            "scopes::main"
+          ],
+          "variables": {}
+        },
+        {
+          "at": "end",
+          "variables": {}
+        }
+      ]
+    },
+    {
+      "name": "a library in another folder",
+      "sources": [
+        "shelf/src/lib.rs",
+        "reader/main.rs"
+      ],
+      "stops": [
+        {
+          "at": "shelf/src/lib.rs#count",
+          "callers": [
+            "shelf::count",
+            "reader::main"
+          ],
+          "file": "FOLDER/programs/shelf/src/lib.rs",
+          "variables": {
+            "pages": "31",
+            "sheets": "16"
+          }
+        },
+        {
+          "at": "shelf/src/lib.rs#short",
+          "callers": [
+            "shelf::short",
+            "reader::main"
+          ],
+          "variables": {
+            "limit": "100",
+            "pages": "31"
+          }
+        },
+        {
+          "at": "shelf/src/lib.rs#put",
+          "callers": [
+            "shelf::Shelf<reader::Book>::put(<reader::Book>)?",
+            "reader::main"
+          ],
+          "file": "FOLDER/programs/shelf/src/lib.rs",
+          "values": {
+            "left": "2",
+            "book": "reader::Book {pages: 31}",
+            "self.room": "3"
+          },
+          "types": {
+            "self": "*mut shelf::Shelf<reader::Book>"
+          }
+        },
+        {
+          "at": "reader/main.rs#item",
+          "callers": [
+            "reader::main::\\{closure#0\\}",
+            "shelf::each<u64, reader::main::\\{closure_env#0\\}>",
+            "reader::main"
+          ],
+          "file": "FOLDER/programs/reader/main.rs",
+          "variables": {
+            "item": "1",
+            "total": "0"
+          }
+        },
+        {
+          "at": "shelf/src/lib.rs#each",
+          "variables": {
+            "item": "ADDRESS",
+            "items": "&[u64] [1, 2]",
+            "see": "reader::main::{closure_env#0} {_ref__total: ADDRESS}",
+            "seen": "0"
+          }
+        },
+        {
+          "at": "end",
+          "callers": [
+            "reader::main"
+          ],
+          "variables": {
+            "book": "reader::Book {pages: 31}",
+            "left": "core::option::Option<usize>::Some(2)",
+            "quick": "true",
+            "sheets": "16",
+            "shelf": "shelf::Shelf<reader::Book> {books: alloc::vec::Vec<reader::Book, alloc::alloc::Global> {buf: alloc::raw_vec::RawVec<reader::Book, alloc::alloc::Global> {inner: alloc::raw_vec::RawVecInner<alloc::alloc::Global> {ptr: core::ptr::non_null::NonNull<u8> {pointer: ADDRESS}, cap: core::num::niche_types::UsizeNoHighBit (4), alloc: alloc::alloc::Global}, _marker: core::marker::PhantomData<reader::Book>}, len: 1}, room: 3}",
+            "total": "3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "renamed folders",
+      "sources": [
+        "shelf/src/lib.rs",
+        "reader/main.rs"
+      ],
+      "options": [
+        "--remap-path-prefix=FOLDER=/build"
+      ],
+      "stops": [
+        {
+          "at": "shelf/src/lib.rs#count",
+          "file": "/build/programs/shelf/src/lib.rs"
+        },
+        {
+          "at": "reader/main.rs#item",
+          "file": "/build/programs/reader/main.rs"
+        }
+      ]
+    },
+    {
+      "name": "folders renamed elsewhere",
+      "sources": [
+        "scopes.rs"
+      ],
+      "options": [
+        "--remap-path-prefix=FOLDER=/build",
+        "--remap-path-scope=macro"
+      ],
+      "stops": [
+        {
+          "at": "before",
+          "file": "FOLDER/programs/scopes.rs"
+        }
+      ]
+    }
+  ],
+  "same_code": [
+    "calls.rs",
+    "closures.rs",
+    "futures.rs",
+    "types.rs"
+  ]
+}

@@ -933,6 +933,9 @@ impl<'q> Emitting<'q> {
                 _ => 1,
             };
             let w = match a.kind {
+                OperandKind::Reg if matches!(inst.opcode(), Op::Rol | Op::Ror) => {
+                    self.operand_bytes(inst.r#type)
+                }
                 OperandKind::Reg if inst.r#type == TypeKind::U32 => 4,
                 OperandKind::Reg => 8,
                 _ => self.operand_bytes(inst.r#type),
@@ -1704,11 +1707,20 @@ impl<'q> Emitting<'q> {
         } else {
             0x0f40u32 + (inst.sub as u32 & 15)
         };
+        let prefix = if inst.opcode() == Op::Bsr {
+            inst.sub
+        } else {
+            0
+        };
         let wide = inst.opcode() == Op::Cmov || self.operand_bytes(inst.r#type) == 8;
-        crate::compat::cpp_try!(
-            self.asm_
-                .op(0, wide, (opcode, 2), a.reg as u32, &loc, (false, 0),)
-        );
+        crate::compat::cpp_try!(self.asm_.op(
+            prefix,
+            wide,
+            (opcode, 2),
+            a.reg as u32,
+            &loc,
+            (false, 0),
+        ));
 
         Ok(())
     }

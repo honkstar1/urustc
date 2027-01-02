@@ -2403,11 +2403,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t17 = phi i64 [^loop_preheader_3: 0, ^wide_loop_4: %t23]
     %t18 = index i32 %p, %t17
     store v128 %t13, %t18
-    %t19 = vector paddd %t16, %t15
-    %t20 = binary add nowrap i64 %t17, 4
-    %t21 = index i32 %p, %t20
-    store v128 %t13, %t21
-    %t22 = vector paddd %t19, %t15
+    %t19 = binary add nowrap i64 %t17, 4
+    %t20 = index i32 %p, %t19
+    store v128 %t13, %t20
+    %t21 = vector paddd %t15, %t15
+    %t22 = vector paddd %t16, %t21
     %t23 = binary add nowrap i64 %t17, 8
     %t24 = cmp le i64 %t23, %t9
     branch %t24, ^wide_loop_4, ^loop_exit_5
@@ -2470,11 +2470,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t55 = phi i64 [^loop_preheader_11: 0, ^wide_loop_12: %t61]
     %t56 = index i32 %p, %t55
     store v128 %t51, %t56
-    %t57 = vector paddd %t54, %t53
-    %t58 = binary add nowrap i64 %t55, 4
-    %t59 = index i32 %p, %t58
-    store v128 %t51, %t59
-    %t60 = vector paddd %t57, %t53
+    %t57 = binary add nowrap i64 %t55, 4
+    %t58 = index i32 %p, %t57
+    store v128 %t51, %t58
+    %t59 = vector paddd %t53, %t53
+    %t60 = vector paddd %t54, %t59
     %t61 = binary add nowrap i64 %t55, 8
     %t62 = cmp le i64 %t61, %t47
     branch %t62, ^wide_loop_12, ^loop_exit_13
@@ -2537,11 +2537,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t93 = phi i64 [^loop_preheader_19: 0, ^wide_loop_20: %t99]
     %t94 = index i32 %p, %t93
     store v128 %t89, %t94
-    %t95 = vector paddd %t92, %t91
-    %t96 = binary add nowrap i64 %t93, 4
-    %t97 = index i32 %p, %t96
-    store v128 %t89, %t97
-    %t98 = vector paddd %t95, %t91
+    %t95 = binary add nowrap i64 %t93, 4
+    %t96 = index i32 %p, %t95
+    store v128 %t89, %t96
+    %t97 = vector paddd %t91, %t91
+    %t98 = vector paddd %t92, %t97
     %t99 = binary add nowrap i64 %t93, 8
     %t100 = cmp le i64 %t99, %t85
     branch %t100, ^wide_loop_20, ^loop_exit_21
@@ -2604,11 +2604,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t131 = phi i64 [^loop_preheader_27: 0, ^wide_loop_28: %t137]
     %t132 = index i32 %p, %t131
     store v128 %t127, %t132
-    %t133 = vector paddd %t130, %t129
-    %t134 = binary add nowrap i64 %t131, 4
-    %t135 = index i32 %p, %t134
-    store v128 %t127, %t135
-    %t136 = vector paddd %t133, %t129
+    %t133 = binary add nowrap i64 %t131, 4
+    %t134 = index i32 %p, %t133
+    store v128 %t127, %t134
+    %t135 = vector paddd %t129, %t129
+    %t136 = vector paddd %t130, %t135
     %t137 = binary add nowrap i64 %t131, 8
     %t138 = cmp le i64 %t137, %t123
     branch %t138, ^wide_loop_28, ^loop_exit_29
@@ -2671,11 +2671,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t169 = phi i64 [^loop_preheader_35: 0, ^wide_loop_36: %t175]
     %t170 = index i32 %p, %t169
     store v128 %t165, %t170
-    %t171 = vector paddd %t168, %t167
-    %t172 = binary add nowrap i64 %t169, 4
-    %t173 = index i32 %p, %t172
-    store v128 %t165, %t173
-    %t174 = vector paddd %t171, %t167
+    %t171 = binary add nowrap i64 %t169, 4
+    %t172 = index i32 %p, %t171
+    store v128 %t165, %t172
+    %t173 = vector paddd %t167, %t167
+    %t174 = vector paddd %t168, %t173
     %t175 = binary add nowrap i64 %t169, 8
     %t176 = cmp le i64 %t175, %t161
     branch %t176, ^wide_loop_36, ^loop_exit_37
@@ -2738,11 +2738,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t207 = phi i64 [^loop_preheader_43: 0, ^wide_loop_44: %t213]
     %t208 = index i32 %p, %t207
     store v128 %t203, %t208
-    %t209 = vector paddd %t206, %t205
-    %t210 = binary add nowrap i64 %t207, 4
-    %t211 = index i32 %p, %t210
-    store v128 %t203, %t211
-    %t212 = vector paddd %t209, %t205
+    %t209 = binary add nowrap i64 %t207, 4
+    %t210 = index i32 %p, %t209
+    store v128 %t203, %t210
+    %t211 = vector paddd %t205, %t205
+    %t212 = vector paddd %t206, %t211
     %t213 = binary add nowrap i64 %t207, 8
     %t214 = cmp le i64 %t213, %t199
     branch %t214, ^wide_loop_44, ^loop_exit_45
@@ -2803,11 +2803,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t243 = phi i64 [^loop_preheader_51: 0, ^wide_loop_52: %t249]
     %t244 = index i32 %p, %t243
     store v128 %t241, %t244
-    %t245 = vector paddd %t242, %t241
-    %t246 = binary add nowrap i64 %t243, 4
-    %t247 = index i32 %p, %t246
-    store v128 %t241, %t247
-    %t248 = vector paddd %t245, %t241
+    %t245 = binary add nowrap i64 %t243, 4
+    %t246 = index i32 %p, %t245
+    store v128 %t241, %t246
+    %t247 = vector paddd %t241, %t241
+    %t248 = vector paddd %t242, %t247
     %t249 = binary add nowrap i64 %t243, 8
     %t250 = cmp le i64 %t249, %t237
     branch %t250, ^wide_loop_52, ^loop_exit_53
@@ -2870,11 +2870,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t281 = phi i64 [^loop_preheader_59: 0, ^wide_loop_60: %t287]
     %t282 = index i32 %p, %t281
     store v128 %t277, %t282
-    %t283 = vector paddd %t280, %t279
-    %t284 = binary add nowrap i64 %t281, 4
-    %t285 = index i32 %p, %t284
-    store v128 %t277, %t285
-    %t286 = vector paddd %t283, %t279
+    %t283 = binary add nowrap i64 %t281, 4
+    %t284 = index i32 %p, %t283
+    store v128 %t277, %t284
+    %t285 = vector paddd %t279, %t279
+    %t286 = vector paddd %t280, %t285
     %t287 = binary add nowrap i64 %t281, 8
     %t288 = cmp le i64 %t287, %t273
     branch %t288, ^wide_loop_60, ^loop_exit_61
@@ -2937,11 +2937,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t319 = phi i64 [^loop_preheader_67: 0, ^wide_loop_68: %t325]
     %t320 = index i32 %p, %t319
     store v128 %t315, %t320
-    %t321 = vector paddd %t318, %t317
-    %t322 = binary add nowrap i64 %t319, 4
-    %t323 = index i32 %p, %t322
-    store v128 %t315, %t323
-    %t324 = vector paddd %t321, %t317
+    %t321 = binary add nowrap i64 %t319, 4
+    %t322 = index i32 %p, %t321
+    store v128 %t315, %t322
+    %t323 = vector paddd %t317, %t317
+    %t324 = vector paddd %t318, %t323
     %t325 = binary add nowrap i64 %t319, 8
     %t326 = cmp le i64 %t325, %t311
     branch %t326, ^wide_loop_68, ^loop_exit_69
@@ -3004,11 +3004,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t357 = phi i64 [^loop_preheader_75: 0, ^wide_loop_76: %t363]
     %t358 = index i32 %p, %t357
     store v128 %t353, %t358
-    %t359 = vector paddd %t356, %t355
-    %t360 = binary add nowrap i64 %t357, 4
-    %t361 = index i32 %p, %t360
-    store v128 %t353, %t361
-    %t362 = vector paddd %t359, %t355
+    %t359 = binary add nowrap i64 %t357, 4
+    %t360 = index i32 %p, %t359
+    store v128 %t353, %t360
+    %t361 = vector paddd %t355, %t355
+    %t362 = vector paddd %t356, %t361
     %t363 = binary add nowrap i64 %t357, 8
     %t364 = cmp le i64 %t363, %t349
     branch %t364, ^wide_loop_76, ^loop_exit_77
@@ -3071,11 +3071,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t395 = phi i64 [^loop_preheader_83: 0, ^wide_loop_84: %t401]
     %t396 = index i32 %p, %t395
     store v128 %t391, %t396
-    %t397 = vector paddd %t394, %t393
-    %t398 = binary add nowrap i64 %t395, 4
-    %t399 = index i32 %p, %t398
-    store v128 %t391, %t399
-    %t400 = vector paddd %t397, %t393
+    %t397 = binary add nowrap i64 %t395, 4
+    %t398 = index i32 %p, %t397
+    store v128 %t391, %t398
+    %t399 = vector paddd %t393, %t393
+    %t400 = vector paddd %t394, %t399
     %t401 = binary add nowrap i64 %t395, 8
     %t402 = cmp le i64 %t401, %t387
     branch %t402, ^wide_loop_84, ^loop_exit_85
@@ -3138,11 +3138,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t433 = phi i64 [^loop_preheader_91: 0, ^wide_loop_92: %t439]
     %t434 = index i32 %p, %t433
     store v128 %t429, %t434
-    %t435 = vector paddd %t432, %t431
-    %t436 = binary add nowrap i64 %t433, 4
-    %t437 = index i32 %p, %t436
-    store v128 %t429, %t437
-    %t438 = vector paddd %t435, %t431
+    %t435 = binary add nowrap i64 %t433, 4
+    %t436 = index i32 %p, %t435
+    store v128 %t429, %t436
+    %t437 = vector paddd %t431, %t431
+    %t438 = vector paddd %t432, %t437
     %t439 = binary add nowrap i64 %t433, 8
     %t440 = cmp le i64 %t439, %t425
     branch %t440, ^wide_loop_92, ^loop_exit_93
@@ -3205,11 +3205,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t471 = phi i64 [^loop_preheader_99: 0, ^wide_loop_100: %t477]
     %t472 = index i32 %p, %t471
     store v128 %t467, %t472
-    %t473 = vector paddd %t470, %t469
-    %t474 = binary add nowrap i64 %t471, 4
-    %t475 = index i32 %p, %t474
-    store v128 %t467, %t475
-    %t476 = vector paddd %t473, %t469
+    %t473 = binary add nowrap i64 %t471, 4
+    %t474 = index i32 %p, %t473
+    store v128 %t467, %t474
+    %t475 = vector paddd %t469, %t469
+    %t476 = vector paddd %t470, %t475
     %t477 = binary add nowrap i64 %t471, 8
     %t478 = cmp le i64 %t477, %t463
     branch %t478, ^wide_loop_100, ^loop_exit_101
@@ -3272,11 +3272,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t509 = phi i64 [^loop_preheader_107: 0, ^wide_loop_108: %t515]
     %t510 = index i32 %p, %t509
     store v128 %t505, %t510
-    %t511 = vector paddd %t508, %t507
-    %t512 = binary add nowrap i64 %t509, 4
-    %t513 = index i32 %p, %t512
-    store v128 %t505, %t513
-    %t514 = vector paddd %t511, %t507
+    %t511 = binary add nowrap i64 %t509, 4
+    %t512 = index i32 %p, %t511
+    store v128 %t505, %t512
+    %t513 = vector paddd %t507, %t507
+    %t514 = vector paddd %t508, %t513
     %t515 = binary add nowrap i64 %t509, 8
     %t516 = cmp le i64 %t515, %t501
     branch %t516, ^wide_loop_108, ^loop_exit_109
@@ -3339,11 +3339,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t547 = phi i64 [^loop_preheader_115: 0, ^wide_loop_116: %t553]
     %t548 = index i32 %p, %t547
     store v128 %t543, %t548
-    %t549 = vector paddd %t546, %t545
-    %t550 = binary add nowrap i64 %t547, 4
-    %t551 = index i32 %p, %t550
-    store v128 %t543, %t551
-    %t552 = vector paddd %t549, %t545
+    %t549 = binary add nowrap i64 %t547, 4
+    %t550 = index i32 %p, %t549
+    store v128 %t543, %t550
+    %t551 = vector paddd %t545, %t545
+    %t552 = vector paddd %t546, %t551
     %t553 = binary add nowrap i64 %t547, 8
     %t554 = cmp le i64 %t553, %t539
     branch %t554, ^wide_loop_116, ^loop_exit_117
@@ -3406,11 +3406,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t585 = phi i64 [^loop_preheader_123: 0, ^wide_loop_124: %t591]
     %t586 = index i32 %p, %t585
     store v128 %t581, %t586
-    %t587 = vector paddd %t584, %t583
-    %t588 = binary add nowrap i64 %t585, 4
-    %t589 = index i32 %p, %t588
-    store v128 %t581, %t589
-    %t590 = vector paddd %t587, %t583
+    %t587 = binary add nowrap i64 %t585, 4
+    %t588 = index i32 %p, %t587
+    store v128 %t581, %t588
+    %t589 = vector paddd %t583, %t583
+    %t590 = vector paddd %t584, %t589
     %t591 = binary add nowrap i64 %t585, 8
     %t592 = cmp le i64 %t591, %t577
     branch %t592, ^wide_loop_124, ^loop_exit_125
@@ -3473,11 +3473,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t623 = phi i64 [^loop_preheader_131: 0, ^wide_loop_132: %t629]
     %t624 = index i32 %p, %t623
     store v128 %t619, %t624
-    %t625 = vector paddd %t622, %t621
-    %t626 = binary add nowrap i64 %t623, 4
-    %t627 = index i32 %p, %t626
-    store v128 %t619, %t627
-    %t628 = vector paddd %t625, %t621
+    %t625 = binary add nowrap i64 %t623, 4
+    %t626 = index i32 %p, %t625
+    store v128 %t619, %t626
+    %t627 = vector paddd %t621, %t621
+    %t628 = vector paddd %t622, %t627
     %t629 = binary add nowrap i64 %t623, 8
     %t630 = cmp le i64 %t629, %t615
     branch %t630, ^wide_loop_132, ^loop_exit_133
@@ -3540,11 +3540,11 @@ function @memory_sums(%p : ptr, %n : i64) -> void [binding=strong, no_inline=yes
     %t661 = phi i64 [^loop_preheader_139: 0, ^wide_loop_140: %t667]
     %t662 = index i32 %p, %t661
     store v128 %t657, %t662
-    %t663 = vector paddd %t660, %t659
-    %t664 = binary add nowrap i64 %t661, 4
-    %t665 = index i32 %p, %t664
-    store v128 %t657, %t665
-    %t666 = vector paddd %t663, %t659
+    %t663 = binary add nowrap i64 %t661, 4
+    %t664 = index i32 %p, %t663
+    store v128 %t657, %t664
+    %t665 = vector paddd %t659, %t659
+    %t666 = vector paddd %t660, %t665
     %t667 = binary add nowrap i64 %t661, 8
     %t668 = cmp le i64 %t667, %t653
     branch %t668, ^wide_loop_140, ^loop_exit_141

@@ -208,7 +208,7 @@ pub fn has_final_address_candidate(c: &FunctionContext) -> bool {
     let body = &c.body;
     body.layout.len() > 1
         && !body.slots.is_empty()
-        && c.program().debug.is_null()
+        && !c.program().keeps_variables()
         && body.code_labels.is_empty()
         && body.slots.iter().any(eligible)
         && body

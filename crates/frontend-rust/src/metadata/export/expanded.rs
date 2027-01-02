@@ -49,6 +49,32 @@ impl Encoder<'_> {
         crate::metadata::template::write(w, &view, self)
     }
 
+    /// Where a debugger shows `node` of `file`, the file by its whole path.
+    pub(super) fn told_place(&mut self, (file, node): (u32, u32)) -> Option<(u32, u32, u32)> {
+        let (path, line, column) = match file.checked_sub(IMPORTED_FILE) {
+            Some(template) => {
+                let template = self.typed.imported_templates.get(template as usize)?;
+                let &(file, line, column) = (template.told.as_ref()?.places).get(node as usize)?;
+                let provider = self.k.imported.artifact(template.origin.0);
+                (
+                    provider.site_files().get(file as usize)?.to_string(),
+                    line,
+                    column,
+                )
+            }
+            None => {
+                (self.k.files.get(file as usize)).filter(|_| node != NONE)?;
+                let at = (file, crate::syntax::NodeId::from_index(node));
+                let mut lines = self.lines.borrow_mut();
+                let (file, line, column) =
+                    self.expansion.debug_location(self.k, at, false, &mut lines);
+                let path = self.expansion.debug_path(file);
+                (self.debug?.whole_path(&path), line, column)
+            }
+        };
+        Some((self.site_files[self.side()].number(&path), line, column))
+    }
+
     /// The location of the site at `node` of imported template `template`.
     pub(super) fn imported_site(&mut self, template: u32, node: u32) -> Option<(u32, u32, u32)> {
         let template = &self.typed.imported_templates[template as usize];

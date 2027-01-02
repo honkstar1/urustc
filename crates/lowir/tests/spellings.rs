@@ -45,3 +45,14 @@ fn opcode_table_round_trips() {
         assert_eq!(value, expected);
     }
 }
+
+#[test]
+fn unary_op_table_round_trips() {
+    for index in 0..kUnaryOpCount {
+        let expected = UnaryOp(index as u8);
+        let word = spelling_UnaryOp(expected).to_bytes();
+        let mut value = UnaryOp(u8::MAX);
+        assert!(from_spelling_UnaryOp(word, word.len(), &mut value));
+        assert_eq!(value, expected);
+    }
+}

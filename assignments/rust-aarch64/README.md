@@ -49,6 +49,7 @@ in a build that has two targets, and Cargo makes such builds.
 | Conversion of a float that is out of range | needs a comparison | is what `as` requires |
 | `mul_add` | needs the feature `fma`, or calls `fma` | [has an instruction](../../validation/suite/rust-aarch64/tests/spec/floats/main.rs) |
 | `floor`, `ceil`, `trunc`, `round_ties_even` | need `sse4.1`, or call the C library | have instructions |
+| `count_ones`, and `leading_zeros` of a zero | need `popcnt` and `lzcnt`, or some steps | [have instructions](../../validation/suite/rust-aarch64/tests/spec/counts/main.rs) |
 
 [`target`](../../validation/suite/rust-aarch64/tests/spec/target/main.rs) prints most
 of them. Don't let your compiler compute a NaN's sign as the host does.
@@ -140,6 +141,14 @@ A naked function has no `ret` of its own.
 [`naked`](../../validation/suite/rust-aarch64/tests/spec/naked/main.rs) also unwinds
 through one, which takes the right `.cfi` lines. In `global_asm!`, `.word` has four bytes on
 Arm64 and two on x86-64.
+
+On x86-64 a `#` begins a comment wherever it stands. On Arm64 it usually belongs to a
+number, as in `mov x0, #5`. Only where a statement could begin, so at the start of a line
+or behind a label or a `;`, does it begin a comment. This one goes on to the end of the
+line, `;` or not. `asm!("# {}", in(reg) pointer)` is a common way to keep a value in memory,
+and its operand counts although nothing is assembled. Refuse `nop # text`, as other
+assemblers do. [`assembly-comments`](../../validation/suite/rust-aarch64/tests/spec/assembly-comments/main.rs)
+has the allowed places and the refused ones.
 
 ## Code that a program leaves out
 

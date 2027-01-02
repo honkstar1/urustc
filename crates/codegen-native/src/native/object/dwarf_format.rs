@@ -26,6 +26,9 @@ impl Tag {
     pub const UnspecifiedType: Self = Self(0x3b);
     pub const RvalueReferenceType: Self = Self(0x42);
     pub const Subprogram: Self = Self(0x2e);
+    pub const Variant: Self = Self(0x19);
+    pub const TemplateTypeParameter: Self = Self(0x2f);
+    pub const VariantPart: Self = Self(0x33);
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +49,8 @@ impl Attribute {
     pub const Virtuality: Self = Self(0x4c);
     pub const ConstExpr: Self = Self(0x6c);
     pub const EnumClass: Self = Self(0x6d);
+    pub const Specification: Self = Self(0x47);
+    pub const MainSubprogram: Self = Self(0x6a);
     pub const TypeReference: Self = Self(0x49);
     pub const DataBitOffset: Self = Self(0x6b);
     pub const StatementList: Self = Self(0x10);
@@ -58,6 +63,9 @@ impl Attribute {
     pub const External: Self = Self(0x3f);
     pub const Ranges: Self = Self(0x55);
     pub const LinkageName: Self = Self(0x6e);
+    pub const Discriminant: Self = Self(0x15);
+    pub const DiscriminantValue: Self = Self(0x16);
+    pub const CompilationDirectory: Self = Self(0x1b);
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,6 +92,8 @@ impl LineOpcode {
     pub const AdvanceLine: Self = Self(3);
     pub const SetFile: Self = Self(4);
     pub const SetColumn: Self = Self(5);
+    pub const NegateStatement: Self = Self(6);
+    pub const SetPrologueEnd: Self = Self(10);
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]

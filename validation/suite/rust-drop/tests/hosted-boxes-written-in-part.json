@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-boxes-written-in-part/main.rs",
+  "source_sha256": "4e741398f719ccdd52ec61b3719a0d66b2118db56989f090b6a7095462f462a1",
+  "stdout": "array: [false, true, false, false] [][] [][] [][]\nwords: 900 bytes [][] [][] [][]\nnested: [[1, 2], [1, 2], [1, 9]] [][] [][] [][]\nempty: [] [][] [][] [][]\npair: ([1, 5], false) [][] [][] [][]\nplain: Plain { count: 2, bytes: [1, 1, 4] } [][] [][] [][]\nchoice: Two([8, 2]) [][] [][] [][]\nchosen: Two([3, 4]) [][] [][] [][]\nboxed: [true, false] [][] [][] [][]\nboxes: [[1, 2], [7, 4]] [][] [][] [][]\nbeside: (Loud(1), [7, 2]) [][1] [1][] [1][]\nloud: [Loud(3), Loud(2)] [][3, 2] [3, 2][] [3, 2][]\nreplaced: (Loud(3), Loud(2)) [1][3, 2] [1, 3, 2][] [1, 3, 2][]\nSome([3, 2]) None\ntrue\n[1, 3, 2]\nNone Some(([1, 3], Loud(1)))\n[1, 1]\n[false, false, true]\n"
+}

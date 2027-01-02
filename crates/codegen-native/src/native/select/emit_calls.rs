@@ -869,9 +869,10 @@ impl<'q> Selecting<'q> {
     pub fn emit_call(&mut self, id: u32) -> Result<(), EmitError> {
         let body = self.body();
         let inst = &body.instructions[id as usize];
-        if inst.ops[0].kind == ValueKind::Symbol && self.program().trap_function(inst.ops[0].index)
-        {
-            crate::compat::cpp_try!(self.emit(Op::Trap, TypeKind::Void));
+        if self.program().trap_call(inst) {
+            if !self.program().trap_falls_through(body, inst) {
+                crate::compat::cpp_try!(self.emit(Op::Trap, TypeKind::Void));
+            }
             return Ok(());
         }
         if inst.ops[0].kind == ValueKind::Symbol && self.emit_cxx_eh_call(inst) {
@@ -2212,7 +2213,7 @@ impl<'q> Selecting<'q> {
                 && !self.state_.i386_
                 && self.state_.eh_model_ == EhModel::Host
                 && self.program().target == super::target_h::Target::Linux
-                && self.program().debug.is_null()
+                && !self.program().keeps_variables()
                 && body.code_labels.is_empty();
             self.for_each_inst(|this, id, _| {
                 let inst = &body.instructions[id as usize];

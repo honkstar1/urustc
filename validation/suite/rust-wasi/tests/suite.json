@@ -48,6 +48,7 @@
       "pa42/cache-flush-opt",
       "pa42/carry",
       "pa42/checksum-state",
+      "pa42/counting-instructions",
       "pa42/crypto",
       "pa42/custom-call-reject",
       "pa42/custom-convention",
@@ -124,6 +125,8 @@
     "a panic that unwinds": [
       "pa10/index-base-order",
       "pa16/calls-without-return",
+      "pa17/boxes-written-in-part",
+      "pa22/open-boxes-of-unsized-structs",
       "pa26/boxed-callable-objects",
       "pa26/trivial-clone-derive",
       "pa31/destructuring-order",
@@ -173,6 +176,9 @@
       "pa35/thread-local-destructors",
       "pa35/thread-local-statics",
       "pa43/thread-local-across-await"
+    ],
+    "a program that starts itself": [
+      "pa28/traps-that-stay"
     ],
     "words of 64 bits": [
       "pa25/constants-without-memory",

@@ -117,7 +117,7 @@ pub fn frame_storage_elision_allowed(function: &Function) -> bool {
         && !function.variadic
         && !function.eh_records_pushed
         && function.eh.landings.is_empty()
-        && function.debug_slots.is_empty()
+        && (function.debug_slots.is_empty() || !function.keeps_variables)
         && function.aligned_base == 0
 }
 pub fn removable_frame_storage(function: &Function, dead_stores: bool) -> bool {

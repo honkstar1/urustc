@@ -1,0 +1,9 @@
+# explicit-outcomes
+count(/binary mul i64/) == 3 in @whole
+count(/binary mul i128/) == 1 in @whole
+none(/binary mul i128 .*%[ab]\b/) in @whole
+count(/binary mul i64/) == 2 in @scaled
+count(/binary mul i128/) == 1 in @scaled
+none(/binary mul i128 .*%a\b/) in @scaled
+count(/convert sext i128 i64/) == 2 in @signed
+none(/binary shr/) in @signed

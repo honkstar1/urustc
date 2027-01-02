@@ -22,7 +22,7 @@
 
 use super::build::Builder;
 use super::extended::Floors;
-use super::{BodyKind, Place, ProjKind, Role, Rvalue, Term};
+use super::{BodyKind, Known, Place, ProjKind, Role, Rvalue, Term};
 use crate::names::NONE;
 use crate::syntax::{ItemKind, Kind, NodeId};
 use crate::types::ty::{self, TyKind};
@@ -156,18 +156,55 @@ impl Builder<'_> {
         };
         self.begin(file, root, signature, f.def, future);
         let params = typed.types.list(params);
-        let locals: Vec<u32> = (params.iter().enumerate())
-            .map(|(index, &ty)| {
-                self.new_local(ty, Role::Parameter(index as u32), NONE, false, root)
-            })
-            .collect();
+        let (_, _, item) = self.item(f.def);
+        let ItemKind::Function(sig) = item.kind else {
+            unreachable!("a function item");
+        };
+        let written = self.ast.list(sig.params);
+        let locals = self.moved_params(params, written, 0, root);
         let values: Vec<u32> = (params.iter().zip(&locals))
-            .map(|(&ty, &local)| self.value(ty, Rvalue::Read(Place::Local(local)), root))
+            .map(|(&ty, &(local, pat))| self.value(ty, Rvalue::Read(Place::Local(local)), pat))
             .collect();
-        let v = self.made(future, NONE, &values, root);
+        // It is made where the function is declared, not at a brace.
+        let declared = NodeId::from_index(self.k.defs[f.def as usize].node);
+        let v = self.made(future, NONE, &values, declared);
         self.consume(v);
         self.body_end(v, root);
         self.finish_chains();
+    }
+
+    /// The locals of the parameters `params` of a body that only moves them,
+    /// and their patterns: those from `first` on are `written`. What a
+    /// pattern takes apart has no name here.
+    fn moved_params(
+        &mut self,
+        params: &[ty::TyId],
+        written: &[u32],
+        first: usize,
+        root: NodeId,
+    ) -> Vec<(u32, NodeId)> {
+        let mut locals = Vec::with_capacity(params.len());
+        for (index, &ty) in params.iter().enumerate() {
+            let param = index.checked_sub(first).and_then(|at| written.get(at));
+            let param = param.map(|&raw| NodeId::from_index(raw));
+            let pat = param.and_then(|param| match self.ast.node(param).kind {
+                Kind::Parameter { pat, .. } => {
+                    Some(crate::types::drops::receiver_binding(self.ast, param).unwrap_or(pat))
+                }
+                _ => None,
+            });
+            let def = pat.and_then(|pat| {
+                let facts = self.facts(self.ungroup_pattern(pat)).iter();
+                facts.map(|fact| fact.1).find_map(|fact| match fact {
+                    Fact::Binding(def) => Some(def),
+                    _ => None,
+                })
+            });
+            let (def, source) = (def.unwrap_or(NONE), pat.unwrap_or(root));
+            let role = Role::Parameter(index as u32);
+            locals.push((self.new_local(ty, role, def, false, source), source));
+        }
+        locals
     }
 
     /// The body of async closure `id`, a call: the future `future` of its
@@ -190,17 +227,17 @@ impl Builder<'_> {
             last.closure = id;
         }
         let params = typed.types.list(params);
-        let locals: Vec<u32> = (params.iter().enumerate())
-            .map(|(index, &ty)| {
-                self.new_local(ty, Role::Parameter(index as u32), NONE, false, root)
-            })
-            .collect();
+        let written = match self.ast.node(NodeId::from_index(rec.node)).kind {
+            Kind::Closure { params, .. } => self.ast.list(params),
+            _ => &[],
+        };
+        let locals = self.moved_params(params, written, 1, root);
         let fields = typed.types.list(made.fields);
         let (&held, inputs) = fields.split_last().expect("the closure it holds");
         let mut values: Vec<u32> = (inputs.iter().zip(&locals[1..]))
-            .map(|(&ty, &local)| self.value(ty, Rvalue::Read(Place::Local(local)), root))
+            .map(|(&ty, &(local, pat))| self.value(ty, Rvalue::Read(Place::Local(local)), pat))
             .collect();
-        let receiver = Place::Local(locals[0]);
+        let receiver = Place::Local(locals[0].0);
         let place = match held == params[0] {
             true => receiver,
             false => Place::Projection(self.project(params[0], receiver, root)),
@@ -269,6 +306,8 @@ impl Builder<'_> {
         let future = self.call_value(ty, signature, callee, operand, node);
         let local = self.new_local(ty, Role::Binding, NONE, true, node);
         if local != NONE {
+            let at = self.base_local + local;
+            self.out.locals[at as usize].known = Known::Awaited;
             self.store(Place::Local(local), future, node);
         }
         let header = match self.live() {

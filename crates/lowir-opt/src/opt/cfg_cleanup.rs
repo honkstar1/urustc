@@ -2273,7 +2273,7 @@ pub static MERGE_COLD_TRAPS: PassFunction = PassFunction {
 
 pub fn merge_cold_traps(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
     if !context.body.code_labels.is_empty()
-        || !context.program().debug.is_null()
+        || context.program().keeps_variables()
         || context.body.layout.len() < 3
     {
         return Ok(false);

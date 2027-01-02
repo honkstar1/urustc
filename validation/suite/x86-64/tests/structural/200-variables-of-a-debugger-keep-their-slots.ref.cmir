@@ -1,0 +1,51 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+function @pair
+  abi
+    param %value -> rdi : u8
+    return i128 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues shared
+    slot $value -> [rbp-<off0>] : u8
+    slot $made -> [rbp-<off1>] : obj<16x8>
+    temp %result -> [rbp-<off2>] : i128
+
+  block ^entry
+    store.u8 [rbp-<off0>], rdi !dbg(pair.rs, 1, 1)
+    load.u8 r8, [rbp-<off0>] !dbg(pair.rs, 2, 6)
+    load.u8 r9, [rbp-<off0>] !dbg(pair.rs, 2, 13)
+    store.u8 [rbp-<off3>], r8 !dbg(pair.rs, 2, 5)
+    store.u8 [rbp-<off4>], r9 !dbg(pair.rs, 2, 5)
+    store.i64 [rbp-<off1>], 0 !dbg(pair.rs, 2, 5)
+    mov.i128 [rbp-<off2>], [rbp-<off1>] !dbg(pair.rs, 3, 1)
+    load.i64 rax, [rbp-<off2>] !dbg(pair.rs, 3, 1)
+    load.i64 rdx, [rbp-<off5>] !dbg(pair.rs, 3, 1)
+    ret !dbg(pair.rs, 3, 1)
+
+function @main
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues shared
+    slot $both -> [rbp-<off3>] : obj<16x8>
+    temp %made -> [rbp-<off6>] : i128
+
+  block ^entry
+    mov rdi, 7
+    call @pair [args=(rdi)]
+    store.i64 [rbp-<off6>], rax
+    store.i64 [rbp-<off1>], rdx
+    mov.i128 [rbp-<off3>], [rbp-<off6>]
+    load.u8 rax, [rbp-<off7>]
+    ret rax

@@ -1945,8 +1945,10 @@ impl FrameWrites {
         }
         Ok(this)
     }
+    /// Whether `byte` of the frame may have a value. The caller has written
+    /// the arguments above the frame.
     fn written(&self, byte: i32) -> bool {
-        if self.all_ {
+        if self.all_ || byte >= 0 {
             return true;
         }
         for r in &self.ranges_ {

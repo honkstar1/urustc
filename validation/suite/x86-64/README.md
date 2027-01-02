@@ -158,6 +158,10 @@ deterministic MIR dump and reach native encoding without loss.
 The deterministic MIR dump must retain the required parameter names,
 frame-slot display names, literal spellings, and debug source locations.
 
+A slot that a `debug_local` names keeps its storage, and each store to it
+happens, even if all its loads could take the value from a register. A debugger
+reads the slot between any two lines.
+
 Frame metadata is part of that final MIR contract. In particular, the
 callee-saved `preserve` list should name the callee-saved registers that the
 final instruction body actually uses after local setup/copy cleanup, and the

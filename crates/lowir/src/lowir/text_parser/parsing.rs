@@ -92,6 +92,7 @@ impl Parser {
             assemblies_: Vec::new(),
             scope_base_: 0,
             debug_base_: 0,
+            space_base_: 0,
             source_: 0,
             sources_: Vec::new(),
             words_: Vec::new(),
@@ -447,6 +448,10 @@ impl Parser {
             None => 0,
             Some(debug) => (debug.scopes.len() - 1) as u32,
         };
+        self.space_base_ = match program.debug_names.get() {
+            None => 0,
+            Some(names) => (names.spaces.len() - 1) as u32,
+        };
         self.source_ = self.sources_.len() as u32;
         crate::compat::cpp_try!(vector::push_string_copy(&mut self.sources_, source));
         // input is a ByteString's bytes, as the C++ begin..end is a string's
@@ -612,6 +617,12 @@ impl Parse<'_> {
             crate::compat::cpp_try!(self.parse_debug_scope());
         } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::DebugLocal)) {
             crate::compat::cpp_try!(self.parse_debug_local());
+        } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::DebugUnit)) {
+            crate::compat::cpp_try!(self.parse_debug_unit());
+        } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::DebugSpace)) {
+            crate::compat::cpp_try!(self.parse_debug_space());
+        } else if crate::compat::cpp_try!(self.accept_keyword(Keyword::DebugFunction)) {
+            crate::compat::cpp_try!(self.parse_debug_function());
         } else {
             return self.fail(
                 crate::compat::cpp_try!(ByteString::from_bytes(b"expected top-level LowIR item",))
@@ -1279,10 +1290,10 @@ impl Parse<'_> {
                 .as_bytes(),
             );
         }
-        if debug.debug_column == 0 || debug.debug_column > 0xffffffff {
+        if debug.debug_column > 0xffffffff {
             return self.fail(
                 prefix_message!(
-                    b"invalid positive integer: column of ",
+                    b"invalid unsigned integer: column of ",
                     self.spelling(&debug)?
                 )
                 .as_bytes(),

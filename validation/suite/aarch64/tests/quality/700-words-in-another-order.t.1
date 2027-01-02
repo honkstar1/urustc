@@ -1,0 +1,43 @@
+// Compares each order with one made word by word, and each chosen bit with the
+// same choice in a general register.
+extern "C" {
+void one_down(unsigned*, const unsigned*);
+void halves_swapped(unsigned*, const unsigned*);
+void one_up(unsigned*, const unsigned*);
+void neighbors_swapped(unsigned*, const unsigned*);
+void low_half_twice(unsigned*, const unsigned*);
+void high_half_twice(unsigned*, const unsigned*);
+void even_twice(unsigned*, const unsigned*);
+void odd_twice(unsigned*, const unsigned*);
+void odd_ones(unsigned*, const unsigned*);
+void chosen(unsigned*, const unsigned*, const unsigned*, const unsigned*);
+void chosen_first(unsigned*, const unsigned*, const unsigned*, const unsigned*);
+}
+struct alignas(16) Words { unsigned at[4]; };
+static bool right(void (*f)(unsigned*, const unsigned*), int mask) {
+  Words from = {{11, 22, 33, 44}}, to = {{0, 0, 0, 0}};
+  f(to.at, from.at);
+  for (int i = 0; i < 4; ++i)
+    if (to.at[i] != from.at[mask >> (2 * i) & 3]) return false;
+  return true;
+}
+int main() {
+  if (!right(one_down, 57)) return 1;
+  if (!right(halves_swapped, 78)) return 2;
+  if (!right(one_up, 147)) return 3;
+  if (!right(neighbors_swapped, 177)) return 4;
+  if (!right(low_half_twice, 80)) return 5;
+  if (!right(high_half_twice, 250)) return 6;
+  if (!right(even_twice, 160)) return 7;
+  if (!right(odd_twice, 245)) return 8;
+  if (!right(odd_ones, 221)) return 9;
+  Words a = {{0x12345678, 0xffffffff, 0, 0x0f0f0f0f}}, b = {{0x9abcdef0, 0, 0xffffffff, 0x33333333}};
+  Words m = {{0xff00ff00, 0x0000ffff, 0xffff0000, 0x55555555}}, to = {{0, 0, 0, 0}};
+  chosen(to.at, a.at, b.at, m.at);
+  for (int i = 0; i < 4; ++i)
+    if (to.at[i] != ((m.at[i] & a.at[i]) | (~m.at[i] & b.at[i]))) return 20;
+  chosen_first(to.at, a.at, b.at, m.at);
+  for (int i = 0; i < 4; ++i)
+    if (to.at[i] != ((((m.at[i] & a.at[i]) | (~m.at[i] & b.at[i])) + m.at[i]) ^ b.at[i])) return 21;
+  return 37;
+}

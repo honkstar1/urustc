@@ -311,6 +311,11 @@ not written there. Slots with a larger alignment than the stack's lie in an area
 of their own and share places there (`aligned`). Large values are common in Rust,
 and a frame that holds each of them at its own place uses up a thread's stack.
 
+A load of a slot that nothing in the function writes can become zero, as
+uninitialized bytes may have any value. This does not hold for arguments on the
+stack. They are above the frame, and the caller has written them
+(`500-two-words-from-the-caller` in `tests/behavior/o1`).
+
 In `541-words-divided-by-a-constant` at O3, unsigned words are divided by
 constants. A quotient is the upper part of a product with a rounded-up
 reciprocal. For a word of 32 bits that factor can need 33 bits, as for 7, 50,000
@@ -357,6 +362,13 @@ No call preserves the upper half of a register. A `v256` that is live over one
 needs a home of 32 bytes in the frame. Clear the upper halves with `vzeroupper`
 before a call and before a return if the function has a `v256`.
 
+A copy or a clear of an object can use these registers as well, and the function
+then has to clear the upper halves too. In `551-copies-of-32-bytes-at-once`
+(`tests/behavior/o2`) each size ends with smaller steps, and the bytes behind the
+object keep their value. Don't let the last step overlap the one before: a value
+that a function returned is mostly copied on at once, with the same steps, and a
+load that needs bytes from two stores waits until both have reached the cache.
+
 The fact holds for one function. In `532-plain-code-after-avx` (`tests/o1`) the
 function before the one with `avx2=yes` and the one after it have the same body,
 and the program compares their machine code. A processor without AVX must be able
@@ -373,6 +385,54 @@ values still needed after that load must remain available.
 reads it (`far`, `loaded`), so make the test at the branch and keep the number
 until then. A 32-bit `and` clears the upper half of its register: its zero flag
 also answers a test of the whole word (`other_block`), but its sign flag does not.
+
+A locked addition sets the flags like any other. An atomic operation returns the
+number it found, and a counter that must not overflow asks for the sign of that
+number. In `400-the-number-before-an-atomic-increment` (`tests/regression/o1`), no
+register is needed for it: the number was negative exactly if the sum, had it room,
+is at most zero (`share`, `fresh`). That is the condition `le`, which reads the
+overflow flag as well, so the greatest number, whose sum wraps, gets the right
+answer. An addition of two doesn't tell the sign (`pair`).
+
+The same holds for counters that are not shared, and for more than the sign: `old + k`
+sets the zero, sign and overflow flags as a comparison of `old` with `-k` does, and
+`old - k` as one with `k`. In `560-the-old-value-of-a-counter` (`tests/o3`), the step
+in memory decides the branch for both, and neither value needs a register. A bound
+that is one off gives the neighboring condition (`above`), and an unsigned order
+against the middle of the range is a test of the sign. Keep the comparison where the
+flags don't answer it: for another bound (`other_bound`), for an unsigned order, which
+reads the carry that `inc` leaves alone (`unsigned_order`), and for a step by the
+least value, which has no negative (`least_step`). Nothing that sets flags may stand
+in between (`two_counters`).
+
+Large objects are copied with vectors. In `546-a-large-object-in-the-frame`
+(`tests/o3`), start every object of 256 bytes or more at a multiple of sixteen,
+even if its type only asks for eight. This takes at most eight bytes of the
+frame, and a vector of sixteen bytes then never crosses a cache line.
+
+In `547-rows-that-may-be-empty` (`tests/o3`), the header of the outer loop passes
+the inner one if a row has no words. In the order of the source, such a row takes
+two jumps: one to the blocks that go on to the next row, and one from there back to
+the header. Place these blocks (`empty`) in front of the header, so that they fall
+into it. The loop is then entered by a jump. That pays for a loop around another
+one, but it makes short loops slower, so leave those as they are.
+
+`rotate_left` of a library is two shifts whose counts add up to the width, with
+a mask on each so that neither count reaches it. In `550-rotate-by-a-variable`
+(`tests/o3`) each of these becomes one rotate, at every width. A processor takes
+the count of a rotate modulo the width, so the masks, the subtraction and the
+conversion of the count go as well. Load a count of one byte as one byte
+(`count_in_memory`). The two shifts of a narrow value are another matter: they
+are done in 32 bits, where a count of 9 moves each bit out of a byte
+(`count_past_the_byte`), so look for the mask before you rotate one. Keep the
+shifts where the counts add up to less (`one_short`), where they are added
+instead of joined (`sum`) and where they move two values (`two_words`).
+
+A count of bits is one instruction on a processor that has it. In
+`552-counts-of-bits` (`tests/behavior/o2`) `popcount`, `tzcnt` and `lzcnt` get every
+kind of operand, among them the zero, for which the last two answer 32 or 64. So
+don't add the `xor` that `clz` has after `bsr`, and don't assume in a comparison
+that the answer is below the width (`is_zero`).
 
 The prefix for 16 bits makes the constant of an instruction shorter, and many
 processors stop decoding for some cycles when they find one that does. In
@@ -517,7 +577,11 @@ the two tools agree on the LowIR boundary. The programs check language and
 lifetime behavior; they do not require diagnostic counters or a particular
 backend design.
 
-`make test-debuginfo` runs `tests/debuginfo/o1`, `o2` and `o3`. Both targets
+`make test-debuginfo` runs `tests/debuginfo/o1`, `o2` and `o3`. It also compiles every
+input with and without [names for debuggers](../lowir/lowir.md#unit-and-function-names), each
+function in a section of its own, and compares the object files without their debug
+sections. Variables of such a unit don't keep their storage. If you let two objects of the
+frame share their place or remove the frame, drop the variables that were there. Both targets
 must pass. Finish with `make test-report-through-pa34` from the repository root
 before continuing to PA35's self-host ladder. See
 [Testing and references](../TESTING_AND_REFERENCES.md) for test selection.

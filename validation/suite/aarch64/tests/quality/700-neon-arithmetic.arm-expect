@@ -25,7 +25,7 @@
       },
       "transform": {
         "instructions": 160,
-        "memory_ops": 12,
+        "memory_ops": 14,
         "stack_ops": 8
       },
       "scale": {

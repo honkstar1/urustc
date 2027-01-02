@@ -182,6 +182,7 @@ impl Splice<'_> {
                 parent: NONE,
                 source: NONE,
                 mutable: local.mutable,
+                known: crate::bodies::Known::Defined,
             });
         }
     }
@@ -404,6 +405,7 @@ impl Splice<'_> {
                     parent: NONE,
                     source: NONE,
                     mutable: true,
+                    known: crate::bodies::Known::Defined,
                 });
                 let merge = d.locals.len() as u32 - 1;
                 d.values[v as usize].rvalue = Rvalue::Read(Place::Local(merge));

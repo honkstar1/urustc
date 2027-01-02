@@ -1,0 +1,44 @@
+{
+  "source": true,
+  "units": [
+    "700-products-in-wider-lanes.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      3
+    ],
+    "own_functions": {
+      "bytes": {
+        "instructions": 67
+      },
+      "signed_bytes": {
+        "instructions": 66
+      },
+      "mixed_bytes": {
+        "instructions": 86
+      },
+      "words": {
+        "instructions": 76
+      },
+      "long_words": {
+        "instructions": 72
+      },
+      "ints": {
+        "instructions": 80
+      },
+      "signed_ints": {
+        "instructions": 77
+      },
+      "squares": {
+        "instructions": 89
+      }
+    }
+  }
+}

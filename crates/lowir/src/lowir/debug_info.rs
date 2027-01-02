@@ -1,5 +1,6 @@
 use super::lowir_instruction_h::{DebugLocation, SlotId};
 use super::lowir_name_table_h::NameId;
+use super::lowir_records_h::{SymbolId, kNoId};
 use crate::compat::{BadAlloc, vector};
 
 #[repr(transparent)]
@@ -26,6 +27,13 @@ impl DebugKind {
     pub const Parameter: Self = Self(17);
     pub const Constant: Self = Self(18);
     pub const Method: Self = Self(19);
+    /// The part of a structure that is one of its variants: the member
+    /// `type` tells which.
+    pub const VariantPart: Self = Self(20);
+    /// The members there are if the telling member holds `constant`.
+    pub const Variant: Self = Self(21);
+    /// What a generic type is given for a parameter.
+    pub const TypeArgument: Self = Self(22);
 }
 
 #[repr(transparent)]
@@ -41,6 +49,8 @@ impl DebugEncoding {
     pub const Floating: Self = Self(6);
     pub const Complex: Self = Self(7);
     pub const Address: Self = Self(8);
+    /// A Unicode scalar value.
+    pub const Unicode: Self = Self(9);
 }
 
 #[repr(transparent)]
@@ -53,6 +63,8 @@ pub const DF_VIRTUAL_BASE: DebugFlag = DebugFlag(8);
 pub const DF_ARTIFICIAL: DebugFlag = DebugFlag(16);
 pub const DF_VIRTUAL_METHOD: DebugFlag = DebugFlag(32);
 pub const DF_SCOPED_ENUM: DebugFlag = DebugFlag(64);
+/// The variant that any other value of the telling member stands for.
+pub const DF_OTHERWISE: DebugFlag = DebugFlag(128);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -92,7 +104,19 @@ pub struct DebugLocal {
     pub name: NameId,
     pub declaration: DebugLocation,
     pub scope: u32,
+    /// Its place among the function's parameters, from one, or zero.
+    pub parameter: u32,
+    /// Where the local is: `offset` bytes into the slot, or with [`DP_SLOT`]
+    /// into what the slot holds the address of. With [`DP_PLACE`] its address
+    /// is there.
+    pub path: DebugPath,
+    pub offset: u32,
 }
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DebugPath(pub u32);
+pub const DP_SLOT: DebugPath = DebugPath(1);
+pub const DP_PLACE: DebugPath = DebugPath(2);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DebugLexicalScope {
@@ -106,6 +130,53 @@ pub struct DebugFunction {
     pub locals: Vec<DebugLocal>,
     pub first_scope: u32,
     pub last_scope: u32,
+}
+/// A namespace, or what else has functions in it.
+#[derive(Clone, Copy)]
+pub struct DebugSpace {
+    pub parent: u32,
+    pub name: NameId,
+}
+/// What a debugger calls a function, and the space that it is in.
+#[derive(Clone, Copy, Default)]
+pub struct DebugFunctionName {
+    pub name: NameId,
+    pub space: u32,
+    /// The [`DebugKind::Method`] that it is the code of, or none: its type is
+    /// the space that it is in then.
+    pub method: u32,
+}
+/// What line tables need besides the locations. It is kept apart from
+/// [`DebugInfo`], as no transformation depends on it.
+pub struct DebugNames {
+    /// DWARF's number of the source language.
+    pub language: u32,
+    /// The source file that the others belong to.
+    pub source: NameId,
+    pub producer: NameId,
+    /// The directory that relative file names start from.
+    pub directory: NameId,
+    /// The function that the program begins with for its author, or none.
+    pub main: SymbolId,
+    /// The first is no space.
+    pub spaces: Vec<DebugSpace>,
+    /// By symbol.
+    pub functions: Vec<DebugFunctionName>,
+}
+impl DebugNames {
+    pub fn new() -> Result<Self, BadAlloc> {
+        let mut spaces = Vec::new();
+        vector::push(&mut spaces, DebugSpace { parent: 0, name: 0 })?;
+        Ok(Self {
+            language: 0,
+            source: 0,
+            producer: 0,
+            directory: 0,
+            main: kNoId,
+            spaces,
+            functions: Vec::new(),
+        })
+    }
 }
 #[repr(C)]
 pub struct DebugInfo {

@@ -6,6 +6,8 @@
 //! arguments ([`Names::path`]). Lifetimes are omitted but where an
 //! argument list or a quantified reference has one, which prints `'_`
 //! (`fn(&'_ u8)` for `fn(&u8)`, whose binder says where its lifetimes are).
+//! A debugger's names ([`Names::closures`]) have no lifetimes, every argument
+//! and the numbers of closures instead, as rustc's `compute_debuginfo_type_name`.
 //! `type_id` is a type's identity hash ([`crate::types::typeid`]).
 
 use super::func::Frame;
@@ -13,9 +15,10 @@ use super::{LResult, Lower};
 use crate::lowered::Operand;
 use crate::metadata::marks::Within;
 use crate::metadata::{DeclKind, ROOT};
-use crate::names::{Crate, DefKind, NONE, PRIMITIVES, ScopeKind};
-use crate::types::Typed;
+use crate::names::{Crate, DefKind, FxMap, NONE, PRIMITIVES, ScopeKind};
+use crate::types::generated::Generated;
 use crate::types::ty::{Binders, Conv, Link, NEVER, Places, Step, TyId, TyKind, USIZE};
+use crate::types::{Typed, closure};
 use std::rc::Rc;
 
 mod values;
@@ -31,6 +34,47 @@ struct Names<'a> {
     /// lifetimes in it: where, and the type's own node of those places.
     /// Erasure leaves only this of the lifetimes.
     bound: Vec<(Rc<Places<u32>>, u32)>,
+    /// For a debugger's names, what closures are called.
+    closures: Option<&'a Closures>,
+}
+
+/// What a debugger calls each closure and async body, which have no names: the
+/// one that it is in, or [`NONE`], and its own name's parts around `_env`.
+pub struct Closures(Vec<(u32, &'static str, u32)>);
+
+impl Closures {
+    pub fn new(k: &Crate, typed: &Typed) -> Closures {
+        let recs = &typed.closures.recs;
+        let holders = closure::holders(k, typed);
+        let mut counts: FxMap<(u32, u32), u32> = FxMap::default();
+        let mut names: Vec<_> = (recs.iter().zip(&typed.types.closures))
+            .map(|(rec, shape)| {
+                let what = match shape.generated {
+                    Some(Generated::Async) if rec.of_fn => "async_fn",
+                    Some(Generated::Async) if shape.is_call_future() => "async_closure",
+                    Some(Generated::Async) => "async_block",
+                    Some(Generated::Gen) => "gen_block",
+                    Some(Generated::Coroutine { .. }) => "coroutine",
+                    None => "closure",
+                };
+                (NONE, what, rec.index)
+            })
+            .collect();
+        for id in closure::in_source_order(k, typed) {
+            let (rec, shape) = (&recs[id as usize], &typed.types.closures[id as usize]);
+            let holder = holders[id as usize];
+            let name = &mut names[id as usize];
+            name.0 = holder;
+            // (Both futures of an async closure are its first.)
+            name.2 = 0;
+            if !shape.is_call_future() {
+                let next = counts.entry((rec.def, holder)).or_default();
+                name.2 = *next;
+                *next += 1;
+            }
+        }
+        Closures(names)
+    }
 }
 
 /// What a scope's definitions are declared in.
@@ -73,6 +117,40 @@ pub fn place_name(k: &Crate, typed: &Typed, place: Place) -> String {
     Names::of(k, typed).rendered(|names| names.place(place))
 }
 
+impl Closures {
+    fn names<'a>(&'a self, k: &'a Crate, typed: &'a Typed) -> Names<'a> {
+        Names {
+            closures: Some(self),
+            ..Names::of(k, typed)
+        }
+    }
+
+    /// The path of function `def`, without arguments.
+    pub fn function(&self, k: &Crate, typed: &Typed, def: u32) -> String {
+        (self.names(k, typed)).rendered(|names| names.path(def, 0, &[], &[]))
+    }
+
+    /// The path of closure `id`'s function with the arguments `targs`.
+    pub fn closure(&self, k: &Crate, typed: &Typed, id: u32, targs: &[TyId]) -> String {
+        (self.names(k, typed)).rendered(|names| names.numbered(id, targs, &[], ""))
+    }
+
+    /// The path of function item `t`.
+    pub fn called(&self, k: &Crate, typed: &Typed, t: TyId) -> String {
+        match typed.types.kind(t) {
+            TyKind::FnItem { def, targs, .. } if def != NONE => (self.names(k, typed))
+                .rendered(|names| names.function_item(def, typed.types.list(targs), &[])),
+            _ => self.item(k, typed, t),
+        }
+    }
+
+    /// The name of concrete type `t`. A function's own type is called what
+    /// a pointer to it would be.
+    pub fn item(&self, k: &Crate, typed: &Typed, t: TyId) -> String {
+        (self.names(k, typed)).rendered(|names| names.ty(t, &[]))
+    }
+}
+
 /// Concrete type `t`'s name.
 pub fn type_name(k: &Crate, typed: &Typed, t: TyId) -> String {
     Names::of(k, typed).rendered(|names| names.ty(t, &[]))
@@ -90,7 +168,7 @@ impl Names<'_> {
     /// Appends `t`'s name, its parameters given by `env`; one that is
     /// not prints `_`.
     fn ty(&mut self, t: TyId, env: &[TyId]) {
-        let (k, typed) = (self.k, self.typed);
+        let typed = self.typed;
         let types = &typed.types;
         match types.kind(t) {
             TyKind::Prim(p) => self.out.push_str(PRIMITIVES[p as usize]),
@@ -101,7 +179,8 @@ impl Names<'_> {
                 region,
             } => {
                 self.out.push('&');
-                if region.as_bound().is_some() || self.binds(Step::Part(0)) {
+                let bound = region.as_bound().is_some() || self.binds(Step::Part(0));
+                if bound && self.closures.is_none() {
                     self.out.push_str("'_ ");
                 }
                 self.out.push_str(if mutable { "mut " } else { "" });
@@ -139,7 +218,8 @@ impl Names<'_> {
                 let items = types.list(items);
                 self.out.push('(');
                 self.list(0, items, env);
-                self.out.push_str(if items.len() == 1 { ",)" } else { ")" });
+                let comma = items.len() == 1 && self.closures.is_none();
+                self.out.push_str(if comma { ",)" } else { ")" });
             }
             TyKind::Function {
                 binders,
@@ -183,7 +263,12 @@ impl Names<'_> {
                 let regions = types.list(args).len();
                 let own = regions + types.list(targs).len() - shape.assoc.len();
                 let bounded = region.as_bound().is_some() || self.binds(Step::Part(own as u32));
-                self.out.push_str(if bounded { "(dyn " } else { "dyn " });
+                let many = usize::from(shape.principal != NONE) + shape.autos.len() > 1;
+                let (within, bound) = match self.closures {
+                    Some(_) => (many, ")"),
+                    None => (bounded, " + '_)"),
+                };
+                self.out.push_str(if within { "(dyn " } else { "dyn " });
                 let (principal, targs) = (shape.principal, types.list(targs));
                 let outer = self.enter(shape.word);
                 self.object(principal, shape.assoc, (regions, targs), env);
@@ -198,22 +283,18 @@ impl Names<'_> {
                     }
                     self.out.push_str(name);
                 }
-                self.out.push_str(if bounded { " + '_)" } else { "" });
+                self.out.push_str(if within { bound } else { "" });
             }
             TyKind::Adt { def, targs, .. } => {
                 let regions = typed.generics_of(def).0.len();
                 self.path(def, regions, types.list(targs), env);
             }
             TyKind::Foreign { def } => self.path(def, 0, &[], env),
+            TyKind::FnItem { sig, .. } if sig != NONE && self.closures.is_some() => {
+                self.ty(sig, env);
+            }
             TyKind::FnItem { def, targs, .. } if def != NONE => {
-                self.path(def, 0, types.list(targs), env);
-                let kind = k.defs[def as usize].kind;
-                if matches!(
-                    kind,
-                    DefKind::Constructor | DefKind::Variant | DefKind::Struct
-                ) {
-                    self.out.push_str("::{{constructor}}");
-                }
+                self.function_item(def, types.list(targs), env);
             }
             TyKind::Closure { id, targs, .. } => self.closure(id, types.list(targs), env),
             TyKind::Param { index, .. } | TyKind::ConstParam { index, .. } => {
@@ -235,6 +316,7 @@ impl Names<'_> {
             out: String::new(),
             brief: false,
             bound: Vec::new(),
+            closures: None,
         }
     }
 
@@ -250,6 +332,18 @@ impl Names<'_> {
     fn rendered(mut self, print: impl FnOnce(&mut Self)) -> String {
         print(&mut self);
         self.out
+    }
+
+    /// The path of function `def` with the arguments `targs`.
+    fn function_item(&mut self, def: u32, targs: &[TyId], env: &[TyId]) {
+        self.path(def, 0, targs, env);
+        let kind = self.k.defs[def as usize].kind;
+        if matches!(
+            kind,
+            DefKind::Constructor | DefKind::Variant | DefKind::Struct
+        ) {
+            self.out.push_str("::{{constructor}}");
+        }
     }
 
     /// Goes into the binder with word `word`: what [`Self::bound`] was.
@@ -325,7 +419,8 @@ impl Names<'_> {
         let types = &self.typed.types;
         let (targs, values) = targs.split_at(targs.len() - assoc.len().min(targs.len()));
         let lang = self.typed.traits.lang_of(principal);
-        if lang.is_some_and(|l| l.callable_kind().is_some())
+        if self.closures.is_none()
+            && lang.is_some_and(|l| l.callable_kind().is_some())
             && let (&[inputs], &[output]) = (targs, values)
             && let TyKind::Tuple(_) = types.kind(inputs)
         {
@@ -363,13 +458,18 @@ impl Names<'_> {
     ) {
         let args: Vec<TyId> = args.iter().map(|&t| self.given(t, env)).collect();
         let name = |step, t: TyId| self.part().rendered(|n| n.part_ty(step, t, env));
-        let mut items = vec!["'_".to_owned(); regions];
+        let debug = self.closures.is_some();
+        let mut items = vec!["'_".to_owned(); if debug { 0 } else { regions }];
         // (An object's parts have no `Self`.)
         let own = usize::from(self.k.defs[def as usize].kind == DefKind::Trait);
         let step = |at: usize| Step::Part((regions + at - own) as u32);
         items.extend((skip..args.len()).map(|at| name(step(at), args[at])));
         let params = self.typed.generics.get(&def).map_or((0, 0), |g| g.params);
-        for at in (skip..args.len()).rev() {
+        // (The ones that no environment gives say nothing to a debugger.)
+        if debug && items.iter().all(|item| item == "_") {
+            items.clear();
+        }
+        for at in (skip..args.len()).rev().take_while(|_| !debug) {
             let at = params.0 as usize + at;
             let default = match self.typed.param_defaults.get(at) {
                 Some(&t) if at < params.1 as usize && t < NONE - 1 => t,
@@ -384,7 +484,8 @@ impl Names<'_> {
         }
         for &(def, value) in assoc {
             let of = self.k.name(self.k.defs[def as usize].name);
-            items.push(format!("{of} = {}", name(Step::Value(def), value)));
+            let equals = if debug { "=" } else { " = " };
+            items.push(format!("{of}{equals}{}", name(Step::Value(def), value)));
         }
         if !items.is_empty() {
             self.out.push('<');
@@ -396,6 +497,9 @@ impl Names<'_> {
     /// Closure `id`'s path: its body's owner's with the arguments
     /// `targs` it captures, and a `{{closure}}` per closure down to it.
     fn closure(&mut self, id: u32, targs: &[TyId], env: &[TyId]) {
+        if self.closures.is_some() {
+            return self.numbered(id, targs, env, "_env");
+        }
         let recs = &self.typed.closures.recs;
         let Some(rec) = recs.get(id as usize) else {
             return self.out.push('_');
@@ -408,6 +512,32 @@ impl Names<'_> {
         self.path(rec.def, 0, &env, &[]);
         self.out
             .push_str(&"::{{closure}}".repeat(depth as usize + 1));
+    }
+
+    /// Closure `id`'s path for a debugger, with the arguments `targs` last and
+    /// `part` in its own name.
+    fn numbered(&mut self, id: u32, targs: &[TyId], env: &[TyId], part: &str) {
+        let recs = &self.typed.closures.recs;
+        let (Some(Closures(names)), Some(rec)) = (self.closures, recs.get(id as usize)) else {
+            return self.out.push('_');
+        };
+        self.path(rec.def, 0, &[], &[]);
+        let mut way = vec![id];
+        while let Some(&last) = way.last()
+            && names[last as usize].0 != NONE
+        {
+            way.push(names[last as usize].0);
+        }
+        for (left, &at) in way.iter().enumerate().rev() {
+            let (_, what, number) = names[at as usize];
+            let part = if left == 0 { part } else { "" };
+            (self.out).push_str(&format!("::{{{what}{part}#{number}}}"));
+        }
+        if !targs.is_empty() {
+            self.out.push('<');
+            self.list(0, targs, env);
+            self.out.push('>');
+        }
     }
 
     /// `t`, or the argument `env` gives it when it is a parameter.

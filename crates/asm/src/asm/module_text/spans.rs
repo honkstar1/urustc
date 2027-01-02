@@ -24,6 +24,12 @@ pub fn append_symbol_use(
     Ok(())
 }
 
+/// Whether nothing of a statement is in `text`. On AArch64 a `#` behind it
+/// begins a comment, and elsewhere a number.
+fn blank(text: &[u8]) -> bool {
+    text.iter().all(|&c| matches!(c, b' ' | b'\t' | b'\r'))
+}
+
 /// Whether `text` is a label's name: an identifier, or any name in quotes.
 fn label(text: &[u8]) -> bool {
     let quoted = text.trim_ascii();
@@ -170,26 +176,51 @@ pub fn append_module_line(target: &mut ModuleLine, source: &ModuleLine) -> Resul
 }
 
 /// Gives the text of a template for AArch64 on Apple's systems the separators
-/// that other assemblers have. There `;` begins a comment, and `%%` is between
-/// two statements. What stands in the text keeps its place.
+/// that other assemblers have. There `;` begins a comment, as `#` does where a
+/// statement could begin, and `%%` is between two statements. What stands in
+/// the text keeps its place.
 pub fn apple_statements(text: &mut ByteString) {
     let text = text.as_mut_bytes();
+    // Where the statement begins.
+    let mut first = 0;
     let (mut i, mut quoted) = (0, false);
     while i < text.len() {
+        let comment = match text[i] {
+            b';' => true,
+            b'#' => blank(&text[first..i]),
+            b'/' => text.get(i + 1) == Some(&b'/'),
+            _ => false,
+        };
         match (text[i], text.get(i + 1)) {
             (b'\\', Some(_)) if quoted => i += 1,
             (b'"', _) => quoted = !quoted,
             _ if quoted => {}
+            (b'\'', _) => {
+                let mut end = i;
+                if module_character(text, &mut end, &mut 0) {
+                    i = end - 1;
+                }
+            }
             (b'/', Some(b'*')) => {
+                let leads = blank(&text[first..i]);
                 let end = text[i + 2..].windows(2).position(|part| part == b"*/");
                 i = end.map_or(text.len(), |end| i + 2 + end + 1);
+                if leads {
+                    first = i + 1;
+                }
             }
-            (b'%', Some(b'%')) => text[i..i + 2].copy_from_slice(b"\n "),
-            (b';', None | Some(b'\n')) => text[i] = b' ',
-            (b';' | b'/', Some(next)) if text[i] == b';' || *next == b'/' => {
+            (b'%', Some(b'%')) => {
+                text[i..i + 2].copy_from_slice(b"\n ");
+                first = i + 1;
+            }
+            (b'\n', _) => first = i + 1,
+            (b':', _) if label(&text[first..i]) => first = i + 1,
+            (_, None | Some(b'\n')) if comment => text[i] = b' ',
+            _ if comment => {
                 text[i..i + 2].copy_from_slice(b"//");
                 let end = text[i..].iter().position(|&c| c == b'\n');
                 i = end.map_or(text.len(), |end| i + end);
+                first = i + 1;
             }
             _ => {}
         }
@@ -228,12 +259,7 @@ pub fn module_lines(
                 first_line,
                 |span| (&mut span.first, span.count),
             )?;
-            if entry
-                .text
-                .as_bytes()
-                .iter()
-                .any(|&c| !matches!(c, b' ' | b'\t' | b'\r'))
-            {
+            if !blank(entry.text.as_bytes()) {
                 vector::push(&mut result, entry)?;
             }
             Ok(())
@@ -298,7 +324,7 @@ pub fn module_lines(
             uncommented.as_mut_bytes()[i..end + 2].fill(b' ');
             i = end + 1;
         } else if (c == b'/' && text.get(i + 1) == Some(&b'/'))
-            || (c == b'#' && dialect != Dialect::AArch64)
+            || (c == b'#' && (dialect != Dialect::AArch64 || blank(&current[first..i])))
         {
             append(current, first, i, first_line)?;
             while i < text.len() && text[i] != b'\n' {

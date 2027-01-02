@@ -529,7 +529,7 @@ fn scan_frame<const WORD_BYTES: u32>(
         leave(slot, &mut scan.whole);
     }
     for local in &f.debug_slots {
-        if local.offset < 0 {
+        if f.keeps_variables && local.offset < 0 {
             leave(local.offset, &mut scan.whole);
         }
     }
@@ -1098,6 +1098,11 @@ fn relocate_frame_objects(
             relocate(&mut binding.offset);
         }
     }
+    // A debugger could not tell which of its variables a shared object holds.
+    f.debug_slots.retain(|local| {
+        let o = index.find(local.offset);
+        o == kNoId || (into[o as usize] == kNoId && !into.contains(&o))
+    });
     // A cell read and written back at once keeps what it holds, and the
     // read goes too when the next thing done with its register is to load
     // it again.

@@ -2,19 +2,22 @@ function @signed(%a : i64, %b : i64) -> i64 [no_inline=yes] {
   block ^entry:
     %t1 = convert sext i128 i64 %a
     %t2 = convert sext i128 i64 %b
-    %p = binary mul i128 %t1, %t2
-    %t4 = binary ushr i128 %p, 64
+    %t3 = binary mul i128 %t1, %t2
+    %t4 = binary ushr i128 %t3, 64
     %t5 = convert trunc i64 i128 %t4
     return i64 %t5
 }
 function @mixed(%a : i64, %b : i64) -> i64 [no_inline=yes] {
   block ^entry:
-    %t1 = convert zext i128 i64 %a
-    %t2 = convert sext i128 i64 %b
-    %p = binary mul i128 %t1, %t2
-    %t4 = binary ushr i128 %p, 64
-    %t5 = convert trunc i64 i128 %t4
-    return i64 %t5
+    %t1 = binary shr i64 %b, 63
+    %t2 = convert zext i128 i64 %a
+    %t3 = convert zext i128 i64 %b
+    %t4 = binary mul i128 %t2, %t3
+    %t5 = binary ushr i128 %t4, 64
+    %t6 = convert trunc i64 i128 %t5
+    %t7 = binary mul i64 %a, %t1
+    %t8 = binary add i64 %t6, %t7
+    return i64 %t8
 }
 function @main() -> i32 [role=entry] {
   block ^entry:

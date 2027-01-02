@@ -265,5 +265,6 @@ fn request(library: &Library, set: &Set) -> Result<Request, String> {
         },
         threads: super::inspect::threads(),
         session: Some(Arc::new(session)),
+        debug: None,
     })
 }

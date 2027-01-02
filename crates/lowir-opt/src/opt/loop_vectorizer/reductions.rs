@@ -240,6 +240,30 @@ impl LoopVectorizer<'_, '_> {
     ) -> Result<bool, BadAlloc> {
         let own = Value::temp(read);
         let mut update = *step;
+        let extreme = self.extreme(step);
+        let other = step.ops[if step.ops[1] == own { 2 } else { 1 }];
+        if extreme.is_some() && other != own && self.in_body(other) {
+            // Every lane begins with the same value, as for an `and`.
+            vector::push(
+                &mut self.reductions,
+                Reduction {
+                    phi: read,
+                    next: step.result,
+                    start,
+                    operand: other,
+                    op: BinaryOp::And,
+                    r#type,
+                    ordered: false,
+                    next_sum: Value::none(),
+                    cell: Value::none(),
+                    store: kNoId,
+                    load: kNoId,
+                    conditional: false,
+                    extreme,
+                },
+            )?;
+            return Ok(true);
+        }
         if step.op == Opcode::Select {
             if !r#type.is_integer() {
                 return Ok(false);
@@ -288,6 +312,7 @@ impl LoopVectorizer<'_, '_> {
                 store: kNoId,
                 load: kNoId,
                 conditional: step.op == Opcode::Select,
+                extreme: None,
             },
         ));
         Ok(true)
@@ -1227,7 +1252,7 @@ impl LoopVectorizer<'_, '_> {
                     }
                     continue;
                 }
-                if inst.result == kNoId || self.mark_byte_count(self.code[at]) {
+                if inst.result == kNoId || self.mark_wide_sum(self.code[at]) {
                     continue;
                 }
                 let mut pairs = false;
@@ -1482,6 +1507,12 @@ impl LoopVectorizer<'_, '_> {
                 let mut reads = 0u32;
                 let mut update_reads = 0u32;
                 let mut update = Value::none();
+                // An extreme is compared and chosen, and nothing else may ask
+                // for the outcome of the comparison.
+                let twice = r.conditional || r.extreme.is_some();
+                if r.extreme.is_some() {
+                    update = r!(p, instructions, r!(p, temps, r.next).def).ops[0];
+                }
                 if r.conditional {
                     let select = r!(p, instructions, r!(p, temps, r.next).def);
                     update = select.ops[if select.ops[1] == Value::temp(r.phi) {
@@ -1492,7 +1523,11 @@ impl LoopVectorizer<'_, '_> {
                 }
                 for &id in &self.code {
                     let inst = r!(p, instructions, id);
-                    if inst.op == Opcode::Copy
+                    // What only the code after the loop reads is made in the
+                    // last round, which has no lanes.
+                    let own = inst.result == r.next || Value::temp(inst.result) == update;
+                    if inst.result != kNoId
+                        && !own
                         && self.in_wide[inst.result as usize] == 0
                         && self.in_scalar[inst.result as usize] == 0
                     {
@@ -1502,11 +1537,11 @@ impl LoopVectorizer<'_, '_> {
                         reads += u32::from(
                             v.is(ValueKind::Temp) && (v.index == r.phi || v.index == r.next),
                         );
-                        update_reads += u32::from(r.conditional && v == update);
+                        update_reads += u32::from(twice && v == update);
                     }
                 }
-                if reads != if r.conditional { 2 } else { 1 }
-                    || (r.conditional && update_reads != 1)
+                if reads != if twice { 2 } else { 1 }
+                    || (twice && update_reads != 1)
                     || r!(p, instructions, r!(p, blocks, self.b).last).ops[0] == Value::temp(r.next)
                 {
                     return Ok(false);
@@ -1619,7 +1654,7 @@ impl LoopVectorizer<'_, '_> {
                                 | ComparePredicate::Ge
                         );
                     }
-                    lane_bytes(test.r#type) != 8
+                    (lane_bytes(test.r#type) != 8 || self.keeps_extreme(inst))
                         && matches!(
                             pred,
                             ComparePredicate::Eq

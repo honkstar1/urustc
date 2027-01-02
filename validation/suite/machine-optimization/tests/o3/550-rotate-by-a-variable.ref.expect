@@ -1,0 +1,48 @@
+# explicit-outcomes
+
+# budget from 550-rotate-by-a-variable.ref.mir: the course solution's count, widened by 10% and rounded up, plus one, and at least three more than the count
+instructions <= 203
+blocks <= 14
+count(call) <= 17
+mem <= 39
+instructions <= 7 in @left8
+stack_size <= 32 in @left8
+instructions <= 7 in @right16
+stack_size <= 32 in @right16
+instructions <= 7 in @left32
+stack_size <= 32 in @left32
+instructions <= 7 in @right64
+stack_size <= 32 in @right64
+instructions <= 7 in @count_in_memory
+stack_size <= 32 in @count_in_memory
+instructions <= 9 in @both_live
+stack_size <= 32 in @both_live
+instructions <= 14 in @count_past_the_byte
+stack_size <= 32 in @count_past_the_byte
+instructions <= 15 in @one_short
+stack_size <= 32 in @one_short
+instructions <= 14 in @sum
+stack_size <= 32 in @sum
+instructions <= 14 in @two_words
+stack_size <= 32 in @two_words
+instructions <= 125 in @main
+stack_size <= 173 in @main
+
+count(/^\s*ro[lr]/) == 1 in @left8
+none(and) in @left8
+none(sub) in @left8
+count(/^\s*ro[lr]/) == 1 in @right16
+none(and) in @right16
+none(neg) in @right16
+count(/^\s*ro[lr]/) == 1 in @left32
+none(and) in @left32
+none(sub) in @left32
+count(/^\s*ro[lr]/) == 1 in @right64
+none(and) in @right64
+none(sub) in @right64
+count(/^\s*ro[lr]/) == 1 in @count_in_memory
+count(/^\s*ro[lr]/) == 1 in @both_live
+none(/^\s*ro[lr]/) in @count_past_the_byte
+none(/^\s*ro[lr]/) in @one_short
+none(/^\s*ro[lr]/) in @sum
+none(/^\s*ro[lr]/) in @two_words

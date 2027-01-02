@@ -1,0 +1,80 @@
+function @whole(%a : i128, %b : i128) -> i128 [no_inline=yes] {
+  block ^entry:
+    %t1 = convert trunc i64 i128 %a
+    %t2 = binary ushr i128 %a, 64
+    %t3 = convert trunc i64 i128 %t2
+    %t4 = convert trunc i64 i128 %b
+    %t5 = binary ushr i128 %b, 64
+    %t6 = convert trunc i64 i128 %t5
+    %t7 = convert zext i128 i64 %t1
+    %t8 = convert zext i128 i64 %t4
+    %t9 = binary mul i128 %t7, %t8
+    %t10 = binary ushr i128 %t9, 64
+    %t11 = convert trunc i64 i128 %t10
+    %t12 = binary mul i64 %t1, %t4
+    %t13 = binary mul i64 %t1, %t6
+    %t14 = binary add i64 %t11, %t13
+    %t15 = binary mul i64 %t3, %t4
+    %t16 = binary add i64 %t14, %t15
+    %t17 = convert zext i128 i64 %t12
+    %t18 = convert zext i128 i64 %t16
+    %t19 = binary shl i128 %t18, 64
+    %t20 = binary or i128 %t17, %t19
+    return i128 %t20
+}
+function @scaled(%a : i128) -> i128 [no_inline=yes] {
+  block ^entry:
+    %t1 = convert trunc i64 i128 %a
+    %t2 = binary ushr i128 %a, 64
+    %t3 = convert trunc i64 i128 %t2
+    %t4 = convert zext i128 i64 %t1
+    %t5 = binary mul i128 %t4, 1000000007
+    %t6 = binary ushr i128 %t5, 64
+    %t7 = convert trunc i64 i128 %t6
+    %t8 = binary mul i64 %t1, 1000000007
+    %t9 = binary mul i64 %t3, 1000000007
+    %t10 = binary add i64 %t7, %t9
+    %t11 = convert zext i128 i64 %t8
+    %t12 = convert zext i128 i64 %t10
+    %t13 = binary shl i128 %t12, 64
+    %t14 = binary or i128 %t11, %t13
+    return i128 %t14
+}
+function @signed(%a : i64, %b : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    %t1 = convert sext i128 i64 %a
+    %t2 = convert sext i128 i64 %b
+    %t3 = binary mul i128 %t1, %t2
+    %t4 = binary ushr i128 %t3, 64
+    %t5 = convert trunc i64 i128 %t4
+    %t6 = binary mul i64 %a, %b
+    %both = binary xor i64 %t5, %t6
+    return i64 %both
+}
+function @main() -> i32 [role=entry] {
+  block ^entry:
+    %a = call i128 @whole(18446744073709551619, 36893488147419103237)
+    %t2 = convert trunc i64 i128 %a
+    %t3 = binary ushr i128 %a, 64
+    %t4 = convert trunc i64 i128 %t3
+    %t5 = binary xor i64 %t2, 15
+    %t6 = binary xor i64 %t4, 11
+    %t7 = binary or i64 %t5, %t6
+    %b = call i128 @scaled(18446744073709551617)
+    %t9 = convert trunc i64 i128 %b
+    %t10 = binary ushr i128 %b, 64
+    %t11 = convert trunc i64 i128 %t10
+    %t12 = binary xor i64 %t9, 1000000007
+    %t13 = binary xor i64 %t11, 1000000007
+    %t14 = binary or i64 %t12, %t13
+    %c = call i64 @signed(-3, 5)
+    %t16 = cmp eq i64 %t7, 0
+    %x = select i32 %t16, 10, 0
+    %t18 = cmp eq i64 %t14, 0
+    %y = select i32 %t18, 20, 0
+    %t20 = cmp eq i64 %c, 14
+    %z = select i32 %t20, 12, 0
+    %xy = binary add i32 %x, %y
+    %status = binary add i32 %z, %xy
+    return i32 %status
+}

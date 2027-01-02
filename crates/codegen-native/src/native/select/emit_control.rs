@@ -580,6 +580,10 @@ impl<'q> Selecting<'q> {
         }
         crate::compat::cpp_try!(self.finish_frame());
         crate::compat::cpp_try!(self.simplify_machine_blocks());
+        if self.output().vex {
+            let sse2 = self.state_.sse2_;
+            self.out().wide_vectors = super::allocation_cpp::uses_wide_vectors(self.output(), sse2);
+        }
         if self.state_.level_ >= 2 && !self.state_.i386_ {
             crate::compat::cpp_try!(narrow_variable_divides(self.out()));
         }
@@ -1682,6 +1686,12 @@ impl<'q> Selecting<'q> {
                 };
             if atomic(compare) {
                 return emit_flag_jump(self, compare, true);
+            }
+            if let Some(cond) = self.kept_condition(compare) {
+                self.emit1(Op::Jcc, TypeKind::Void, Operand::make_label(on_true))?
+                    .sub = cond.0;
+                self.emit1(Op::Jmp, TypeKind::Void, Operand::make_label(on_false))?;
+                return Ok(());
             }
             if compare.op == Opcode::Binary {
                 return emit_test_jump(self, compare, true);

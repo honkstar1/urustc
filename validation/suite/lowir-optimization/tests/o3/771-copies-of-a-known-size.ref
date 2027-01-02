@@ -1,0 +1,115 @@
+declare function @memcpy(%dst : ptr, %src : ptr, %n : i64) -> ptr [unwind=no, linkage=c]
+declare function @memset(%dst : ptr, %ch : i32, %n : i64) -> ptr [unwind=no, linkage=c]
+
+global @__vector_literal_00000000000000010000000000000000 : obj<16x16> [storage=readonly, binding=internal] = {
+  i64 0
+  i64 1
+}
+global @__vector_literal_00000000000000020000000000000002 : obj<16x16> [storage=readonly, binding=internal] = {
+  i64 2
+  i64 2
+}
+
+function @word(%dst : ptr, %src : ptr) -> i64 [no_inline=yes] {
+  block ^entry:
+    %t1 = load i64 %src
+    store i64 %t1, %dst
+    return i64 %t1
+}
+function @half(%dst : ptr, %src : ptr) -> u32 [no_inline=yes] {
+  block ^entry:
+    %t1 = load u32 %src
+    store u32 %t1, %dst
+    return u32 %t1
+}
+function @copy_128(%dst : ptr, %src : ptr) -> ptr [no_inline=yes] {
+  block ^entry:
+    copyobj 128x1 %src, %dst
+    return ptr %dst
+}
+function @clear_120(%dst : ptr) -> void [no_inline=yes] {
+  block ^entry:
+    zeroinit 120x1 %dst
+    return void
+}
+function @copy_129(%dst : ptr, %src : ptr) -> ptr [no_inline=yes] {
+  block ^entry:
+    %r = call ptr @memcpy(%dst, %src, 129)
+    return ptr %r
+}
+function @main() -> i32 [role=entry] {
+  slot $from : obj<272x8>
+  slot $to : obj<272x8>
+
+  block ^entry:
+    %from = addr $from
+    %t2 = vector pzero
+    %t3 = addr @__vector_literal_00000000000000010000000000000000
+    %t4 = load v128 %t3
+    %t5 = vector paddq %t2, %t4
+    %t6 = vector fromi32 255
+    %t7 = vector pshuflw %t6, 0
+    %t8 = vector pshufd %t7, 0
+    %t9 = addr @__vector_literal_00000000000000020000000000000002
+    %t10 = load v128 %t9
+    jump ^unrolled_1
+
+  block ^unrolled_1:
+    %t11 = phi v128 [^unrolled_1: %t33, ^entry: %t5]
+    %t12 = phi i64 [^unrolled_1: %t32, ^entry: 0]
+    %t13 = index u8 %from, %t12
+    %t14 = vector pshufd %t11, 8
+    %t15 = vector pslldi %t14, 16
+    %t16 = vector psradi %t15, 16
+    %t17 = vector packssdw %t16, %t16
+    %t18 = vector pand %t17, %t8
+    %t19 = vector packuswb %t18, %t18
+    %t20 = vector toi32 %t19
+    %t21 = convert trunc i16 i32 %t20
+    store i16 %t21, %t13
+    %t22 = vector paddq %t11, %t10
+    %t23 = index u8 %t13, 2
+    %t24 = vector pshufd %t22, 8
+    %t25 = vector pslldi %t24, 16
+    %t26 = vector psradi %t25, 16
+    %t27 = vector packssdw %t26, %t26
+    %t28 = vector pand %t27, %t8
+    %t29 = vector packuswb %t28, %t28
+    %t30 = vector toi32 %t29
+    %t31 = convert trunc i16 i32 %t30
+    store i16 %t31, %t23
+    %t32 = binary add nowrap i64 %t12, 4
+    %t33 = vector paddq %t22, %t10
+    %t34 = cmp ne i64 %t32, 272
+    branch %t34, ^unrolled_1, ^loop_exit_2
+
+  block ^loop_exit_2:
+    %to = addr $to
+    %w = call i64 @word(%to, %from)
+    %w_bad = cmp ne i64 %w, 506097522914230528
+    %past = index u8 %from, 8
+    %h = call u32 @half(%to, %past)
+    %h_bad = cmp ne u32 %h, 185207048
+    %c = call ptr @copy_128(%to, %from)
+    %last = index u8 %c, 127
+    %l = load u8 %last
+    %l_bad = cmp ne u8 %l, 127
+    call void @clear_120(%to)
+    %in = index u8 %to, 119
+    %z = load u8 %in
+    %z_bad = cmp ne u8 %z, 0
+    %out = index u8 %to, 120
+    %k = load u8 %out
+    %k_bad = cmp ne u8 %k, 120
+    %d = call ptr @copy_129(%to, %past)
+    %end = index u8 %d, 128
+    %e = load u8 %end
+    %e_bad = cmp ne u8 %e, 136
+    %b0 = binary or i64 %w_bad, %h_bad
+    %b1 = binary or i64 %l_bad, %z_bad
+    %b2 = binary or i64 %k_bad, %e_bad
+    %b3 = binary or i64 %b0, %b1
+    %b4 = binary or i64 %b2, %b3
+    %wrong = convert trunc i32 i64 %b4
+    return i32 %wrong
+}

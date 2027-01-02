@@ -1,0 +1,4 @@
+# @fill's work is for nothing in @unread, which calls a copy without it.
+none(call @malloc) in @unread
+none(call @fill) in @unread
+has(/!dbg\(/) in @unread

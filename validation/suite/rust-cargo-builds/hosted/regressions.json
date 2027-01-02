@@ -1840,8 +1840,11 @@
     "pa27/tests/hosted-pointer-and-call-lints.json",
     "pa27/tests/hosted-undecided-unsafe-results.json",
     "pa27/tests/hosted-unsafe-code.json",
+    "pa28/tests/hosted-empty-elements-reject.json",
+    "pa28/tests/hosted-empty-elements.json",
     "pa28/tests/hosted-pointer-masks.json",
     "pa28/tests/hosted-return-address.json",
+    "pa28/tests/hosted-traps-that-stay.json",
     "pa29/tests/hosted-entry-of-another-crate.json",
     "pa29/tests/hosted-function-pointers-in-hidden-types.json",
     "pa29/tests/hosted-functions-that-cannot-be-called.json",
@@ -1880,6 +1883,11 @@
     "pa9/tests/hosted-two-bounds-of-open-results-reject.json",
     "pa17/tests/hosted-iterators-of-hidden-types-reject.json",
     "pa17/tests/hosted-iterators-of-hidden-types.json",
-    "pa19/tests/hosted-visible-associated-types.json"
+    "pa19/tests/hosted-visible-associated-types.json",
+    "pa12/tests/hosted-repeated-bytes.json",
+    "pa17/tests/hosted-boxes-written-in-part.json",
+    "pa43/tests/hosted-one-part-left.json",
+    "pa22/tests/hosted-open-boxes-of-unsized-structs.json",
+    "pa28/tests/hosted-atomics-through-pointers.json"
   ]
 }

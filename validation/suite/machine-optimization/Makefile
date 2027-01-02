@@ -123,6 +123,7 @@ test-debuginfo: $(TEST_DEPS)
 	$(call run_native_bucket,$(DEBUGINFO_O1_TEST_ROOT),-O1)
 	$(call run_native_bucket,$(DEBUGINFO_O2_TEST_ROOT),-O2)
 	$(call run_native_bucket,$(DEBUGINFO_O3_TEST_ROOT),-O3)
+	python3 ../scripts/check_debug_names.py $(dir $(CPPGM_DRIVER_APP))lowiropt --objects $(CPPGM_DRIVER_APP) $(O1_TEST_ROOT) $(O2_TEST_ROOT) $(O3_TEST_ROOT) $(BEHAVIOR_O1_TEST_ROOT) $(BEHAVIOR_O2_TEST_ROOT) $(BEHAVIOR_O3_TEST_ROOT) $(wildcard tests/regression/o[123])
 
 ref-test:
 ifneq ($(strip $(TEST)),)

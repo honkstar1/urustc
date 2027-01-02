@@ -4,11 +4,16 @@
 //! as one `i128`: it widens both words, shifts one of them and joins them.
 //! What receives the value shifts and truncates it again. None of this needs
 //! code if every reader takes the words themselves, in their own registers.
+//!
+//! The same holds for arithmetic: a product of two widened words is read as
+//! its low and its high word, and the machine computes each in a register.
 
 use super::function_ir_h::for_each_operand_const;
 use super::lowir_instruction_h::{Instruction, TempId, Value, convert_source_type, kNoId};
 use super::lowir_program_h::FunctionBody;
-use super::lowir_types_h::{BinaryOp, ConvertOp, Opcode, TypeKind, ValueKind, integer_bits};
+use super::lowir_types_h::{
+    BinaryOp, ConvertOp, Opcode, TypeKind, UnaryOp, ValueKind, integer_bits,
+};
 use crate::compat::{BadAlloc, vector};
 
 /// Half of an `i128`.
@@ -28,9 +33,12 @@ const ROUNDS: u32 = 3;
 pub struct Words {
     /// The words that every reader of a temporary takes in its place.
     pairs: Vec<Option<WordPair>>,
-    /// The temporaries that a parameter or the result of a call sets, one for
-    /// each half that is read.
+    /// The temporaries that a parameter, the result of a call or an arithmetic
+    /// instruction sets, one for each half that is read.
     received: Vec<[TempId; 2]>,
+    /// The word that a value extends with its sign, if only products read the
+    /// value: they have a signed form.
+    signed: Vec<TempId>,
     /// Temporaries that are another name for a word.
     names: Vec<(TempId, TempId)>,
     /// The instructions that need no code.
@@ -72,13 +80,33 @@ fn takes_word(inst: &Instruction) -> bool {
         && inst.ops[0].is(ValueKind::Temp)
 }
 
-/// Whether the code for `inst` reads its `i128` operands word by word. The
-/// product of two widened words has a shorter form of its own.
+/// Whether the code for `inst` can leave each half of its `i128` result in a
+/// place of its own. An `or` may only join words that are there already.
+fn sets_words(inst: &Instruction) -> bool {
+    let op = BinaryOp(inst.sub);
+    match inst.op {
+        Opcode::Call => true,
+        Opcode::Binary => {
+            inst.r#type.kind() == TypeKind::I128
+                && matches!(
+                    op,
+                    BinaryOp::Mul | BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Xor
+                )
+        }
+        Opcode::Unary => inst.r#type.kind() == TypeKind::I128 && inst.sub == UnaryOp::Neg.0,
+        _ => false,
+    }
+}
+
+fn is_product(inst: &Instruction) -> bool {
+    inst.op == Opcode::Binary && inst.sub == BinaryOp::Mul.0
+}
+
+/// Whether the code for `inst` reads its `i128` operands word by word.
 fn reads_words(inst: &Instruction) -> bool {
     match inst.op {
-        Opcode::Binary => inst.sub != BinaryOp::Mul.0,
         Opcode::Convert => inst.sub == ConvertOp::Trunc.0,
-        Opcode::Unary | Opcode::Compare | Opcode::Copy => true,
+        Opcode::Binary | Opcode::Unary | Opcode::Compare | Opcode::Copy => true,
         Opcode::Store | Opcode::Call | Opcode::Return => true,
         _ => false,
     }
@@ -107,6 +135,7 @@ impl Words {
             let mut words = Self::default();
             vector::resize(&mut words.pairs, count, None)?;
             vector::resize(&mut words.received, count, [kNoId; 2])?;
+            vector::resize(&mut words.signed, count, kNoId)?;
             vector::resize(&mut words.elided, body.instructions.len(), false)?;
             words.split(body, &whole)?;
             words.compose(body)?;
@@ -118,15 +147,15 @@ impl Words {
         Ok(Self::default())
     }
 
-    /// Finds the halves that are read of each parameter and each result of a
-    /// call, except for those that `whole` lists.
+    /// Finds the halves that are read of each parameter and each result that
+    /// has them, except for those that `whole` lists.
     fn split(&mut self, body: &FunctionBody, whole: &[bool]) -> Result<(), BadAlloc> {
         let arrives = |value: Value| {
             let index = value.index as usize;
             value.is(ValueKind::Temp)
                 && !whole[index]
                 && (value.index < body.parameter_count
-                    || body.instructions[body.temps[index].def as usize].op == Opcode::Call)
+                    || sets_words(&body.instructions[body.temps[index].def as usize]))
         };
         for (id, inst) in instructions(body) {
             if !takes_word(inst) || inst.result == kNoId {
@@ -183,6 +212,15 @@ impl Words {
                 continue;
             }
             let source = inst.ops[0];
+            if inst.op == Opcode::Convert
+                && inst.sub == ConvertOp::SExt.0
+                && is_pair(body, inst.result)
+                && integer_bits(convert_source_type(inst).kind()) == 64
+                && source.is(ValueKind::Temp)
+            {
+                self.signed[inst.result as usize] = source.index;
+                continue;
+            }
             if takes_word(inst) {
                 if let Some(Word::Temp(word)) = self.half(body, source, 0) {
                     vector::push(&mut self.names, (inst.result, word))?;
@@ -232,20 +270,28 @@ impl Words {
     /// value needs neither code nor a place in the frame.
     fn elide(&mut self, body: &FunctionBody) -> Result<(), BadAlloc> {
         for (id, inst) in instructions(body) {
-            if self.elided[id] || reads_words(inst) {
+            let (words, signed) = (reads_words(inst), is_product(inst));
+            if self.elided[id] || (words && signed) {
                 continue;
             }
             for_each_operand_const::<BadAlloc>(body, inst, |value| {
                 if value.is(ValueKind::Temp) {
-                    self.pairs[value.index as usize] = None;
+                    let index = value.index as usize;
+                    self.signed[index] = kNoId;
+                    if !words {
+                        self.pairs[index] = None;
+                    }
                 }
                 Ok(())
             })?;
         }
         for (id, inst) in instructions(body) {
-            self.elided[id] |= inst.op != Opcode::Call
-                && inst.result != kNoId
-                && self.pairs[inst.result as usize].is_some();
+            if inst.result == kNoId {
+                continue;
+            }
+            let result = inst.result as usize;
+            self.elided[id] |= self.signed[result] != kNoId
+                || (self.pairs[result].is_some() && self.received[result] == [kNoId; 2]);
         }
         Ok(())
     }
@@ -281,11 +327,18 @@ impl Words {
         }
     }
 
+    /// The word that `value` extends with its sign, for a product.
+    #[inline(always)]
+    pub(super) fn sign_extended(&self, value: Value) -> Option<Value> {
+        let word = *self.signed.get(value.index as usize)?;
+        (value.is(ValueKind::Temp) && word != kNoId).then(|| Value::temp(word))
+    }
+
     /// The temporaries that an instruction reads for its operand `value`.
     #[inline(always)]
     pub fn read(&self, value: Value) -> [Value; 2] {
         match self.of(value) {
-            None => [value, Value::none()],
+            None => [self.sign_extended(value).unwrap_or(value), Value::none()],
             Some(pair) => pair.map(|word| match word {
                 Word::Temp(temp) => Value::temp(temp),
                 Word::Constant(_) => Value::none(),
@@ -293,7 +346,7 @@ impl Words {
         }
     }
 
-    /// The temporaries that take the halves of the parameter or result `temp`.
+    /// The temporaries that take the halves of `temp`.
     #[inline(always)]
     pub fn received(&self, temp: TempId) -> Option<[TempId; 2]> {
         let words = *self.received.get(temp as usize)?;

@@ -46,10 +46,10 @@ use crate::types::ty::{TyId, TyKind};
 pub(super) const FRAME_SLOT: u32 = 1 << 30;
 
 /// The frame's states before any suspension's.
-const UNRESUMED: u32 = 0;
-const RETURNED: u32 = 1;
-const UNWOUND: u32 = 2;
-const SUSPENDED: u32 = 3;
+pub(super) const UNRESUMED: u32 = 0;
+pub(super) const RETURNED: u32 = 1;
+pub(super) const UNWOUND: u32 = 2;
+pub(super) const SUSPENDED: u32 = 3;
 
 /// The activation of a generated body being lowered.
 #[derive(Default)]
@@ -79,7 +79,7 @@ impl<'a> Lower<'a> {
     }
 
     /// The body of generated type `ty`'s instance, once it has one.
-    fn generated_of(&self, ty: TyId) -> Option<usize> {
+    pub(super) fn generated_of(&self, ty: TyId) -> Option<usize> {
         let erased = self.typed.types.find_erased(ty)?;
         let &i = self.frames.instances.get(&erased)?;
         Some(self.mono.instances[i as usize].body as usize)
@@ -122,12 +122,14 @@ impl<'a> Lower<'a> {
         self.prepare(frame, at, &[0])?;
         let entry = self.label();
         self.start(entry);
+        self.trace_declared();
         // The receiver points to the frame, or is passed by address.
         let mut base = Operand::Param(receiver);
         if let Repr::Obj { abi: None, .. } = receiver_repr.0 {
             base = self.load_ptr(Ty::Ptr, base);
         }
         self.f.activation.base = Some(base);
+        self.keep_frame(base);
         let state = self.load_state();
         let past = self.bin(BinOp::Sub, Ty::U32, state, Operand::Int(RETURNED));
         let over = self.cmp(Pred::Ult, Ty::U32, past, Operand::Int(SUSPENDED - RETURNED));
@@ -349,6 +351,7 @@ impl<'a> Lower<'a> {
         lowered?;
         self.eh_finish(frame)?;
         self.panic_block();
+        self.trace_finish(frame, self.f.body);
         self.f.activation = Activation::default();
         Ok(())
     }

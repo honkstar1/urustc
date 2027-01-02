@@ -54,8 +54,8 @@
 
 use super::wire::{Malformed, Reader, WResult, Writer};
 use crate::bodies::{
-    Block, Local, Place, ProjKind, Projection, Role, Rvalue, Site, Stmt, StmtKind, Template, Term,
-    Value, ViewBind,
+    AWAITED, Block, Known, Local, Place, ProjKind, Projection, Role, Rvalue, Site, Stmt, StmtKind,
+    Template, Term, Told, Value, ViewBind,
 };
 use crate::literal::FloatTy;
 use crate::names::NONE;
@@ -294,6 +294,11 @@ pub trait Encode {
     fn site(&mut self, at: (u32, u32), callee: u32) -> Option<(u32, u32, u32)>;
     /// The location of the check at `at`, whose failure panics there.
     fn check_site(&mut self, at: (u32, u32)) -> Option<(u32, u32, u32)>;
+    /// Whether a debugger is told of the bodies, and then the location of
+    /// `at` and what variable `def` is called.
+    fn tells(&self) -> bool;
+    fn place(&mut self, at: (u32, u32)) -> Option<(u32, u32, u32)>;
+    fn variable(&self, def: u32) -> Option<&str>;
     /// The bytes of string literal `lit` of source file `file`, a C
     /// string's with its terminator (version 24).
     fn text(&mut self, literal: (u32, u32)) -> Result<Vec<u8>, Refused>;
@@ -378,6 +383,10 @@ pub struct BodyView<'a> {
     /// The node a generated body panics at when it is resumed after its
     /// end, or [`NONE`].
     pub ended: u32,
+    /// The file and node of its declaration, and what a closure's body calls
+    /// its captures ([`Told`]).
+    pub declared: (u32, u32),
+    pub captures: &'a [(String, bool)],
 }
 
 impl BodyView<'_> {
@@ -633,6 +642,9 @@ pub fn write(w: &mut Writer, b: &BodyView<'_>, e: &mut dyn Encode) -> Result<(),
         write_place(w, e, v.place)?;
     }
     write_sites(w, b, e, &mut nodes);
+    if e.tells() {
+        write_told(w, b, e, &mut nodes);
+    }
     *e.nodes() = nodes;
     Ok(())
 }
@@ -692,6 +704,90 @@ fn write_sites(w: &mut Writer, b: &BodyView<'_>, e: &mut dyn Encode, nodes: &mut
     for word in sites.into_iter().flatten() {
         w.vu32(word);
     }
+}
+
+/// What a debugger is told of body `b`. It ends the template, which has no
+/// such part if its crate has no debug information.
+fn write_told(w: &mut Writer, b: &BodyView<'_>, e: &mut dyn Encode, nodes: &mut Nodes) {
+    let locals = b.locals.iter().map(|l| l.source);
+    let stmts = b.stmts.iter().map(|s| s.source);
+    let blocks = b.blocks.iter().map(|block| block.source);
+    let mut sources = Vec::new();
+    for node in locals.chain(stmts).chain(blocks) {
+        let at = nodes.number(node);
+        if node != NONE && at != crate::bodies::IMPORTED_NODE {
+            sources.resize(sources.len().max(at as usize), NONE);
+            sources[at as usize - 1] = node;
+        }
+    }
+    w.vu32(sources.len() as u32 + 1);
+    let origins = sources.into_iter().map(|node| match node {
+        NONE => (NONE, NONE),
+        node => (b.origin)(node),
+    });
+    for at in std::iter::once(b.declared).chain(origins) {
+        match e.place(at).filter(|_| at.1 != NONE) {
+            Some((file, line, column)) => {
+                w.vu32(file + 1);
+                w.vu32(line);
+                w.vu32(column);
+            }
+            None => w.vu32(0),
+        }
+    }
+    let names: Vec<_> = (0..)
+        .zip(b.locals)
+        .filter(|(_, l)| l.is_variable())
+        .filter_map(|(at, l)| match (l.def, l.known) {
+            (NONE, Known::Awaited) => Some((at, AWAITED)),
+            (NONE, _) => None,
+            (def, _) => Some((at, e.variable(def)?)),
+        })
+        .collect();
+    w.vu32(names.len() as u32);
+    for (at, name) in names {
+        w.vu32(at);
+        write_name(w, name);
+    }
+    w.vu32(b.captures.len() as u32);
+    for (name, by_reference) in b.captures {
+        w.u8(u8::from(*by_reference));
+        write_name(w, name);
+    }
+}
+
+fn write_name(w: &mut Writer, name: &str) {
+    w.vu32(name.len() as u32);
+    w.buf.extend_from_slice(name.as_bytes());
+}
+
+fn read_told(r: &mut Reader<'_>, d: &mut dyn Decode) -> WResult<Told> {
+    let n = r.vcount(1)?;
+    let places = r.list(n, |r| match r.vu32()? {
+        0 => Ok((NONE, 0, 0)),
+        file => Ok((d.site_file(file - 1).ok_or(BAD)?, r.vu32()?, r.vu32()?)),
+    })?;
+    let n = r.vcount(2)?;
+    let names = r.list(n, |r| Ok((r.vu32()?, read_name(r)?)))?;
+    let n = r.vcount(2)?;
+    let captures = r.list(n, |r| {
+        let by_reference = r.bool()?;
+        Ok((read_name(r)?, by_reference))
+    })?;
+    if !r.is_done() || places.is_empty() || !names.is_sorted_by(|a, b| a.0 < b.0) {
+        return Err(BAD);
+    }
+    Ok(Told {
+        places,
+        names,
+        captures,
+    })
+}
+
+fn read_name(r: &mut Reader<'_>) -> WResult<String> {
+    let bytes = r.vu32()? as usize;
+    let text = std::str::from_utf8(r.take(bytes)?);
+    Ok(text.map_err(|_| BAD)?.to_owned())
 }
 
 fn write_def(w: &mut Writer, e: &mut dyn Encode, def: u32) -> Result<(), Refused> {
@@ -1179,6 +1275,7 @@ pub fn read(r: &mut Reader<'_>, def: u32, d: &mut dyn Decode) -> WResult<Templat
             parent,
             source,
             mutable,
+            known: Known::default(),
         });
     }
     let n = r.vcount(2)?;
@@ -1295,6 +1392,9 @@ pub fn read(r: &mut Reader<'_>, def: u32, d: &mut dyn Decode) -> WResult<Templat
             return Err(BAD);
         }
         t.sites.push(site);
+    }
+    if !r.is_done() {
+        t.told = Some(std::sync::Arc::new(read_told(r, d)?));
     }
     check(&t)?;
     Ok(t)

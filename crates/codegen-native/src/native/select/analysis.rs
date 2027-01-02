@@ -2180,7 +2180,8 @@ impl<'q> Selecting<'q> {
                             let marks_d = insts.slice(&self.state_.marks_);
                             let temps_d = temps.slice(&self.state_.temps_);
                             let alias_d = temps.slice(&self.state_.alias_);
-                            let rotate_d = Some(temps.slice(&self.state_.rotate_));
+                            let rotate_d = (self.state_.level_ >= 1)
+                                .then(|| temps.slice(&self.state_.rotate_));
                             let high_product_d = (self.state_.level_ >= 1)
                                 .then(|| temps.slice(&self.state_.high_product_));
                             let blocks = &self.state_.blocks_[block_idx..];
@@ -2378,3 +2379,5 @@ use addressing::is_pure;
 #[path = "analysis/instruction_folding.rs"]
 mod instruction_folding;
 use instruction_folding::mark_wide_use;
+#[path = "analysis/update_flags.rs"]
+mod update_flags;

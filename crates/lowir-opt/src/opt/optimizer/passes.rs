@@ -182,7 +182,7 @@ pub fn inline_source_required(program: &mut Program) -> Result<(), BadAlloc> {
             |context| -> Result<(), BadAlloc> {
                 with_context_pool(|pool| {
                     let pooled = PooledContext::new(context, pool);
-                    if pooled.context.program().debug.is_null()
+                    if !pooled.context.program().keeps_variables()
                         && pooled.context.program().symbols[symbol as usize]
                             .metadata
                             .facts
@@ -315,7 +315,7 @@ const kSelectRounds: u32 = 3;
 static CLEANUP_CFG: PassFunction = PassFunction {
     run: super::cfg_cleanup_cpp::cleanup_cfg,
 };
-use super::aggregate_slots_cpp::SPLIT_AGGREGATE_SLOTS;
+use super::aggregate_slots_cpp::{PART_WAY_OUT, SPLIT_AGGREGATE_SLOTS};
 use super::block_lanes_cpp::PACK_BLOCK_LANES;
 use super::code_sinking_cpp::SCHEDULE_INTEGER_VALUES;
 use super::code_sinking_cpp::SINK_VALUES;
@@ -355,6 +355,7 @@ use super::slot_promotion_cpp::{PROMOTE_LATE_FLOAT_FIELDS, PROMOTE_SLOTS, SPLIT_
 use super::store_motion_cpp::PROMOTE_LOOP_MEMORY;
 use super::strength_reduction_cpp::REDUCE_STRENGTH;
 use super::strength_reduction_cpp::SINK_COUNTER_STEPS;
+use super::sum_order::ADD_NEW_VALUES_FIRST;
 use super::switch_formation_cpp::FORM_SWITCHES;
 use super::tail_recursion_cpp::ELIMINATE_TAIL_RECURSION;
 use super::unsigned_ranges_cpp::MARK_UNSIGNED_RANGES;
@@ -1407,6 +1408,7 @@ fn finish_loops(
         context.split_integer_reductions =
             options.split_integer_reductions && !options.minimize_size;
         let mut reshaped = false;
+        let mut lanes = false;
         if level >= 3
             && copies
             && options.vectorize
@@ -1438,6 +1440,7 @@ fn finish_loops(
                 }
             }
             run_pass(context, &HOIST_LOOP_INVARIANTS, c"hoist_loop_invariants")?;
+            lanes = !is_wasm(context.program().target);
             reshaped = true;
             changed = true;
         }
@@ -1459,6 +1462,9 @@ fn finish_loops(
             crate::compat::cpp_try!(run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code"));
             reshaped = level >= 3;
             changed = true;
+        }
+        if lanes {
+            run_pass(context, &ADD_NEW_VALUES_FIRST, c"add_new_values_first")?;
         }
         // O3: an inner loop over a small array is now straight code, and what a
         // round of the outer loop stores there the next one loads.
@@ -1507,6 +1513,21 @@ fn names_symbol(body: &FunctionBody, marked: &[u8]) -> bool {
         }
     }
     false
+}
+
+/// Takes apart the objects that only the way out of a panic keeps in memory.
+/// The values of their fields go straight to where the object was copied, so
+/// no round over the whole function has to follow.
+fn part_way_out(context: &mut FunctionContext) -> Result<bool, StringError> {
+    if context.no_eh()
+        || !(context.body.slots.iter()).any(|slot| slot.r#type.is_object())
+        || !run_pass(context, &PART_WAY_OUT, c"part_way_out")?
+    {
+        return Ok(false);
+    }
+    run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code")?;
+    run_pass(context, &PROMOTE_SLOTS, c"promote_slots")?;
+    Ok(true)
 }
 
 fn form_late_selects(context: &mut FunctionContext) -> Result<bool, StringError> {
@@ -1891,6 +1912,7 @@ fn finish_optimization_passes(
         crate::compat::cpp_try!(scalar_rounds(context));
         changed = true;
     }
+    changed = options.level >= 2 && part_way_out(context)? || changed;
     changed = options.level >= 2 && split_pairs(context)? || changed;
     // The last forwarding above can leave constants to fold.
     changed = fold_loaded_constants(context)? || changed;

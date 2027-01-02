@@ -1,0 +1,63 @@
+extern "C" {
+typedef unsigned long word;
+typedef unsigned __int128 pair;
+typedef __int128 number;
+
+word hash(const word *, word, word);
+word scale(word *, word, word);
+pair sum(pair, pair);
+pair difference(pair, pair);
+number negative(number);
+pair product(pair, pair);
+long signed_high(long, long);
+int less(pair, pair);
+number larger(number, number);
+word count_if(pair, pair, word);
+}
+
+// The high half of a product, from four products of 32-bit numbers.
+static word high(word a, word b) {
+    word a0 = a & 0xffffffff, a1 = a >> 32, b0 = b & 0xffffffff, b1 = b >> 32;
+    word low = a0 * b0, mid = a1 * b0 + (low >> 32), other = a0 * b1 + (mid & 0xffffffff);
+    return a1 * b1 + (mid >> 32) + (other >> 32);
+}
+static pair join(word low, word up) { return (pair)up << 64 | low; }
+
+int main() {
+    static const word numbers[] = { 0, 1, 0xffffffff, 0x100000001, 0x8000000000000000, ~0ul, 0x123456789abcdef1 };
+    const word factor = 0x9e3779b97f4a7c15ul;
+    word h = 7, expected = 7;
+    for (word a : numbers)
+        expected = (expected ^ a) * factor ^ high(expected ^ a, factor);
+    if (hash(numbers, 7, h) != expected || hash(numbers, 0, h) != h)
+        return 1;
+    word limbs[3] = { ~0ul, 5, ~0ul };
+    if (scale(limbs, 3, ~0ul) != ~0ul - 1 || limbs[0] != 1 || limbs[1] != ~0ul - 6 || limbs[2] != 6)
+        return 2;
+    for (word a0 : numbers)
+        for (word a1 : numbers)
+            for (word b0 : numbers)
+                for (word b1 : numbers) {
+                    pair a = join(a0, a1), b = join(b0, b1);
+                    word low = a0 + b0, borrow = a0 < b0;
+                    if (sum(a, b) != join(low, a1 + b1 + (low < a0)))
+                        return 3;
+                    if (difference(a, b) != join(a0 - b0, a1 - b1 - borrow))
+                        return 4;
+                    if (negative((number)a) != (number)join(-a0, ~a1 + (a0 == 0)))
+                        return 5;
+                    if (product(a, b) != join(a0 * b0, high(a0, b0) + a0 * b1 + a1 * b0))
+                        return 6;
+                    bool is_less = a1 < b1 || (a1 == b1 && a0 < b0);
+                    bool is_equal = a1 == b1 && a0 == b0;
+                    if (less(a, b) != is_less || count_if(a, b, a0) != a0 + (is_less || is_equal))
+                        return 7;
+                    bool is_greater = (long)a1 > (long)b1 || (a1 == b1 && a0 > b0);
+                    if (larger((number)a, (number)b) != (number)(is_greater ? a : b))
+                        return 8;
+                    word up = high(a0, b0) - ((long)a0 < 0 ? b0 : 0) - ((long)b0 < 0 ? a0 : 0);
+                    if (signed_high((long)a0, (long)b0) != (long)up)
+                        return 9;
+                }
+    return 37;
+}

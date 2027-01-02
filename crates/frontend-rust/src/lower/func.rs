@@ -260,7 +260,7 @@ impl Lower<'_> {
             .zip(self.sites)
             .and_then(|(n, sites)| sites.get(n as usize));
         // The unit's own body, or one the compiler makes.
-        let Some(&(provider, _)) = provider else {
+        let Some(&(provider, ..)) = provider else {
             return self.unchecked;
         };
         let checks = self.k.imported.artifact(provider).link.checks;
@@ -398,6 +398,7 @@ impl Lower<'_> {
         self.f.visited = visited;
         lowered?;
         self.emit_ret_drops(frame)?;
+        self.trace_declared();
         self.eh_finish(frame)?;
         self.panic_block();
         let noreturn = result == ty::NEVER;
@@ -407,6 +408,7 @@ impl Lower<'_> {
             None => record.def,
         };
         self.state_result(sym, result, ret);
+        self.trace_finish(frame, at);
         self.finish(
             sym,
             params,
@@ -582,7 +584,7 @@ impl Lower<'_> {
                 continue;
             }
             if !self.f.used_locals[index] && !matches!(local.role, Role::Parameter(_))
-                || self.passes(index)
+                || self.passes(index) && !self.keeps_variables()
                 || self.f.omit_env && local.role == Role::Parameter(0)
             {
                 self.f.local_slots.push(NONE);
@@ -611,7 +613,8 @@ impl Lower<'_> {
                 continue;
             }
             let slot = match self.repr_at(frame, local.ty, local.source)? {
-                Repr::Zero if self.f.borrowed[index] => {
+                // (A debugger finds the variable that it is.)
+                Repr::Zero if self.f.borrowed[index] || self.keeps_variable(frame, index) => {
                     let align = self.typed.layouts.get(local.ty).align;
                     self.obj_slot(u64::from(align), align)
                 }
@@ -751,8 +754,11 @@ impl Lower<'_> {
         if !std::mem::take(&mut self.f.running) {
             self.start(block);
         }
+        self.trace_block(block);
         if block == 0 {
+            self.trace_declared();
             self.prologue(frame)?;
+            self.keep_addresses(frame);
             self.flag_events(crate::drops::ENTRY);
         }
         let ret_tail = if self.shares_cleanup()
@@ -783,6 +789,7 @@ impl Lower<'_> {
                 self.lower_block_stmt(frame, block, record, at)?;
             }
         }
+        self.trace_term(frame, record.term, record.source);
         let saved = self.load_stored(frame, block, None, record.term);
         let term = match record.term {
             BodyTerm::Jump(target) | BodyTerm::FalseEdge { real: target, .. } => Term::Jump(target),
@@ -828,6 +835,7 @@ impl Lower<'_> {
         let stmt = self.b.stmts[at as usize];
         self.f.site = Some((frame, stmt.source));
         (self.f.at, self.f.block) = (at, block);
+        self.trace_stmt(frame, stmt.kind, stmt.source);
         self.eh_before(frame, (at, block), record)?;
         let saved = self.load_stored(frame, block, Some(stmt.kind), record.term);
         if self.in_activation() {
@@ -885,7 +893,7 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn is_noop_stmt(kind: StmtKind) -> bool {
+    pub(super) fn is_noop_stmt(kind: StmtKind) -> bool {
         matches!(
             kind,
             StmtKind::Live(_)
@@ -1129,6 +1137,7 @@ impl Lower<'_> {
                 match node.step {
                     RetStep::Drop { place, op, eh_node } => {
                         self.f.site = Some((frame, node.source));
+                        self.trace_node(frame, node.source);
                         self.f.eh.group = super::unwind::Group::Shared;
                         self.f.eh.rest = eh_node;
                         self.lower_op(frame, super::drops::Base::Place(place, node.source), 0, op)?;
@@ -2075,7 +2084,7 @@ impl Lower<'_> {
         if let Some(lowered) = self.spin_hint_call(frame, (callee_ty, result), args, node)? {
             return Ok(lowered);
         }
-        if let Some(lowered) = self.library_vector_call((frame, node), callee_ty, args, result)? {
+        if let Some(lowered) = self.library_instruction((frame, node), callee_ty, args, result)? {
             return Ok(lowered);
         }
         // A value of a type with its own callable impl calls the impl's

@@ -8,6 +8,16 @@ global @other : obj<16x1> = {
   i64 7306080436612131181
   i64 8387227943140616224
 }
+global @long : obj<24x1> = {
+  i64 7306080436612131181
+  i64 8387227943140615968
+  i64 7306080436612131181
+}
+global @longer : obj<24x1> = {
+  i64 7306080436612131181
+  i64 8387227943140615968
+  i64 7378697629483820646
+}
 global @text_of_nine : obj<16x1> [storage=readonly] = {
   i64 7306080436612131181
   i64 8387227943140615968
@@ -62,6 +72,26 @@ function @five(%a : ptr, %b : ptr) -> i1 [no_inline=yes] {
     %t11 = cmp ne u32 %t10, 0
     return i1 %t11
 }
+function @twenty_one(%a : ptr, %b : ptr) -> i1 [no_inline=yes] {
+  block ^entry:
+    %t1 = load i64 %a
+    %t2 = load i64 %b
+    %t3 = binary xor i64 %t1, %t2
+    %t4 = index i8 %a, 8
+    %t5 = load i64 %t4
+    %t6 = index i8 %b, 8
+    %t7 = load i64 %t6
+    %t8 = binary xor i64 %t5, %t7
+    %t9 = binary or i64 %t3, %t8
+    %t10 = index i8 %a, 13
+    %t11 = load i64 %t10
+    %t12 = index i8 %b, 13
+    %t13 = load i64 %t12
+    %t14 = binary xor i64 %t11, %t13
+    %t15 = binary or i64 %t9, %t14
+    %same = cmp eq i64 %t15, 0
+    return i1 %same
+}
 function @is_the_name(%a : ptr) -> i1 [no_inline=yes] {
   block ^entry:
     %t1 = load i64 %a
@@ -89,5 +119,11 @@ function @main() -> i32 [role=entry] {
     %three = select i32 %five, 3, %two
     %four = select i32 %name, %three, 4
     %five_ = select i32 %no_name, 5, %four
-    return i32 %five_
+    %c = addr @long
+    %d = addr @longer
+    %not = call i1 @twenty_one(%c, %d)
+    %also = call i1 @twenty_one(%c, %c)
+    %six = select i32 %not, 6, %five_
+    %seven = select i32 %also, %six, 7
+    return i32 %seven
 }

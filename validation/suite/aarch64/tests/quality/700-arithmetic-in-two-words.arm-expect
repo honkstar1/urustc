@@ -1,0 +1,58 @@
+{
+  "source": true,
+  "units": [
+    "700-arithmetic-in-two-words.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [2, 3],
+    "own_functions": {
+      "hash": {
+        "memory_ops": 3,
+        "instructions": 40
+      },
+      "scale": {
+        "memory_ops": 2,
+        "instructions": 20
+      },
+      "sum": {
+        "memory_ops": 0,
+        "instructions": 3
+      },
+      "difference": {
+        "memory_ops": 0,
+        "instructions": 3
+      },
+      "negative": {
+        "memory_ops": 0,
+        "instructions": 3
+      },
+      "product": {
+        "memory_ops": 0,
+        "instructions": 7
+      },
+      "signed_high": {
+        "memory_ops": 0,
+        "instructions": 2
+      },
+      "less": {
+        "memory_ops": 0,
+        "instructions": 4
+      },
+      "larger": {
+        "memory_ops": 0,
+        "instructions": 5
+      },
+      "count_if": {
+        "memory_ops": 0,
+        "instructions": 4
+      }
+    }
+  }
+}

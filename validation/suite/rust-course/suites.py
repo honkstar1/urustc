@@ -9,6 +9,7 @@ import tempfile
 from bootstrap import self_hosting
 from cargo_suite import cargo
 from cross import cross
+from debug_suite import debugger
 from graphs import UPSTREAM, Graph, lesson_folder
 from installed import (Failure, clean_environment, compile_program, execute, hosted, install,
                        installed_files, pinned_rustc, run_program, rust_library, shown,
@@ -402,6 +403,7 @@ CHECKS = {
     'host-tools': host_tools,
     'cargo': cargo,
     'incremental': incremental,
+    'debugger': debugger,
     'cross': cross,
     'regressions': regressions,
     'crate build driver': crate_driver,

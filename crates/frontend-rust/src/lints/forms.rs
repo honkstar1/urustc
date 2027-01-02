@@ -76,7 +76,9 @@ fn rule(name: &str) -> Option<(Arguments, Second)> {
         "global_allocator" => (Never, Second::Elsewhere),
         "recursion_limit" | "type_length_limit" | "windows_subsystem" | "macro_use"
         | "macro_export" => (Here, Second::Unused),
-        "linkage" | "link_ordinal" | "coverage" | "sanitize" => (Here, Second::Refused),
+        "linkage" | "link_ordinal" | "coverage" | "sanitize" | "collapse_debuginfo" => {
+            (Here, Second::Refused)
+        }
         "crate_type"
         | "feature"
         | "debugger_visualizer"
@@ -235,6 +237,10 @@ impl<'a> Reader<'_, 'a> {
             ) => self.tools(at, name, group)?,
             ("coverage", _, Some(group)) => match self.words(name, group)?[..] {
                 [("on" | "off", _)] => {}
+                _ => return self.malformed(at, name),
+            },
+            ("collapse_debuginfo", _, Some(group)) => match self.words(name, group)?[..] {
+                [("yes" | "no" | "external", _)] => {}
                 _ => return self.malformed(at, name),
             },
             ("link_ordinal", _, Some(_)) => {

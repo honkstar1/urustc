@@ -253,7 +253,9 @@ The checked-in PA27 tests cover:
   offsets, and virtual method declarations for dynamic type inspection.
   `-gline-tables-only` and `-g1` retain only source-line information.
   `-O0` and `-Og -g` preserve named source storage for debugging; optimized
-  builds can report unavailable variables as optimized out.
+  builds can report unavailable variables as optimized out or leave them out.
+  The code that makes a function's frame has the line of the function, so that a
+  debugger knows the source where it stops at the function's first instruction.
 - native DWARF lexical block ranges distinguish nested and sibling source
   locals, including repeated display names and macro expansion coordinates
 - hosted `main(argc, argv)` behavior through the host CRT

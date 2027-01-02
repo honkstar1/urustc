@@ -676,7 +676,7 @@ fn profitable_split(m: SuffixMatch, term_op: Opcode) -> bool {
 
 pub fn tail_merge(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
     if !context.body.code_labels.is_empty()
-        || !context.program().debug.is_null()
+        || context.program().keeps_variables()
         || context.body.layout.len() < 3
     {
         return Ok(false);
@@ -1668,7 +1668,7 @@ struct ReturnSlots {
 /// Returns `(tail_merged, created_shared_slot)`.
 pub fn tail_merge_pre_inline(context: &mut FunctionContext) -> Result<(bool, bool), BadAlloc> {
     if !context.body.code_labels.is_empty()
-        || !context.program().debug.is_null()
+        || context.program().keeps_variables()
         || context.body.layout.len() < 4
     {
         return Ok((false, false));

@@ -53,6 +53,7 @@ mod constvalid;
 mod constvalue;
 mod ctor;
 mod data;
+mod debuginfo;
 pub(crate) mod declintrinsic;
 mod direct;
 mod drops;
@@ -107,7 +108,8 @@ mod views;
 mod wide;
 mod x86vector;
 
-pub use caller::{Sites, reified_tracked, settle_roles};
+pub use caller::{ImportedSite, Sites, reified_tracked, settle_roles};
+pub use debuginfo::{DebugInfo, capture_name};
 pub use declintrinsic::{caller_location, declared_intrinsic, intrinsic_decl};
 pub use evalselect::is_eval_select;
 pub use runtime::RUNTIME_PANICS;
@@ -122,6 +124,7 @@ use crate::bodies::{Bodies, BodyKind, Rvalue};
 use crate::configuration::Platform;
 use crate::isa::features::Features;
 use crate::lints::explicitlinkage::Definition;
+use crate::lowered::places;
 use crate::lowered::{
     Block, CallSite, Function, Inst, Operand, Program, SYM_ABORT, SYM_MAIN, SYM_REM_F32,
     SYM_REM_F64, Sym, Term, Ty,
@@ -252,6 +255,7 @@ struct Demand {
     rem32: bool,
     rem64: bool,
     abort: bool,
+    trap: bool,
     unwind_resume: bool,
     /// Per glue recipe, whether it was demanded.
     glue: Vec<bool>,
@@ -341,6 +345,8 @@ pub(crate) struct Lower<'a> {
     hints: &'a FxMap<u32, u8>,
     expansion: Option<&'a crate::expand::State>,
     lines: crate::expand::location::Lines,
+    /// What the procedure being made is for, if a debugger is told.
+    trace: debuginfo::Trace,
     platform: Platform,
     /// The target features of all the unit's code.
     features: Features,
@@ -653,6 +659,7 @@ pub(super) fn begin<'a>(
         hints: &unit.linkage.hints,
         expansion: unit.sites.map(|sites| sites.expansion),
         lines: Default::default(),
+        trace: Default::default(),
         platform: unit.platform,
         features: unit.features,
         word: Ty::word(unit.platform),
@@ -722,6 +729,9 @@ pub fn lower_crate(
     lower.p.object_view = unit.object_view;
     lower.p.private = unit.private;
     lower.p.native = unit.native.then(Box::default);
+    lower.p.places = (unit.debug.as_ref())
+        .filter(|_| unit.native)
+        .map(|debug| Box::new(places::Log::new(debug.detail)));
     lower.check_exported_c(&unit.linkage.exported)?;
     lower.link_exports(&unit.linkage.exported, |def| {
         unit.linkage.symbol(k, def).to_owned()
@@ -831,6 +841,13 @@ pub fn lower_crate(
         None => {}
     }
     lower.p.finish_bodies();
+    if let Some(debug) = &unit.debug {
+        let main = unit.main.map(|entry| match mono.entry_main {
+            NONE => entry.def,
+            i => crate::lowered::SYM_INST + i,
+        });
+        lower.debug_tables(debug, main);
+    }
     Ok(lower.p)
 }
 
@@ -995,6 +1012,7 @@ impl Lower<'_> {
         match sym {
             SYM_ABORT => self.declare_abort(),
             crate::lowered::SYM_UNWIND_RESUME => self.declare_unwind_resume(),
+            crate::lowered::SYM_TRAP => self.declare_trap(),
             SYM_REM_F32 => self.remainder(Ty::F32),
             SYM_REM_F64 => self.remainder(Ty::F64),
             glue if crate::lowered::is_glue(glue) => self.glue(glue - crate::lowered::SYM_DROP)?,
@@ -1193,6 +1211,7 @@ impl Lower<'_> {
         let seen = match sym {
             SYM_ABORT => &mut self.demand.abort,
             crate::lowered::SYM_UNWIND_RESUME => &mut self.demand.unwind_resume,
+            crate::lowered::SYM_TRAP => &mut self.demand.trap,
             SYM_REM_F32 => &mut self.demand.rem32,
             _ => &mut self.demand.rem64,
         };
@@ -1237,9 +1256,24 @@ impl Lower<'_> {
     }
 
     fn declare_abort(&mut self) {
+        self.declare_ending(SYM_ABORT);
+        self.state_c_style();
+    }
+
+    /// `declare function @rg.trap() -> void [unwind=no] [return=noreturn]
+    /// [object="cppgm_builtin_trap"]`.
+    fn declare_trap(&mut self) {
+        let sym = crate::lowered::SYM_TRAP;
+        self.declare_ending(sym);
+        let bits = crate::lowered::BOUNDARY_NO_UNWIND;
+        self.p.boundaries.insert(sym, bits);
+    }
+
+    /// Declares function `sym`, which takes nothing and does not return.
+    fn declare_ending(&mut self, sym: Sym) {
         let at = self.p.types.len() as u32;
         self.p.functions.push(Function {
-            sym: SYM_ABORT,
+            sym,
             params: at,
             param_count: 0,
             slots: at,
@@ -1254,7 +1288,6 @@ impl Lower<'_> {
             abi: u32::MAX,
             weak: false,
         });
-        self.state_c_style();
     }
 
     /// States that the last function, whose parameters are scalars, is called
@@ -1372,6 +1405,7 @@ impl Lower<'_> {
         f.blocks = self.p.blocks.len() as u32;
         f.cur = 0;
         f.first = self.p.insts.len() as u32;
+        self.trace_begin();
     }
 
     /// Ends the current function with its slots and records it.
@@ -1453,6 +1487,7 @@ impl Lower<'_> {
 
     /// Ends the current block with `term`.
     fn terminate(&mut self, term: Term) {
+        self.trace_end();
         self.p.blocks.push(Block {
             label: self.f.cur,
             first: self.f.first,

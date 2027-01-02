@@ -511,7 +511,9 @@ Work through these with the [static library cases](../../validation/suite/rust-c
   defines something still missing, so the order of the members doesn't matter.
 - **Names.** Two crates can have objects of one name. Give each member a name
   that also says its crate. `ar x` would write one file over the other. A
-  name longer than 15 bytes goes to the member `//`. One C program can link
+  name longer than 15 bytes goes to the member `//`. End that with another line
+  feed if its length is odd, and count it in the header: `readelf` looks for the
+  next header right there. One C program can link
   [two such libraries](../../validation/suite/rust-cargo-builds/tests/direct/staticlib/both.c), so
   the private symbols that you number need the crate's name as well.
 - **C libraries.** A library that a crate names with

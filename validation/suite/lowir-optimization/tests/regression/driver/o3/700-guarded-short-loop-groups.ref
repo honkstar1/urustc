@@ -296,107 +296,25 @@ function @main() -> i32 [role=entry, binding=strong, keep_alias=yes] {
 
   block ^loop_preheader_8:
     %t33 = vector pzero
-    %t34 = load i32 %t26
-    %t35 = vector fromi32 %t34
-    %t36 = vector punpcklbw %t35, %t33
-    %t37 = vector punpcklwd %t36, %t33
-    %t38 = vector paddd %t33, %t37
-    %t39 = index inbounds u8 [projection=array_element] %t26, 4
-    %t40 = load i32 %t39
-    %t41 = vector fromi32 %t40
-    %t42 = vector punpcklbw %t41, %t33
-    %t43 = vector punpcklwd %t42, %t33
-    %t44 = vector paddd %t38, %t43
-    %t45 = index inbounds u8 [projection=array_element] %t26, 8
-    %t46 = load i32 %t45
-    %t47 = vector fromi32 %t46
-    %t48 = vector punpcklbw %t47, %t33
-    %t49 = vector punpcklwd %t48, %t33
-    %t50 = vector paddd %t44, %t49
-    %t51 = index inbounds u8 [projection=array_element] %t26, 12
-    %t52 = load i32 %t51
-    %t53 = vector fromi32 %t52
-    %t54 = vector punpcklbw %t53, %t33
-    %t55 = vector punpcklwd %t54, %t33
-    %t56 = vector paddd %t50, %t55
-    %t57 = index inbounds u8 [projection=array_element] %t26, 16
-    %t58 = load i32 %t57
-    %t59 = vector fromi32 %t58
-    %t60 = vector punpcklbw %t59, %t33
-    %t61 = vector punpcklwd %t60, %t33
-    %t62 = vector paddd %t56, %t61
-    %t63 = index inbounds u8 [projection=array_element] %t26, 20
-    %t64 = load i32 %t63
-    %t65 = vector fromi32 %t64
-    %t66 = vector punpcklbw %t65, %t33
-    %t67 = vector punpcklwd %t66, %t33
-    %t68 = vector paddd %t62, %t67
-    %t69 = index inbounds u8 [projection=array_element] %t26, 24
-    %t70 = load i32 %t69
-    %t71 = vector fromi32 %t70
-    %t72 = vector punpcklbw %t71, %t33
-    %t73 = vector punpcklwd %t72, %t33
-    %t74 = vector paddd %t68, %t73
-    %t75 = index inbounds u8 [projection=array_element] %t26, 28
-    %t76 = load i32 %t75
-    %t77 = vector fromi32 %t76
-    %t78 = vector punpcklbw %t77, %t33
-    %t79 = vector punpcklwd %t78, %t33
-    %t80 = vector paddd %t74, %t79
-    %t81 = index inbounds u8 [projection=array_element] %t26, 32
-    %t82 = load i32 %t81
-    %t83 = vector fromi32 %t82
-    %t84 = vector punpcklbw %t83, %t33
-    %t85 = vector punpcklwd %t84, %t33
-    %t86 = vector paddd %t80, %t85
-    %t87 = index inbounds u8 [projection=array_element] %t26, 36
-    %t88 = load i32 %t87
-    %t89 = vector fromi32 %t88
-    %t90 = vector punpcklbw %t89, %t33
-    %t91 = vector punpcklwd %t90, %t33
-    %t92 = vector paddd %t86, %t91
-    %t93 = index inbounds u8 [projection=array_element] %t26, 40
-    %t94 = load i32 %t93
-    %t95 = vector fromi32 %t94
-    %t96 = vector punpcklbw %t95, %t33
-    %t97 = vector punpcklwd %t96, %t33
-    %t98 = vector paddd %t92, %t97
-    %t99 = index inbounds u8 [projection=array_element] %t26, 44
-    %t100 = load i32 %t99
-    %t101 = vector fromi32 %t100
-    %t102 = vector punpcklbw %t101, %t33
-    %t103 = vector punpcklwd %t102, %t33
-    %t104 = vector paddd %t98, %t103
-    %t105 = index inbounds u8 [projection=array_element] %t26, 48
-    %t106 = load i32 %t105
-    %t107 = vector fromi32 %t106
-    %t108 = vector punpcklbw %t107, %t33
-    %t109 = vector punpcklwd %t108, %t33
-    %t110 = vector paddd %t104, %t109
-    %t111 = index inbounds u8 [projection=array_element] %t26, 52
-    %t112 = load i32 %t111
-    %t113 = vector fromi32 %t112
-    %t114 = vector punpcklbw %t113, %t33
-    %t115 = vector punpcklwd %t114, %t33
-    %t116 = vector paddd %t110, %t115
-    %t117 = index inbounds u8 [projection=array_element] %t26, 56
-    %t118 = load i32 %t117
-    %t119 = vector fromi32 %t118
-    %t120 = vector punpcklbw %t119, %t33
-    %t121 = vector punpcklwd %t120, %t33
-    %t122 = vector paddd %t116, %t121
-    %t123 = index inbounds u8 [projection=array_element] %t26, 60
-    %t124 = load i32 %t123
-    %t125 = vector fromi32 %t124
-    %t126 = vector punpcklbw %t125, %t33
-    %t127 = vector punpcklwd %t126, %t33
-    %t128 = vector paddd %t122, %t127
-    %t129 = vector pshufd %t128, 78
-    %t130 = vector paddd %t128, %t129
-    %t131 = vector pshufd %t130, 177
-    %t132 = vector paddd %t130, %t131
-    %t133 = vector toi32 %t132
-    %t134 = cmp eq i32 %t133, 14
-    %t135 = select i32 %t134, 0, 3
-    return i32 %t135
+    %t34 = load v128 %t26
+    %t35 = vector psadbw %t34, %t33
+    %t36 = vector paddq %t33, %t35
+    %t37 = index inbounds u8 [projection=array_element] %t26, 16
+    %t38 = load v128 %t37
+    %t39 = vector psadbw %t38, %t33
+    %t40 = vector paddq %t36, %t39
+    %t41 = index inbounds u8 [projection=array_element] %t26, 32
+    %t42 = load v128 %t41
+    %t43 = vector psadbw %t42, %t33
+    %t44 = vector paddq %t40, %t43
+    %t45 = index inbounds u8 [projection=array_element] %t26, 48
+    %t46 = load v128 %t45
+    %t47 = vector psadbw %t46, %t33
+    %t48 = vector paddq %t44, %t47
+    %t49 = vector pshufd %t48, 78
+    %t50 = vector paddq %t48, %t49
+    %t51 = vector toi32 %t50
+    %t52 = cmp eq i32 %t51, 14
+    %t53 = select i32 %t52, 0, 3
+    return i32 %t53
 }

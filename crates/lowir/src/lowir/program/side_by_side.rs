@@ -504,6 +504,7 @@ impl Program {
             jump_thunks: self.jump_thunks.clone(),
             assembly: self.assembly.over(),
             debug: Default::default(),
+            debug_names: Default::default(),
             allocation_functions: self.allocation_functions.over(),
             unkept_parameters: self.unkept_parameters.over(),
             function_writes: self.function_writes.over(),

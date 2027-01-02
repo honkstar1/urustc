@@ -1,3 +1,4 @@
+use super::eh_regions_cpp::can_unwind;
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::function_ir_h::*;
 use super::ir_symbol_model_h::SBM_INTERNAL;
@@ -229,6 +230,9 @@ struct MemoryForwarding<'a, 'ctx> {
     passed: Vec<u8>,
     opened: Vec<SymbolId>,
     escaped: Vec<u8>,
+    /// The last answer about a slot and a block: whether the slot's address
+    /// was given away before the end of the block.
+    given_away: Option<(u32, BlockId, bool)>,
     slot_live_stamp: Vec<u32>,
     slot_stamp: u32,
     // One entry per temp once a slot is indexed by a value, else empty: the
@@ -396,6 +400,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
             result_escaped: true,
             self_stores: Vec::new(),
             escaped: Vec::new(),
+            given_away: None,
             slot_live_stamp: Vec::new(),
             slot_stamp: 1,
             inside: Vec::new(),

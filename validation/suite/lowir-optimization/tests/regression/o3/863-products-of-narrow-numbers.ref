@@ -1,0 +1,1442 @@
+assembly @identify att none 1 0 1 6 {
+  operand i32 -1 0 2 0 0 {
+    alternative 1 0 -1 {
+      group (rax:0)
+    }
+  }
+  operand i32 -1 1 2 0 0 {
+    alternative 1 0 -1 {
+      group (r10:0)
+    }
+  }
+  operand i32 -1 2 2 0 0 {
+    alternative 1 0 -1 {
+      group (rcx:0)
+    }
+  }
+  operand i32 -1 3 2 0 0 {
+    alternative 1 0 -1 {
+      group (rdx:0)
+    }
+  }
+  operand i32 4 -1 1 0 0 {
+    alternative 0 0 0 {
+    }
+  }
+  operand i32 5 -1 1 0 0 {
+    alternative 0 0 2 {
+    }
+  }
+  text "xchgq %rbx, %r10; cpuid; xchgq %rbx, %r10"
+}
+
+function @has_avx2() -> i1 [no_inline=yes] {
+  slot $a : i32
+  slot $b : i32
+  slot $c : i32
+  slot $d : i32
+
+  block ^entry:
+    %pa = addr $a
+    %pb = addr $b
+    %pc = addr $c
+    %pd = addr $d
+    asm @identify(%pa, %pb, %pc, %pd, 0, 0)
+    %leaves = load i32 %pa
+    %seven = cmp uge i32 %leaves, 7
+    branch %seven, ^ask, ^no
+
+  block ^ask:
+    asm @identify(%pa, %pb, %pc, %pd, 1, 0)
+    %one = load i32 %pc
+    %saved = binary and i32 %one, 134221824
+    asm @identify(%pa, %pb, %pc, %pd, 7, 0)
+    %extended = load i32 %pb
+    %bit = binary and i32 %extended, 32
+    %there = cmp ne i32 %bit, 0
+    %t12 = cmp eq i32 %saved, 134221824
+    %both = select i1 %t12, %there, 0
+    return i1 %both
+
+  block ^no:
+    return i1 0
+}
+function @bytes(%p : ptr, %q : ptr, %n : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 16
+    branch %t1, ^loop_preheader_2, ^loop_preheader_8
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -16
+    %t3 = vector fromi32 5
+    %t4 = vector pzero
+    %t5 = binary and i64 %n, -32
+    branch %t5, ^unrolled_3, ^wide_tail_5
+
+  block ^unrolled_3:
+    %t6 = phi v128 [^unrolled_3: %t31, ^loop_preheader_2: %t3]
+    %t7 = phi i64 [^unrolled_3: %t32, ^loop_preheader_2: 0]
+    %t8 = index u8 %p, %t7
+    %t9 = load v128 %t8
+    %t10 = index u8 %q, %t7
+    %t11 = load v128 %t10
+    %t12 = vector punpcklbw %t9, %t4
+    %t13 = vector punpcklbw %t11, %t4
+    %t14 = vector pmaddwd %t12, %t13
+    %t15 = vector punpckhbw %t9, %t4
+    %t16 = vector punpckhbw %t11, %t4
+    %t17 = vector pmaddwd %t15, %t16
+    %t18 = vector paddd %t14, %t17
+    %t19 = index u8 %t8, 16
+    %t20 = load v128 %t19
+    %t21 = index u8 %t10, 16
+    %t22 = load v128 %t21
+    %t23 = vector punpcklbw %t20, %t4
+    %t24 = vector punpcklbw %t22, %t4
+    %t25 = vector pmaddwd %t23, %t24
+    %t26 = vector punpckhbw %t20, %t4
+    %t27 = vector punpckhbw %t22, %t4
+    %t28 = vector pmaddwd %t26, %t27
+    %t29 = vector paddd %t25, %t28
+    %t30 = vector paddd %t18, %t29
+    %t31 = vector paddd %t6, %t30
+    %t32 = binary add nowrap i64 %t7, 32
+    %t33 = cmp ne i64 %t5, %t32
+    branch %t33, ^unrolled_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t34 = cmp ule i64 %t32, %t2
+    branch %t34, ^wide_tail_5, ^loop_exit_7
+
+  block ^wide_tail_5:
+    %t35 = phi v128 [^loop_preheader_2: %t3, ^loop_exit_4: %t31]
+    %t36 = phi i64 [^loop_preheader_2: 0, ^loop_exit_4: %t32]
+    jump ^wide_loop_6
+
+  block ^wide_loop_6:
+    %t37 = phi v128 [^wide_tail_5: %t35, ^wide_loop_6: %t50]
+    %t38 = phi i64 [^wide_tail_5: %t36, ^wide_loop_6: %t51]
+    %t39 = index u8 %p, %t38
+    %t40 = load v128 %t39
+    %t41 = index u8 %q, %t38
+    %t42 = load v128 %t41
+    %t43 = vector punpcklbw %t40, %t4
+    %t44 = vector punpcklbw %t42, %t4
+    %t45 = vector pmaddwd %t43, %t44
+    %t46 = vector punpckhbw %t40, %t4
+    %t47 = vector punpckhbw %t42, %t4
+    %t48 = vector pmaddwd %t46, %t47
+    %t49 = vector paddd %t45, %t48
+    %t50 = vector paddd %t37, %t49
+    %t51 = binary add nowrap i64 %t38, 16
+    %t52 = cmp ule i64 %t51, %t2
+    branch %t52, ^wide_loop_6, ^loop_exit_7
+
+  block ^loop_exit_7:
+    %t53 = phi v128 [^wide_loop_6: %t50, ^loop_exit_4: %t31]
+    %t54 = phi i64 [^wide_loop_6: %t51, ^loop_exit_4: %t32]
+    %t55 = vector pshufd %t53, 78
+    %t56 = vector paddd %t53, %t55
+    %t57 = vector pshufd %t56, 177
+    %t58 = vector paddd %t56, %t57
+    %t59 = vector toi32 %t58
+    %t60 = copy u32 %t59
+    %t61 = cmp ult i64 %t54, %n
+    branch %t61, ^loop_preheader_8, ^out
+
+  block ^loop_preheader_8:
+    %t62 = phi u32 [^loop_preheader_1: 5, ^loop_exit_7: %t60]
+    %t63 = phi i64 [^loop_preheader_1: 0, ^loop_exit_7: %t54]
+    jump ^next
+
+  block ^next:
+    %t64 = phi u32 [^next: %more, ^loop_preheader_8: %t62]
+    %t65 = phi i64 [^next: %up, ^loop_preheader_8: %t63]
+    %at = index u8 %p, %t65
+    %x = load u8 %at
+    %a = convert zext u32 u8 %x
+    %bt = index u8 %q, %t65
+    %y = load u8 %bt
+    %b = convert zext u32 u8 %y
+    %product = binary mul u32 %a, %b
+    %more = binary add u32 %product, %t64
+    %up = binary add i64 %t65, 1
+    %t75 = cmp ult i64 %up, %n
+    branch %t75, ^next, ^out
+
+  block ^out:
+    %t76 = phi u32 [^entry: 5, ^next: %more, ^loop_exit_7: %t60]
+    return u32 %t76
+}
+function @signed_bytes(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 16
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -16
+    %t3 = vector fromi64 5
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t25]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t26]
+    %t6 = index i8 %p, %t5
+    %t7 = load v128 %t6
+    %t8 = index i8 %q, %t5
+    %t9 = load v128 %t8
+    %t10 = vector punpcklbw %t7, %t7
+    %t11 = vector psrawi %t10, 8
+    %t12 = vector punpcklbw %t9, %t9
+    %t13 = vector psrawi %t12, 8
+    %t14 = vector pmaddwd %t11, %t13
+    %t15 = vector punpckhbw %t7, %t7
+    %t16 = vector psrawi %t15, 8
+    %t17 = vector punpckhbw %t9, %t9
+    %t18 = vector psrawi %t17, 8
+    %t19 = vector pmaddwd %t16, %t18
+    %t20 = vector paddd %t14, %t19
+    %t21 = vector psradi %t20, 31
+    %t22 = vector punpckldq %t20, %t21
+    %t23 = vector punpckhdq %t20, %t21
+    %t24 = vector paddq %t22, %t23
+    %t25 = vector paddq %t4, %t24
+    %t26 = binary add nowrap i64 %t5, 16
+    %t27 = cmp ule i64 %t26, %t2
+    branch %t27, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t28 = vector pshufd %t25, 78
+    %t29 = vector paddq %t25, %t28
+    %t30 = vector toi64 %t29
+    %t31 = cmp ult i64 %t26, %n
+    branch %t31, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t32 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t30]
+    %t33 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t26]
+    jump ^next
+
+  block ^next:
+    %t34 = phi i64 [^next: %more, ^loop_preheader_5: %t32]
+    %t35 = phi i64 [^next: %up, ^loop_preheader_5: %t33]
+    %at = index i8 %p, %t35
+    %x = load i8 %at
+    %a = convert sext i64 i8 %x
+    %bt = index i8 %q, %t35
+    %y = load i8 %bt
+    %b = convert sext i64 i8 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t34
+    %up = binary add i64 %t35, 1
+    %t45 = cmp ult i64 %up, %n
+    branch %t45, ^next, ^out
+
+  block ^out:
+    %t46 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t30]
+    return i64 %t46
+}
+function @mixed_bytes(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 16
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -16
+    %t3 = vector fromi64 5
+    %t4 = vector pzero
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t5 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t24]
+    %t6 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t25]
+    %t7 = index u8 %p, %t6
+    %t8 = load v128 %t7
+    %t9 = index i8 %q, %t6
+    %t10 = load v128 %t9
+    %t11 = vector punpcklbw %t8, %t4
+    %t12 = vector punpcklbw %t10, %t10
+    %t13 = vector psrawi %t12, 8
+    %t14 = vector pmaddwd %t11, %t13
+    %t15 = vector punpckhbw %t8, %t4
+    %t16 = vector punpckhbw %t10, %t10
+    %t17 = vector psrawi %t16, 8
+    %t18 = vector pmaddwd %t15, %t17
+    %t19 = vector paddd %t14, %t18
+    %t20 = vector psradi %t19, 31
+    %t21 = vector punpckldq %t19, %t20
+    %t22 = vector punpckhdq %t19, %t20
+    %t23 = vector paddq %t21, %t22
+    %t24 = vector paddq %t5, %t23
+    %t25 = binary add nowrap i64 %t6, 16
+    %t26 = cmp ule i64 %t25, %t2
+    branch %t26, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t27 = vector pshufd %t24, 78
+    %t28 = vector paddq %t24, %t27
+    %t29 = vector toi64 %t28
+    %t30 = cmp ult i64 %t25, %n
+    branch %t30, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t31 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t29]
+    %t32 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t25]
+    jump ^next
+
+  block ^next:
+    %t33 = phi i64 [^next: %more, ^loop_preheader_5: %t31]
+    %t34 = phi i64 [^next: %up, ^loop_preheader_5: %t32]
+    %at = index u8 %p, %t34
+    %x = load u8 %at
+    %a = convert zext i64 u8 %x
+    %bt = index i8 %q, %t34
+    %y = load i8 %bt
+    %b = convert sext i64 i8 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t33
+    %up = binary add i64 %t34, 1
+    %t44 = cmp ult i64 %up, %n
+    branch %t44, ^next, ^out
+
+  block ^out:
+    %t45 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t29]
+    return i64 %t45
+}
+function @words(%p : ptr, %q : ptr, %n : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_8
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi32 5
+    %t4 = binary and i64 %n, -16
+    branch %t4, ^unrolled_3, ^wide_tail_5
+
+  block ^unrolled_3:
+    %t5 = phi v128 [^unrolled_3: %t26, ^loop_preheader_2: %t3]
+    %t6 = phi i64 [^unrolled_3: %t27, ^loop_preheader_2: 0]
+    %t7 = index u16 %p, %t6
+    %t8 = load v128 %t7
+    %t9 = index u16 %q, %t6
+    %t10 = load v128 %t9
+    %t11 = vector pmullw %t8, %t10
+    %t12 = vector pmulhuw %t8, %t10
+    %t13 = vector punpcklwd %t11, %t12
+    %t14 = vector punpckhwd %t11, %t12
+    %t15 = vector paddd %t13, %t14
+    %t16 = index u16 %t7, 8
+    %t17 = load v128 %t16
+    %t18 = index u16 %t9, 8
+    %t19 = load v128 %t18
+    %t20 = vector pmullw %t17, %t19
+    %t21 = vector pmulhuw %t17, %t19
+    %t22 = vector punpcklwd %t20, %t21
+    %t23 = vector punpckhwd %t20, %t21
+    %t24 = vector paddd %t22, %t23
+    %t25 = vector paddd %t15, %t24
+    %t26 = vector paddd %t5, %t25
+    %t27 = binary add nowrap i64 %t6, 16
+    %t28 = cmp ne i64 %t4, %t27
+    branch %t28, ^unrolled_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t29 = cmp ule i64 %t27, %t2
+    branch %t29, ^wide_tail_5, ^loop_exit_7
+
+  block ^wide_tail_5:
+    %t30 = phi v128 [^loop_preheader_2: %t3, ^loop_exit_4: %t26]
+    %t31 = phi i64 [^loop_preheader_2: 0, ^loop_exit_4: %t27]
+    jump ^wide_loop_6
+
+  block ^wide_loop_6:
+    %t32 = phi v128 [^wide_tail_5: %t30, ^wide_loop_6: %t43]
+    %t33 = phi i64 [^wide_tail_5: %t31, ^wide_loop_6: %t44]
+    %t34 = index u16 %p, %t33
+    %t35 = load v128 %t34
+    %t36 = index u16 %q, %t33
+    %t37 = load v128 %t36
+    %t38 = vector pmullw %t35, %t37
+    %t39 = vector pmulhuw %t35, %t37
+    %t40 = vector punpcklwd %t38, %t39
+    %t41 = vector punpckhwd %t38, %t39
+    %t42 = vector paddd %t40, %t41
+    %t43 = vector paddd %t32, %t42
+    %t44 = binary add nowrap i64 %t33, 8
+    %t45 = cmp ule i64 %t44, %t2
+    branch %t45, ^wide_loop_6, ^loop_exit_7
+
+  block ^loop_exit_7:
+    %t46 = phi v128 [^wide_loop_6: %t43, ^loop_exit_4: %t26]
+    %t47 = phi i64 [^wide_loop_6: %t44, ^loop_exit_4: %t27]
+    %t48 = vector pshufd %t46, 78
+    %t49 = vector paddd %t46, %t48
+    %t50 = vector pshufd %t49, 177
+    %t51 = vector paddd %t49, %t50
+    %t52 = vector toi32 %t51
+    %t53 = copy u32 %t52
+    %t54 = cmp ult i64 %t47, %n
+    branch %t54, ^loop_preheader_8, ^out
+
+  block ^loop_preheader_8:
+    %t55 = phi u32 [^loop_preheader_1: 5, ^loop_exit_7: %t53]
+    %t56 = phi i64 [^loop_preheader_1: 0, ^loop_exit_7: %t47]
+    jump ^next
+
+  block ^next:
+    %t57 = phi u32 [^next: %more, ^loop_preheader_8: %t55]
+    %t58 = phi i64 [^next: %up, ^loop_preheader_8: %t56]
+    %at = index u16 %p, %t58
+    %x = load u16 %at
+    %a = convert zext u32 u16 %x
+    %bt = index u16 %q, %t58
+    %y = load u16 %bt
+    %b = convert zext u32 u16 %y
+    %product = binary mul u32 %a, %b
+    %more = binary add u32 %product, %t57
+    %up = binary add i64 %t58, 1
+    %t68 = cmp ult i64 %up, %n
+    branch %t68, ^next, ^out
+
+  block ^out:
+    %t69 = phi u32 [^entry: 5, ^next: %more, ^loop_exit_7: %t53]
+    return u32 %t69
+}
+function @long_words(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi64 5
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t23]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t24]
+    %t6 = index i16 %p, %t5
+    %t7 = load v128 %t6
+    %t8 = index i16 %q, %t5
+    %t9 = load v128 %t8
+    %t10 = vector pmullw %t7, %t9
+    %t11 = vector pmulhw %t7, %t9
+    %t12 = vector punpcklwd %t10, %t11
+    %t13 = vector psradi %t12, 31
+    %t14 = vector punpckldq %t12, %t13
+    %t15 = vector punpckhdq %t12, %t13
+    %t16 = vector paddq %t14, %t15
+    %t17 = vector punpckhwd %t10, %t11
+    %t18 = vector psradi %t17, 31
+    %t19 = vector punpckldq %t17, %t18
+    %t20 = vector punpckhdq %t17, %t18
+    %t21 = vector paddq %t19, %t20
+    %t22 = vector paddq %t16, %t21
+    %t23 = vector paddq %t4, %t22
+    %t24 = binary add nowrap i64 %t5, 8
+    %t25 = cmp ule i64 %t24, %t2
+    branch %t25, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t26 = vector pshufd %t23, 78
+    %t27 = vector paddq %t23, %t26
+    %t28 = vector toi64 %t27
+    %t29 = cmp ult i64 %t24, %n
+    branch %t29, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t30 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t28]
+    %t31 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t24]
+    jump ^next
+
+  block ^next:
+    %t32 = phi i64 [^next: %more, ^loop_preheader_5: %t30]
+    %t33 = phi i64 [^next: %up, ^loop_preheader_5: %t31]
+    %at = index i16 %p, %t33
+    %x = load i16 %at
+    %a = convert sext i64 i16 %x
+    %bt = index i16 %q, %t33
+    %y = load i16 %bt
+    %b = convert sext i64 i16 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t32
+    %up = binary add i64 %t33, 1
+    %t43 = cmp ult i64 %up, %n
+    branch %t43, ^next, ^out
+
+  block ^out:
+    %t44 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t28]
+    return i64 %t44
+}
+function @ints(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi64 5
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t26]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t27]
+    %t6 = index u32 %p, %t5
+    %t7 = load v128 %t6
+    %t8 = index u32 %q, %t5
+    %t9 = load v128 %t8
+    %t10 = vector pmuludq %t7, %t9
+    %t11 = vector psrlqi %t7, 32
+    %t12 = vector psrlqi %t9, 32
+    %t13 = vector pmuludq %t11, %t12
+    %t14 = vector paddq %t10, %t13
+    %t15 = binary add nowrap i64 %t5, 4
+    %t16 = index u32 %p, %t15
+    %t17 = load v128 %t16
+    %t18 = index u32 %q, %t15
+    %t19 = load v128 %t18
+    %t20 = vector pmuludq %t17, %t19
+    %t21 = vector psrlqi %t17, 32
+    %t22 = vector psrlqi %t19, 32
+    %t23 = vector pmuludq %t21, %t22
+    %t24 = vector paddq %t20, %t23
+    %t25 = vector paddq %t14, %t24
+    %t26 = vector paddq %t4, %t25
+    %t27 = binary add nowrap i64 %t5, 8
+    %t28 = cmp ule i64 %t27, %t2
+    branch %t28, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t29 = vector pshufd %t26, 78
+    %t30 = vector paddq %t26, %t29
+    %t31 = vector toi64 %t30
+    %t32 = cmp ult i64 %t27, %n
+    branch %t32, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t33 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t31]
+    %t34 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t27]
+    jump ^next
+
+  block ^next:
+    %t35 = phi i64 [^next: %more, ^loop_preheader_5: %t33]
+    %t36 = phi i64 [^next: %up, ^loop_preheader_5: %t34]
+    %at = index u32 %p, %t36
+    %x = load u32 %at
+    %a = convert zext i64 u32 %x
+    %bt = index u32 %q, %t36
+    %y = load u32 %bt
+    %b = convert zext i64 u32 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t35
+    %up = binary add i64 %t36, 1
+    %t46 = cmp ult i64 %up, %n
+    branch %t46, ^next, ^out
+
+  block ^out:
+    %t47 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t31]
+    return i64 %t47
+}
+function @signed_ints(%p : ptr, %q : ptr, %n : i64) -> i64 [avx2=yes, no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi64 5
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t26]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t27]
+    %t6 = index i32 %p, %t5
+    %t7 = load v128 %t6
+    %t8 = index i32 %q, %t5
+    %t9 = load v128 %t8
+    %t10 = vector pmuldq %t7, %t9
+    %t11 = vector psrlqi %t7, 32
+    %t12 = vector psrlqi %t9, 32
+    %t13 = vector pmuldq %t11, %t12
+    %t14 = vector paddq %t10, %t13
+    %t15 = binary add nowrap i64 %t5, 4
+    %t16 = index i32 %p, %t15
+    %t17 = load v128 %t16
+    %t18 = index i32 %q, %t15
+    %t19 = load v128 %t18
+    %t20 = vector pmuldq %t17, %t19
+    %t21 = vector psrlqi %t17, 32
+    %t22 = vector psrlqi %t19, 32
+    %t23 = vector pmuldq %t21, %t22
+    %t24 = vector paddq %t20, %t23
+    %t25 = vector paddq %t14, %t24
+    %t26 = vector paddq %t4, %t25
+    %t27 = binary add nowrap i64 %t5, 8
+    %t28 = cmp ule i64 %t27, %t2
+    branch %t28, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t29 = vector pshufd %t26, 78
+    %t30 = vector paddq %t26, %t29
+    %t31 = vector toi64 %t30
+    %t32 = cmp ult i64 %t27, %n
+    branch %t32, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t33 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t31]
+    %t34 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t27]
+    jump ^next
+
+  block ^next:
+    %t35 = phi i64 [^next: %more, ^loop_preheader_5: %t33]
+    %t36 = phi i64 [^next: %up, ^loop_preheader_5: %t34]
+    %at = index i32 %p, %t36
+    %x = load i32 %at
+    %a = convert sext i64 i32 %x
+    %bt = index i32 %q, %t36
+    %y = load i32 %bt
+    %b = convert sext i64 i32 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t35
+    %up = binary add i64 %t36, 1
+    %t46 = cmp ult i64 %up, %n
+    branch %t46, ^next, ^out
+
+  block ^out:
+    %t47 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t31]
+    return i64 %t47
+}
+function @unsupported(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index i32 %p, %t3
+    %t5 = load i32 %t4
+    %t6 = convert sext i64 i32 %t5
+    %t7 = index i32 %q, %t3
+    %t8 = load i32 %t7
+    %t9 = convert sext i64 i32 %t8
+    %t10 = binary mul i64 %t6, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index i32 %t4, 1
+    %t13 = load i32 %t12
+    %t14 = convert sext i64 i32 %t13
+    %t15 = index i32 %t7, 1
+    %t16 = load i32 %t15
+    %t17 = convert sext i64 i32 %t16
+    %t18 = binary mul i64 %t14, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index i32 %p, %t26
+    %x = load i32 %at
+    %a = convert sext i64 i32 %x
+    %bt = index i32 %q, %t26
+    %y = load i32 %bt
+    %b = convert sext i64 i32 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @squares(%p : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_5
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi64 5
+    jump ^wide_loop_3
+
+  block ^wide_loop_3:
+    %t4 = phi v128 [^loop_preheader_2: %t3, ^wide_loop_3: %t20]
+    %t5 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t21]
+    %t6 = index u32 %p, %t5
+    %t7 = load v128 %t6
+    %t8 = vector pmuludq %t7, %t7
+    %t9 = vector psrlqi %t7, 32
+    %t10 = vector pmuludq %t9, %t9
+    %t11 = vector paddq %t8, %t10
+    %t12 = binary add nowrap i64 %t5, 4
+    %t13 = index u32 %p, %t12
+    %t14 = load v128 %t13
+    %t15 = vector pmuludq %t14, %t14
+    %t16 = vector psrlqi %t14, 32
+    %t17 = vector pmuludq %t16, %t16
+    %t18 = vector paddq %t15, %t17
+    %t19 = vector paddq %t11, %t18
+    %t20 = vector paddq %t4, %t19
+    %t21 = binary add nowrap i64 %t5, 8
+    %t22 = cmp ule i64 %t21, %t2
+    branch %t22, ^wide_loop_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t23 = vector pshufd %t20, 78
+    %t24 = vector paddq %t20, %t23
+    %t25 = vector toi64 %t24
+    %t26 = cmp ult i64 %t21, %n
+    branch %t26, ^loop_preheader_5, ^out
+
+  block ^loop_preheader_5:
+    %t27 = phi i64 [^loop_preheader_1: 5, ^loop_exit_4: %t25]
+    %t28 = phi i64 [^loop_preheader_1: 0, ^loop_exit_4: %t21]
+    jump ^next
+
+  block ^next:
+    %t29 = phi i64 [^next: %more, ^loop_preheader_5: %t27]
+    %t30 = phi i64 [^next: %up, ^loop_preheader_5: %t28]
+    %at = index u32 %p, %t30
+    %x = load u32 %at
+    %a = convert zext i64 u32 %x
+    %product = binary mul i64 %a, %a
+    %more = binary add i64 %product, %t29
+    %up = binary add i64 %t30, 1
+    %t37 = cmp ult i64 %up, %n
+    branch %t37, ^next, ^out
+
+  block ^out:
+    %t38 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_4: %t25]
+    return i64 %t38
+}
+function @two_sums(%p : ptr, %q : ptr, %n : i64) -> i32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_8
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector pzero
+    %t4 = vector fromi32 5
+    %t5 = vector fromi32 1
+    %t6 = vector pshuflw %t5, 0
+    %t7 = vector pshufd %t6, 0
+    %t8 = binary and i64 %n, -16
+    branch %t8, ^unrolled_3, ^wide_tail_5
+
+  block ^unrolled_3:
+    %t9 = phi v128 [^unrolled_3: %t24, ^loop_preheader_2: %t4]
+    %t10 = phi v128 [^unrolled_3: %t27, ^loop_preheader_2: %t3]
+    %t11 = phi i64 [^unrolled_3: %t28, ^loop_preheader_2: 0]
+    %t12 = index i16 %p, %t11
+    %t13 = load v128 %t12
+    %t14 = index i16 %q, %t11
+    %t15 = load v128 %t14
+    %t16 = vector pmaddwd %t13, %t15
+    %t17 = vector pmaddwd %t13, %t7
+    %t18 = index i16 %t12, 8
+    %t19 = load v128 %t18
+    %t20 = index i16 %t14, 8
+    %t21 = load v128 %t20
+    %t22 = vector pmaddwd %t19, %t21
+    %t23 = vector paddd %t16, %t22
+    %t24 = vector paddd %t9, %t23
+    %t25 = vector pmaddwd %t19, %t7
+    %t26 = vector paddd %t17, %t25
+    %t27 = vector paddd %t10, %t26
+    %t28 = binary add nowrap i64 %t11, 16
+    %t29 = cmp ne i64 %t8, %t28
+    branch %t29, ^unrolled_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t30 = cmp ule i64 %t28, %t2
+    branch %t30, ^wide_tail_5, ^loop_exit_7
+
+  block ^wide_tail_5:
+    %t31 = phi v128 [^loop_preheader_2: %t4, ^loop_exit_4: %t24]
+    %t32 = phi v128 [^loop_preheader_2: %t3, ^loop_exit_4: %t27]
+    %t33 = phi i64 [^loop_preheader_2: 0, ^loop_exit_4: %t28]
+    jump ^wide_loop_6
+
+  block ^wide_loop_6:
+    %t34 = phi v128 [^wide_tail_5: %t31, ^wide_loop_6: %t42]
+    %t35 = phi v128 [^wide_tail_5: %t32, ^wide_loop_6: %t44]
+    %t36 = phi i64 [^wide_tail_5: %t33, ^wide_loop_6: %t45]
+    %t37 = index i16 %p, %t36
+    %t38 = load v128 %t37
+    %t39 = index i16 %q, %t36
+    %t40 = load v128 %t39
+    %t41 = vector pmaddwd %t38, %t40
+    %t42 = vector paddd %t34, %t41
+    %t43 = vector pmaddwd %t38, %t7
+    %t44 = vector paddd %t35, %t43
+    %t45 = binary add nowrap i64 %t36, 8
+    %t46 = cmp ule i64 %t45, %t2
+    branch %t46, ^wide_loop_6, ^loop_exit_7
+
+  block ^loop_exit_7:
+    %t47 = phi v128 [^wide_loop_6: %t42, ^loop_exit_4: %t24]
+    %t48 = phi v128 [^wide_loop_6: %t44, ^loop_exit_4: %t27]
+    %t49 = phi i64 [^wide_loop_6: %t45, ^loop_exit_4: %t28]
+    %t50 = vector pshufd %t48, 78
+    %t51 = vector paddd %t48, %t50
+    %t52 = vector pshufd %t51, 177
+    %t53 = vector paddd %t51, %t52
+    %t54 = vector toi32 %t53
+    %t55 = vector pshufd %t47, 78
+    %t56 = vector paddd %t47, %t55
+    %t57 = vector pshufd %t56, 177
+    %t58 = vector paddd %t56, %t57
+    %t59 = vector toi32 %t58
+    %t60 = cmp ult i64 %t49, %n
+    branch %t60, ^loop_preheader_8, ^out
+
+  block ^loop_preheader_8:
+    %t61 = phi i32 [^loop_preheader_1: 5, ^loop_exit_7: %t59]
+    %t62 = phi i32 [^loop_preheader_1: 0, ^loop_exit_7: %t54]
+    %t63 = phi i64 [^loop_preheader_1: 0, ^loop_exit_7: %t49]
+    jump ^next
+
+  block ^next:
+    %t64 = phi i32 [^next: %most, ^loop_preheader_8: %t62]
+    %t65 = phi i32 [^next: %more, ^loop_preheader_8: %t61]
+    %t66 = phi i64 [^next: %up, ^loop_preheader_8: %t63]
+    %at = index i16 %p, %t66
+    %x = load i16 %at
+    %a = convert sext i32 i16 %x
+    %bt = index i16 %q, %t66
+    %y = load i16 %bt
+    %b = convert sext i32 i16 %y
+    %product = binary mul i32 %a, %b
+    %more = binary add i32 %product, %t65
+    %most = binary add i32 %a, %t64
+    %up = binary add i64 %t66, 1
+    %t77 = cmp ult i64 %up, %n
+    branch %t77, ^next, ^out
+
+  block ^out:
+    %t78 = phi i32 [^entry: 0, ^next: %most, ^loop_exit_7: %t54]
+    %t79 = phi i32 [^entry: 5, ^next: %more, ^loop_exit_7: %t59]
+    %both = binary mul i32 %t78, 3
+    %result = binary xor i32 %both, %t79
+    return i32 %result
+}
+function @slow_two_sums(%p : ptr, %q : ptr, %n : i64) -> i32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i32 [^unrolled_2: %t22, ^loop_preheader_1: 0]
+    %t3 = phi i32 [^unrolled_2: %t21, ^loop_preheader_1: 5]
+    %t4 = phi i64 [^unrolled_2: %t23, ^loop_preheader_1: 0]
+    %t5 = index i16 %p, %t4
+    %t6 = load volatile i16 %t5
+    %t7 = index i16 %q, %t4
+    %t8 = load volatile i16 %t7
+    %t9 = convert sext i32 i16 %t6
+    %t10 = convert sext i32 i16 %t8
+    %t11 = binary mul i32 %t9, %t10
+    %t12 = binary add i32 %t3, %t11
+    %t13 = binary add i32 %t2, %t9
+    %t14 = index i16 %t5, 1
+    %t15 = load volatile i16 %t14
+    %t16 = index i16 %t7, 1
+    %t17 = load volatile i16 %t16
+    %t18 = convert sext i32 i16 %t15
+    %t19 = convert sext i32 i16 %t17
+    %t20 = binary mul i32 %t18, %t19
+    %t21 = binary add i32 %t12, %t20
+    %t22 = binary add i32 %t13, %t18
+    %t23 = binary add i64 %t4, 2
+    %t24 = cmp ne i64 %t1, %t23
+    branch %t24, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t25 = cmp ult i64 %t23, %n
+    branch %t25, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t26 = phi i32 [^loop_preheader_1: 0, ^loop_exit_3: %t22]
+    %t27 = phi i32 [^loop_preheader_1: 5, ^loop_exit_3: %t21]
+    %t28 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t23]
+    jump ^next
+
+  block ^next:
+    %t29 = phi i32 [^next: %most, ^wide_tail_4: %t26]
+    %t30 = phi i32 [^next: %more, ^wide_tail_4: %t27]
+    %t31 = phi i64 [^next: %up, ^wide_tail_4: %t28]
+    %at = index i16 %p, %t31
+    %x = load volatile i16 %at
+    %bt = index i16 %q, %t31
+    %y = load volatile i16 %bt
+    %a = convert sext i32 i16 %x
+    %b = convert sext i32 i16 %y
+    %product = binary mul i32 %a, %b
+    %more = binary add i32 %product, %t30
+    %most = binary add i32 %a, %t29
+    %up = binary add i64 %t31, 1
+    %t42 = cmp ult i64 %up, %n
+    branch %t42, ^next, ^out
+
+  block ^out:
+    %t43 = phi i32 [^entry: 0, ^next: %most, ^loop_exit_3: %t22]
+    %t44 = phi i32 [^entry: 5, ^next: %more, ^loop_exit_3: %t21]
+    %both = binary mul i32 %t43, 3
+    %result = binary xor i32 %both, %t44
+    return i32 %result
+}
+function @slow_bytes(%p : ptr, %q : ptr, %n : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi u32 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index u8 %p, %t3
+    %t5 = load volatile u8 %t4
+    %t6 = index u8 %q, %t3
+    %t7 = load volatile u8 %t6
+    %t8 = convert zext u32 u8 %t5
+    %t9 = convert zext u32 u8 %t7
+    %t10 = binary mul u32 %t8, %t9
+    %t11 = binary add u32 %t2, %t10
+    %t12 = index u8 %t4, 1
+    %t13 = load volatile u8 %t12
+    %t14 = index u8 %t6, 1
+    %t15 = load volatile u8 %t14
+    %t16 = convert zext u32 u8 %t13
+    %t17 = convert zext u32 u8 %t15
+    %t18 = binary mul u32 %t16, %t17
+    %t19 = binary add u32 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi u32 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi u32 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index u8 %p, %t26
+    %x = load volatile u8 %at
+    %bt = index u8 %q, %t26
+    %y = load volatile u8 %bt
+    %a = convert zext u32 u8 %x
+    %b = convert zext u32 u8 %y
+    %product = binary mul u32 %a, %b
+    %more = binary add u32 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi u32 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return u32 %t37
+}
+function @slow_signed_bytes(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index i8 %p, %t3
+    %t5 = load volatile i8 %t4
+    %t6 = index i8 %q, %t3
+    %t7 = load volatile i8 %t6
+    %t8 = convert sext i64 i8 %t5
+    %t9 = convert sext i64 i8 %t7
+    %t10 = binary mul i64 %t8, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index i8 %t4, 1
+    %t13 = load volatile i8 %t12
+    %t14 = index i8 %t6, 1
+    %t15 = load volatile i8 %t14
+    %t16 = convert sext i64 i8 %t13
+    %t17 = convert sext i64 i8 %t15
+    %t18 = binary mul i64 %t16, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index i8 %p, %t26
+    %x = load volatile i8 %at
+    %bt = index i8 %q, %t26
+    %y = load volatile i8 %bt
+    %a = convert sext i64 i8 %x
+    %b = convert sext i64 i8 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @slow_mixed_bytes(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index u8 %p, %t3
+    %t5 = load volatile u8 %t4
+    %t6 = index i8 %q, %t3
+    %t7 = load volatile i8 %t6
+    %t8 = convert zext i64 u8 %t5
+    %t9 = convert sext i64 i8 %t7
+    %t10 = binary mul i64 %t8, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index u8 %t4, 1
+    %t13 = load volatile u8 %t12
+    %t14 = index i8 %t6, 1
+    %t15 = load volatile i8 %t14
+    %t16 = convert zext i64 u8 %t13
+    %t17 = convert sext i64 i8 %t15
+    %t18 = binary mul i64 %t16, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index u8 %p, %t26
+    %x = load volatile u8 %at
+    %bt = index i8 %q, %t26
+    %y = load volatile i8 %bt
+    %a = convert zext i64 u8 %x
+    %b = convert sext i64 i8 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @slow_words(%p : ptr, %q : ptr, %n : i64) -> u32 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi u32 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index u16 %p, %t3
+    %t5 = load volatile u16 %t4
+    %t6 = index u16 %q, %t3
+    %t7 = load volatile u16 %t6
+    %t8 = convert zext u32 u16 %t5
+    %t9 = convert zext u32 u16 %t7
+    %t10 = binary mul u32 %t8, %t9
+    %t11 = binary add u32 %t2, %t10
+    %t12 = index u16 %t4, 1
+    %t13 = load volatile u16 %t12
+    %t14 = index u16 %t6, 1
+    %t15 = load volatile u16 %t14
+    %t16 = convert zext u32 u16 %t13
+    %t17 = convert zext u32 u16 %t15
+    %t18 = binary mul u32 %t16, %t17
+    %t19 = binary add u32 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi u32 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi u32 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index u16 %p, %t26
+    %x = load volatile u16 %at
+    %bt = index u16 %q, %t26
+    %y = load volatile u16 %bt
+    %a = convert zext u32 u16 %x
+    %b = convert zext u32 u16 %y
+    %product = binary mul u32 %a, %b
+    %more = binary add u32 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi u32 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return u32 %t37
+}
+function @slow_long_words(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index i16 %p, %t3
+    %t5 = load volatile i16 %t4
+    %t6 = index i16 %q, %t3
+    %t7 = load volatile i16 %t6
+    %t8 = convert sext i64 i16 %t5
+    %t9 = convert sext i64 i16 %t7
+    %t10 = binary mul i64 %t8, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index i16 %t4, 1
+    %t13 = load volatile i16 %t12
+    %t14 = index i16 %t6, 1
+    %t15 = load volatile i16 %t14
+    %t16 = convert sext i64 i16 %t13
+    %t17 = convert sext i64 i16 %t15
+    %t18 = binary mul i64 %t16, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index i16 %p, %t26
+    %x = load volatile i16 %at
+    %bt = index i16 %q, %t26
+    %y = load volatile i16 %bt
+    %a = convert sext i64 i16 %x
+    %b = convert sext i64 i16 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @slow_ints(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index u32 %p, %t3
+    %t5 = load volatile u32 %t4
+    %t6 = index u32 %q, %t3
+    %t7 = load volatile u32 %t6
+    %t8 = convert zext i64 u32 %t5
+    %t9 = convert zext i64 u32 %t7
+    %t10 = binary mul i64 %t8, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index u32 %t4, 1
+    %t13 = load volatile u32 %t12
+    %t14 = index u32 %t6, 1
+    %t15 = load volatile u32 %t14
+    %t16 = convert zext i64 u32 %t13
+    %t17 = convert zext i64 u32 %t15
+    %t18 = binary mul i64 %t16, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index u32 %p, %t26
+    %x = load volatile u32 %at
+    %bt = index u32 %q, %t26
+    %y = load volatile u32 %bt
+    %a = convert zext i64 u32 %x
+    %b = convert zext i64 u32 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @slow_signed_ints(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi i64 [^unrolled_2: %t19, ^loop_preheader_1: 5]
+    %t3 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t4 = index i32 %p, %t3
+    %t5 = load volatile i32 %t4
+    %t6 = index i32 %q, %t3
+    %t7 = load volatile i32 %t6
+    %t8 = convert sext i64 i32 %t5
+    %t9 = convert sext i64 i32 %t7
+    %t10 = binary mul i64 %t8, %t9
+    %t11 = binary add i64 %t2, %t10
+    %t12 = index i32 %t4, 1
+    %t13 = load volatile i32 %t12
+    %t14 = index i32 %t6, 1
+    %t15 = load volatile i32 %t14
+    %t16 = convert sext i64 i32 %t13
+    %t17 = convert sext i64 i32 %t15
+    %t18 = binary mul i64 %t16, %t17
+    %t19 = binary add i64 %t11, %t18
+    %t20 = binary add i64 %t3, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^out
+
+  block ^wide_tail_4:
+    %t23 = phi i64 [^loop_preheader_1: 5, ^loop_exit_3: %t19]
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t25 = phi i64 [^next: %more, ^wide_tail_4: %t23]
+    %t26 = phi i64 [^next: %up, ^wide_tail_4: %t24]
+    %at = index i32 %p, %t26
+    %x = load volatile i32 %at
+    %bt = index i32 %q, %t26
+    %y = load volatile i32 %bt
+    %a = convert sext i64 i32 %x
+    %b = convert sext i64 i32 %y
+    %product = binary mul i64 %a, %b
+    %more = binary add i64 %product, %t25
+    %up = binary add i64 %t26, 1
+    %t36 = cmp ult i64 %up, %n
+    branch %t36, ^next, ^out
+
+  block ^out:
+    %t37 = phi i64 [^entry: 5, ^next: %more, ^loop_exit_3: %t19]
+    return i64 %t37
+}
+function @right(%p : ptr, %q : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    %a0 = call u32 @bytes(%p, %q, %n)
+    %b0 = call u32 @slow_bytes(%p, %q, %n)
+    %c0 = cmp eq u32 %a0, %b0
+    %a1 = call i64 @signed_bytes(%p, %q, %n)
+    %b1 = call i64 @slow_signed_bytes(%p, %q, %n)
+    %c1 = cmp eq i64 %a1, %b1
+    %d1 = binary and i64 %c0, %c1
+    %a2 = call i64 @mixed_bytes(%p, %q, %n)
+    %b2 = call i64 @slow_mixed_bytes(%p, %q, %n)
+    %c2 = cmp eq i64 %a2, %b2
+    %d2 = binary and i64 %d1, %c2
+    %a3 = call u32 @words(%p, %q, %n)
+    %b3 = call u32 @slow_words(%p, %q, %n)
+    %c3 = cmp eq u32 %a3, %b3
+    %d3 = binary and i64 %d2, %c3
+    %a4 = call i64 @long_words(%p, %q, %n)
+    %b4 = call i64 @slow_long_words(%p, %q, %n)
+    %c4 = cmp eq i64 %a4, %b4
+    %d4 = binary and i64 %d3, %c4
+    %a5 = call i64 @ints(%p, %q, %n)
+    %b5 = call i64 @slow_ints(%p, %q, %n)
+    %c5 = cmp eq i64 %a5, %b5
+    %d5 = binary and i64 %d4, %c5
+    %a = call i64 @unsupported(%p, %q, %n)
+    %b = call i64 @slow_signed_ints(%p, %q, %n)
+    %c = cmp eq i64 %a, %b
+    %d = binary and i64 %d5, %c
+    %e = call i64 @squares(%p, %n)
+    %f = call i64 @slow_ints(%p, %p, %n)
+    %g = cmp eq i64 %e, %f
+    %r = call i32 @two_sums(%p, %q, %n)
+    %s = call i32 @slow_two_sums(%p, %q, %n)
+    %t = cmp eq i32 %r, %s
+    %u = binary and i64 %d, %t
+    %all = binary and i64 %g, %u
+    %ready = call i1 @has_avx2()
+    branch %ready, ^wide, ^out
+
+  block ^wide:
+    %h = call i64 @signed_ints(%p, %q, %n)
+    %same = cmp eq i64 %b, %h
+    %both = binary and i64 %all, %same
+    return i64 %both
+
+  block ^out:
+    return i64 %all
+}
+function @main() -> i32 [role=entry] {
+  slot $p : obj<512x16>
+  slot $q : obj<512x16>
+
+  block ^entry:
+    %p = addr $p
+    %q = addr $q
+    jump ^fill
+
+  block ^fill:
+    %k = phi i64 [^entry: 0, ^fill: %k1]
+    %odd = binary mul i64 %k, 2654435761
+    %mixed = binary ushr i64 %odd, 11
+    %x = convert trunc i16 i64 %mixed
+    %shifted = binary ushr i64 %odd, 7
+    %y = convert trunc i16 i64 %shifted
+    %group = binary and i64 %k, 15
+    %low = cmp ult i64 %group, 4
+    %lowest = select i16 %low, -32640, %x
+    %high = cmp ugt i64 %group, 11
+    %word = select i16 %high, -1, %lowest
+    %at = index i16 %p, %k
+    store volatile i16 %word, %at
+    %same = cmp ult i64 %k, 128
+    %other = select i16 %same, %word, %y
+    %bt = index i16 %q, %k
+    store volatile i16 %other, %bt
+    %k1 = binary add i64 %k, 1
+    %filling = cmp ult i64 %k1, 256
+    branch %filling, ^fill, ^each
+
+  block ^each:
+    %n = phi i64 [^fill: 0, ^each: %n1]
+    %good = phi i64 [^fill: 1, ^each: %good1]
+    %one = call i64 @right(%p, %q, %n)
+    %good1 = binary and i64 %good, %one
+    %n1 = binary add i64 %n, 1
+    %more = cmp ule i64 %n1, 120
+    branch %more, ^each, ^out
+
+  block ^out:
+    %ok = convert trunc i32 i64 %good1
+    %status = select i32 %ok, 42, 1
+    return i32 %status
+}

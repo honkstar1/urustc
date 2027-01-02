@@ -275,9 +275,7 @@ impl<'q> Selecting<'q> {
                                                 }
                                             }
                                             Opcode::Unary => {
-                                                safe = op == UnaryOp::CountTrailingZeros.0
-                                                    || op == UnaryOp::CountLeadingZeros.0
-                                                    || op == UnaryOp::CountOnes.0
+                                                safe = UnaryOp(op).counts_bits()
                                                     || op == UnaryOp::Neg.0
                                                     || (op == UnaryOp::BitNot.0
                                                         && low_read_of(inst.result));

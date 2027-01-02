@@ -91,6 +91,8 @@ pub struct Lowered<'a> {
     pub templates: Option<Templates<'a>>,
     /// The expansion's macros, the exported ones' definitions.
     pub expansion: &'a crate::expand::State,
+    /// What a debugger is told, if anything.
+    pub debug: Option<&'a crate::lower::DebugInfo>,
     /// The crate's deprecated declarations.
     pub deprecations: Option<&'a crate::sysroot::deprecation::Deprecations>,
     /// The statics' images' pointers to statics (version 32).
@@ -425,6 +427,7 @@ fn attempt(
         asks: Vec::new(),
         parts: Vec::new(),
         expansion: lowered.expansion,
+        debug: lowered.debug,
         lines: &lines,
         site_lines: Default::default(),
         site_files: Default::default(),
@@ -1150,6 +1153,8 @@ struct Encoder<'a> {
     /// sites, the line starts located so far, the lines section and the
     /// files section (each requested path once, with its index).
     expansion: &'a crate::expand::State,
+    /// What a debugger is told, if anything.
+    debug: Option<&'a crate::lower::DebugInfo>,
     /// The line starts of the files its call sites are in, shared by
     /// every encoding pass.
     lines: &'a std::cell::RefCell<crate::expand::location::Lines>,
@@ -1725,6 +1730,19 @@ impl Encoder<'_> {
                 (self.inherits(rec.file, rec.node), ended)
             }
         };
+        let closure = self.typed.closures.recs.get(record.closure as usize);
+        let declared = match (closure, self.k.defs.get(record.def as usize)) {
+            (Some(rec), _) => (rec.file, rec.node),
+            (None, Some(d)) => (d.file, d.node),
+            (None, None) => (file, NONE),
+        };
+        let captures: Vec<(String, bool)> = (closure.filter(|_| self.debug.is_some()).iter())
+            .flat_map(|rec| &rec.captures)
+            .map(|c| {
+                let name = crate::lower::capture_name(self.k, self.typed, c);
+                (name, c.mode != crate::types::closure::CaptureMode::ByValue)
+            })
+            .collect();
         // The number of the body itself counts those that no client sees.
         let declaration = self.published.ordinal.known(&record.def);
         let view = super::template::BodyView {
@@ -1747,6 +1765,8 @@ impl Encoder<'_> {
             view_binds: &b.view_binds,
             overflows: self.overflows || inherits,
             ended,
+            declared,
+            captures: &captures,
         };
         if let Some(body) = t.expanded.get(at as u32) {
             let named = self.named.as_ref().map(bodies::Named::mark);
@@ -3305,6 +3325,19 @@ impl super::template::Encode for Encoder<'_> {
         }
         let site = self.located(at, false);
         self.name_file(site)
+    }
+
+    fn tells(&self) -> bool {
+        self.whole && self.debug.is_some()
+    }
+
+    fn place(&mut self, at: (u32, u32)) -> Option<(u32, u32, u32)> {
+        let place = self.told_place(at);
+        self.name_file(place)
+    }
+
+    fn variable(&self, def: u32) -> Option<&str> {
+        Some(self.k.name(self.k.defs.get(def as usize)?.name))
     }
 
     fn text(&mut self, (file, lit): (u32, u32)) -> Result<Vec<u8>, Refused> {

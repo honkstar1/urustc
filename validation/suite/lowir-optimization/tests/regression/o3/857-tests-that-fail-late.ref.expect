@@ -1,0 +1,5 @@
+# explicit-outcomes
+count(/vector mulps/) >= 1 in @blend
+count(/store v128/) >= 1 in @moved
+none(/vector/) in @running
+count(/= phi/) == 1 in @running ^second

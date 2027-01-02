@@ -1,0 +1,42 @@
+{
+  "source": true,
+  "units": [
+    "700-relaxed-accesses.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "functions": {
+      "advance": {
+        "instructions": 4
+      },
+      "slot": {
+        "instructions": 4
+      },
+      "idle": {
+        "instructions": 5
+      },
+      "length": {
+        "memory_ops": 2
+      },
+      "watched": {
+        "memory_ops": 3,
+        "pair_ops": 0
+      }
+    },
+    "own_functions": {
+      "length": {
+        "instructions": 3
+      }
+    }
+  }
+}

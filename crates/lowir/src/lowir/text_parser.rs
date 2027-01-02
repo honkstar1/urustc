@@ -89,6 +89,7 @@ pub struct Parser {
     pub(super) assemblies_: Vec<u32>,
     pub(super) scope_base_: u32,
     pub(super) debug_base_: u32,
+    pub(super) space_base_: u32,
     pub(super) alias_defined_: BitVector,
     pub(super) parameter_marks_: Vec<u32>,
     pub(super) parameter_epoch_: u32,

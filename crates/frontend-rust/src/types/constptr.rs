@@ -413,7 +413,8 @@ impl Eval<'_, '_> {
         (elem, count): (MTy, u64),
         disjoint: bool,
     ) -> EResult<()> {
-        if count == 0 {
+        let layout = |e| self.layout_error(at.0, at.1, e, false);
+        if count == 0 || self.layout(elem, 0).map_err(layout)?.size == 0 {
             self.check_empty(at, from, elem)?;
             return self.check_empty(at, to, elem);
         }
@@ -528,11 +529,11 @@ impl Eval<'_, '_> {
         byte: u8,
     ) -> EResult<()> {
         let (file, node) = at;
-        if count == 0 {
-            return self.check_empty(at, ptr, elem);
-        }
         let layout = |e| self.layout_error(file, node, e, false);
         let size = self.layout(elem, 0).map_err(layout)?.size;
+        if count == 0 || size == 0 {
+            return self.check_empty(at, ptr, elem);
+        }
         let Value::Mut(p) = ptr else {
             return Err(self.error(file, node, NOT_IMPLEMENTED));
         };

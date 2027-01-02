@@ -1,0 +1,37 @@
+// Compares each sum with one that reads volatile numbers, for up to 100 numbers
+// from the whole range of their type.
+extern "C" {
+unsigned sum_u16(const unsigned short*, int);
+int sum_s16(const short*, int);
+long long sum_s16_wide(const short*, int);
+unsigned long long sum_u32(const unsigned*, int);
+long long sum_s32(const int*, int);
+long long above(const unsigned*, int, unsigned);
+}
+template <class S, class E> static S slow(const volatile E* p, int n) {
+  S s = 5;
+  for (int i = 0; i < n; ++i) s += p[i];
+  return s;
+}
+int main() {
+  alignas(16) static unsigned words[100];
+  unsigned x = 12345;
+  for (int i = 0; i < 100; ++i) words[i] = (x = x * 1664525u + 1013904223u) ^ x >> 15;
+  words[3] = 0x80008000u;
+  words[9] = 0xffffffffu;
+  words[20] = 0x7fff7fffu;
+  const unsigned short* u = (const unsigned short*)words;
+  const short* s = (const short*)words;
+  const int* i32 = (const int*)words;
+  for (int n = 0; n <= 100; ++n) {
+    if (sum_u16(u, n) != slow<unsigned>(u, n)) return 1;
+    if (sum_s16(s, n) != slow<int>(s, n)) return 2;
+    if (sum_s16_wide(s, n) != slow<long long>(s, n)) return 3;
+    if (sum_u32(words, n) != slow<unsigned long long>(words, n)) return 4;
+    if (sum_s32(i32, n) != slow<long long>(i32, n)) return 5;
+    long long c = 0;
+    for (int i = 0; i < n; ++i) c += (const volatile unsigned&)words[i] > 0x90000000u;
+    if (above(words, n, 0x90000000u) != c) return 6;
+  }
+  return 37;
+}

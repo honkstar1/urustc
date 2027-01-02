@@ -1,0 +1,7 @@
+# explicit-outcomes
+
+none(/copyobj/) in @hand_on ^entry
+none(load) in @hand_on ^entry
+count(store) <= 3 in @hand_on ^entry
+none(/copyobj/) in @through ^entry
+none(load) in @through ^entry

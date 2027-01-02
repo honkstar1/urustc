@@ -12,7 +12,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use urc_codegen_native::native_program::Placement;
-use urc_frontend_rust::compile::{self, Object, Products, Request, Source, Stopped, Until, View};
+use urc_frontend_rust::compile::{
+    self, DebugInfo, Detail, Object, Products, Request, Source, Stopped, Until, View,
+};
 use urc_frontend_rust::configuration::{CfgOption, Platform};
 use urc_frontend_rust::diagnostics;
 use urc_frontend_rust::edition::Edition;
@@ -25,15 +27,15 @@ use urc_frontend_rust::metadata::link::Link;
 use urc_frontend_rust::metadata::profiles::SourceRole;
 use urc_frontend_rust::metadata::{Graph, host};
 use urc_frontend_rust::names::RootSource;
-use urc_frontend_rust::session::{Entrance, Renames, Session};
+use urc_frontend_rust::session::{Collapse, Entrance, Renames, Session};
 use urc_frontend_rust::source::{self, Input};
 
 use super::files::{Files, Root, Sources, Trace};
 use super::libraries::{self, Linked, Set};
 use super::object::{self, Code};
-use super::options::{CrateFolder, Emit, Extern, Passed};
+use super::options::{CrateFolder, DebugLevel, Emit, Extern, Passed};
 use super::reuse::record::Used;
-use super::{inspect, outputs, report};
+use super::{inspect, outputs, queries, report};
 
 /// What a unit's outputs need.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,6 +86,8 @@ pub struct Unit {
     /// name.
     pub words: Vec<String>,
     pub renames: Renames,
+    pub debug: DebugLevel,
+    pub collapse: Collapse,
     pub wants: Wants,
     /// Whether a foreign linker gets its object, beside those of other
     /// crates ([`super::staticlib`]): its private symbols name the crate.
@@ -116,6 +120,25 @@ pub struct Outcome {
     pub linked: bool,
     /// Total number of crates in the admitted metadata graph (matches `section::DEPS`).
     pub graph_len: usize,
+}
+
+/// What a debugger is told of the crate. Only the objects of x86-64 Linux
+/// have sections for it.
+fn debug(unit: &Unit) -> Option<DebugInfo> {
+    let detail = match unit.debug {
+        _ if unit.platform != Platform::X86_64Linux => return None,
+        DebugLevel::None => return None,
+        DebugLevel::Lines => Detail::Lines,
+        DebugLevel::Full if unit.opt_level == 0 => Detail::Everything,
+        DebugLevel::Full => Detail::Variables,
+    };
+    let folder = std::env::current_dir().unwrap_or_default();
+    let directory = folder.to_string_lossy();
+    Some(DebugInfo {
+        detail,
+        directory: unit.renames.in_debug(&directory).into_owned(),
+        producer: queries::producer(),
+    })
 }
 
 /// The crate's disambiguator: a hash of what tells it from the others of
@@ -193,6 +216,7 @@ fn attempt(unit: &Unit, set: &Set, asked: &[String]) -> (Outcome, Vec<String>) {
             .collect(),
         tells_externs: unit.tells_externs,
         renames: unit.renames.clone(),
+        collapse: unit.collapse,
         lacking: (unit.search.iter())
             .any(|folder| folder.named)
             .then(Default::default),
@@ -240,6 +264,7 @@ fn attempt(unit: &Unit, set: &Set, asked: &[String]) -> (Outcome, Vec<String>) {
         },
         threads: super::inspect::threads(),
         session: Some(session.clone()),
+        debug: debug(unit),
     };
     let sources = match unit.wants.trace {
         true => Sources::traced(unit.root.clone()),

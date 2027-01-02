@@ -1196,7 +1196,7 @@ impl<'q> Selecting<'q> {
         if self.state_.i386_
             || self.state_.eh_model_ != EhModel::Host
             || self.program().target != super::target_h::Target::Linux
-            || !self.program().debug.is_null()
+            || self.program().keeps_variables()
             || inst.flags & IF_VOLATILE.0 != 0
             || !matches!(inst.op, Opcode::Load | Opcode::Store)
             || !self.small_pair_body()
@@ -1210,7 +1210,13 @@ impl<'q> Selecting<'q> {
         if self.state_.level_ == 0 && !self.split_o0_pair_ {
             // Only straight-line data transfers qualify. In particular, a
             // call can return twice and level zero skips that call analysis.
-            if self.state_.frame_pinned_
+            // A variable that a debugger knows keeps its slot, which the
+            // forwarding would not store to.
+            let known = (self.program().debug.get())
+                .and_then(|debug| debug.functions.get(self.state_.symbol_ as usize))
+                .is_some_and(|function| !function.locals.is_empty());
+            if known
+                || self.state_.frame_pinned_
                 || self.output().variadic
                 || !self.body().instructions.iter().all(|other| {
                     other.flags & IF_VOLATILE.0 == 0
@@ -1939,7 +1945,13 @@ impl<'q> Selecting<'q> {
                 crate::compat::cpp_try!(self.emit2(Op::Popcnt, kind, Operand::make_reg(d), src));
                 return self.finish_result(inst, d);
             }
-            if op == UnaryOp::CountTrailingZeros || op == UnaryOp::CountLeadingZeros {
+            if matches!(
+                op,
+                UnaryOp::CountTrailingZeros
+                    | UnaryOp::CountLeadingZeros
+                    | UnaryOp::Tzcnt
+                    | UnaryOp::Lzcnt
+            ) {
                 let d = crate::compat::cpp_try!(self.result_reg(
                     inst,
                     self.dying_reg(inst.ops[0]),
@@ -1951,16 +1963,16 @@ impl<'q> Selecting<'q> {
                     crate::compat::cpp_try!(self.load_into(self.state_.select_scratch_, src, kind));
                     src = Operand::make_reg(self.state_.select_scratch_);
                 }
-                crate::compat::cpp_try!(self.emit2(
-                    if op == UnaryOp::CountTrailingZeros {
-                        Op::Bsf
-                    } else {
-                        Op::Bsr
-                    },
+                let trailing = matches!(op, UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt);
+                let scan = crate::compat::cpp_try!(self.emit2(
+                    if trailing { Op::Bsf } else { Op::Bsr },
                     kind,
                     Operand::make_reg(d),
                     src,
                 ));
+                if op == UnaryOp::Lzcnt {
+                    scan.sub = 0xf3;
+                }
                 if op == UnaryOp::CountLeadingZeros {
                     crate::compat::cpp_try!(self.emit2(
                         Op::Xor,
@@ -2027,99 +2039,10 @@ impl<'q> Selecting<'q> {
                 crate::compat::cpp_try!(self.emit_shift(inst));
                 return Ok(());
             }
-            {
+            if self.state_.level_ >= 1 {
                 let left = self.state_.rotate_[inst.result as usize] as u32;
                 if left != 0 {
-                    let body = self.body();
-                    if left >= 254 {
-                        let rol = left == 255;
-                        let first = &body.instructions
-                            [body.temps[self.resolve(inst.ops[0]).index as usize].def as usize];
-                        let second = &body.instructions
-                            [body.temps[self.resolve(inst.ops[1]).index as usize].def as usize];
-                        let shift = if (BinaryOp(first.sub) == BinaryOp::Shl) == rol {
-                            first
-                        } else {
-                            second
-                        };
-                        let x = self.resolve(shift.ops[0]);
-                        let a = crate::compat::cpp_try!(self.rm_operand(
-                            x,
-                            inst.r#type,
-                            self.state_.select_scratch_
-                        ));
-                        let count = self.rotate_count(shift.ops[1]);
-                        let c = crate::compat::cpp_try!(self.rm_operand(
-                            count,
-                            self.type_of(count),
-                            self.state_.emit_scratch_
-                        ));
-                        let count = self.type_of(count).kind();
-                        crate::compat::cpp_try!(self.load_into(RCX, c, count));
-                        let d = crate::compat::cpp_try!(self.result_reg(
-                            inst,
-                            self.dying_reg(x),
-                            kNoReg,
-                            1u32 << RCX
-                        ));
-                        if a.kind == OperandKind::Mem {
-                            crate::compat::cpp_try!(self.emit2(
-                                Op::Load,
-                                kind,
-                                Operand::make_reg(d),
-                                a
-                            ));
-                        } else {
-                            crate::compat::cpp_try!(self.load_into(d, a, kind));
-                        }
-                        crate::compat::cpp_try!(self.emit2(
-                            if rol { Op::Rol } else { Op::Ror },
-                            kind,
-                            Operand::make_reg(d),
-                            Operand::make_reg(RCX),
-                        ));
-                        return self.finish_result(inst, d);
-                    }
-                    let width = crate::compat::cpp_try!(value_bytes(inst.r#type)) * 8;
-                    let x = self.resolve(
-                        body.instructions
-                            [body.temps[self.resolve(inst.ops[0]).index as usize].def as usize]
-                            .ops[0],
-                    );
-                    let a = crate::compat::cpp_try!(self.rm_operand(
-                        x,
-                        inst.r#type,
-                        self.state_.select_scratch_,
-                    ));
-                    let d = crate::compat::cpp_try!(self.result_reg(
-                        inst,
-                        self.dying_reg(x),
-                        kNoReg,
-                        0,
-                    ));
-                    if a.kind == OperandKind::Mem {
-                        crate::compat::cpp_try!(self.emit2(
-                            Op::Load,
-                            kind,
-                            Operand::make_reg(d),
-                            a,
-                        ));
-                    } else {
-                        crate::compat::cpp_try!(self.load_into(d, a, TypeKind::I64));
-                    }
-                    let rol = left * 2 <= width;
-                    crate::compat::cpp_try!(self.emit2(
-                        if rol { Op::Rol } else { Op::Ror },
-                        if kind == TypeKind::U32 {
-                            TypeKind::U32
-                        } else {
-                            TypeKind::I64
-                        },
-                        Operand::make_reg(d),
-                        Operand::make_imm(if rol { left } else { width - left } as i64, 0),
-                    ));
-                    crate::compat::cpp_try!(self.finish_result(inst, d));
-                    return Ok(());
+                    return self.emit_rotate(inst, kind, left);
                 }
             }
             if self.state_.level_ >= 1 && op == BinaryOp::And {

@@ -6,7 +6,9 @@
 //!
 //! - `ctpop::<T>`: the SWAR population count over `T`'s unsigned width
 //!   (a signed operand is first copied to its unsigned type), rounds of
-//!   shift, mask and add, then extended or truncated to `u32`;
+//!   shift, mask and add, then extended or truncated to `u32`; the
+//!   machine's instruction where the function may use it, as for `ctlz`
+//!   and `cttz` ([`Lower::library_count_call`] for core's methods);
 //! - `transmute_unchecked::<Src, Dst>` and `transmute`: an object slot
 //!   of the common size at the larger alignment, written with the
 //!   operand and read as the result;
@@ -399,10 +401,78 @@ impl Lower<'_> {
                 (Some(Operand::Temp(dst)), NONE)
             }
             // The diverging call's block ends unreachable.
-            ("abort" | "abort_immediate" | "unreachable", &[], 0) => (None, NONE),
+            ("unreachable", &[], 0) => (None, NONE),
+            ("abort" | "abort_immediate", &[], 0) => {
+                self.call_trap();
+                (None, NONE)
+            }
             _ => return Err(unsupported(self)),
         };
         Ok(Some(lowered))
+    }
+
+    /// Whether the function may use the machine's own bit count, which is
+    /// defined for zero: on x86-64 with target feature `name`, and always on
+    /// the other targets.
+    fn counts_bits(&self, name: &str) -> bool {
+        !self.platform.is_x86() || self.enables(name)
+    }
+
+    /// A call of a function of core that is one instruction here.
+    pub(super) fn library_instruction(
+        &mut self,
+        at: (Frame, u32),
+        callee: TyId,
+        args: u32,
+        result: TyId,
+    ) -> LResult<Option<(Option<Operand>, u32)>> {
+        match self.library_vector_call(at, callee, args, result)? {
+            None => self.library_count_call(at, callee, args, result),
+            lowered => Ok(lowered),
+        }
+    }
+
+    /// A call of one of core's integer methods that count bits, where the
+    /// function has the machine's instruction: the count itself. The method
+    /// has an instance of its own, which is compiled without the features
+    /// that `#[target_feature]` enables for this function only. `None` for
+    /// any other callee.
+    fn library_count_call(
+        &mut self,
+        (frame, node): (Frame, u32),
+        callee: TyId,
+        args: u32,
+        result: TyId,
+    ) -> LResult<Option<(Option<Operand>, u32)>> {
+        let TyKind::FnItem { def, .. } = self.typed.types.kind(callee) else {
+            return Ok(None);
+        };
+        let (name, feature, inverted) = match self.k.name(self.k.defs[def as usize].name) {
+            "count_ones" => ("ctpop", "popcnt", false),
+            "count_zeros" => ("ctpop", "popcnt", true),
+            "leading_zeros" => ("ctlz", "lzcnt", false),
+            "leading_ones" => ("ctlz", "lzcnt", true),
+            "trailing_zeros" => ("cttz", "bmi1", false),
+            "trailing_ones" => ("cttz", "bmi1", true),
+            _ => return Ok(None),
+        };
+        if self.b.args[args as usize] != 1
+            || result != crate::types::ty::U32
+            || !self.counts_bits(feature)
+            || !self.is_core(def)
+        {
+            return Ok(None);
+        }
+        let arg = self.b.args[args as usize + 1];
+        let t = self.val(frame, arg).0;
+        let (Some(_), Some(Repr::Scalar(ty))) = (crate::types::ty::as_int(t), self.repr(t)) else {
+            return Ok(None);
+        };
+        let mut x = self.operand(frame, arg, node)?;
+        if inverted {
+            x = self.unary_op(UnOp::BitNot, ty, x);
+        }
+        Ok(self.bit_count(name, t, x).map(|count| (Some(count), NONE)))
     }
 
     /// The zero bits above (`leading`) or below the set bits of `x`, an
@@ -419,6 +489,27 @@ impl Lower<'_> {
         (ty, width): (Ty, u32),
         x: Operand,
     ) -> Operand {
+        if self.counts_bits(if leading { "lzcnt" } else { "bmi1" }) {
+            let op = if leading { UnOp::Lzcnt } else { UnOp::Tzcnt };
+            if width == 64 {
+                let count = self.unary_op(op, Ty::I64, x);
+                return self.convert(ConvOp::Trunc, Ty::U32, Ty::I64, count);
+            }
+            let x = self.resize(ty, false, Ty::U32, x);
+            if width == 32 {
+                return self.unary_op(op, Ty::U32, x);
+            }
+            if leading {
+                let count = self.unary_op(UnOp::Lzcnt, Ty::U32, x);
+                return self.bin(BinOp::Sub, Ty::U32, count, Operand::Int(32 - width));
+            }
+            if nonzero {
+                return self.unary_op(UnOp::Tzcnt, Ty::U32, x);
+            }
+            let marker = self.p.int(1u128 << width);
+            let marked = self.bin(BinOp::Or, Ty::U32, x, marker);
+            return self.unary_op(UnOp::Tzcnt, Ty::U32, marked);
+        }
         if width == 64 && nonzero {
             let op = if leading { UnOp::Clz } else { UnOp::Ctz };
             let count = self.unary_op(op, Ty::I64, x);
@@ -549,6 +640,21 @@ impl Lower<'_> {
     /// bytes' own as the top byte of their product with `0x0101..`. Two
     /// halves' bytes are summed together (at most 16 each).
     fn population(&mut self, (ty, width): (Ty, u32), x: Operand) -> Operand {
+        if self.counts_bits("popcnt") {
+            if width == 128 {
+                let [low, high] = self.halves(x).map(|half| {
+                    let count = self.unary_op(UnOp::Popcnt, Ty::I64, half);
+                    self.convert(ConvOp::Trunc, Ty::U32, Ty::I64, count)
+                });
+                return self.bin(BinOp::Add, Ty::U32, low, high);
+            }
+            if width == 64 {
+                let count = self.unary_op(UnOp::Popcnt, Ty::I64, x);
+                return self.convert(ConvOp::Trunc, Ty::U32, Ty::I64, count);
+            }
+            let x = self.resize(ty, false, Ty::U32, x);
+            return self.unary_op(UnOp::Popcnt, Ty::U32, x);
+        }
         if width == 128 {
             let [low, high] = self.halves(x).map(|half| self.byte_counts(Ty::I64, half));
             let bytes = self.bin(BinOp::Add, Ty::I64, low, high);

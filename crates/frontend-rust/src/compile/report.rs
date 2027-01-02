@@ -5,7 +5,7 @@ use crate::bodies::{IMPORTED_FILE, Site};
 use crate::diagnostics;
 use crate::expand::{ExpandError, Expanded};
 use crate::lints::LintError;
-use crate::lower::{INPUT, LowerError, Sites};
+use crate::lower::{INPUT, ImportedSite, LowerError, Sites};
 use crate::names::Crate;
 use crate::types::TypeError;
 
@@ -78,7 +78,7 @@ fn template(k: &Crate, (krate, body): (u32, u32), message: &str) {
 
 /// The fault `error` in a body of the graph crate `krate`, whose places are
 /// `sites` by node.
-fn provided(k: &Crate, (krate, sites): &(u32, Vec<Site>), error: &LowerError) {
+fn provided(k: &Crate, (krate, sites, _): &ImportedSite, error: &LowerError) {
     let a = k.imported.artifact(*krate);
     diagnostics::error(error.message);
     let site = (sites.binary_search_by_key(&error.offset, |s| s.node).ok()).map(|at| sites[at]);

@@ -53,6 +53,27 @@ pub struct BodyParts {
     pub layout: Vec<u32>,
     pub facts: Vec<super::lowir_program_h::ArgumentFacts>,
     pub temps: u32,
+    /// Where the instructions come from, if that is asked for: from the one
+    /// with the first number on, the location with the second, or none
+    /// ([`kNoId`]).
+    pub lines: Vec<(u32, u32)>,
+    pub locations: Vec<DebugLocation>,
+}
+
+/// Gives the instructions of `body` the locations `lines` states.
+fn locate(body: &mut FunctionBody, lines: &[(u32, u32)], locations: Vec<DebugLocation>) {
+    let count = body.instructions.len();
+    let ends = lines.iter().skip(1).map(|&(first, _)| first as usize);
+    for (&(first, at), end) in lines.iter().zip(ends.chain([count])) {
+        let location = match locations.get(at as usize) {
+            Some(_) => at + 1,
+            None => 0,
+        };
+        for inst in &mut body.instructions[(first as usize).min(count)..end.min(count)] {
+            inst.location = location;
+        }
+    }
+    body.locations = locations;
 }
 
 /// Build and validate a detached `FunctionBody` from `parts` using only
@@ -163,6 +184,7 @@ pub fn build_owned_body(
         t.r#type = instruction_result_type(&inst, pointer_type);
         t.def = id as u32;
     }
+    locate(b, &parts.lines, parts.locations);
     Ok(Ok(body))
 }
 
@@ -209,7 +231,11 @@ impl FunctionBuilder<'_> {
         body.layout = parts.layout;
         body.argument_facts = parts.facts;
         body.construction_state = 1;
-        self.commit(&counts, parts.temps)
+        let done = self.commit(&counts, parts.temps)?;
+        if done {
+            locate(self.body_mut(), &parts.lines, parts.locations);
+        }
+        Ok(done)
     }
 
     fn construction_fail(&mut self, message: &'static std::ffi::CStr) -> bool {

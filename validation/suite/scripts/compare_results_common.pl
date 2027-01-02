@@ -2877,6 +2877,8 @@ sub validate_lowir_text
 		if !$options->{allow_legacy_source_origin_projection} &&
 		   $data =~ /\bprojection\s*=\s*(?:base_subobject|reference_field)\b/;
 
+	# Nothing here depends on where a function or an instruction is from.
+	$data =~ s/ !dbg\([^)\n]*\)//g;
 	my @tops = ($data =~ /^(?:declare\s+(?:function|global)|function|global)\s+@([A-Za-z0-9_]+)\b/gm);
 	my %top_count;
 	for my $name (@tops)

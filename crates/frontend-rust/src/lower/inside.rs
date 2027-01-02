@@ -50,6 +50,12 @@ pub struct Parts {
 }
 
 impl Parts {
+    /// The slot and offset that number `part` from [`FIRST_PART_SLOT`] on
+    /// stands for.
+    pub(super) fn place(&self, part: u32) -> (u32, u32) {
+        self.places[part as usize]
+    }
+
     pub(super) fn reset(&mut self) {
         self.locals.clear();
         self.reads.clear();

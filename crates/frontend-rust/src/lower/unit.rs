@@ -69,6 +69,8 @@ pub struct Unit<'a> {
     /// Whether integer arithmetic checks for overflow, as it does unless
     /// the command says `--overflow-checks=no` ([`super::arith`]).
     pub overflow_checks: bool,
+    /// What a debugger is told, if anything.
+    pub debug: Option<super::DebugInfo>,
 }
 
 /// A source core's concrete functions that its unit compiles for its

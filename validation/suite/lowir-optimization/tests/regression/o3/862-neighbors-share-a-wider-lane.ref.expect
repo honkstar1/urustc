@@ -1,0 +1,20 @@
+# explicit-outcomes
+
+# Whole registers only, and no widening of a part.
+count(/vector psadbw/) >= 1 in @bytes
+count(/vector psadbw/) >= 1 in @signed_bytes
+count(/vector pmaddwd/) >= 1 in @signed_words
+count(/vector pmaddwd/) >= 1 in @long_words
+count(/vector psadbw/) >= 1 in @above
+count(/vector psadbw/) >= 1 in @equal
+none(/load i(32|64)/) in @bytes
+none(/load i(32|64)/) in @signed_bytes
+none(/load i(32|64)/) in @words
+none(/load i(32|64)/) in @signed_words
+none(/load i(32|64)/) in @long_words
+none(/load i64/) in @ints
+none(/load i64/) in @signed_ints
+count(/load v128/) >= 1 in @words
+count(/load v128/) >= 1 in @ints
+count(/load v128/) >= 1 in @signed_ints
+none(/v128/) in @stored

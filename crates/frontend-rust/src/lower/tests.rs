@@ -104,6 +104,7 @@ fn lowered_with(
     )
     .map_err(located)?;
     let unit = super::Unit {
+        debug: None,
         main: entry,
         library,
         object: None,
@@ -150,7 +151,7 @@ fn lowered_with(
     )
     .map_err(located)?;
     crate::drops::plan_bodies(k, &typed, &bodies, &mut plan, None).map_err(located)?;
-    let frames = crate::frames::build(k, &mut typed, &bodies, &mut plan, &mut mono);
+    let frames = crate::frames::build(k, &mut typed, &bodies, &mut plan, &mut mono, false);
     let instances = (&mono, &frames.map_err(located)?);
     super::lower_crate(k, &typed, &bodies, &unit, &promoted, &plan, instances).map_err(located)
 }

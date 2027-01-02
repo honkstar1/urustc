@@ -1,0 +1,19 @@
+# explicit-outcomes
+
+# Whole registers only.
+count(/vector pmaddwd/) >= 2 in @bytes
+count(/vector pmaddwd/) >= 2 in @signed_bytes
+count(/vector pmaddwd/) >= 2 in @mixed_bytes
+count(/vector pmulhuw/) >= 1 in @words
+count(/vector pmulhw/) >= 1 in @long_words
+count(/vector pmuludq/) >= 2 in @ints
+count(/vector pmuldq/) >= 2 in @signed_ints
+count(/vector pmuludq/) >= 2 in @squares
+count(/vector pmaddwd/) >= 2 in @two_sums
+none(/load i(32|64)/) in @bytes
+none(/load i(32|64)/) in @signed_bytes
+none(/load i(32|64)/) in @mixed_bytes
+none(/load i(32|64)/) in @words
+none(/load i(32|64)/) in @long_words
+none(/load i64/) in @ints
+none(/vector pmuldq/) in @unsupported

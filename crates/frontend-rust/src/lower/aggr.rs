@@ -18,13 +18,16 @@ use super::func::Frame;
 use super::inside::FIRST_PART_SLOT;
 use super::{LResult, Lower, Native, UNSUPPORTED};
 use crate::bodies::{Place, ProjKind};
-use crate::lowered::{BinOp, Inst, MEMMOVE, Operand, Pred, SYM_MEMORY, Ty};
+use crate::lowered::{BinOp, Inst, MEMMOVE, MEMSET, Operand, Pred, SYM_MEMORY, Ty};
 use crate::names::NONE;
 use crate::types::layout::{GENERIC, NULL_CARRIER};
 use crate::types::ty::{self, TyId, TyKind};
 
 /// The least size of an object that is copied by a call of the library.
 const LIBRARY_COPY: u64 = 512;
+/// The most bytes of an array with one element all over that a loop stores. The
+/// optimizer unrolls it.
+const LOOPED: u64 = 16;
 
 /// How values of a type are represented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -962,8 +965,8 @@ impl Lower<'_> {
     }
 
     /// An array whose every element is `value`: no storage at length zero,
-    /// one transfer at length one, no store of what is not initialized, else
-    /// a counted loop.
+    /// one transfer at length one, no store of what is not initialized, the C
+    /// library's `memset` for one byte all over, else a counted loop.
     pub(super) fn repeat(
         &mut self,
         frame: Frame,
@@ -996,6 +999,14 @@ impl Lower<'_> {
             home => home,
         };
         if self.is_uninit(frame, value) {
+            return Ok(slot);
+        }
+        if size > LOOPED
+            && let Some(byte) = self.repeated_byte_of(frame, elem, value, node)?
+            && self.demand_memory(SYM_MEMORY + MEMSET as u32)
+        {
+            let (to, bytes) = (self.slot_addr(slot), self.p.int(u128::from(size)));
+            self.memory_kernel_call(MEMSET, [to, byte, bytes]);
             return Ok(slot);
         }
         let counter = self.slot(self.word);
@@ -1035,6 +1046,28 @@ impl Lower<'_> {
         self.terminate(crate::lowered::Term::Jump(header));
         self.start(exit);
         Ok(slot)
+    }
+
+    /// The byte that fills an array of `value`s of type `elem`, as the `i32`
+    /// that `memset` takes: an element of one byte, or zero where every byte
+    /// of the element is.
+    fn repeated_byte_of(
+        &mut self,
+        frame: Frame,
+        elem: TyId,
+        value: u32,
+        node: u32,
+    ) -> LResult<Option<Operand>> {
+        if self.is_zero(frame, value) {
+            return Ok(Some(Operand::Int(0)));
+        }
+        match self.repr_at(frame, elem, node)? {
+            Repr::Scalar(ty) if self.typed.layouts.get(elem).size == 1 => {
+                let byte = self.operand(frame, value, node)?;
+                Ok(Some(self.resize(ty, false, Ty::I32, byte)))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Whether the enum at `place` is `variant`: its tag, read at the

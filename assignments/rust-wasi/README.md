@@ -163,7 +163,8 @@ A `relaxed` one may give any of a few results at the edges, so it needs no such 
 or return a vector, and their calls, need `simd128` in their own function.
 
 `f32::floor`, `ceil`, `trunc` and `round_ties_even` are single instructions. Rust's `as`
-and `i32.trunc_sat_f64_s` agree on every input.
+and `i32.trunc_sat_f64_s` agree on every input. `i32.clz` and `i32.ctz` give 32 for a zero,
+as `leading_zeros` and `trailing_zeros` do, so don't test for one.
 
 ## Linking
 
@@ -316,8 +317,8 @@ It checks that
   imports, exports and features. Two modules work together, C uses a static library, and
   Cargo builds a [workspace](../../validation/suite/rust-wasi/tests/no-system/workspace/)
 
-[`suite.json`](../../validation/suite/rust-wasi/tests/suite.json) lists the 168 programs that
-are left out: 111 use x86's own instructions, 33 unwind a panic, and the others need
+[`suite.json`](../../validation/suite/rust-wasi/tests/suite.json) lists the 180 programs that
+are left out: 115 use x86's own instructions, 39 unwind a panic, and the others need
 threads, 64-bit words, `cfg(unix)`, ELF or functions that the C library lacks. Three programs print sizes and have their own output.
 
 ## Milestones

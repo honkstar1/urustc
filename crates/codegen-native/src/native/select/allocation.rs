@@ -437,14 +437,19 @@ impl<'q> Selecting<'q> {
                     bytes = super::operands_cpp::spare_word_room(bytes);
                     self.state_.slot_room_[s] = bytes;
                 }
-                self.state_.slot_offset_[s] = crate::compat::cpp_try!(self.frame_alloc(
-                    bytes,
-                    if leads {
-                        shared_align[s]
-                    } else {
-                        slot_align(ty)?
-                    }
-                ));
+                let align = if leads {
+                    shared_align[s]
+                } else {
+                    slot_align(ty)?
+                };
+                // A large object is copied in vectors.
+                let align = if self.state_.level_ >= 3 && bytes >= 256 {
+                    align.max(16)
+                } else {
+                    align
+                };
+                self.state_.slot_offset_[s] =
+                    crate::compat::cpp_try!(self.frame_alloc(bytes, align));
             }
             crate::compat::cpp_try!(self.add_binding(
                 BindingKind::Slot,
@@ -461,6 +466,8 @@ impl<'q> Selecting<'q> {
             }
         }
         let program = self.program();
+        let keeps_variables = self.state_.level_ == 0 || program.keeps_variables();
+        self.out().keeps_variables = keeps_variables;
         if let Some(debug) = program.debug.get()
             && let Some(func) = debug.functions.get(self.output().symbol as usize)
         {
@@ -1028,9 +1035,9 @@ impl<'q> Selecting<'q> {
             self.out().duplicate_epilogues = self.state_.level_ >= 1 && !self.state_.code16gcc_;
             let symbol = &self.program().symbols[self.out().symbol as usize];
             if symbol.metadata.facts.avx2 && !self.state_.i386_ {
-                let wide = |inst: &Inst| inst.r#type == TypeKind::V256;
+                let sse2 = self.state_.sse2_;
                 self.out().vex = true;
-                self.out().wide_vectors = self.out().insts.iter().any(wide);
+                self.out().wide_vectors = uses_wide_vectors(self.output(), sse2);
             }
             let windows = is_windows(self.program().target);
             let fixed = fixed_stack(self.output(), windows);
@@ -1074,4 +1081,23 @@ impl<'q> Selecting<'q> {
             Ok(())
         }
     }
+}
+
+pub(crate) fn uses_wide_vectors(function: &Function, sse2: bool) -> bool {
+    use super::bulk_policy_h::{direct_copy, loop_copy};
+    function.insts.iter().any(|inst| {
+        inst.r#type == TypeKind::V256
+            || (sse2
+                && function.assembly.is_null()
+                && match inst.opcode() {
+                    Op::ZeroBytes => function.wide_bulk && (32..=256).contains(&inst.aux),
+                    Op::CopyBytes => {
+                        inst.flags & MF_COPY_DYNAMIC.0 == 0
+                            && inst.aux >= 32
+                            && (direct_copy(inst.aux as u64, inst.aux2 as u64, function.wide_bulk)
+                                || loop_copy(inst.aux as u64, inst.aux2 as u64, function.wide_bulk))
+                    }
+                    _ => false,
+                })
+    })
 }

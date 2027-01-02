@@ -1,0 +1,28 @@
+{
+  "source": true,
+  "units": [
+    "700-rounds-in-a-row.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      3
+    ],
+    "own_functions": {
+      "sum": {
+        "instructions": 52,
+        "memory_ops": 4
+      },
+      "largest": {
+        "instructions": 31,
+        "memory_ops": 2
+      }
+    }
+  }
+}

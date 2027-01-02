@@ -18,7 +18,7 @@ use urc_frontend_rust::isa::features::Features;
 use urc_frontend_rust::lints::nativelibs::{MODIFIER, Named, Wrong, modify};
 pub use urc_frontend_rust::metadata::link::NativeLibrary;
 pub use urc_frontend_rust::session::Passed;
-use urc_frontend_rust::session::Renames;
+use urc_frontend_rust::session::{Collapse, Renames};
 
 /// Why a command line is refused: rustc's exit status 1 and an error
 /// without a source position.
@@ -173,6 +173,17 @@ pub enum Strip {
     Symbols,
 }
 
+/// What `-C debuginfo` has a debugger told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DebugLevel {
+    #[default]
+    None,
+    /// Where the code is in the source.
+    Lines,
+    /// That, and the variables with their types.
+    Full,
+}
+
 /// The `-C` settings with an effect on the unit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Codegen {
@@ -186,6 +197,9 @@ pub struct Codegen {
     pub metadata: Vec<String>,
     pub extra_filename: String,
     pub strip: Strip,
+    pub debug: DebugLevel,
+    /// `-C collapse-macro-debuginfo`.
+    pub collapse: Collapse,
     pub linker: Option<PathBuf>,
     /// `-C link-arg` and `-C link-args`, in order.
     pub link_args: Vec<String>,
@@ -538,8 +552,7 @@ impl Parser {
             "urustc-build-sysroot" => options.build_sysroot = true,
             "urustc-last-library" => options.last_library = Some(value),
             "O" => options.codegen.opt_level = 3,
-            // No debug information is written (the census's difference).
-            "g" => {}
+            "g" => options.codegen.debug = DebugLevel::Full,
             "cfg" => options.cfg.push(parse_any_option(&value)?),
             "check-cfg" => options.check_cfg.push(value),
             "crate-name" => options.crate_name = Some(value),
@@ -621,16 +634,18 @@ impl Parser {
     }
 
     /// Reads where files are called what `--remap-path-prefix` says. There
-    /// is no debug information and no coverage map to name one.
+    /// is no coverage map to name one.
     fn renamed(&mut self, scopes: &str) -> Result<(), Refusal> {
         let renames = &mut self.options.renames;
-        (renames.code, renames.messages) = (false, false);
+        (renames.code, renames.messages, renames.debug) = (false, false, false);
         for scope in scopes.split(',') {
             match scope {
-                "macro" | "object" => renames.code = true,
+                "macro" => renames.code = true,
+                "object" => (renames.code, renames.debug) = (true, true),
                 "diagnostics" => renames.messages = true,
-                "debuginfo" | "coverage" => {}
-                "all" => (renames.code, renames.messages) = (true, true),
+                "debuginfo" => renames.debug = true,
+                "coverage" => {}
+                "all" => (renames.code, renames.messages, renames.debug) = (true, true, true),
                 "documentation" => {
                     return Err("remapping `documentation` path scope requested but `-Zunstable-options` not specified".into());
                 }
@@ -796,19 +811,33 @@ impl Parser {
             "save-temps" => codegen.save_temps = boolean()?,
             // A library file always has its whole metadata.
             "rpath" | "embed-bitcode" | "embed-metadata" => drop(boolean()?),
-            "debuginfo" => one_of(
-                &[
-                    "0",
-                    "1",
-                    "2",
-                    "none",
-                    "line-directives-only",
-                    "line-tables-only",
-                    "limited",
-                    "full",
-                ],
-                "either an integer (0, 1, 2), `none`, `line-directives-only`, `line-tables-only`, `limited`, or `full`",
-            )?,
+            "debuginfo" => {
+                one_of(
+                    &[
+                        "0",
+                        "1",
+                        "2",
+                        "none",
+                        "line-directives-only",
+                        "line-tables-only",
+                        "limited",
+                        "full",
+                    ],
+                    "either an integer (0, 1, 2), `none`, `line-directives-only`, `line-tables-only`, `limited`, or `full`",
+                )?;
+                codegen.debug = match given {
+                    Some("0" | "none") | None => DebugLevel::None,
+                    Some("2" | "full") => DebugLevel::Full,
+                    Some(_) => DebugLevel::Lines,
+                };
+            }
+            "collapse-macro-debuginfo" => {
+                let named = given.and_then(Collapse::of);
+                let choice = boolean().ok().filter(|_| given.is_some());
+                let choice = choice.map(|yes| if yes { Collapse::Yes } else { Collapse::No });
+                let expected = "one of `no`, `external`, or `yes`";
+                codegen.collapse = named.or(choice).ok_or_else(|| wrong(expected))?;
+            }
             "split-debuginfo" => one_of(
                 &["off", "packed", "unpacked"],
                 "one of supported split-debuginfo modes (`off`, `packed`, or `unpacked`)",

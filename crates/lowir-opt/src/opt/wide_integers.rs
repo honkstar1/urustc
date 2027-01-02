@@ -5,6 +5,7 @@ use super::lowir_local_kinds_h::SlotKind;
 use super::lowir_program_h::*;
 use super::lowir_types_h::*;
 use super::passes_h::{FunctionContext, HeldBody, HeldFunction, PassFunction};
+use super::target_model_h::{is_aarch64, is_x86_64};
 use crate::compat::{BadAlloc, sequence, vector};
 use std::mem;
 
@@ -33,6 +34,11 @@ struct WideIntegers<'a, 'ctx> {
     prev: InstId,
     location: u32,
     sign_pairs: bool,
+    /// Whether the machine has an instruction for the high word of a product.
+    high_products: bool,
+    /// Whether the selector carries from one word to the other in the flags,
+    /// so that sums and comparisons are best left whole.
+    carries: bool,
     /// The values to split where others stay whole.
     chosen: Option<Vec<bool>>,
 }
@@ -48,6 +54,7 @@ macro_rules! w {
 }
 impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
     fn new(context: &'a mut FunctionContext<'ctx>, bits: u64) -> Self {
+        let target = context.program().target;
         Self {
             c: HeldFunction::new(context),
             bits,
@@ -68,6 +75,8 @@ impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
             prev: kNoId,
             location: 0,
             sign_pairs: false,
+            high_products: is_x86_64(target) || is_aarch64(target),
+            carries: bits == 64 && is_aarch64(target),
             chosen: None,
         }
     }
@@ -140,16 +149,16 @@ impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
                 BinaryOp::And
                 | BinaryOp::Or
                 | BinaryOp::Xor
-                | BinaryOp::Add
-                | BinaryOp::Sub
                 | BinaryOp::Shl
                 | BinaryOp::Shr
                 | BinaryOp::UShr => i128,
-                BinaryOp::Mul => self.bits == 32 && i128,
+                BinaryOp::Add | BinaryOp::Sub => i128 && !self.carries,
+                BinaryOp::Mul => i128 && (self.bits == 32 || self.high_products),
                 _ => false,
             },
             Opcode::Unary => {
-                i128 && (UnaryOp(inst.sub) == UnaryOp::BitNot || UnaryOp(inst.sub) == UnaryOp::Neg)
+                i128 && (UnaryOp(inst.sub) == UnaryOp::BitNot
+                    || (UnaryOp(inst.sub) == UnaryOp::Neg && !self.carries))
             }
             Opcode::Convert => {
                 let op = ConvertOp(inst.sub);
@@ -163,7 +172,13 @@ impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
                     && from.kind() == self.whole.kind()
                     && inst.r#type.is_integer()
             }
-            Opcode::Compare => i128,
+            Opcode::Compare => {
+                let equality = matches!(
+                    ComparePredicate(inst.sub),
+                    ComparePredicate::Eq | ComparePredicate::Ne
+                );
+                i128 && (equality || !self.carries)
+            }
             Opcode::Select => i128 && !self.wide(inst.ops[0]),
             Opcode::Load | Opcode::Store => {
                 i128 && (inst.flags & IF_VOLATILE.0 == 0 || self.bits == 32)
@@ -328,6 +343,62 @@ impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
         index.ops[1] = crate::compat::cpp_try!(self.literal(offset as u64));
         self.emit(index, self.body().pointer_type())
     }
+    /// Whether the high half of `pair` only repeats the sign of the low half.
+    fn is_sign_extended(&self, pair: Pair) -> bool {
+        let body = self.body();
+        let literal = |v: Value| r!(body, literals, v.index).low;
+        if pair.lo.is(ValueKind::Integer) && pair.hi.is(ValueKind::Integer) {
+            return literal(pair.hi) == (literal(pair.lo) as i64 >> 63) as u64;
+        }
+        if !pair.hi.is(ValueKind::Temp) || r!(body, temps, pair.hi.index).def == kNoId {
+            return false;
+        }
+        let sign = &r!(body, instructions, r!(body, temps, pair.hi.index).def);
+        sign.op == Opcode::Binary
+            && BinaryOp(sign.sub) == BinaryOp::Shr
+            && sign.ops[0] == pair.lo
+            && sign.ops[1].is(ValueKind::Integer)
+            && literal(sign.ops[1]) == self.bits - 1
+    }
+    /// A word as the factor of a product of 128 bits.
+    fn factor(&mut self, word: Value, signed: bool) -> Result<Value, BadAlloc> {
+        let mut low = 0;
+        if self.literal_bits(word, &mut low) {
+            let high = if signed { (low as i64 >> 63) as u64 } else { 0 };
+            return integer_value(self.c.lent_body_mut(), Literal { low, high });
+        }
+        let widen = if signed {
+            ConvertOp::SExt
+        } else {
+            ConvertOp::ZExt
+        };
+        self.convert(widen, self.whole, self.half, word)
+    }
+    /// The product of two numbers of 128 bits, where the machine has both words
+    /// of the product of two words. Widened words need nothing else.
+    fn multiply(&mut self, a: Pair, b: Pair) -> Result<Pair, BadAlloc> {
+        let signed = self.is_sign_extended(a) && self.is_sign_extended(b);
+        let mut product = make_instruction(Opcode::Binary, self.whole);
+        product.sub = BinaryOp::Mul.0;
+        product.ops[0] = self.factor(a.lo, signed)?;
+        product.ops[1] = self.factor(b.lo, signed)?;
+        let product = self.emit(product, self.whole)?;
+        let mut down = make_instruction(Opcode::Binary, self.whole);
+        down.sub = BinaryOp::UShr.0;
+        down.ops[0] = product;
+        down.ops[1] = self.literal(self.bits)?;
+        let upper = self.emit(down, self.whole)?;
+        let mut hi = self.convert(ConvertOp::Trunc, self.half, self.whole, upper)?;
+        // Behind the high word, so that both can take a literal factor from there.
+        let lo = self.binary(BinaryOp::Mul, a.lo, b.lo)?;
+        if !signed {
+            for (word, other) in [(b.hi, a.lo), (a.hi, b.lo)] {
+                let part = self.binary(BinaryOp::Mul, other, word)?;
+                hi = self.binary(BinaryOp::Add, hi, part)?;
+            }
+        }
+        Ok(Pair { lo, hi })
+    }
     fn multiply_high(&mut self, a: Value, b: Value) -> Result<Value, BadAlloc> {
         let mut constant = 0;
         if (self.literal_bits(a, &mut constant) || self.literal_bits(b, &mut constant))
@@ -477,7 +548,9 @@ impl<'a, 'ctx> WideIntegers<'a, 'ctx> {
                         r = crate::compat::cpp_try!(self.shift(op, a, count));
                     } else {
                         let other = crate::compat::cpp_try!(self.pair(inst.ops[1]));
-                        if op == BinaryOp::Mul {
+                        if op == BinaryOp::Mul && self.bits == 64 {
+                            r = self.multiply(a, other)?;
+                        } else if op == BinaryOp::Mul {
                             r.lo = crate::compat::cpp_try!(self.binary(op, a.lo, other.lo));
                             let left = crate::compat::cpp_try!(self.binary(op, a.lo, other.hi));
                             let right = crate::compat::cpp_try!(self.binary(op, a.hi, other.lo));

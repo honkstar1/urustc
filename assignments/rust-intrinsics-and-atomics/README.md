@@ -30,7 +30,8 @@ reified calls must select the same typed operation.
   the address and alignment rules for the selected operation. In a constant,
   every counted pointer must be aligned for its type, that of `write_bytes`
   [for a count of zero](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/byte-fill/packed-field-zero.rs)
-  too. The
+  too. [Elements without a size](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-empty-elements/main.rs)
+  are zero bytes for every count, even `usize::MAX`. The
   [union copy](../../validation/suite/rust-intrinsics-and-atomics/tests/overlapping-memory-native/nonoverlap-invalid-bool-control.rs)
   copies a byte through pointers to `bool` and inspects the result as a
   byte. Loading it as a Boolean would lose bits.
@@ -48,6 +49,11 @@ reified calls must select the same typed operation.
   on a record containing a byte array. Keep both neighboring bytes intact.
   Passing the record to a function through a pointer must preserve the same
   bytes as a direct call, even for sizes such as three or fifteen bytes.
+
+- An [atomic operation through a pointer](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-atomics-through-pointers/main.rs)
+  can read and write a local that the function also uses by its name. Once the
+  address was given away, a plain store to the local has to be done before the
+  operation, and a plain load after it sees the result.
 
 - Support the graded scalar `read_volatile` and `write_volatile` types,
   including thin pointer values. Keep ignored reads observable. Volatile
@@ -191,6 +197,13 @@ lies in the value's allocation too: a field, the payload or tag of an enum,
 or an element at a constant index. State it for each such address, also for
 `&raw const (*pointer).field`. A WebAssembly load has an offset of its own that
 cannot wrap, so only with this fact can it take over the field's offset.
+
+`abort` and its alias `abort_immediate` are
+[a trap that has to stay](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-traps-that-stay/main.rs).
+Call `cppgm_builtin_trap`, as C++ does for `__builtin_trap`, and then end the block.
+A block with nothing but `unreachable` promises the optimizer that no execution
+gets there, and it removes the check in front. `Arc` and `Rc` depend on that check
+before their counts could overflow.
 
 `return_address!` is [where its function will return to](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-return-address/main.rs).
 `frame_address` in LowIR is the frame pointer, which it makes the function keep. The

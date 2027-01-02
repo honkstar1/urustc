@@ -111,7 +111,9 @@ pub enum Op {
     /// The whole value through glue `recipe`, under `flag` when it is
     /// not [`NONE`].
     Whole { recipe: u32, flag: u32 },
-    /// Field by field: [`Plan::parts`] `first..end`, in order.
+    /// Field by field: [`Plan::parts`] `first..end`, in order. Behind a box
+    /// the last may be a struct's unsized tail, which is not at its part's
+    /// offset.
     Fields { first: u32, end: u32 },
     /// A field of an open destruction with nothing initialized: only
     /// its address is formed.
@@ -152,7 +154,18 @@ pub enum Op {
 pub struct Part {
     /// The field's offset in its parent.
     pub offset: u64,
+    /// Its absolute index there ([`fields_of`]), or [`NONE`] for what is no
+    /// field: an element, a variant, what is behind a box.
+    pub field: u32,
     pub op: Op,
+}
+
+impl Part {
+    /// What is no field, at `offset`.
+    pub fn at(offset: u64, op: Op) -> Part {
+        let field = NONE;
+        Part { offset, field, op }
+    }
 }
 
 /// The fields of a tuple or struct type: absolute index, type and
@@ -173,9 +186,19 @@ pub fn fields_of(typed: &Typed, ty: TyId, out: &mut Vec<(u32, TyId, u64)>) {
             let adts = &typed.adts;
             if let Some(adt) = adts.of_ty(types, ty) {
                 let a = &adts.adts[adt as usize];
+                // An unsized struct's are laid out under their erased types,
+                // and the last of them has no fixed offset.
+                let sized = typed.layouts.get(ty).is_sized();
                 for (i, f) in adts.variant_fields(a.first).iter().enumerate() {
-                    if needs(f.ty) {
-                        out.push((i as u32, f.ty, typed.layouts.offset(ty, i as u32)));
+                    let (t, needs) = match sized {
+                        true => (f.ty, needs(f.ty)),
+                        false => {
+                            let erased = Recipes::erased(typed, f.ty);
+                            (erased, Recipes::destroys(typed, erased))
+                        }
+                    };
+                    if needs {
+                        out.push((i as u32, t, typed.layouts.offset(ty, i as u32)));
                     }
                 }
             }
@@ -1389,7 +1412,7 @@ impl Planner<'_, '_> {
                 let part = self.s.parts[first as usize];
                 let op = self.resolve(part.op);
                 let first = self.plan.parts.len() as u32;
-                self.plan.parts.push(Part { offset: 0, op });
+                self.plan.parts.push(Part::at(0, op));
                 Op::Box {
                     first,
                     recipe,
@@ -1402,18 +1425,12 @@ impl Planner<'_, '_> {
                 let start = self.plan.parts.len() as u32;
                 self.plan.parts.resize(
                     start as usize + (end - first) as usize,
-                    Part {
-                        offset: 0,
-                        op: Op::Fields { first: 0, end: 0 },
-                    },
+                    Part::at(0, Op::Nothing),
                 );
                 for (k, at) in (first..end).enumerate() {
                     let part = self.s.parts[at as usize];
                     let op = self.resolve(part.op);
-                    self.plan.parts[start as usize + k] = Part {
-                        offset: part.offset,
-                        op,
-                    };
+                    self.plan.parts[start as usize + k] = Part { op, ..part };
                 }
                 let (first, end) = (start, start + (end - first));
                 match op {
@@ -1681,6 +1698,7 @@ impl Planner<'_, '_> {
             live |= op.is_some();
             parts.push(Part {
                 offset,
+                field: index,
                 op: op.unwrap_or(Op::Nothing),
             });
         }
@@ -1830,15 +1848,13 @@ impl Planner<'_, '_> {
                 holds |= op.is_some();
                 parts.push(Part {
                     offset,
+                    field: index,
                     op: op.unwrap_or(Op::Nothing),
                 });
             }
             live |= holds;
             if use_fallback && !holds {
-                variants.push(Part {
-                    offset: u64::from(v),
-                    op: Op::Nothing,
-                });
+                variants.push(Part::at(u64::from(v), Op::Nothing));
                 continue;
             }
             if self.follows_tests && !holds {
@@ -1848,10 +1864,7 @@ impl Planner<'_, '_> {
             self.s.parts.extend_from_slice(&parts);
             self.check_storage()?;
             let end = self.s.parts.len() as u32;
-            variants.push(Part {
-                offset: u64::from(v),
-                op: Op::Fields { first, end },
-            });
+            variants.push(Part::at(u64::from(v), Op::Fields { first, end }));
         }
         if !live {
             // Nothing is destroyed: a flag created here is unused (the
@@ -1906,9 +1919,15 @@ impl Planner<'_, '_> {
         } else {
             NONE
         };
-        let op = self.elaborate(child, state)?.unwrap_or(Op::Nothing);
+        // A pointee may have a path for a part that was only written
+        // (`b[0] = true`), and no destruction.
+        let op = match Recipes::destroys(self.typed, self.s.paths[child as usize].ty) {
+            true => self.elaborate(child, state)?,
+            false => None,
+        };
+        let op = op.unwrap_or(Op::Nothing);
         let first = self.s.parts.len() as u32;
-        self.s.parts.push(Part { offset: 0, op });
+        self.s.parts.push(Part::at(0, op));
         self.check_storage()?;
         let recipe = self.want(ty, Want::Path(path));
         Ok(Some(Some(Op::Box {

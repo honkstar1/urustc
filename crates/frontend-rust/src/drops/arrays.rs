@@ -147,10 +147,7 @@ impl Planner<'_, '_> {
                 );
             } else {
                 let op = self.elaborate(child, state)?;
-                parts.push(Part {
-                    offset: lo * stride,
-                    op: op.unwrap_or(Op::Nothing),
-                });
+                parts.push(Part::at(lo * stride, op.unwrap_or(Op::Nothing)));
             }
             next = hi;
         }
@@ -192,14 +189,12 @@ impl Planner<'_, '_> {
             false => NONE,
         };
         let recipe = self.want(elem, want);
-        parts.push(Part {
-            offset: 0,
-            op: Op::Interval {
-                lo,
-                hi,
-                recipe,
-                flag,
-            },
-        });
+        let op = Op::Interval {
+            lo,
+            hi,
+            recipe,
+            flag,
+        };
+        parts.push(Part::at(0, op));
     }
 }

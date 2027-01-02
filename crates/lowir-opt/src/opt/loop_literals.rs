@@ -87,6 +87,9 @@ impl LoopLiterals<'_, '_> {
             if !v.is(ValueKind::Integer) || !target_model_h::is_aarch64(self.c.program().target) {
                 return false;
             }
+            if is_widened_factor(inst) {
+                return true;
+            }
             let width = integer_bits(inst.r#type.kind());
             let raw = body.literals[v.index as usize].low;
             let wide = width == 32 || width == 64;
@@ -252,6 +255,8 @@ impl LoopLiterals<'_, '_> {
                             }
                             let ty = if v.is(ValueKind::Float) {
                                 Type::scalar(v.float_kind)
+                            } else if is_widened_factor(&(&self.c.body.instructions)[i as usize]) {
+                                Type::scalar(TypeKind::I64)
                             } else {
                                 (&self.c.body.instructions)[i as usize].r#type
                             };
@@ -588,6 +593,120 @@ impl Drop for LoopLiterals<'_, '_> {
     }
 }
 
+/// Whether `inst` widens a literal word, a factor of a product.
+fn is_widened_factor(inst: &Instruction) -> bool {
+    inst.op == Opcode::Convert
+        && inst.r#type.kind() == TypeKind::I128
+        && inst.ops[0].is(ValueKind::Integer)
+}
+
+/// The high word of a product of two words comes from a product of 128 bits,
+/// its low word from one of 64. Both have the same literal factor, but the
+/// wide one reads it as a literal of 128 bits. Widens a literal word there,
+/// so that both products can take it from one register.
+fn widen_literal_factors(body: &mut FunctionBody) -> Result<bool, BadAlloc> {
+    let word = Type::scalar(TypeKind::I64);
+    let mut changed = false;
+    for at in 0..body.layout.len() {
+        let block = body.layout[at];
+        let mut before = kNoId;
+        let mut id = body.blocks[block as usize].first;
+        while id != kNoId {
+            let inst = body.instructions[id as usize];
+            let k = usize::from(inst.ops[1].is(ValueKind::Integer));
+            if is_wide_product(&inst)
+                && inst.ops[k].is(ValueKind::Integer)
+                && let Some(widen) = factor_extension(body, inst.ops[1 - k], inst.ops[k])
+            {
+                let mut factor = make_instruction(Opcode::Convert, inst.r#type);
+                factor.sub = widen.0;
+                factor.ops[0] = inst.ops[k];
+                factor.location = inst.location;
+                set_convert_source_type(&mut factor, word);
+                let widened = append_instruction(body, factor)?;
+                let result = append_temp(body, inst.r#type, widened)?;
+                body.instructions[widened as usize].result = result;
+                insert_after(body, block, before, widened);
+                body.instructions[id as usize].ops[k] = Value::temp(result);
+                changed = true;
+            }
+            before = id;
+            id = inst.next;
+        }
+    }
+    Ok(changed)
+}
+
+fn is_wide_product(inst: &Instruction) -> bool {
+    inst.op == Opcode::Binary
+        && BinaryOp(inst.sub) == BinaryOp::Mul
+        && inst.r#type.kind() == TypeKind::I128
+}
+
+/// How the low word of `literal` is widened to `literal`, in a product with
+/// `other`. Two factors that are widened with their signs have a shorter form.
+fn factor_extension(body: &FunctionBody, other: Value, literal: Value) -> Option<ConvertOp> {
+    let bits = body.literals[literal.index as usize];
+    let signed = other.is(ValueKind::Temp) && body.temps[other.index as usize].def != kNoId && {
+        let def = &body.instructions[body.temps[other.index as usize].def as usize];
+        def.op == Opcode::Convert && ConvertOp(def.sub) == ConvertOp::SExt
+    };
+    if signed && bits.high == (bits.low as i64 >> 63) as u64 {
+        Some(ConvertOp::SExt)
+    } else {
+        (bits.high == 0).then_some(ConvertOp::ZExt)
+    }
+}
+
+/// Builds the literal factor of several products in a row once.
+fn share_literal_factors(body: &mut FunctionBody) -> Result<(), BadAlloc> {
+    let word = Type::scalar(TypeKind::I64);
+    for at in 0..body.layout.len() {
+        let block = body.layout[at];
+        let mut held = [(0u64, Value::none()); 2];
+        let mut before = kNoId;
+        let mut id = body.blocks[block as usize].first;
+        while id != kNoId {
+            let inst = body.instructions[id as usize];
+            let widened = is_widened_factor(&inst);
+            let product = inst.op == Opcode::Binary
+                && BinaryOp(inst.sub) == BinaryOp::Mul
+                && inst.r#type == word;
+            for k in 0..if product { 2 } else { usize::from(widened) } {
+                let factor = inst.ops[k];
+                if !factor.is(ValueKind::Integer) {
+                    continue;
+                }
+                let bits = body.literals[factor.index as usize].low;
+                let known =
+                    (held.iter()).find(|(other, temp)| *other == bits && temp.is(ValueKind::Temp));
+                let temp = if let Some(&(_, temp)) = known {
+                    temp
+                } else if widened {
+                    let mut copy = make_instruction(Opcode::Copy, word);
+                    copy.ops[0] = factor;
+                    copy.location = inst.location;
+                    let copied = append_instruction(body, copy)?;
+                    let temp = Value::temp(append_temp(body, word, copied)?);
+                    body.instructions[copied as usize].result = temp.index;
+                    insert_after(body, block, before, copied);
+                    held = [(bits, temp), held[0]];
+                    temp
+                } else {
+                    continue;
+                };
+                body.instructions[id as usize].ops[k] = temp;
+            }
+            if inst.op == Opcode::Call {
+                held = [(0, Value::none()); 2];
+            }
+            before = id;
+            id = inst.next;
+        }
+    }
+    Ok(())
+}
+
 fn arm_block_literal(body: &FunctionBody, inst: &Instruction, operand: Value) -> bool {
     if operand.is(ValueKind::Float) {
         return operand.float_kind == inst.r#type.kind()
@@ -824,9 +943,13 @@ fn hold_loop_literals_with(context: &mut FunctionContext, o3: bool) -> Result<bo
     if !context.costs.floating_literal_loads && !arm && !x64_wide {
         return Ok(false);
     }
+    let widened = arm && context.level >= 2 && widen_literal_factors(&mut context.body)?;
     let mut pass = LoopLiterals::new(context);
     let loops = pass.run(x64_wide)?;
-    let mut changed = false;
+    let mut changed = widened;
+    if widened {
+        share_literal_factors(&mut pass.c.body)?;
+    }
     if arm && pass.c.level >= 2 && pass.c.body.instructions.len() >= 24 {
         let body = &mut *pass.c.body;
         for at in 0..body.layout.len() {

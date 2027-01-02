@@ -1,0 +1,148 @@
+function @looped(%n : i64, %y : i64, %has : i1, %p : ptr) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %has, ^loop_preheader_1, ^loop_preheader_6
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -4
+    %t2 = unary popcount i64 %y
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t3 = phi i64 [^unrolled_2: %t21, ^loop_preheader_1: 0]
+    %t4 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t5 = index i64 %p, %t3
+    %t6 = load volatile i64 %t5
+    %t7 = binary add i64 %t2, %t4
+    %t8 = binary add i64 %t6, %t7
+    %t9 = index i64 %t5, 1
+    %t10 = load volatile i64 %t9
+    %t11 = binary add i64 %t2, %t8
+    %t12 = binary add i64 %t10, %t11
+    %t13 = index i64 %t5, 2
+    %t14 = load volatile i64 %t13
+    %t15 = binary add i64 %t2, %t12
+    %t16 = binary add i64 %t14, %t15
+    %t17 = index i64 %t5, 3
+    %t18 = load volatile i64 %t17
+    %t19 = binary add i64 %t2, %t16
+    %t20 = binary add i64 %t18, %t19
+    %t21 = binary add i64 %t3, 4
+    %t22 = cmp ne i64 %t1, %t21
+    branch %t22, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t23 = cmp ult i64 %t21, %n
+    branch %t23, ^wide_tail_4, ^done
+
+  block ^wide_tail_4:
+    %t24 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t21]
+    %t25 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^each
+
+  block ^each:
+    %i = phi i64 [^each: %i1, ^wide_tail_4: %t24]
+    %sum = phi i64 [^each: %sum1, ^wide_tail_4: %t25]
+    %at = index i64 %p, %i
+    %v = load volatile i64 %at
+    %a = binary add i64 %sum, %t2
+    %sum1 = binary add i64 %v, %a
+    %i1 = binary add i64 %i, 1
+    %more = cmp ult i64 %i1, %n
+    branch %more, ^each, ^done
+
+  block ^loop_preheader_6:
+    %t34 = binary and i64 %n, -4
+    branch %t34, ^unrolled_7, ^wide_tail_9
+
+  block ^unrolled_7:
+    %t35 = phi i64 [^unrolled_7: %t53, ^loop_preheader_6: 0]
+    %t36 = phi i64 [^unrolled_7: %t52, ^loop_preheader_6: 0]
+    %t37 = index i64 %p, %t35
+    %t38 = load volatile i64 %t37
+    %t39 = binary add i64 %t36, 1000
+    %t40 = binary add i64 %t38, %t39
+    %t41 = index i64 %t37, 1
+    %t42 = load volatile i64 %t41
+    %t43 = binary add i64 %t40, 1000
+    %t44 = binary add i64 %t42, %t43
+    %t45 = index i64 %t37, 2
+    %t46 = load volatile i64 %t45
+    %t47 = binary add i64 %t44, 1000
+    %t48 = binary add i64 %t46, %t47
+    %t49 = index i64 %t37, 3
+    %t50 = load volatile i64 %t49
+    %t51 = binary add i64 %t48, 1000
+    %t52 = binary add i64 %t50, %t51
+    %t53 = binary add i64 %t35, 4
+    %t54 = cmp ne i64 %t34, %t53
+    branch %t54, ^unrolled_7, ^loop_exit_8
+
+  block ^loop_exit_8:
+    %t55 = cmp ult i64 %t53, %n
+    branch %t55, ^wide_tail_9, ^done
+
+  block ^wide_tail_9:
+    %t56 = phi i64 [^loop_preheader_6: 0, ^loop_exit_8: %t53]
+    %t57 = phi i64 [^loop_preheader_6: 0, ^loop_exit_8: %t52]
+    jump ^loop_preheader_10
+
+  block ^loop_preheader_10:
+    %t58 = phi i64 [^loop_preheader_10: %t64, ^wide_tail_9: %t56]
+    %t59 = phi i64 [^loop_preheader_10: %t63, ^wide_tail_9: %t57]
+    %t60 = index i64 %p, %t58
+    %t61 = load volatile i64 %t60
+    %t62 = binary add i64 %t59, 1000
+    %t63 = binary add i64 %t61, %t62
+    %t64 = binary add i64 %t58, 1
+    %t65 = cmp ult i64 %t64, %n
+    branch %t65, ^loop_preheader_10, ^done
+
+  block ^done:
+    %t66 = phi i64 [^each: %sum1, ^loop_preheader_10: %t63, ^loop_exit_8: %t52, ^loop_exit_3: %t20]
+    return i64 %t66
+}
+function @chosen(%y : i64, %has : i1) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %has, ^with, ^join
+
+  block ^with:
+    %c = unary popcount i64 %y
+    jump ^join
+
+  block ^join:
+    %k = phi i64 [^entry: 7, ^with: %c]
+    return i64 %k
+}
+function @trailing(%y : i64, %has : i1) -> i64 [no_inline=yes] {
+  block ^entry:
+    %c = unary ctz i64 %y
+    %t2 = select i64 %has, %c, 7
+    return i64 %t2
+}
+function @main() -> i64 [role=entry] {
+  slot $v : obj<24x8>
+
+  block ^entry:
+    %v = addr $v
+    store i64 1, %v
+    %v1 = index i64 %v, 1
+    store i64 2, %v1
+    %v2 = index i64 %v, 2
+    store i64 3, %v2
+    %a = call i64 @looped(3, 255, 1, %v)
+    %b = call i64 @looped(3, 255, 0, %v)
+    %c = call i64 @chosen(7, 1)
+    %d = call i64 @chosen(7, 0)
+    %e = call i64 @trailing(8, 1)
+    %a1 = binary sub i64 %a, 30
+    %b1 = binary sub i64 %b, 3006
+    %c1 = binary sub i64 %c, 3
+    %d1 = binary sub i64 %d, 7
+    %e1 = binary sub i64 %e, 3
+    %x = binary or i64 %a1, %b1
+    %y = binary or i64 %c1, %d1
+    %z = binary or i64 %x, %y
+    %w = binary or i64 %e1, %z
+    %bad = cmp ne i64 %w, 0
+    return i64 %bad
+}

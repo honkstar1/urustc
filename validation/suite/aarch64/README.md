@@ -126,11 +126,15 @@ translation units use the regular AArch64 profile.
 
 Compile the supplied `.S` input directly to ELF with the integrated assembler.
 Reuse PA29's macro, symbol and section rules. Preserve `#` as an immediate
-prefix and emit four bytes for `.word`, two for `.hword` and eight for `.xword`
-and `.dword`. `.inst` writes an instruction by its number.
+prefix. Where a statement could begin it begins a comment instead, up to the end
+of the line: at a line's start, and behind a label, a `;` or a block comment.
+`300-assembly-comments` has one in each of these places, in a `.S` file, a
+file-scope declaration and an inline statement. Anywhere else `# text` is an
+error, unlike on x86-64. Emit four bytes for `.word`, two for `.hword` and eight
+for `.xword` and `.dword`. `.inst` writes an instruction by its number.
 `300-data-directives` has all of them. Support the register aliases, scalar and
-SIMD instructions, local branches, external calls and address relocations in
-the control. Any assembler that observes those rules can supply the separately
+SIMD instructions, local branches, external calls and address relocations in the
+control. Any assembler that observes those rules can supply the separately
 compiled caller or callee.
 
 Use the same assembler for file-scope and inline instructions in `-c` output. Keep macros
@@ -341,6 +345,14 @@ sequence and register assignments to meet those budgets.
   string on names only one of the words, and one that just passes it on names
   none. Give the other word a name as well, or the value goes through memory
   (`700-one-half-and-the-whole`).
+- Arithmetic on two words leaves its result in two registers, too. `ADDS` and
+  `ADC` add 128-bit numbers, `CMP` and `SBCS` compare them: a borrow out of both
+  words says that the first number is less. For "greater", exchange the two.
+  `UMULH` or `SMULH` and `MUL` make the halves of a product of two widened words,
+  and `MADD` adds the products with the high words. An instruction that
+  writes the first half must leave alone what the second one reads. A constant
+  factor takes up to four instructions. Both products need it in a register, so
+  build it once and before a loop (`700-arithmetic-in-two-words`).
 - A shift of a 128-bit integer by a constant needs no test of the count.
   `EXTR` moves the bits that cross from one word to the other. From 64 on,
   one word of the operand decides both words of the result.
@@ -418,6 +430,9 @@ sequence and register assignments to meet those budgets.
   need not do it again (`700-internal-entry-and-threading`).
 - A call that ends a function is a jump, on each way through it, also where the ways
   meet in one return (`700-a-call-ends-one-way`).
+- A call of `cppgm_builtin_trap` is no call for the machine. `BRK` does its work,
+  needs no link register and changes no other
+  (`700-a-trap-takes-no-frame`).
 - An assembly statement gets its operands and its clobbers from the registers
   that calls change. Only what is live at the statement has to stay out of them
   (`700-values-around-assembly`). A loop that ends before it can use them all.
@@ -426,6 +441,11 @@ sequence and register assignments to meet those budgets.
   arrive in registers next to each other: store them from there
   (`700-arguments-that-wait`). An atomic operation elsewhere in the function forbids
   a pair only if it orders the accesses (`700-pairs-beside-atomics`).
+- A relaxed load or store of up to eight bytes is a plain `LDR` or `STR`, so give it
+  the offset of a field, an index or the low bits of a page like any other access
+  (`700-relaxed-accesses`). Two fields can still be a pair (`length`). But if two
+  relaxed loads may read the same place, the later one must not see an older value
+  than the earlier one: do not move it ahead (`watched`).
 - `LDP` and `STP` of two vector registers move 32 bytes. Copies up to 256 bytes need no
   loop, and a loop should move more than one pair each round (`700-larger-copies`).
 - A copy of 24 bytes is a vector and a word. Two vectors that overlap take as many
@@ -439,6 +459,27 @@ sequence and register assignments to meet those budgets.
   way. `uabd` gives the distance of unsigned bytes, whose sum is the same
   operation. After the loop, one `addp` adds both halves
   (`700-counts-of-bytes`).
+- `uadalp` and `sadalp` also add words in pairs to lanes of 32 bits, and those to
+  lanes of 64 bits. In LowIR such a step extends both halves of a register and adds
+  them. Recognize the whole chain, and check that nothing else reads the halves
+  (`700-neighbors-in-wider-lanes`).
+- `smull` and `umull` multiply the lower halves of two registers and give lanes of
+  twice the width, and `smull2` and `umull2` the upper halves. In LowIR this is an
+  extension of each half and a multiplication. `smlal` and its relatives also add
+  the products (`700-products-in-wider-lanes`).
+- Two registers that lie in a row are one `ldp` if both addresses are one register
+  plus a constant. So let later rounds of a wide loop count from the address of the
+  first one, not from a new index (`700-rounds-in-a-row`).
+- LowIR puts the lanes of a register together as SSE does: a shuffle brings the other
+  half down, one operation joins both, and so on until one lane is left. `ADDV`,
+  `SMAXV`, `SMINV`, `UMAXV` and `UMINV` read all lanes at once
+  (`700-all-lanes-at-once`). Recognize the whole chain, and look at who reads the
+  result: the other lanes of your register are zero, and those of the chain are not.
+  `EXT` and `REV64` are the shuffles where no such instruction exists. A few more
+  orders of four words take one instruction (`700-words-in-another-order`).
+- `BSL`, `BIT` and `BIF` take each bit from one of two registers, and do the work of
+  two `and`, an inversion and an `or`. They overwrite the mask, the second value or the
+  first one. Choose by the register that the result belongs in (`chosen`).
 - Which fields go together in a pair shows only when all accesses are known. Six
   loads are three pairs, whichever of them the source reads first: begin with the
   lowest one. Registers decide as well. If the first value has been read before the

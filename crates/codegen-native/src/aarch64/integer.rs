@@ -937,6 +937,17 @@ impl Selector<'_> {
         Ok(self.out_.emit(Op::Subs, 31, 10, 11, 0)?)
     }
 
+    /// Sets the flags for `inst` and returns the condition it asks for.
+    fn test(&mut self, inst: &Instruction, flags_ready: bool) -> Result<u32, Error> {
+        if inst.r#type.kind() == TypeKind::I128 {
+            return self.wide_compare(inst);
+        }
+        if !flags_ready {
+            self.compare_flags(inst)?;
+        }
+        Ok(conditions[inst.sub as usize])
+    }
+
     pub(super) fn compare(&mut self, inst: &Instruction, flags_ready: bool) -> Result<(), Error> {
         if !flags_ready {
             self.compare_flags(inst)?;
@@ -1416,18 +1427,17 @@ impl Selector<'_> {
         flags_ready: bool,
     ) -> Result<bool, Error> {
         let ty = inst.r#type;
+        let wide = ty.kind() == TypeKind::I128;
         if inst.next == kNoId
             || self.uses_[inst.result as usize] != 1
-            || !(ty.is_pointer() || (ty.is_integer() && integer_bits(ty.kind()) <= 64))
+            || !(ty.is_pointer() || ty.is_integer())
         {
             return Ok(false);
         }
         let next = &self.body_.instructions[inst.next as usize];
         if direct_select(next, inst.result) {
-            if !flags_ready {
-                self.compare_flags(inst)?;
-            }
-            self.choose(next, conditions[inst.sub as usize])?;
+            let condition = self.test(inst, flags_ready)?;
+            self.choose(next, condition)?;
             return Ok(true);
         }
         if next.op != Opcode::Branch || next.ops[0] != Value::temp(inst.result) {
@@ -1452,7 +1462,7 @@ impl Selector<'_> {
             return Ok(true);
         }
         let eq = inst.sub == ComparePredicate::Eq.0;
-        if !flags_ready && (eq || inst.sub == ComparePredicate::Ne.0) {
+        if !flags_ready && !wide && (eq || inst.sub == ComparePredicate::Ne.0) {
             let (mut a, mut b) = (inst.ops[0], inst.ops[1]);
             if a.is(ValueKind::Integer) {
                 std::mem::swap(&mut a, &mut b);
@@ -1478,10 +1488,8 @@ impl Selector<'_> {
                 return Ok(true);
             }
         }
-        if !flags_ready {
-            self.compare_flags(inst)?;
-        }
-        self.conditional_edges(block, next, Op::BCond, conditions[inst.sub as usize] ^ 1)?;
+        let condition = self.test(inst, flags_ready)?;
+        self.conditional_edges(block, next, Op::BCond, condition ^ 1)?;
         Ok(true)
     }
 
@@ -1649,9 +1657,12 @@ impl Selector<'_> {
                 0,
                 0,
             )?,
-            UnaryOp::CountTrailingZeros | UnaryOp::CountLeadingZeros => {
+            UnaryOp::CountTrailingZeros
+            | UnaryOp::CountLeadingZeros
+            | UnaryOp::Tzcnt
+            | UnaryOp::Lzcnt => {
                 let width = if bits == 64 { 1 << 31 } else { 0 };
-                if op == UnaryOp::CountTrailingZeros {
+                if matches!(op, UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt) {
                     self.out_.emit(Op::Rbit, 10, src, 0, width)?;
                     src = 10;
                 }

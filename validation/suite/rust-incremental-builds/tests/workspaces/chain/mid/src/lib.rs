@@ -20,7 +20,7 @@ pub fn sum(n: u32) -> u32 {
 
 #[inline(never)]
 pub fn top() -> u32 {
-    leaf::largest(&[3u32, 9, 4])
+    leaf::largest(&[leaf::first((3u32, 1)), 9, 4])
 }
 
 #[inline(never)]

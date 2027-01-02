@@ -854,6 +854,40 @@ scalar epilogue of a wide loop in `epilogue_no_revect` and keep cheap
 extracts inside non-latch-dominating rare loop blocks in `rare_extract_licm`
 while still hoisting latch-dominating extracts in `hot_extract_licm`.
 
+A loop over arrays often tests each index, and a failed test ends it. In
+`857-tests-that-fail-late` (`tests/regression/o3`), `blend` has four ways out. Each
+test compares a number that goes up by one with a limit that stays, or asks the same
+in every round. So compute before the loop how many rounds pass each test: the limit
+less the first number, and none if the first round fails. The least of these counts
+is the number of rounds in which the loop needs no tests and can run in lanes. Let
+the loop itself go on from there, with its tests. It then fails in the same round and
+with the same index as before, after the same stores. It can go on after any round,
+so the rounds that are left over when the lanes are full need no loop of their own.
+
+Count whole rounds, from the header back to the header, and each exit is the same to
+you, whichever test ends the loop normally. The sum of an index and an offset can wrap
+(`moved` with an offset of -1): compare the first number without the sign, and count up
+from it. Make no copy of the loop if it cannot run in lanes (`running`).
+
+The greatest of many numbers is the greatest of the greatest in each lane, so a loop
+that keeps it can run in lanes (`858-the-greatest-of-all` in `tests/regression/o3`).
+Begin every lane with the number from before the loop. The x86-64 baseline has
+`pmaxub` and `pminub` for unsigned bytes, `pmaxsw` and `pminsw` for signed numbers of
+16 bits, and no others. Turn the highest bit of each lane over, and the order of
+unsigned numbers becomes that of signed ones and the other way around. A loop that
+keeps such a number can keep it turned over, and turn it back behind the loop. For 32
+bits `pcmpgtd` compares signed numbers, and its mask chooses each lane. The comparison
+must have no reader but the choice: `place` keeps the index of the greatest number with
+it, and `running` stores the greatest number of each round. Leave both alone.
+
+A wide loop whose round is one load and one addition spends its time on the test and on
+waiting for the sum. In `859-new-values-before-the-sum` put two or four rounds behind
+one test, and add the new registers to each other before you add to the sum: additions,
+`and`, `or`, `xor` and the extremes give the same result in any order, those of `float`
+do not. Each turn then waits for the sum once. The limit of a wide loop is the last
+number with which a round may begin. So count the rounds up to the limit and one step
+more, which cannot be past the end of the array.
+
 In `672-constant-and-versioned-fills`, collapse repeated-byte constant
 wide-fill loops together with their scalar tail into a guarded `memset`
 in `const_fill_collapse` and `const_fill_cloned_literals`, version runtime
@@ -887,6 +921,14 @@ an `i128` that no copy cuts can stay whole. When this comes only after inlining
 and the scalar rounds, a slot in a loop keeps the bytes of the round before
 beside a new tag, and the loop carries them (`sum`).
 
+A product of two `i128` consists of products of words as well
+(`855-a-product-of-two-pairs` in `tests/regression/o3`). Both halves of the
+product of the low words count, and for the high word of the result also the low
+halves of the two products of a low and a high word. Only the first one stays an
+`i128`, with two extended words, and back ends have an instruction for it.
+Extend with the sign if both factors were extended that way: then nothing has to
+be added. Where the high word of a factor is zero, a product falls away.
+
 A default value has the same effect. In `793-a-default-in-wide-pieces`
 (`tests/regression/o2`), one path copies an object out of an option and the
 other writes its default with stores of eight bytes, which begin between the
@@ -907,6 +949,19 @@ What a call writes, and each copy of that, is best written where it goes
 (`827-wasm-result-staging-and-nrvo`). Two loads or stores that end up side by
 side can become one again.
 
+An object that is put together and copied to where it goes needs no memory, but
+a cleanup that destroys it takes its address. In
+`854-an-object-for-the-way-out` (`tests/regression/o3`), give the cleanup an
+object of its own, copied where the cleanup begins (`hand_on`). The first object
+then has stores and copies only, and its values can go straight to their place.
+Otherwise the copy reads in large pieces what was just stored in small ones, and
+a processor has to wait for all of them. The cleanup of an inlined function can
+go on to the one of its caller (`through`). The copy is right there as long as
+nothing on the way has used the object, but not after a cleanup that wrote to it
+(`changed`). If an index that varies led to an address before the exception, the
+offset in the new object is not a constant either (`indexed`): leave such an
+object as it is.
+
 In `675-slot-sharing-cold-traps-and-wide-literals`, propagate `cold=yes`
 across wrappers of cold callees (`cold_wrapper`) without marking warm
 callers (`warm_caller`), merge duplicate cold `abort()` tail blocks
@@ -922,6 +977,21 @@ Blocks that merge have to agree in everything that an instruction does. In
 memory orders. A merged block would have one of them and could lose the order
 that the other threads rely on, so keep both (`announce`, `look`, `count`).
 Paths that also agree in the order still merge (`same`).
+
+A store that only one way behind a branch reads can move to that way. Before it
+passes an atomic operation, a fence, assembly or a call, find out whether these can
+reach the slot. In `860-an-atomic-through-a-pointer` (`tests/regression/o2`), the
+address of the local was given away, and each atomic operation gets to the local
+through a pointer. The store has to stay in front of it, although no instruction in
+between names the slot.
+
+In `861-a-store-for-the-last-owner` (`tests/regression/o3`), the last owner of a
+shared object is passed on by its address, and in a loop most rounds have no last
+owner. The atomic operations and the call of `@note` have no way to the slot of
+`owners`: `@end` gets its address and does not keep it. Move the store to `^last`,
+for a store right before an atomic operation makes that wait. `@keep` does keep the
+address, and `@look` reads the slot in the next round, so the store of
+`kept_owners` stays.
 
 In `708-a-large-slot-copied-out-whole-with-one-field-updated-stays-one-copy`,
 `pick` chooses between two 256-byte objects and updates one word. Copy the
@@ -986,6 +1056,12 @@ load that is [`below`](../lowir/lowir.md#instruction-facts) 2 is its own truth:
 with one bit, a comparison with that bit asks whether the value is not zero,
 which a branch tests without a constant (`has`, `lacks`). With two bits in the
 mask, neither holds.
+
+Whether an unsigned number is above the greatest signed one is a question about
+its highest bit. In `856-above-the-greatest-signed-number` (`tests/regression/o3`),
+ask it as a signed comparison with zero at every width (`above`, `from`), and its
+opposite likewise (`upto`, `below`). That needs no constant in a register. With any
+other limit the comparison stays (`near`).
 
 In `829-one-truth-value-or-another` (`tests/regression/o2`), `a || b` chooses `a`
 if it is true. With both values at hand, this is their `or`, and `a && b` is their
@@ -1412,6 +1488,17 @@ value stored by the round before, and a phi can carry it (`filled`). The store
 stays, since the cleanup reads the length. In `filled_with_odd` a call in the
 region writes the length, and each round must load it.
 
+In `853-a-guard-beside-a-cleanup` (`tests/regression/o3`), a slot is written
+after one call has returned, and the cleanup of the next call reads it
+(`guarded`). Guards look like this once they are inlined: values whose destructor
+repairs something when a call throws. A cleanup finds what the slot held at the
+call that threw. Where a block has calls with different cleanups, ask for each
+cleanup whether a call that leads to it comes before the store. If none does, the
+cleanup always finds the stored value, and the slot is not needed for it. In
+`either` and `open` the same cleanup can be entered before and after the store,
+so the slot stays. A cleanup can also stand while other blocks run: in `across`
+two of them write the slot before the next call.
+
 In `727-a-long-chain-of-tests`, 40 comparisons one after the other ask about
 the same word. One switch, or one look into a table, answers all of them
 (`length_of`). A limit on the length of such a chain is sound only to bound the
@@ -1431,6 +1518,23 @@ changed a part of a lane, or when another function can write the array.
 In `763-known-lanes-of-any-size`, all lanes are known, and they have one to eight
 bytes. More than four of them are not worth a join, but a constant is, whatever
 the lanes are (`from_all`, `sizes`). Each byte of the vector has to be known.
+
+In `770-search-with-a-64-bit-index`, a search with two tests for each element takes
+four elements at a time, and tests its bound once for them. Compare the index with
+the bound less four. For an index of 32 bits you can compute that in 64 bits. One
+of 64 bits has no wider register, so a bound that is smaller must not wrap around
+to a large one. Mind the least and the greatest bound there are (`signed`), and the
+bound that is part of the search (`up_to`).
+
+In `771-copies-of-a-known-size`, a call of `memcpy` for as many bytes as a register
+has is a load and a store. A later load of the same bytes then has its value
+already (`word`, `half`).
+
+An operation that cannot trap may still have to stay where it is. In
+`773-a-count-stays-behind-its-test`, `popcount` is an instruction that only some of
+the target's processors have, and the program asks for it first. Neither move it
+out of a loop over the test nor make it an operand of a `select`, which computes
+both. `ctz` may go anywhere.
 
 In `764-lanes-of-a-stored-vector`, straight-line code shifts the eight numbers of a
 stored vector one at a time. Once `758-eight-lanes` turns this into one shift, it
@@ -1657,6 +1761,20 @@ marks in bytes, and add up those of each half with `psadbw` in every round, so
 that no byte can overflow. The two 64-bit sums are added after the loop and cut
 to the counter's width. `numbered` stores each count and stays as it is.
 
+In `862-neighbors-share-a-wider-lane`, other sums are wider than their numbers as
+well. Add each two neighbors in a lane of twice their width, so that every round
+reads whole registers. `psadbw` against zero adds bytes; turn over the highest bit
+of signed ones, and take off 128 for each. `pmaddwd` with ones adds signed words.
+For all others extend both halves and add them. A count of tests on wider numbers
+leaves a one in the lowest byte of a lane, and `psadbw` adds these as well.
+
+In `863-products-of-narrow-numbers`, the sum adds products. Extend bytes to words,
+which `pmaddwd` multiplies and adds in pairs. Put the two halves of word products
+together from `pmullw` and `pmulhw` or `pmulhuw`. `pmuludq` takes each second number
+of 32 bits, so shift the others down for a second one. Before you choose an
+instruction, look at the largest products: two of them must fit in the lane. SSE2
+cannot multiply signed numbers of 32 bits this way, so `unsupported` stays as it is.
+
 In `753-an-empty-block-in-a-loop`, the assembly block has no text and one
 pointer operand. It is there to be opaque: its memory effect holds, but it leaves
 all registers alone, unlike a call. So an address that is cheap to make again
@@ -1677,9 +1795,15 @@ two words.
 
 In `825-a-few-bytes-as-numbers` (`tests/regression/o2`), only the equality of a few
 bytes is asked for. Load a word of each side, and for what is left the smallest
-piece that ends where the bytes end. The address of a text is known where it was
+piece that ends where the bytes end: 21 bytes are two words and a third that
+overlaps the second (`twenty_one`). The address of a text is known where it was
 loaded from a constant table, even as a number that is then copied to a pointer:
 the bytes of `is_the_name` are part of the comparison.
+
+An array of 24 or 56 bytes is as good a number. In `772-equal-bytes-in-words`
+(`tests/o2`) the equality of up to 64 bytes is the `or` of eight pairs of words at
+most, which costs less than a call and the registers that it takes. Stop there
+(`equal_65`). Which side is less is another question, and stays a call (`less_32`).
 
 In `756-an-object-reached-one-way`, a parameter has the fact `alias=exclusive`
 (`../pa8/lowir.md`). A store through a pointer from memory then leaves the
@@ -2217,6 +2341,21 @@ The direct debug-info tests run `lowiropt -O*` over LowIR containing
 survive the source-to-LowIR optimizer path: the locations of
 `../pa8/lowir.md` "Debug Locations", which each surviving, moved or copied
 instruction keeps.
+
+A unit that [states names for debuggers](../lowir/lowir.md#unit-and-function-names)
+must come out as it would without any record. [The check](../scripts/check_debug_names.py)
+takes every input of this lesson, gives each instruction a line, each slot a variable
+and each function a name, and compares the optimized text and the object file with those of
+the plain input. Three things are easy to get wrong:
+
+- A pass that merges equal instructions finds that their lines differ. Merge them and
+  keep one of the lines.
+- Two slots that are never used together can be one, even if both are variables. Drop
+  the records of both, since a debugger could not tell which one the slot holds. A unit
+  with variables and *without* names keeps its slots apart
+  ([both cases](tests/debuginfo/o3/)).
+- A [copy of a function](tests/debuginfo/o2/200-a-copy-has-the-name-of-its-function.t)
+  made for some of its callers has the name of the original.
 
 For each LowIR `.t` test, the harness records the tool exit status and compares the
 generated output against the oracle for that test directory. Failed reference

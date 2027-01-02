@@ -89,7 +89,7 @@ impl Lower<'_> {
             ("copy_nonoverlapping", _) => return self.ev_ptr_call(e, id, PTR_COPY_NONOVERLAPPING),
             ("write_bytes", _) => return self.ev_ptr_call(e, id, PTR_WRITE_BYTES),
             ("unreachable", _) => return Err(Stop::Fault(REACHED)),
-            ("abort_immediate", &[]) => {
+            ("abort" | "abort_immediate", &[]) => {
                 return Err(Stop::Fault(ABORTED));
             }
             ("slice_get_unchecked", &[slice, index]) => {

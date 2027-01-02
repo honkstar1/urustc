@@ -3,6 +3,7 @@ use super::aarch64_abi_h::{Argument, Arguments, Bank, classify, memory_value};
 use super::aarch64_error_h::AArch64Error;
 use super::aarch64_logical_immediate_h::logical_immediate;
 use super::aarch64_mir_h::{Fixup, FrameRule, Function, Op};
+use super::aarch64_pairs_cpp::Order;
 use super::aarch64_selector_h::Selector;
 use super::aarch64_words::Words;
 use super::allocation_cpp::Error;
@@ -60,7 +61,7 @@ impl<'a> Selector<'a> {
             free_x18_: !fixed_x18 && !is_darwin(program.target),
             general_regs_only_: general_regs_only,
             loaded_: loaded,
-            pairs_later_: false,
+            order_: Order::All,
             movable_: movable,
             probed_: probed,
             normalized_params_: normalized_params,
@@ -403,7 +404,7 @@ impl<'a> Selector<'a> {
                         calls |= inst.op == Opcode::Resume;
                         has_phi |= inst.op == Opcode::Phi;
                         self.has_fused_multiply_add_ |= inst.op == Opcode::FusedMultiplyAdd;
-                        if inst.op == Opcode::Call {
+                        if inst.op == Opcode::Call && !self.program_.trap_call(inst) {
                             if self.call_indices_.is_empty() {
                                 vector::resize(&mut self.call_indices_, insts.len(), kNoId)?;
                             }

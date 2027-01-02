@@ -437,22 +437,32 @@ pub fn fold_unary(op: UnaryOp, r#type: Type, a: &Constant, out: &mut Constant) -
             }
             n
         }
-        UnaryOp::CountTrailingZeros | UnaryOp::CountLeadingZeros => {
-            let bits = x & mask_of(width);
-            if (width != 32 && width != 64) || bits == 0 {
+        UnaryOp::CountTrailingZeros
+        | UnaryOp::CountLeadingZeros
+        | UnaryOp::Tzcnt
+        | UnaryOp::Lzcnt => {
+            if width != 32 && width != 64 {
                 return false;
             }
-            let mut n = 0;
-            if op == UnaryOp::CountTrailingZeros {
-                while ((bits >> n) & 1) == 0 {
-                    n += 1;
+            let bits = x & mask_of(width);
+            if bits == 0 {
+                if !matches!(op, UnaryOp::Tzcnt | UnaryOp::Lzcnt) {
+                    return false;
                 }
+                width as u128_
             } else {
-                while ((bits >> (width - 1 - n)) & 1) == 0 {
-                    n += 1;
+                let mut n = 0;
+                if matches!(op, UnaryOp::CountTrailingZeros | UnaryOp::Tzcnt) {
+                    while ((bits >> n) & 1) == 0 {
+                        n += 1;
+                    }
+                } else {
+                    while ((bits >> (width - 1 - n)) & 1) == 0 {
+                        n += 1;
+                    }
                 }
+                n as u128_
             }
-            n as u128_
         }
         _ => return false,
     };

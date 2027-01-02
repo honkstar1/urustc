@@ -224,6 +224,8 @@ pub struct FileInfo {
     /// The length of the unit's own normalized source.
     pub src_len: u32,
     pub origins: Vec<OriginRec>,
+    /// The origins that the last searches found, by level of expansion.
+    near: [std::sync::atomic::AtomicU32; places::LEVELS],
     /// For a cached include source, the grammar it was parsed for.
     pub template: Option<&'static str>,
     /// Where the text after its one expression starts.
@@ -514,6 +516,8 @@ pub struct State {
     /// transparency of a `macro` without `#[rustc_macro_transparency]`):
     /// the paths their tokens start resolve at the definition.
     pub opaque_macros: crate::names::FxSet<u32>,
+    /// The `#[collapse_debuginfo]` of the crate's macros that have one.
+    collapses: FxMap<u32, crate::session::Collapse>,
     /// The `rust_2021_incompatible_or_patterns` sites of the crate's own
     /// definitions, `(unit, offset)` in compile order: the lint is
     /// reported after expansion at the crate root's levels.
@@ -774,6 +778,7 @@ impl State {
             crate::sysroot::deprecation::of_attrs(self, (&source.ast, &source.text), file, &attrs);
         let allow = allowance(&source.ast, &source.text, &attrs, bound.as_deref());
         let features = library_allowance(&source.ast, &source.text, &attrs);
+        let collapse = location::collapse(&source.ast, &source.text, &attrs);
         let name = k.defs[def as usize].name;
         let ast = &source.ast;
         let pa7 = self
@@ -804,6 +809,8 @@ impl State {
             },
         });
         self.rec_of_def.insert(def, mac);
+        self.collapses
+            .extend(collapse.map(|collapse| (mac, collapse)));
         self.note_maker(mac, (file, span.lo));
         if let Some(name) = bound {
             self.declared
@@ -988,6 +995,7 @@ impl State {
         .map_err(|(offset, message)| NameError::new(file, offset, message))?;
         let allow = allowance(&source.ast, &source.text, &attrs, bound.as_deref());
         let features = library_allowance(&source.ast, &source.text, &attrs);
+        let collapse = location::collapse(&source.ast, &source.text, &attrs);
         let deprecation =
             crate::sysroot::deprecation::of_attrs(self, (&source.ast, &source.text), file, &attrs);
         let ast = &source.ast;
@@ -1030,6 +1038,8 @@ impl State {
             self.opaque_macros.insert(mac);
         }
         self.rec_of_def.insert(def, mac);
+        self.collapses
+            .extend(collapse.map(|collapse| (mac, collapse)));
         self.note_maker(mac, (file, span.lo));
         if let Some(name) = bound {
             self.declared
@@ -1228,12 +1238,14 @@ impl State {
     pub(crate) fn mark_at(&self, file: u32, offset: u32) -> Option<(u32, Option<(u32, u32)>)> {
         let mut f = file;
         let mut off = offset;
+        let mut level = 0;
         let origin = loop {
             let info = &self.files[f as usize];
             if off < info.src_len {
                 return None;
             }
-            let origin = find_origin(info, off)?;
+            let origin = places::find_origin_at(info, off, level)?;
+            level += 1;
             if origin.context != INHERIT {
                 if origin.context == 0 {
                     return None;
@@ -1921,6 +1933,7 @@ pub fn expand_crate_with_threads(
         has_single_import: Vec::new(),
         glob_imports: Vec::new(),
         opaque_macros: Default::default(),
+        collapses: FxMap::default(),
         or_patterns: Vec::new(),
         import_next: Vec::new(),
         def_epoch: FxMap::default(),

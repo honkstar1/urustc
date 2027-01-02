@@ -1,0 +1,45 @@
+{
+  "source": true,
+  "units": [
+    "700-all-lanes-at-once.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [3],
+    "own_functions": {
+      "most_u8": {
+        "instructions": 49
+      },
+      "most_s8": {
+        "instructions": 50
+      },
+      "least_u16": {
+        "instructions": 54
+      },
+      "least_s16": {
+        "instructions": 55
+      },
+      "most_u32": {
+        "instructions": 58
+      },
+      "least_s32": {
+        "instructions": 60
+      },
+      "most_s64": {
+        "instructions": 52
+      },
+      "sum_8": {
+        "instructions": 52
+      },
+      "sum_16": {
+        "instructions": 51
+      }
+    }
+  }
+}

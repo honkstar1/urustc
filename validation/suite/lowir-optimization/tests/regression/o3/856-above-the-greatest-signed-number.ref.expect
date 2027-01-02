@@ -1,0 +1,6 @@
+# explicit-outcomes
+count(/cmp lt i64 .*, 0$/) == 1 in @above
+count(/cmp ge i32 .*, 0$/) == 1 in @upto
+count(/cmp ge i8 .*, 0$/) == 1 in @below
+count(/cmp lt i16 .*, 0$/) == 1 in @from
+none(/cmp lt/) in @near

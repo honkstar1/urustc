@@ -25,6 +25,27 @@ const MVirtuality: u32 = 2048;
 const MEnumClass: u32 = 4096;
 const MExternal: u32 = 8192;
 const MConstExpr: u32 = 16384;
+const MDiscriminant: u32 = 32768;
+const MDiscriminantValue: u32 = 65536;
+/// The abbreviations of parameters, and of spaces, which only a program with
+/// debug names has. Those of its types come after them.
+const kParameters: u32 = 10;
+/// The range of an array whose length its type does not tell.
+const kUnbounded: u32 = 9;
+pub(super) const kSpace: u32 = 14;
+/// A function whose source is not known.
+pub(super) const kBareFunction: u32 = 15;
+/// The code of a method, and of one whose source is not known.
+pub(super) const kMethod: u32 = 16;
+pub(super) const kBareMethod: u32 = 17;
+/// The function that the program begins with.
+pub(super) const kMain: u32 = 18;
+const kNamedTypes: u32 = 19;
+/// Whether `of` is an array whose length its type does not tell.
+fn unbounded(of: &DebugType) -> bool {
+    of.kind == DebugKind::Array && of.flags & DF_DECLARATION.0 != 0
+}
+
 pub(super) fn specification(r#type: &DebugType) -> u64 {
     let mut tag = Tag::UnspecifiedType.0;
     let mut children = false;
@@ -112,9 +133,29 @@ pub(super) fn specification(r#type: &DebugType) -> u64 {
             tag = Tag::Subprogram.0;
             children = true;
         }
+        DebugKind::VariantPart => {
+            tag = Tag::VariantPart.0;
+            children = true;
+            // (One without a tag has one variant at most.)
+            mask = match r#type.r#type {
+                0 => 0,
+                _ => MDiscriminant,
+            };
+        }
+        DebugKind::Variant => {
+            tag = Tag::Variant.0;
+            children = true;
+            mask = match r#type.flags & DF_OTHERWISE.0 {
+                0 => MDiscriminantValue,
+                _ => 0,
+            };
+        }
+        DebugKind::TypeArgument => {
+            tag = Tag::TemplateTypeParameter.0;
+        }
         _ => {}
     }
-    if (r#type.flags & DF_DECLARATION.0) != 0 {
+    if (r#type.flags & DF_DECLARATION.0) != 0 && r#type.kind != DebugKind::Array {
         mask |= MDeclaration;
     }
     if (r#type.flags & DF_ARTIFICIAL.0) != 0 {
@@ -220,6 +261,16 @@ const kAttributes: &[Attribute] = &[
         name: DwarfAttribute::ConstExpr.0,
         form: Form::FlagPresent.0,
     },
+    Attribute {
+        mask: MDiscriminant,
+        name: DwarfAttribute::Discriminant.0,
+        form: Form::Reference4.0,
+    },
+    Attribute {
+        mask: MDiscriminantValue,
+        name: DwarfAttribute::DiscriminantValue.0,
+        form: Form::Data8.0,
+    },
 ];
 impl<'a> DwarfTypes<'a> {
     pub fn new(program: &'a Program, strings_symbol: u32) -> Result<Self, BadAlloc> {
@@ -229,6 +280,10 @@ impl<'a> DwarfTypes<'a> {
             debug_: debug,
             strings_symbol_: strings_symbol,
             specifications_: Vec::new(),
+            base_: match program.debug_names.is_null() {
+                true => 10,
+                false => kNamedTypes,
+            },
             codes_: Vec::new(),
             first_child_: Vec::new(),
             next_child_: Vec::new(),
@@ -256,7 +311,7 @@ impl<'a> DwarfTypes<'a> {
                 result.codes_[id as usize] = value;
             } else {
                 result.codes_[id as usize] =
-                    10u32.wrapping_add(result.specifications_.len() as u32);
+                    (result.base_).wrapping_add(result.specifications_.len() as u32);
                 crate::compat::cpp_try!(known.insert(&spec, &result.codes_[id as usize]));
                 crate::compat::cpp_try!(vector::push(&mut result.specifications_, spec));
             }
@@ -276,9 +331,13 @@ impl<'a> DwarfTypes<'a> {
 
     pub fn abbreviations(&mut self, out: &mut DwarfBytes) -> Result<(), BadAlloc> {
         {
-            for code in 3..=6u32 {
-                crate::compat::cpp_try!(out.uleb(code as u64));
-                crate::compat::cpp_try!(out.uleb(Tag::Variable.0 as u64));
+            let named = self.base_ == kNamedTypes;
+            let parameters =
+                (3..=6u32).map(|code| (code + kParameters - 3, code, Tag::FormalParameter));
+            let variables = (3..=6u32).map(|code| (code, code, Tag::Variable));
+            for (number, code, tag) in variables.chain(parameters.filter(|_| named)) {
+                crate::compat::cpp_try!(out.uleb(number as u64));
+                crate::compat::cpp_try!(out.uleb(tag.0 as u64));
                 crate::compat::cpp_try!(out.fixed(0, 1));
                 crate::compat::cpp_try!(out.uleb(DwarfAttribute::Name.0 as u64));
                 crate::compat::cpp_try!(out.uleb(Form::StringPointer.0 as u64));
@@ -293,6 +352,11 @@ impl<'a> DwarfTypes<'a> {
                 crate::compat::cpp_try!(out.uleb(0));
                 crate::compat::cpp_try!(out.uleb(0));
             }
+            if self.debug_.types.iter().any(unbounded) {
+                out.uleb(u64::from(kUnbounded))?;
+                out.uleb(u64::from(Tag::SubrangeType.0))?;
+                out.fixed(0, 3)?;
+            }
             crate::compat::cpp_try!(out.uleb(7));
             crate::compat::cpp_try!(out.uleb(Tag::SubrangeType.0 as u64));
             crate::compat::cpp_try!(out.fixed(0, 1));
@@ -303,7 +367,7 @@ impl<'a> DwarfTypes<'a> {
             let mut i = 0u32;
             while (i as usize) < self.specifications_.len() {
                 let spec = self.specifications_[i as usize];
-                crate::compat::cpp_try!(out.uleb(10u32.wrapping_add(i) as u64));
+                crate::compat::cpp_try!(out.uleb(self.base_.wrapping_add(i) as u64));
                 crate::compat::cpp_try!(out.uleb(spec & 0xff));
                 crate::compat::cpp_try!(out.fixed(u64::from((spec & 0x100) != 0), 1));
                 for attribute in kAttributes {
@@ -344,7 +408,7 @@ impl<'a> DwarfTypes<'a> {
         Ok(())
     }
 
-    fn reference(&mut self, out: &mut DwarfBytes, id: u32) -> Result<(), BadAlloc> {
+    pub(super) fn reference(&mut self, out: &mut DwarfBytes, id: u32) -> Result<(), BadAlloc> {
         crate::compat::cpp_try!(vector::push(
             &mut self.references_,
             Reference {
@@ -374,7 +438,7 @@ impl<'a> DwarfTypes<'a> {
             crate::compat::cpp_try!(out.uleb(r#type.bytes));
         }
         if (mask & MEncoding) != 0 {
-            let encodings = [0u8, 2, 5, 6, 7, 8, 4, 3, 1];
+            let encodings = [0u8, 2, 5, 6, 7, 8, 4, 3, 1, 0x10];
             crate::compat::cpp_try!(out.fixed(encodings[r#type.encoding.0 as usize] as u64, 1));
         }
         if (mask & MOffset) != 0 {
@@ -395,6 +459,12 @@ impl<'a> DwarfTypes<'a> {
         if (mask & MVirtuality) != 0 {
             crate::compat::cpp_try!(out.fixed(1, 1));
         }
+        if (mask & MDiscriminant) != 0 {
+            self.reference(out, r#type.r#type)?;
+        }
+        if (mask & MDiscriminantValue) != 0 {
+            out.fixed(r#type.constant, 8)?;
+        }
         Ok(())
     }
 
@@ -407,10 +477,12 @@ impl<'a> DwarfTypes<'a> {
         self.offsets_[id as usize] = out.size();
         let r#type = self.debug_.types[id as usize];
         crate::compat::cpp_try!(out.uleb(self.codes_[id as usize] as u64));
-        let spec = self.specifications_[self.codes_[id as usize].wrapping_sub(10) as usize];
+        let spec = self.specifications_[self.codes_[id as usize].wrapping_sub(self.base_) as usize];
         crate::compat::cpp_try!(self.attributes(out, targets, &r#type, id, (spec >> 16) as u32,));
         if (spec & 0x100) != 0 {
-            if r#type.kind == DebugKind::Array {
+            if unbounded(&r#type) {
+                out.uleb(u64::from(kUnbounded))?;
+            } else if r#type.kind == DebugKind::Array {
                 crate::compat::cpp_try!(out.uleb(7));
                 crate::compat::cpp_try!(out.uleb(r#type.count));
             }
@@ -455,9 +527,12 @@ impl<'a> DwarfTypes<'a> {
         local: &DebugLocal,
         variable: Option<&Variable>,
     ) -> Result<(), BadAlloc> {
-        crate::compat::cpp_try!(out.uleb(
-            (if local.r#type != 0 { 3 } else { 5 }) + if variable.is_some() { 0 } else { 1 },
-        ));
+        let first = match local.parameter != 0 && self.base_ == kNamedTypes {
+            true => kParameters - 3,
+            false => 0,
+        };
+        let code = (if local.r#type != 0 { 3 } else { 5 }) + u32::from(variable.is_none());
+        out.uleb(u64::from(first + code))?;
         crate::compat::cpp_try!(self.name(out, targets, local.name));
         if local.r#type != 0 {
             crate::compat::cpp_try!(self.reference(out, local.r#type));
@@ -466,7 +541,21 @@ impl<'a> DwarfTypes<'a> {
             let mut expression = Vec::new();
             let mut bytes = DwarfBytes::new(&mut expression);
             crate::compat::cpp_try!(bytes.fixed(if variable.aligned { 0x7c } else { 0x91 }, 1));
-            crate::compat::cpp_try!(bytes.sleb(variable.offset as i64));
+            const DEREFERENCE: u64 = 0x06;
+            const ADD: u64 = 0x23;
+            if local.path.0 & DP_SLOT.0 == 0 {
+                bytes.sleb(i64::from(variable.offset) + i64::from(local.offset))?;
+            } else {
+                bytes.sleb(i64::from(variable.offset))?;
+                bytes.fixed(DEREFERENCE, 1)?;
+                if local.offset != 0 {
+                    bytes.fixed(ADD, 1)?;
+                    bytes.uleb(u64::from(local.offset))?;
+                }
+            }
+            if local.path.0 & DP_PLACE.0 != 0 {
+                bytes.fixed(DEREFERENCE, 1)?;
+            }
             crate::compat::cpp_try!(out.uleb(expression.len() as u64));
             for &byte in &expression {
                 crate::compat::cpp_try!(out.fixed(byte as u64, 1));

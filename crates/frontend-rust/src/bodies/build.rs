@@ -30,7 +30,8 @@
 
 use super::extended::{Entry, Floors, LetMark};
 use super::{
-    Block, Bodies, BodyKind, BodyRecord, EndKind, Local, Place, Role, Rvalue, Stmt, StmtKind, Term,
+    Block, Bodies, BodyKind, BodyRecord, EndKind, Known, Local, Place, Role, Rvalue, Stmt,
+    StmtKind, Term,
 };
 use super::{ProjKind, Value, control::Arms};
 use crate::lints::Scope;
@@ -1546,6 +1547,10 @@ impl<'a> Builder<'a> {
             parent,
             source: source.index(),
             mutable,
+            known: match held {
+                true => Known::Held,
+                false => Known::Defined,
+            },
         });
         if held {
             self.hold_super(id, def, ty);
