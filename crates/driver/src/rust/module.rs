@@ -23,8 +23,8 @@ const SDK_LIBRARIES: &str = "share/wasi-sysroot/lib/wasm32-wasip1";
 const PROGRAM: &str = "crt1-command.o";
 const REACTOR: &str = "crt1-reactor.o";
 const INITIALIZE: &str = "_initialize";
-/// What a program without startup code has for its host to call.
-const MAIN: &str = "main";
+/// A program's entry, for the startup code of WASI and for another host.
+const MAIN: [&str; 2] = ["__main_void", "main"];
 /// What an archive begins with.
 const ARCHIVE: &[u8] = b"!<arch>\n";
 
@@ -186,10 +186,13 @@ pub fn run(options: &Options, inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Strin
     exports.extend(super::link::exports(options, inputs)?.iter().cloned());
     if wasi && inputs.shared() {
         exports.push(INITIALIZE.into());
-    } else if !wasi && !inputs.shared() {
+    } else if !inputs.shared() {
         // (A crate with `#![no_main]` has none.)
         let own = definitions(inputs.object)?;
-        exports.extend((own.iter().any(|name| name == MAIN.as_bytes())).then(|| MAIN.into()));
+        let entry = MAIN
+            .iter()
+            .find(|entry| own.iter().any(|name| name == entry.as_bytes()));
+        exports.extend(entry.map(|&entry| entry.into()));
     }
     let table = Table::of(options.platform);
     let features = options.features.places().map(|at| table.name(at));

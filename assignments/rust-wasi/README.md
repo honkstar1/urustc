@@ -229,7 +229,7 @@ wasmtime run --invoke area shapes.wasm 2.5 3
   to say what it finds.
 - **Programs.** There is no startup file. The module exports `main`, which a host may call,
   and the `#[no_mangle]` functions of all crates. A program for WASI shows these functions
-  too.
+  too, and its entry `__main_void`.
 - **Imports.** Two crates may declare the same function of the host. Write one import for
   an equal module, name and type: some tools replace each import once. A function that
   nothing defines is [an error](../../validation/suite/rust-wasi/tests/no-system/spec/refusals/main.rs), not an import from `env`.
