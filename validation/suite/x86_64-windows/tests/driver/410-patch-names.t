@@ -1,6 +1,6 @@
 // For patching (/hotpatch) every section has a symbol and static constants
-// have theirs, and each variable its own initializer, with Clang's names for literals and
-// constants; ordinary objects stay without them.
+// have theirs, and each variable its own initializer; ordinary objects stay without them.
+// Literals and constants have Clang's names in both, so that the linker keeps one of each.
 {"steps": [
   {"urc": ["--driver-mode=cl", "/c", "source.cpp", "/Foplain.obj"]},
   {"lacks": ["plain.obj", "$pdata$", "$unwind$", "the_static_table", "??__E", "$initializer$", "??_C@", "__real@"]},

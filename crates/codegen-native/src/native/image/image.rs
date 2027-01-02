@@ -77,8 +77,10 @@ pub struct Image {
     pub(crate) data_fixups_: Vec<DataFixup>,
     pub(crate) rodata_pc32_fixups_: Vec<RodataPc32Fixup>,
     pub(crate) constants_: UnorderedMap<PathKey, u32>,
-    /// Each constant of `constants_` in this image, with its size.
+    /// Each constant that other objects can share, with its size, and their
+    /// bytes, which lie in no section here (see `name_constants`).
     pub(crate) constant_list_: Vec<(u32, u32)>,
+    pub(crate) constant_bytes_: Vec<u8>,
     pub(crate) text_address_: u64,
     pub(crate) rodata_address_: u64,
     pub(crate) data_address_: u64,
@@ -149,6 +151,7 @@ impl Drop for Image {
         // let Rust's subsequent automatic member drops do no further work.
         drop(std::mem::take(&mut self.mini_local_consts_));
         drop(std::mem::take(&mut self.mini_const_bytes_));
+        drop(std::mem::take(&mut self.constant_bytes_));
         drop(std::mem::replace(&mut self.constants_, UnorderedMap::new()));
         drop(std::mem::take(&mut self.rodata_pc32_fixups_));
         drop(std::mem::take(&mut self.data_fixups_));

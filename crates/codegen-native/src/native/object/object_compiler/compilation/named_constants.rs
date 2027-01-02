@@ -1,24 +1,21 @@
-//! A changed object that a patcher loads has to find the constants it had by
-//! name: each gets a section and Clang's name for it, and any object's serves.
+//! Each floating and vector constant of a Windows object has a section and
+//! Clang's name for it, so that the linker keeps one of all objects, and a
+//! patcher finds those that a changed object had before.
 use super::*;
 
 impl ObjectCompiler<'_> {
-    /// Moves the constants of a hotpatch object out of the shared `.rdata`.
+    /// Places the constants that other objects can share.
     pub(super) fn name_constants(&mut self, out: &mut ObjectFile) -> Result<(), Error> {
-        if !self.emitter_.code_options_.hotpatch || !target_model_h::is_msvc(self.image_.target) {
-            return Ok(());
-        }
         let mut made = std::collections::HashMap::new();
         for at in 0..self.image_.constant_list_.len() {
             let (symbol, size) = self.image_.constant_list_[at];
             let prefix: &[u8] = match size {
                 4 | 8 => b"__real@",
                 16 => b"__xmm@",
-                32 => b"__ymm@",
-                _ => continue,
+                _ => b"__ymm@",
             };
             let offset = self.image_.symbol(symbol).offset as usize;
-            let bytes = self.image_.rodata_[offset..offset + size as usize].to_vec();
+            let bytes = self.image_.constant_bytes_[offset..offset + size as usize].to_vec();
             let mut name = prefix.to_vec();
             for byte in bytes.iter().rev() {
                 for digit in [byte >> 4, byte & 15] {
@@ -43,7 +40,7 @@ impl ObjectCompiler<'_> {
                         size: u64::from(size),
                         ..Default::default()
                     })?;
-                    self.patch_constants_.push((added, section));
+                    self.named_constants_.push((added, section));
                     made.insert(name, (section, added));
                     (section, added)
                 }
@@ -60,7 +57,7 @@ impl ObjectCompiler<'_> {
 
     /// After the other groups, whose indexes `add_groups` relies on.
     pub(super) fn group_constants(&mut self, out: &mut ObjectFile) -> Result<(), Error> {
-        for &(signature, section) in &self.patch_constants_ {
+        for &(signature, section) in &self.named_constants_ {
             let mut group = object::Group {
                 signature,
                 plain: false,

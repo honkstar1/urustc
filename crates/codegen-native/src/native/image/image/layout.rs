@@ -5,6 +5,7 @@ use crate::compat::{BadAlloc, vector};
 use crate::executable_file_h::{layout_executable, write_executable_file};
 use crate::image_h::{DataFixup, Image, ImageSymbol, MiniOutput, RodataPc32Fixup, Section};
 use crate::target_h::Target;
+use crate::target_model_h::is_msvc;
 
 fn align_up(value: u64, align: u64) -> u64 {
     value.wrapping_add(align).wrapping_sub(1) & !align.wrapping_sub(1)
@@ -38,6 +39,7 @@ impl Image {
             rodata_pc32_fixups_: Vec::new(),
             constants_: UnorderedMap::new(),
             constant_list_: Vec::new(),
+            constant_bytes_: Vec::new(),
             text_address_: 0,
             rodata_address_: 0,
             data_address_: 0,
@@ -171,16 +173,26 @@ impl Image {
             crate::compat::cpp_try!(self.constants_.emplace(key.as_bytes(), symbol));
             return Ok(symbol);
         }
-        let offset =
-            crate::compat::cpp_try!(self.reserve(Section::Rodata, size as u64, align as u64,));
-        self.rodata_[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+        let shared = is_msvc(self.target) && matches!(size, 4 | 8 | 16 | 32);
+        let offset = if shared {
+            let offset = self.constant_bytes_.len() as u64;
+            vector::insert_copy(&mut self.constant_bytes_, bytes)?;
+            offset
+        } else {
+            let offset =
+                crate::compat::cpp_try!(self.reserve(Section::Rodata, size as u64, align as u64,));
+            self.rodata_[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+            offset
+        };
         let symbol = crate::compat::cpp_try!(self.add_symbol());
         crate::compat::cpp_try!(self.define(symbol, Section::Rodata, offset));
         // For this proven-missing key, the existing map's node/key/rehash
         // construction has the same failure boundaries as operator[](key).
         // The source's default u32 then assignment cannot throw or be observed.
         crate::compat::cpp_try!(self.constants_.emplace(key.as_bytes(), symbol));
-        self.constant_list_.push((symbol, size));
+        if shared {
+            self.constant_list_.push((symbol, size));
+        }
         Ok(symbol)
     }
 

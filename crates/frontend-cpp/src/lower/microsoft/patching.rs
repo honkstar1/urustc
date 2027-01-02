@@ -13,6 +13,7 @@ use super::microsoft_writer_h::MsWriter;
 use super::program_lowering_h::{EntryVariant, ProgramLowering, UnitLowering};
 use super::string_literals_h::StringCodeUnits;
 use super::symbol_lowering_cpp::SymbolFailure;
+use super::target_model_h::is_msvc;
 use crate::compat::byte_string::ByteString;
 use crate::compat::node::{Must as _, RefNode};
 
@@ -29,7 +30,7 @@ impl ProgramLowering<'_> {
         units: &StringCodeUnits<'_>,
         wide: bool,
     ) -> Result<(), SymbolFailure> {
-        if !self.ms_program_.patchable_.get() {
+        if !is_msvc(self.program_.target()) {
             return Ok(());
         }
         let width = match unit.kind() {
@@ -130,6 +131,22 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     }
 }
 
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut at = 0;
+    while at < 256 {
+        let mut crc = at as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+            bit += 1;
+        }
+        table[at] = crc;
+        at += 1;
+    }
+    table
+};
+
 /// `??_C@_`: the kind, the size in bytes, the CRC and the first 32 bytes, or
 /// for `wchar_t` the first 64 with the high byte of each unit first.
 fn literal_name(units: &StringCodeUnits<'_>, width: u64, wide: bool) -> Vec<u8> {
@@ -137,10 +154,7 @@ fn literal_name(units: &StringCodeUnits<'_>, width: u64, wide: bool) -> Vec<u8> 
     let byte = |at: u64| (units.unit((at / width) as _) >> (8 * (at % width))) as u8;
     let mut crc = u32::MAX;
     for at in 0..size {
-        crc ^= u32::from(byte(at));
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
-        }
+        crc = (crc >> 8) ^ CRC_TABLE[usize::from(crc as u8 ^ byte(at))];
     }
     let mut name = MsWriter::default();
     name.put(if wide { b"??_C@_1" } else { b"??_C@_0" });

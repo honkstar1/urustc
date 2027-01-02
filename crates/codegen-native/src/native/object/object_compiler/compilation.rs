@@ -202,8 +202,8 @@ pub(super) struct ObjectCompiler<'a> {
     named_sections_: NamedSections,
     rodata_constants_section_: u32,
     rodata_constants_base_: u64,
-    /// The symbol and section of each constant of a hotpatch object.
-    patch_constants_: Vec<(u32, u32)>,
+    /// The symbol and section of each constant that other objects can share.
+    named_constants_: Vec<(u32, u32)>,
 }
 impl<'a> ObjectCompiler<'a> {
     fn slot(&self, image_symbol: u32) -> u32 {
@@ -309,7 +309,7 @@ impl<'a> ObjectCompiler<'a> {
             named_sections_: NamedSections::default(),
             rodata_constants_section_: 0,
             rodata_constants_base_: 0,
-            patch_constants_: Vec::new(),
+            named_constants_: Vec::new(),
         };
         crate::compat::cpp_try!(this.configure(
             eh_model,
@@ -2904,8 +2904,8 @@ pub fn compile_program(
 mod comdat_groups;
 #[path = "compilation/imports.rs"]
 mod imports;
-#[path = "compilation/patch_constants.rs"]
-mod patch_constants;
+#[path = "compilation/named_constants.rs"]
+mod named_constants;
 #[path = "compilation/pruning.rs"]
 mod pruning;
 #[path = "compilation/selection.rs"]
