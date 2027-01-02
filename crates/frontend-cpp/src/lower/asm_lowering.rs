@@ -1,4 +1,4 @@
-use super::asm_model_h::{self as model, AO_NO_MEMORY, AO_READ};
+use super::asm_model_h::{self as model, AL_MEMORY, AO_NO_MEMORY, AO_READ};
 use super::assembly_packet_h::Packet;
 use super::ast_expressions_h::Expr;
 use super::entity_records_h::VariableEntity;
@@ -9,9 +9,10 @@ use super::lowir_instruction_h::{Literal, Value};
 use super::lowir_local_model_h::SlotKind;
 use super::lowir_types_h::{Opcode, Type, TypeKind, ValueKind as LowirValueKind};
 use super::program_lowering_h::LoweringError;
-use super::semantic_types_h::{TypeKind as SemaTypeKind, kVolatile};
+use super::semantic_types_h::{Type as SemaType, TypeKind as SemaTypeKind, kVolatile};
 use super::statement_lowering_cpp::{AsmCapture, AsmEmission};
 use super::symbol_lowering_cpp::SymbolFailure;
+use super::target_model_h::is_wasm;
 use crate::compat::{node::Must as _, vector};
 
 fn stack_pointer_operand(expr: &Expr) -> bool {
@@ -30,6 +31,34 @@ fn references_operand(packet: &Packet, operand: u32) -> bool {
         }
     }
     false
+}
+
+fn value_type(expr: &Expr) -> &SemaType {
+    expr.facts.get().must().r#type.get().must()
+}
+
+/// Whether the statement emits nothing and only leaves its outputs with
+/// unspecified values. An output tied to one register may be there to read
+/// that register, and a memory output may hide what the memory holds.
+fn only_forgets_outputs(packet: &Packet) -> bool {
+    let definition = packet.definition();
+    if !packet.text.as_slice().is_empty()
+        || definition.memory != model::Memory::None
+        || !packet.clobbers.empty()
+        || packet.operands.empty()
+    {
+        return false;
+    }
+    packet.operands.as_slice().iter().all(|operand| {
+        let first = operand.first_alternative as usize;
+        let alternatives = &packet.alternatives.as_slice()[first..];
+        operand.output != model::kNoId
+            && operand.input == model::kNoId
+            && operand.flags & AO_NO_MEMORY == 0
+            && alternatives[..operand.alternative_count as usize]
+                .iter()
+                .all(|choice| choice.group_count > 1 && choice.locations & AL_MEMORY == 0)
+    })
 }
 
 impl<'p, 'a, 'u, 'id> AsmEmission<'p, 'a, 'u, 'id> {
@@ -171,6 +200,26 @@ impl<'p, 'a, 'u, 'id> AsmEmission<'p, 'a, 'u, 'id> {
             } else {
                 values[input] = self.argument(expr)?.value;
             }
+        }
+        // WebAssembly has no registers to leave such a value in, and says so.
+        if !stmt.is_goto
+            && !is_wasm(lowering.program_.target())
+            && only_forgets_outputs(packet)
+            && expressions
+                .iter()
+                .all(|&expr| value_type(expr.expression()).cv & kVolatile == 0)
+        {
+            // Zero is as good as any other value, and what the outputs held
+            // before, such as the texts of a failed assertion, is not kept.
+            for (i, &expr) in expressions.iter().enumerate() {
+                let address = values[packet.operands.as_slice()[i].output as usize];
+                let expr = expr.expression();
+                let ty = value_type(expr).unqualified_type();
+                lowering.zero_object(ty, address, expr.location)?;
+            }
+            self.destroy_temporaries(cleanup_base)?;
+            lowering.end_full_expression(region)?;
+            return Ok(());
         }
         let exits = if stmt.is_goto {
             lowering.asm_exit_arguments(

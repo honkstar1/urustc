@@ -1,0 +1,53 @@
+#include <cstdio>
+
+static int seen;
+
+static int *next(int *at) {
+  ++seen;
+  return at + 1;
+}
+
+__attribute__((noinline)) static int kept(const char *text, int line) {
+  int other = line + 1;
+  // The text and the line are forgotten, and the rest of the function is not.
+  __asm__ volatile("" : "=r"(text), "=r"(line));
+  return other;
+}
+
+__attribute__((noinline)) static int barrier(int value) {
+  // An input keeps its value.
+  __asm__ volatile("" : "+r"(value));
+  return value * 2;
+}
+
+__attribute__((noinline)) static int in_memory(int value) {
+  int place = value;
+  __asm__ volatile("" : "+m"(place));
+  __asm__ volatile("" : : : "memory");
+  return place;
+}
+
+__attribute__((noinline)) static int side_effects(int *values) {
+  // The operand is evaluated once and only the object it names changes.
+  __asm__ volatile("" : "=r"(*next(values)));
+  return values[0] + values[2];
+}
+
+__attribute__((noinline)) static int tied(int value) {
+#if defined(__x86_64__)
+  // An output in one register reads what that register holds.
+  int result;
+  __asm__ volatile("movl %0, %%ecx" : : "r"(value) : "ecx");
+  __asm__ volatile("movl %1, %0" : "=c"(result) : "r"(value));
+  return result;
+#else
+  return value;
+#endif
+}
+
+int main() {
+  int values[3] = {10, 20, 30};
+  std::printf("%d %d %d\n", kept("text", 4), barrier(5), in_memory(6));
+  std::printf("%d", side_effects(values));
+  std::printf(" %d %d\n", seen, tied(7));
+}
