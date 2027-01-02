@@ -30,7 +30,8 @@ reified calls must select the same typed operation.
   the address and alignment rules for the selected operation. In a constant,
   every counted pointer must be aligned for its type, that of `write_bytes`
   [for a count of zero](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/byte-fill/packed-field-zero.rs)
-  too. The
+  too. [Elements without a size](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-empty-elements/main.rs)
+  are zero bytes for every count, even `usize::MAX`. The
   [union copy](../../validation/suite/rust-intrinsics-and-atomics/tests/overlapping-memory-native/nonoverlap-invalid-bool-control.rs)
   copies a byte through pointers to `bool` and inspects the result as a
   byte. Loading it as a Boolean would lose bits.

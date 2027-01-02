@@ -1840,6 +1840,8 @@
     "pa27/tests/hosted-pointer-and-call-lints.json",
     "pa27/tests/hosted-undecided-unsafe-results.json",
     "pa27/tests/hosted-unsafe-code.json",
+    "pa28/tests/hosted-empty-elements-reject.json",
+    "pa28/tests/hosted-empty-elements.json",
     "pa28/tests/hosted-pointer-masks.json",
     "pa28/tests/hosted-return-address.json",
     "pa28/tests/hosted-traps-that-stay.json",
