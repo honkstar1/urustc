@@ -917,7 +917,7 @@
       "sha256": "6b20454fa12a76d3b96c70b243cd9502c93682d74548211d46329b37b935a787",
       "source": "crates/host/src/binary128.rs:21",
       "reason": "Return a native AArch64 long double from libc or compiler runtime calls.",
-      "invariants": "Every invocation supplies its callee’s AAPCS64 registers, valid input pointers and the C clobber set. Callee-preserved x20 addresses one live, exclusive, aligned Quad until q0 has been stored.",
+      "invariants": "Every invocation supplies its calleeâ€™s AAPCS64 registers, valid input pointers and the C clobber set. Callee-preserved x20 addresses one live, exclusive, aligned Quad until q0 has been stored.",
       "validation": "Run native Arm long-double constant evaluation, object generation and execution on Linux."
     },
     {
@@ -11409,7 +11409,7 @@
       "source": "dev/compat_memory/src/byte_string.rs:335",
       "literal_sha256": "f77875b88b4146bc9235c65072cb33caa9638a5486b41817412a1fad251cfda2",
       "reason": "Access storage or host state in ByteString::grown_block.",
-      "invariants": "all 16 inline bytes are initialized, and the new block has capacity + 1 >= 31 bytes, since capacity >= 2 × 15. Copying the whole area moves the content and terminator in one fixed copy; the bytes after the terminator are never read on the heap.",
+      "invariants": "all 16 inline bytes are initialized, and the new block has capacity + 1 >= 31 bytes, since capacity >= 2 Ã— 15. Copying the whole area moves the content and terminator in one fixed copy; the bytes after the terminator are never read on the heap.",
       "validation": "Checked by the boundary audit and strict Clippy for all targets and features."
     },
     {
@@ -24810,102 +24810,166 @@
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1063,
+      "line": 1070,
       "kind": "unsafe_block",
-      "sha256": "614be020f990d0d3febadb911999ff55f90709594ac14c41a8dd419776b31f62",
-      "source": "crates/memory/src/zeroed_slots.rs:1063",
-      "literal_sha256": "e321f9f81292de64a91cda7ed9dc3ceb56fa062c068fe939cde5dc036e617a58",
+      "sha256": "68988bd7ec39b089496a5956fe6011371a78e5af418f479fd602a53659e2a607",
+      "source": "crates/memory/src/zeroed_slots.rs:1070",
       "reason": "Read an entry through its verified handle.",
-      "invariants": "EntryRef holds an index that get_or_insert returned from this table; entries are never removed or moved, and V is Copy.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "invariants": "EntryRef holds an index that get_or_insert returned from this table; entries are never removed, and V is Copy.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1070,
+      "line": 1077,
       "kind": "unsafe_block",
-      "sha256": "8ce30432b5368a95adbe8171f301ffa3e7391730ab462ea68e32a4e29941e34a",
-      "source": "crates/memory/src/zeroed_slots.rs:1070",
-      "literal_sha256": "26a1118564c8b06bd5358d9b4b5bf7cd8dc2afc91710e27f67dde7d1973e810c",
+      "sha256": "af7eed7a5ff4793db6999d1688b5b99a64add8206c3dc87d689cdfe4b6ee559c",
+      "source": "crates/memory/src/zeroed_slots.rs:1077",
       "reason": "Write an entry through its verified handle.",
-      "invariants": "The index is below len for the table's life; no reference into the chunks is lent, so a Copy write aliases nothing.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "invariants": "The index is below len for the table's life; no reference into the entries is lent, so a Copy write aliases nothing.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1087,
+      "kind": "unsafe_block",
+      "sha256": "38685201280448554b35f4b254cf80f8d12cb806fe7b414628fdb067db39f759",
+      "source": "crates/memory/src/zeroed_slots.rs:1087",
+      "reason": "Borrow the chunk list to reserve room.",
+      "invariants": "The table is single-threaded, the borrow calls only the allocator and ends on return; moving the outer Vec moves no entry.",
+      "validation": "No test names this path; it is compiled with the crate, whose tests pass on Windows x64 and Linux x86-64. Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1096,
+      "kind": "function_modifiers",
+      "sha256": "54be82ea11399a5b739fa62824be597de59a84dc6094c04a45017a1e0f226a5e",
+      "source": "crates/memory/src/zeroed_slots.rs:1096",
+      "reason": "Require a pushed index and no live borrow of the chunks.",
+      "invariants": "Callers assert index below len or hold an index from a slot or push; none holds a borrow of the chunks across the call.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
       "line": 1100,
       "kind": "unsafe_block",
-      "sha256": "0a4576556e25b6fcaca29a5591197d4e95abf6da8bb71775c8a10dc60a0f9579",
+      "sha256": "5ffeccf99477cc1c0e0c4c863a5a3d4d9fc0f6c78b58288e91c568c2c290ece0",
       "source": "crates/memory/src/zeroed_slots.rs:1100",
-      "literal_sha256": "44d97a8494d455bb2304539c9fef89d73b84e1e34e7446ba4f0d2cf2d73facf1",
-      "reason": "Borrow the chunk list to reserve room.",
-      "invariants": "The table is single-threaded, the borrow calls only the allocator and ends on return; moving the outer Vec moves no entry.",
-      "validation": "No test names this path; it is compiled with the crate. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
-    },
-    {
-      "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1117,
-      "kind": "function_modifiers",
-      "sha256": "52f345b61b98ffa4897d9ce1f5fce337bc18b891db0e5b1732d2dd4c7e2d8c93",
-      "source": "crates/memory/src/zeroed_slots.rs:1117",
-      "literal_sha256": "629e3fc948fb5ca55eb9f2cc1cd815703841a4f6be23b038925fbe56bdc19c24",
-      "reason": "Require a pushed index and no chunk borrow.",
-      "invariants": "Callers assert index below len or hold an index from a slot or push; none holds a borrow of chunks across the call.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
-    },
-    {
-      "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1121,
-      "kind": "unsafe_block",
-      "sha256": "5f1d2cd678e39bf289ab08adf2d4b26ad7f9bbaa629cd7cc840f6d874dfd9658",
-      "source": "crates/memory/src/zeroed_slots.rs:1121",
-      "literal_sha256": "f3509b6ba189b26e217dbd05e9bcd30bf50e038e99eb2058c7ce640592462409",
       "reason": "Compute an entry's address in its chunk.",
-      "invariants": "index below len gives an existing chunk and an initialized position; chunks keep their reserved CHUNK capacity, so the address is stable and aligned.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "invariants": "An index below len gives an existing chunk and an initialized position; chunks keep their reserved CHUNK capacity, so the address is aligned and stays in bounds.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1134,
+      "line": 1113,
       "kind": "unsafe_block",
-      "sha256": "1350963d3c1a2bb5985a0bbb57eebbfd79eca48fe40b1ef609cb35e05172828e",
-      "source": "crates/memory/src/zeroed_slots.rs:1134",
-      "literal_sha256": "44d97a8494d455bb2304539c9fef89d73b84e1e34e7446ba4f0d2cf2d73facf1",
+      "sha256": "9d214173b1cbfb0bc8b8a6df8f7276b701b28c6cb90071f5816871781eed0e0d",
+      "source": "crates/memory/src/zeroed_slots.rs:1113",
       "reason": "Borrow the chunk list to append an entry.",
-      "invariants": "No entry reference is live; each chunk reserves CHUNK before use and receives at most CHUNK pushes, so no element reallocates; only the allocator is called.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "invariants": "No entry reference is live; each chunk reserves CHUNK before use and receives at most CHUNK pushes, so no entry moves; only the allocator is called.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1159,
+      "line": 1133,
       "kind": "unsafe_block",
-      "sha256": "a210d8ad4a3541ac7d66bf48f6be5099b4ace4af3b6d5d91596a8b2db61c854b",
-      "source": "crates/memory/src/zeroed_slots.rs:1159",
-      "literal_sha256": "7e72ab6026a68836679a2a5f940a50619edab352d17367c91268712f329d46c4",
+      "sha256": "eb543b27fe39bed383a8929ab298e8c46b73c6dde014682d39e457e27d412244",
+      "source": "crates/memory/src/zeroed_slots.rs:1133",
+      "reason": "Borrow the entry vector to reserve room.",
+      "invariants": "The table is single-threaded and lends no reference into the vector; the borrow calls only the allocator and ends on return.",
+      "validation": "No test names this path; it is compiled with the crate, whose tests pass on Windows x64 and Linux x86-64. Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1142,
+      "kind": "function_modifiers",
+      "sha256": "7bd8023b49924a10e9f18e5d7438fe1dd94f237e93c7d385f5d6ca7eedf94c2d",
+      "source": "crates/memory/src/zeroed_slots.rs:1142",
+      "reason": "Require a pushed index and no live borrow of the vector.",
+      "invariants": "Callers assert index below len or hold an index from a slot or push; none holds a borrow or an address across a push.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1146,
+      "kind": "unsafe_block",
+      "sha256": "0806f78571a866318c44d13f13a41218209aca974b87a7fcd3469bf9ff3f68b3",
+      "source": "crates/memory/src/zeroed_slots.rs:1146",
+      "reason": "Compute an entry's address in the vector.",
+      "invariants": "An index below len lies in the initialized part; the vector's pointer is read anew on every call, so a push that moved it leaves no stale address.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1153,
+      "kind": "unsafe_block",
+      "sha256": "8af4e2a9ef2df5846cfe82f9384db799b46c3afee6e55d514e1aec558e3751c5",
+      "source": "crates/memory/src/zeroed_slots.rs:1153",
+      "reason": "Borrow the entry vector to append an entry.",
+      "invariants": "No entry reference is live and every access reads the vector's pointer anew, so moving the entries is unobservable; only the allocator is called.",
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1204,
+      "kind": "unsafe_block",
+      "sha256": "ae7a90be7bbaa59c4f9c77156d90b37251b4f68d2591ff99e910548d4dc85366",
+      "source": "crates/memory/src/zeroed_slots.rs:1204",
       "reason": "Copy the entry a matching slot names.",
       "invariants": "A nonzero second word is a pushed index plus one, also after a growth rehash; the value is copied out before eq runs, so a re-entrant eq sees no borrow.",
-      "validation": "power_of_two_tests fill a HashedEntries across a second chunk. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "validation": "power_of_two_tests fill a HashedEntries across a second chunk; urc-memory's tests pass on Windows x64 (chunks) and Linux x86-64 (one vector). Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1228,
+      "line": 1273,
       "kind": "unsafe_block",
-      "sha256": "699a8f8e8cfc0f466b7bb43142cc67ac1c93812a716558f239d0b673d5b99fdd",
-      "source": "crates/memory/src/zeroed_slots.rs:1228",
-      "literal_sha256": "01fc64b3897f8db01c6b54b67e303376e44397328849baeb441c86e3aee317cc",
+      "sha256": "d41e153e4a85d092f33145e2e555a4fe8a9166016367d69def30215f584dcd50",
+      "source": "crates/memory/src/zeroed_slots.rs:1273",
       "reason": "Read an entry by checked index.",
       "invariants": "The assert keeps index below len, and entries below len are initialized and never removed.",
-      "validation": "No test names this path; it is compiled with the crate. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "validation": "No test names this path; it is compiled with the crate, whose tests pass on Windows x64 and Linux x86-64. Miri was not run."
     },
     {
       "file": "crates/memory/src/zeroed_slots.rs",
-      "line": 1235,
+      "line": 1280,
       "kind": "unsafe_block",
-      "sha256": "ada829064db92c5149d5329699309cb441bd530974019988446840e74708f60a",
-      "source": "crates/memory/src/zeroed_slots.rs:1235",
-      "literal_sha256": "334c9bffafb7a9bedec1de522e7c0a570212a09fbf5016773e1d82d5618a7e1e",
+      "sha256": "6914708409fcd2b9adb5fc15627bf79457e9bde59fc49599ab4de4ea3ebb2877",
+      "source": "crates/memory/src/zeroed_slots.rs:1280",
       "reason": "Overwrite an entry by checked index.",
       "invariants": "The assert keeps index below len; the table lends no entry references, so the Copy write aliases nothing.",
-      "validation": "No test names this path; it is compiled with the crate. urc-memory's tests pass on Windows x64 (run in this review); Miri was not run."
+      "validation": "No test names this path; it is compiled with the crate, whose tests pass on Windows x64 and Linux x86-64. Miri was not run."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1355,
+      "kind": "unsafe_block",
+      "sha256": "98ade109a7ac048700745049194446ec9f56986d6c1e666ba0815f56455dd5f6",
+      "source": "dev/compat_memory/src/zeroed_slots.rs:1003",
+      "literal_sha256": "ae7bb7e19c0b9b5c8d573c5caf4537ada02e46c98530e4075f77c83896f92c0a",
+      "reason": "Access storage or host state in EntryRef::get.",
+      "invariants": "`EntryRef` is constructed exclusively by `self.table` with an index minted by `self.table.entries.push`, and `self.table.entries` never shrinks. Re-reading `entries.raw()` handles intervening growth.",
+      "validation": "Checked by the boundary audit and strict Clippy for all targets and features."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1366,
+      "kind": "unsafe_block",
+      "sha256": "6fe77f2bbcb63dd5d0ab3446821a664b88d192c12ab71dfe76b38191b5fcf643",
+      "source": "dev/compat_memory/src/zeroed_slots.rs:1014",
+      "literal_sha256": "2071662975307856030b9d98b881e08ed4767ab255cdb153cca934b26f4de1b9",
+      "reason": "Access storage or host state in EntryRef::set.",
+      "invariants": "as `get`; no other reference into `entries` is live during this leaf write of a `Copy` value.",
+      "validation": "Checked by the boundary audit and strict Clippy for all targets and features."
+    },
+    {
+      "file": "crates/memory/src/zeroed_slots.rs",
+      "line": 1440,
+      "kind": "unsafe_block",
+      "sha256": "2bfa207c71b3f993e07d5f2af422bffe457cf4317125326d7637163c7f1fc316",
+      "source": "dev/compat_memory/src/zeroed_slots.rs:1087",
+      "literal_sha256": "043ab3ceac0747dc2eaedfba43424e727c82a5a0f0c615d7740f0ff5d1d76ba8",
+      "reason": "Access storage or host state in MonotonicKeyedEntries::find_entry.",
+      "invariants": "`entry_index` came from `self.slots`, which only ever stores indices minted by `self.entries.push` on this same monotonic instance (and `self.entries` never shrinks). No mutable borrow of `self.entries` is live, and the `Copy` read ends immediately.",
+      "validation": "Checked by the boundary audit and strict Clippy for all targets and features."
     },
     {
       "file": "crates/memory/tests/arena_handle.rs",
