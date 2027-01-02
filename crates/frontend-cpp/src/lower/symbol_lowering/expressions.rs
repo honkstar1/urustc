@@ -1520,7 +1520,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         } else {
             None
         };
-        if let Some(closure) = closure
+        // Microsoft's linkers want a definition for every name that an object
+        // refers to, so that there an invoker goes with what uses it.
+        if !self.program_.abi().is_microsoft()
+            && let Some(closure) = closure
             && closure
                 .invoker
                 .get()

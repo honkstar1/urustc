@@ -1,0 +1,5 @@
+{"steps": [
+  {"urc": ["--target=x86_64-pc-windows-msvc", "-std=c++20", "-fms-extensions", "-O2", "-c", "a.cpp", "-o", "a.obj"]},
+  {"holds": ["a.obj", "?used@", "__invoke"]},
+  {"lacks": ["a.obj", "defined_nowhere", "?unused@"]}
+]}
