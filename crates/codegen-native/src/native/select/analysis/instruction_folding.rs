@@ -1446,6 +1446,65 @@ impl<'q> Selecting<'q> {
         })
     }
 
+    /// Whether nothing between instructions `from` and `to` of a block writes
+    /// to memory or leaves the block.
+    fn computes_only(&self, body: &FunctionBody, from: u32, to: u32) -> bool {
+        let mut i = body.instructions[from as usize].next;
+        while i != to && i != kNoId {
+            let inst = &body.instructions[i as usize];
+            if self.state_.marks_[i as usize] & IM_DEAD == 0 {
+                match inst.op {
+                    Opcode::Binary
+                    | Opcode::Unary
+                    | Opcode::Convert
+                    | Opcode::Compare
+                    | Opcode::Select
+                    | Opcode::Index
+                    | Opcode::Addr
+                    | Opcode::Copy
+                    | Opcode::Const => {}
+                    Opcode::Load if inst.flags & IF_VOLATILE == 0 => {}
+                    _ => return false,
+                }
+            }
+            i = inst.next;
+        }
+        true
+    }
+
+    /// The condition under which `compare` of the result of operation `op`
+    /// with zero holds, by the flags of the operation.
+    fn condition_of_result(&self, op: BinaryOp, compare: &Instruction) -> Option<Cond> {
+        let flags = matches!(
+            op,
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor
+        );
+        if !flags || self.literal(self.resolve(compare.ops[1])).low != 0 {
+            return None;
+        }
+        match ComparePredicate(compare.sub) {
+            ComparePredicate::Eq => Some(CC_E),
+            ComparePredicate::Ne => Some(CC_NE),
+            _ => None,
+        }
+    }
+
+    /// Whether `index` moves its address by a constant that fits an
+    /// instruction.
+    fn steps_by_constant(&self, index: &Instruction) -> Result<bool, Error> {
+        let count = self.resolve(index.ops[1]);
+        if count.kind != ValueKind::Integer {
+            return Ok(false);
+        }
+        let count = self.literal(count);
+        let size = crate::compat::cpp_try!(value_bytes(index.r#type)) as u64;
+        Ok(
+            count.high == 0
+                && count.low <= 0x7fffffff
+                && count.low.wrapping_mul(size) <= 0x7fffffff,
+        )
+    }
+
     fn find_memory_updates<'i>(
         &mut self,
         body: &FunctionBody,
@@ -1621,16 +1680,7 @@ impl<'q> Selecting<'q> {
                     return Ok(());
                 }
             } else if op.op == Opcode::Index && kind == TypeKind::Ptr && trunc_id == kNoId {
-                let c = this.resolve(op.ops[1]);
-                if c.kind != ValueKind::Integer
-                    || this.literal(c).high != 0
-                    || this.literal(c).low > 0x7fffffff
-                    || this
-                        .literal(c)
-                        .low
-                        .wrapping_mul(crate::compat::cpp_try!(value_bytes(op.r#type)) as u64)
-                        > 0x7fffffff
-                {
+                if !this.steps_by_constant(op)? {
                     return Ok(());
                 }
                 load_id = crate::compat::cpp_try!(load_of(this.resolve(op.ops[0])));
@@ -1652,46 +1702,17 @@ impl<'q> Selecting<'q> {
                     return Ok(());
                 }
                 let bop = BinaryOp(op.sub);
-                let cond = if tested == old {
-                    this.condition_after_step(bop, other, compare)?
-                } else if matches!(
-                    bop,
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor
-                ) && this.literal(this.resolve(compare.ops[1])).low == 0
-                {
-                    match ComparePredicate(compare.sub) {
-                        ComparePredicate::Eq => Some(CC_E),
-                        ComparePredicate::Ne => Some(CC_NE),
-                        _ => None,
-                    }
-                } else {
-                    None
+                let cond = match tested == old {
+                    true => this.condition_after_step(bop, other, compare)?,
+                    false => this.condition_of_result(bop, compare),
                 };
                 let Some(cond) = cond else {
                     return Ok(());
                 };
                 kept = Some((compare, cond));
             }
-            let mut i = body.instructions[load_id as usize].next;
-            while i != id.raw() && i != kNoId {
-                if this.state_.marks_[i as usize] & IM_DEAD != 0 {
-                    i = body.instructions[i as usize].next;
-                    continue;
-                }
-                match body.instructions[i as usize].op {
-                    Opcode::Binary
-                    | Opcode::Unary
-                    | Opcode::Convert
-                    | Opcode::Compare
-                    | Opcode::Select
-                    | Opcode::Index
-                    | Opcode::Addr
-                    | Opcode::Copy
-                    | Opcode::Const => {}
-                    Opcode::Load if body.instructions[i as usize].flags & IF_VOLATILE == 0 => {}
-                    _ => return Ok(()),
-                }
-                i = body.instructions[i as usize].next;
+            if !this.computes_only(body, load_id, id.raw()) {
+                return Ok(());
             }
             this.state_.temps_[body.instructions[load_id as usize].result as usize].flags |=
                 TF_FOLDED;
@@ -1699,13 +1720,11 @@ impl<'q> Selecting<'q> {
             if let Some((compare, cond)) = kept {
                 crate::compat::cpp_try!(this.keep_condition(compare, cond));
             }
-            if ext_id != kNoId {
-                this.state_.temps_[body.instructions[ext_id as usize].result as usize].flags |=
-                    TF_RMW;
-            }
-            if trunc_id != kNoId {
-                this.state_.temps_[body.instructions[trunc_id as usize].result as usize].flags |=
-                    TF_RMW;
+            for id in [ext_id, trunc_id] {
+                if id != kNoId {
+                    let result = body.instructions[id as usize].result;
+                    this.state_.temps_[result as usize].flags |= TF_RMW;
+                }
             }
             #[cfg(not(feature = "telemetry-off"))]
             {
