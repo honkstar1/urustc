@@ -1015,6 +1015,12 @@ with one bit, a comparison with that bit asks whether the value is not zero,
 which a branch tests without a constant (`has`, `lacks`). With two bits in the
 mask, neither holds.
 
+Whether an unsigned number is above the greatest signed one is a question about
+its highest bit. In `856-above-the-greatest-signed-number` (`tests/regression/o3`),
+ask it as a signed comparison with zero at every width (`above`, `from`), and its
+opposite likewise (`upto`, `below`). That needs no constant in a register. With any
+other limit the comparison stays (`near`).
+
 In `829-one-truth-value-or-another` (`tests/regression/o2`), `a || b` chooses `a`
 if it is true. With both values at hand, this is their `or`, and `a && b` is their
 `and`. The question may be turned around or have another width: follow both sides

@@ -1,4 +1,25 @@
 use super::*;
+
+/// Whether comparing an integer of type `r#type` with `limit` asks for its sign
+/// bit alone, and then whether the answer is that it is set.
+fn sign_test(r#type: Type, pred: ComparePredicate, limit: &Constant) -> Option<bool> {
+    let bits = super::super::lowir_types_h::integer_bits(r#type.kind());
+    if !(8..=64).contains(&bits) {
+        return None;
+    }
+    let low = limit.bits.low & (u64::MAX >> (64 - bits));
+    let sign = 1u64 << (bits - 1);
+    match pred {
+        ComparePredicate::Ugt | ComparePredicate::Ule if low == sign - 1 => {
+            Some(pred == ComparePredicate::Ugt)
+        }
+        ComparePredicate::Uge | ComparePredicate::Ult if low == sign => {
+            Some(pred == ComparePredicate::Uge)
+        }
+        _ => None,
+    }
+}
+
 impl<'a, 'ctx> Simplifier<'a, 'ctx> {
     pub(super) fn select_identity(
         &mut self,
@@ -449,6 +470,25 @@ impl<'a, 'ctx> Simplifier<'a, 'ctx> {
         }
         if !lx && !ly && self.fold_masked_order(r#type, pred, x, y, out)? {
             return Ok(true);
+        }
+        // Above the greatest signed number are those with the sign bit.
+        if ly
+            && !lx
+            && r#type.is_integer()
+            && let Some(negative) = sign_test(r#type, pred, &cy)
+        {
+            let zero = self.literal(Constant {
+                bits: Literal { low: 0, high: 0 },
+                ..cy
+            })?;
+            let slot = self.inst_mut(id);
+            slot.ops[1] = zero;
+            slot.sub = match negative {
+                true => ComparePredicate::Lt.0,
+                false => ComparePredicate::Ge.0,
+            };
+            self.changed = true;
+            return Ok(false);
         }
         if (ly
             && is_integer(r#type, &{ cy }, 0)
