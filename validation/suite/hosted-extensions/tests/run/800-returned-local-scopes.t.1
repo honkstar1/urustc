@@ -1,0 +1,168 @@
+extern "C" int printf(const char *, ...);
+
+struct Traced {
+  int value;
+  Traced *self;
+  Traced(int v) : value(v), self(this) { printf("+%d ", v); }
+  Traced(const Traced &o) : value(o.value), self(this) { printf("copy%d ", value); }
+  Traced(Traced &&o) : value(o.value), self(this) { printf("move%d ", value); }
+  ~Traced() { printf("-%d%s ", value, self == this ? "" : "!"); }
+};
+
+Traced after_return(bool early) {
+  if (early)
+    return Traced(1);
+  Traced x(2);
+  return x;
+}
+Traced in_block(bool early) {
+  if (early)
+    return Traced(1);
+  {
+    Traced x(2);
+    x.value = 3;
+    return x;
+  }
+}
+Traced either(bool first) {
+  if (first) {
+    Traced x(1);
+    return x;
+  }
+  Traced y(2);
+  return y;
+}
+Traced inner(bool first) {
+  Traced x(1);
+  if (first) {
+    Traced y(2);
+    return y;
+  }
+  return x;
+}
+Traced outlived(bool early) {
+  Traced x(1);
+  if (early)
+    return Traced(2);
+  return x;
+}
+Traced both(bool first) {
+  Traced x(1);
+  Traced y(2);
+  if (first)
+    return x;
+  return y;
+}
+Traced in_loop(int n) {
+  for (int i = 0;; i++) {
+    Traced x(i);
+    if (i == n)
+      return x;
+  }
+}
+Traced in_for(int n) {
+  for (Traced x(0);; x.value++)
+    if (x.value == n)
+      return x;
+}
+Traced in_switch(int n) {
+  switch (n) {
+  case 0: {
+    Traced x(10);
+    return x;
+  }
+  case 1:
+    return Traced(11);
+  default:
+    Traced y(12);
+    return y;
+  }
+}
+Traced in_try(int n) {
+  try {
+    Traced x(n);
+    if (n == 1)
+      throw 5;
+    return x;
+  } catch (int e) {
+    Traced y(e);
+    return y;
+  }
+}
+Traced around_try(int n) {
+  Traced x(n);
+  try {
+    if (n == 1)
+      throw 5;
+    if (n == 2)
+      return Traced(20);
+  } catch (int e) {
+    x.value = e;
+    return x;
+  }
+  return x;
+}
+Traced backwards(int n) {
+again:
+  Traced x(n);
+  if (n-- > 0)
+    goto again;
+  return x;
+}
+template <bool B> Traced discarded(bool early) {
+  if (early)
+    return Traced(1);
+  if constexpr (B) {
+    Traced x(2);
+    return x;
+  } else {
+    Traced y(3);
+    return y;
+  }
+}
+Traced in_lambda(bool early) {
+  Traced x(1);
+  auto other = [] { return Traced(7); };
+  Traced made = other();
+  x.value += made.value;
+  return x;
+}
+
+#define SHOW(call)                                                             \
+  {                                                                            \
+    printf(#call ": ");                                                        \
+    {                                                                          \
+      Traced r = call;                                                         \
+      printf("=%d ", r.value);                                                 \
+    }                                                                          \
+    printf("\n");                                                              \
+  }
+
+int main() {
+  SHOW(after_return(true));
+  SHOW(after_return(false));
+  SHOW(in_block(true));
+  SHOW(in_block(false));
+  SHOW(either(true));
+  SHOW(either(false));
+  SHOW(inner(true));
+  SHOW(inner(false));
+  SHOW(outlived(true));
+  SHOW(outlived(false));
+  SHOW(both(true));
+  SHOW(both(false));
+  SHOW(in_loop(2));
+  SHOW(in_for(2));
+  SHOW(in_switch(0));
+  SHOW(in_switch(1));
+  SHOW(in_switch(2));
+  SHOW(in_try(0));
+  SHOW(in_try(1));
+  SHOW(around_try(0));
+  SHOW(around_try(1));
+  SHOW(around_try(2));
+  SHOW(backwards(2));
+  SHOW(discarded<true>(false));
+  SHOW(discarded<false>(false));
+  SHOW(in_lambda(false));
+}

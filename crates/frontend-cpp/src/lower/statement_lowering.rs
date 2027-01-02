@@ -2667,3 +2667,6 @@ pub(super) use runtime_array_boundary::{RuntimeArrays, RuntimeLocal, RuntimePlan
 
 #[path = "statement_lowering/local_objects.rs"]
 mod local_objects;
+
+#[path = "statement_lowering/returned_locals.rs"]
+mod returned_locals;

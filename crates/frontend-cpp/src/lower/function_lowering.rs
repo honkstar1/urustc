@@ -1539,7 +1539,8 @@ pub struct FunctionLoweringState<'u> {
     pub(super) zero_data_only_: Slot<bool>,
     pub(super) overlapping_empty_: Slot<bool>,
     pub(super) passing_empty_: Slot<bool>,
-    pub(super) returned_local_: Slot<Option<GraphRef<'u, Entity>>>,
+    /// The locals that are built where the caller wants the result.
+    pub(super) returned_locals_: Slot<PointerMap>,
     pub(super) result_destination_: Slot<Value>,
     pub(super) initializer_object_: Slot<Value>,
     pub(super) initializer_class_: Slot<Option<&'u ClassEntity>>,
@@ -1853,7 +1854,7 @@ impl<'u> FunctionLoweringState<'u> {
             zero_data_only_: Slot::new(false),
             overlapping_empty_: Slot::new(false),
             passing_empty_: Slot::new(false),
-            returned_local_: Slot::new(None),
+            returned_locals_: Slot::new(PointerMap::new()),
             result_destination_: Slot::new(Value::none()),
             initializer_object_: Slot::new(Value::none()),
             initializer_class_: Slot::new(None),

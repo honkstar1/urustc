@@ -527,11 +527,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         let ident = declaration.base.name.borrow();
         let mut place: Place = crate::compat::zeroed::zeroed();
-        if self
-            .returned_local_
-            .get()
-            .is_some_and(|ret| ptr::eq(ret.get(), &declaration.base))
-        {
+        if self.is_returned_local(&declaration.base) {
             local.slot = kNoId;
             local.address = self.result_destination_.get();
             place.storage = self.result_destination_.get();
@@ -756,142 +752,6 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         }
         self.initialize_storage(ty, place, written, location)
     }
-    #[inline(never)]
-    pub fn returned_local(
-        &self,
-        stmt: Node<'u, Stmt>,
-        local: &mut Option<GraphRef<'u, Entity>>,
-        single: &mut bool,
-    ) -> Result<(), EmissionFailure> {
-        let stmt = Unlabeled(stmt);
-        crate::compat::cpp_try!(self.check_stack(stmt.location));
-        match stmt.kind {
-            StmtKind::Compound => {
-                for item in stmt.cast::<CompoundStmt>().get().items.iter() {
-                    crate::compat::cpp_try!(self.returned_local(item, local, single));
-                }
-                Ok(())
-            }
-            StmtKind::Ambiguous => self.returned_local(
-                AmbiguousStmt::reading(stmt.cast::<AmbiguousStmt>()),
-                local,
-                single,
-            ),
-            StmtKind::Return => {
-                let value = stmt.cast::<ValueStmt>().get().value.get();
-                let named = if let Some(expr) = value.map(WithoutParentheses)
-                    && expr.kind == ExprKind::Id
-                    && let Some(facts) = expr.get().facts.get()
-                {
-                    facts.entity.handle()
-                } else {
-                    None
-                };
-                let variable = named.and_then(|entity| entity.downcast::<VariableEntity>());
-                let candidate = variable.is_some_and(|var| {
-                    let variable = var.get();
-                    if variable.base.owner.is_null()
-                        || variable.is_structured_binding()
-                        || variable.base.owner.get().must().kind
-                            != super::super::semantic_graph_h::ScopeKind::Block
-                        || variable.is_static.get()
-                        || variable.is_extern.get()
-                        || variable.is_thread_local().get()
-                    {
-                        return false;
-                    }
-                    let ty = variable.base.r#type.get().must();
-                    !ty.is_reference()
-                        && ty.cv & (kVolatile | kAtomic) == 0
-                        && ptr::eq(
-                            ty.unqualified_type(),
-                            self.function()
-                                .must()
-                                .base
-                                .r#type
-                                .get()
-                                .must()
-                                .canonical_type()
-                                .element_type()
-                                .must()
-                                .unqualified_type(),
-                        )
-                });
-                let mut own = false;
-                let mut scope = if candidate {
-                    variable.must().get().base.owner.get()
-                } else {
-                    None
-                };
-                let function_scope = self.function().must().scope.get();
-                while let Some(current) = scope {
-                    if own {
-                        break;
-                    }
-                    own = function_scope.is_some_and(|fs| ptr::eq(current, fs));
-                    scope = current.parent.get();
-                }
-                let returned_entity = variable.map(GraphRef::upcast);
-                if !own
-                    || (local.is_some()
-                        && returned_entity.is_none_or(|v| !ptr::eq(v.get(), local.must().get())))
-                {
-                    *single = false;
-                }
-                *local = returned_entity;
-                Ok(())
-            }
-            StmtKind::If => {
-                let branch = stmt.cast::<IfStmt>();
-                if !LiveThen(branch.get()).is_null() {
-                    crate::compat::cpp_try!(self.returned_local(
-                        branch.get().then_branch.get().must(),
-                        local,
-                        single,
-                    ));
-                }
-                if !LiveElse(branch.get()).is_null() {
-                    crate::compat::cpp_try!(self.returned_local(
-                        branch.get().else_branch.get().must(),
-                        local,
-                        single,
-                    ));
-                }
-                Ok(())
-            }
-            StmtKind::SehTry => {
-                let attempt = stmt.cast::<SehTryStmt>().get();
-                crate::compat::cpp_try!(self.returned_local(
-                    attempt.body.get().must(),
-                    local,
-                    single,
-                ));
-                if let Some(handler) = attempt.handler.get() {
-                    crate::compat::cpp_try!(self.returned_local(handler, local, single));
-                }
-                Ok(())
-            }
-            StmtKind::While | StmtKind::Switch => self.returned_local(
-                stmt.cast::<ConditionalLoopStmt>().get().body.get().must(),
-                local,
-                single,
-            ),
-            StmtKind::Do => {
-                self.returned_local(stmt.cast::<DoStmt>().get().body.get().must(), local, single)
-            }
-            StmtKind::For => self.returned_local(
-                stmt.cast::<ForStmt>().get().body.get().must(),
-                local,
-                single,
-            ),
-            StmtKind::RangeFor => self.returned_local(
-                stmt.cast::<RangeForStmt>().get().body.get().must(),
-                local,
-                single,
-            ),
-            _ => Ok(()),
-        }
-    }
     // Stores a member pointer that is returned in memory and returns nothing.
     fn member_return(
         &self,
@@ -986,15 +846,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         let mut made: Cleanup<'u> = crate::compat::zeroed::zeroed();
         made.r#type = Some(result);
         if self.result_destination_.get().kind != super::super::lowir_types_h::ValueKind::None {
-            if self.returned_local_.get().is_none()
-                || e.kind != ExprKind::Id
+            if e.kind != ExprKind::Id
                 || e.get()
                     .facts
                     .get()
                     .must()
                     .entity
                     .get()
-                    .is_none_or(|ent| !ptr::eq(ent, self.returned_local_.get().must().get()))
+                    .is_none_or(|entity| !self.is_returned_local(entity))
             {
                 made.storage = self.result_destination_.get();
                 crate::compat::cpp_try!(self.initialize_result(

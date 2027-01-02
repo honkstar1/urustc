@@ -1097,7 +1097,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         (single, aggregate): (Option<Node<'u, Expr>>, bool),
         region: bool,
     ) -> Result<(), EmissionFailure> {
-        let result = Some(variable.upcast()) == self.returned_local_.get();
+        let result = self.is_returned_local(variable.upcast().get());
         let inert = !self.static_local_.get()
             && Self::needs_destruction(ty)
             && ty.kind != TypeKind::Array

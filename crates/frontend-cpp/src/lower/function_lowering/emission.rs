@@ -1794,17 +1794,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             && super::function_records_h::UsesFunctionBody(function_record)
             && body.try_block.is_null()
         {
-            let mut single = true;
-            // The C++ out-parameter aliases this owner field. Copy it across
-            // the recursive receiver borrow, then publish even on failure.
-            let mut returned = self.returned_local_.get();
-            let result =
-                self.returned_local(body.body.get().must().upcast(), &mut returned, &mut single);
-            self.returned_local_.set(returned);
-            crate::compat::cpp_try!(result);
-            if !single {
-                self.returned_local_.set(None);
-            }
+            crate::compat::cpp_try!(self.find_returned_locals(body.body.get().must().upcast()));
         }
         if function_record.copy_kind.get() != super::function_records_h::CopyKind::None
             && (function_record.implicit.get() || function_record.synthesized.get())
