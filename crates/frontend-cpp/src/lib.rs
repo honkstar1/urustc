@@ -398,6 +398,8 @@ mod wide_instruction_lowering_cpp;
 
 #[path = "sema/analyzer_microsoft_numbers.rs"]
 mod analyzer_microsoft_numbers_cpp;
+#[path = "lower/microsoft/imported_bodies.rs"]
+mod imported_bodies;
 #[path = "preprocess/source/include_folders.rs"]
 pub mod include_folders;
 #[path = "lower/intrinsic_lowering.rs"]

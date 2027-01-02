@@ -139,7 +139,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
 
     /// The `dllimport` or `dllexport` that `entity`, its template or its
     /// class is declared with, or zero.
-    fn dll_storage(
+    pub(super) fn dll_storage(
         &self,
         entity: &'u Entity,
         template: Option<&'u Entity>,

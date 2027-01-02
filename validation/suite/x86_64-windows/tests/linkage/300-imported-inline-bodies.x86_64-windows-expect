@@ -1,0 +1,9 @@
+{"steps": [
+  {"urc": ["--target=x86_64-pc-windows-msvc", "-std=c++20", "-fms-extensions", "-O2", "-c", "imports.cpp", "-o", "fast.obj"]},
+  {"lacks": ["fast.obj", "taken"]},
+  {"holds": ["fast.obj", "?kept_private@", "?kept_class@", "?kept_noinline@", "?kept_address@", "?kept_forced@", "?kept_late@", "?out@Registry@@"]},
+  {"lacks": ["fast.obj", "private_helper", "late_value", "??1Local@@", ".weak."]},
+  {"urc": ["--target=x86_64-pc-windows-msvc", "-std=c++20", "-fms-extensions", "-O0", "-c", "imports.cpp", "-o", "plain.obj"]},
+  {"holds": ["plain.obj", "?taken_reference@", "?taken_test@"]},
+  {"lacks": ["plain.obj", "taken_forced", "private_helper", ".weak."]}
+]}

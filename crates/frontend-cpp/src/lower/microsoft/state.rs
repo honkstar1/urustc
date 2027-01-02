@@ -26,6 +26,8 @@ pub struct MicrosoftProgramState {
     pub(super) seh_filter_: Cell<Option<SymbolId>>,
     /// Each initializer has its own function, for Live Coding.
     pub(super) patchable_: Cell<bool>,
+    /// See `set_takes_imported_bodies`.
+    pub(super) takes_bodies_: Cell<bool>,
     /// The names that literals of a patched object have.
     pub(super) literal_names_: RefCell<HashSet<Vec<u8>>>,
 }
@@ -43,6 +45,7 @@ impl Default for MicrosoftProgramState {
             ms_numbers_: Default::default(),
             seh_filter_: Default::default(),
             patchable_: Default::default(),
+            takes_bodies_: Default::default(),
             literal_names_: Default::default(),
         }
     }

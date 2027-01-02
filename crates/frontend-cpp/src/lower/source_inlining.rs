@@ -16,6 +16,8 @@ pub struct SourceInlining {
     pub(super) vectors_: Vec<(SymbolId, VectorOp)>,
     pub(super) deferred_: Vec<SymbolId>,
     pub(super) annotated_: Vec<SymbolId>,
+    /// The bodies made only for substitution, and whether a call of one that
+    /// stays needs it here: not if it is imported.
     pub(super) substitution_only_: FlatMap<SymbolId, bool, Hash>,
     pub(super) required_: FlatMap<SymbolId, SymbolId, Hash>,
     pub(super) aliases_: bool,

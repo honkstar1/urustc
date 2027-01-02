@@ -2394,6 +2394,24 @@ fn merge_exits(
     })
 }
 
+/// Turns the definitions of imported functions back into declarations, as they
+/// were only there for their bodies to be inlined. Returns whether any was left.
+fn drop_imported_bodies(program: &mut Program) -> bool {
+    let mut dropped = false;
+    for &id in program.order.iter() {
+        let symbol = &mut program.symbols[id as usize];
+        if symbol.metadata.facts.dll == DLL_IMPORT && symbol.kind == SymbolKind::FunctionDefinition
+        {
+            program.functions[symbol.detail as usize].body.reset(None);
+            symbol.kind = SymbolKind::FunctionDeclaration;
+            // The other image has to define it; a weak name could stay null.
+            symbol.metadata.facts.binding = SBM_DEFAULT;
+            dropped = true;
+        }
+    }
+    dropped
+}
+
 fn inline_program(
     program: &mut Program,
     options: &OptimizerOptions,
@@ -2453,6 +2471,9 @@ fn inline_program(
         },
     )?;
     prune_unreachable(program, stats, false, true, threads)?;
+    if drop_imported_bodies(program) {
+        prune_unreachable(program, stats, false, true, threads)?;
+    }
     if level >= 2 && !options.minimize_size {
         crate::compat::cpp_try!(
             super::virtual_calls_cpp::speculate_virtual_calls_on_threads(program, stats, threads)

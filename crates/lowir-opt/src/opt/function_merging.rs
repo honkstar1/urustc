@@ -2,7 +2,7 @@
 //! Dense function numbers are in program order, including every tie break.
 use super::call_graph_h::{CallGraph, build_call_graph, discardable, this_adjusting_thunk};
 use super::function_ir_h::{InstructionWindow, for_each_operand_const, instruction_count};
-use super::ir_symbol_model_h::SF_REPLACEABLE;
+use super::ir_symbol_model_h::{DLL_IMPORT, SF_REPLACEABLE};
 use super::lowir_instruction_h::{SymbolId, kNoId};
 use super::lowir_program_h::{FunctionBody, Program, SymbolKind};
 use super::lowir_types_h::{Opcode, ValueKind};
@@ -247,7 +247,9 @@ fn group_candidates(
         let id = graph.functions[f];
         let facts = program.symbols[id as usize].metadata.facts;
         let body = body_of(program, id);
+        // An imported function's body does not stay (`drop_imported_bodies`).
         if facts.flags & SF_REPLACEABLE.0 != 0
+            || facts.dll == DLL_IMPORT
             || !body.code_labels.is_empty()
             || this_adjusting_thunk(program, id)
         {

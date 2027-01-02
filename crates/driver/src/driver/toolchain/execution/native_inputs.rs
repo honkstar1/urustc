@@ -17,11 +17,9 @@ pub(super) fn lower_source(
         split_options.stop_after_forced_include = true;
         options = &split_options;
     }
-    lowering.set_optimized_c_source(
-        options.language == SourceLanguage::C
-            && invocation.optimizer.level != 0
-            && invocation.lowir_passes,
-    );
+    let optimized = invocation.optimizer.level != 0 && invocation.lowir_passes;
+    lowering.set_optimized_c_source(options.language == SourceLanguage::C && optimized);
+    lowering.set_takes_imported_bodies(optimized);
     lowering.set_exceptions(options.modes.exceptions);
     lowering.set_rtti(options.modes.rtti, options.modes.rtti_data);
     lowering.set_externc_nounwind(options.modes.externc_nounwind);

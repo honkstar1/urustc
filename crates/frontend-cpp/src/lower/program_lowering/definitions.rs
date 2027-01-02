@@ -747,7 +747,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if self.inline_only(function) {
             return Ok(());
         }
-        if !synthesized && self.imported_inline(function) {
+        if !synthesized && self.imported_inline(function) && !self.takes_imported_body(function) {
             return Ok(());
         }
         if !synthesized && function.instantiated.get() {
@@ -1558,6 +1558,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             && !function.is_virtual.get()
             && (function.is_inline.get() || function.instantiated.get())
             && !Analyzer::InstantiationSuppressed_function(function)
+            && !self.imported_inline(function)
             && (!function.instantiated.get()
                 || crate::compat::cpp_try!(self.analyzer().instantiate_definition_ref(function)))
             && !function.body.is_null();

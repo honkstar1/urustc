@@ -1,7 +1,9 @@
 //! Decide which source-level calls to inline before lowering.
 //! Mandatory source inlining, lazy marking and definition release.
 use super::function_records_h::{FunctionEntity, pattern_ref};
-use super::ir_symbol_model_h::{CUM_NO, SF_FORCE_INLINE, SF_NO_INLINE, default_c_convention};
+use super::ir_symbol_model_h::{
+    CUM_NO, SBM_DEFAULT, SF_FORCE_INLINE, SF_NO_INLINE, default_c_convention,
+};
 use super::lowir_instruction_h::*;
 use super::lowir_program_h::{BoundaryMetadata, FunctionBody, Parameter, Signature, SymbolKind};
 use super::lowir_types_h::{IF_VOLATILE, Opcode, Type, TypeKind, ValueKind};
@@ -100,10 +102,12 @@ impl SourceInlining {
         &mut self,
         symbol: SymbolId,
         target: SymbolId,
-        substitution_only: bool,
+        substitution_only: Option<bool>,
     ) -> Result<(), BadAlloc> {
-        if substitution_only && self.substitution_only_.get(&symbol).is_none() {
-            crate::compat::cpp_try!(self.substitution_only_.insert(&symbol, &true));
+        if let Some(called_here) = substitution_only
+            && self.substitution_only_.get(&symbol).is_none()
+        {
+            crate::compat::cpp_try!(self.substitution_only_.insert(&symbol, &called_here));
         }
         if self.required_.get(&symbol).is_none() {
             crate::compat::cpp_try!(self.required_.insert(&symbol, &target));
@@ -245,8 +249,8 @@ impl SourceInlining {
         Ok(())
     }
 
-    /// Discard the copies made only for substitution, except the `called` ones,
-    /// which are in order.
+    /// Discard the copies made only for substitution, except the `called` ones
+    /// that no other image defines. `called` is in order.
     pub(super) fn drop_substitution_bodies(
         &mut self,
         program: &ProgramHandle<'_>,
@@ -258,15 +262,25 @@ impl SourceInlining {
         program.with_program_mut(|program| {
             // A copy that Microsoft's unwind states hold out of line is called.
             let msvc = cxx_abi(program.target).outlined_unwind_actions;
+            // A call of an imported one that stays is a call of the other image.
+            let imported = |symbol: &SymbolId| {
+                self.substitution_only_
+                    .get(symbol)
+                    .is_some_and(|&here| !here)
+            };
             let discard = |symbol: &SymbolId, flags: u8| {
-                self.substitution_only_.get(symbol).is_some()
-                    && !(msvc && flags & SF_NO_INLINE.0 != 0)
-                    && called.binary_search(symbol).is_err()
+                self.substitution_only_
+                    .get(symbol)
+                    .is_some_and(|&called_here| {
+                        !called_here
+                            || (!(msvc && flags & SF_NO_INLINE.0 != 0)
+                                && called.binary_search(symbol).is_err())
+                    })
             };
             let symbols = &program.symbols;
-            program
-                .order
-                .retain(|symbol| !discard(symbol, symbols[*symbol as usize].metadata.facts.flags));
+            program.order.retain(|symbol| {
+                imported(symbol) || !discard(symbol, symbols[*symbol as usize].metadata.facts.flags)
+            });
             self.deferred_.retain(|symbol| {
                 if !discard(
                     symbol,
@@ -277,6 +291,10 @@ impl SourceInlining {
                 let entry = &mut program.symbols[*symbol as usize];
                 program.functions[entry.detail as usize].body.reset(None);
                 entry.kind = SymbolKind::FunctionDeclaration;
+                if imported(symbol) {
+                    // A weak name could stay null instead.
+                    entry.metadata.facts.binding = SBM_DEFAULT;
+                }
                 false
             });
         });
@@ -682,6 +700,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             .inline_copies_
             .find(std::ptr::from_ref(function).cast())
             == symbol;
+        let substitution_only = if self.imported_inline(function) {
+            Some(false)
+        } else {
+            substitution_only.then_some(true)
+        };
         crate::compat::cpp_try!(
             self.source_inlining_
                 .try_borrow_mut()
