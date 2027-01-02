@@ -579,21 +579,35 @@ impl ShortLoopUnrolling<'_, '_> {
     }
     /// Whether a wide loop gains by a turn of twice the usual size. Arm64
     /// loads and stores registers in pairs, and a sum waits for its additions.
+    /// Where a round compares what it keeps and then selects, the loop waits
+    /// for these two steps, and a longer turn saves no time.
     fn pays_to_repeat(&self, block: BlockId) -> bool {
         let body = self.body();
-        let (mut moved, mut computed, mut keeps) = (0, 0, false);
+        let (mut moved, mut computed) = (0, 0);
+        // The registers that go from round to round, and how often one is read.
+        let (mut kept, mut read) = (0, 0);
         let mut i = r!(body, blocks, block).first;
         while i != kNoId {
             let inst = r!(body, instructions, i);
             match inst.op {
-                Opcode::Phi => keeps |= inst.r#type.is_vector(),
+                Opcode::Phi => kept += u32::from(inst.r#type.is_vector()),
                 Opcode::Load | Opcode::Store => moved += 1,
-                Opcode::Vector => computed += 1,
+                Opcode::Vector => {
+                    computed += 1;
+                    for v in inst.ops {
+                        if v.is(ValueKind::Temp) && v.index >= body.parameter_count {
+                            let def = r!(body, temps, v.index).def;
+                            let phi = r!(body, instructions, def).op == Opcode::Phi;
+                            read += u32::from(phi && self.block_of[def as usize] == block);
+                        }
+                    }
+                }
                 _ => {}
             }
             i = inst.next;
         }
-        target_model_h::is_aarch64(self.c.program().target) && (keeps || 2 * computed < moved)
+        let waits = kept != 0 && read <= kept;
+        target_model_h::is_aarch64(self.c.program().target) && (waits || 2 * computed < moved)
     }
     /// Whether `inst` takes part in extending half a register. Arm64 multiplies
     /// such halves in one instruction.

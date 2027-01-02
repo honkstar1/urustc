@@ -25,7 +25,7 @@
         "instructions": 58
       },
       "sum_u32": {
-        "instructions": 59
+        "instructions": 63
       },
       "sum_s32": {
         "instructions": 58

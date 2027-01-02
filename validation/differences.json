@@ -2875,5 +2875,12 @@
     "before": "38e8597f985462dcfdabf75e98db1cc5ff5c9a4c",
     "after": "cf29c0b68f817e3168ca32079c1b78fdc193f53c",
     "reason": "Wide loops over bytes and numbers of 16 bits at O3 do two or more rounds in one turn. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
+  },
+  {
+    "test": "aarch64/tests/quality/700-rounds-in-a-row.t",
+    "path": "aarch64/tests/quality/700-neon-arithmetic.arm-expect",
+    "before": "52729ea970ffdea90833e17d2e93d194e6b2c48b",
+    "after": "841d82b36730399a1ea9a2bf7da094b58bdc5be1",
+    "reason": "Later rounds of a wide loop count from the address of the first one on Arm64, which makes a round short enough that a turn takes twice as many. The loop of `transform` is written out once more for these longer turns, with two more memory instructions, and takes about a fifth less time."
   }
 ]

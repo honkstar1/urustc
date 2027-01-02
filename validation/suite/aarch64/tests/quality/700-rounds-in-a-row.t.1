@@ -20,7 +20,7 @@ int main() {
       s += (const volatile int&)p[i];
       double v = (const volatile double&)d[i];
       if (v > most) most = v;
-      to[i] = 0;
+      (volatile int&)to[i] = 0;
     }
     to[n] = 77;
     if (sum(p, n) != s) return 1;
