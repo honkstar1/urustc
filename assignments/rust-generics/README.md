@@ -18,7 +18,10 @@ Parameters have identities belonging to their declaration and ordinal. Preserve
 lifetime/type/const argument kinds and declaration order; type and const
 parameters may intermix after lifetimes. Validate duplicate names, arity,
 argument kinds, const types and default ordering. Const parameter types are the
-integer primitives, bool and char, including aliases to those types. Keep the
+integer primitives, bool and char, including aliases to those types, and with
+`adt_const_params` the structs, enums, tuples and arrays of such. That type can
+be [generic and declared after the item](../../validation/suite/rust-generics/tests/spec/hosted-parameters-of-parameter-types/main.rs),
+so declare the parameters of what it names first. Keep the
 type and all scalar bits in canonical identity. Function items with different
 type/const arguments remain distinct even when their signatures erase them.
 
@@ -318,6 +321,8 @@ ownership and loan checks independent of the number of callers.
 `fn(&u8)` is `fn(&'_ u8)` and `fn(&'static u8)` is `fn(&u8)`. An instance has no
 other lifetimes left, so keep with a function pointer or an object where its own
 are. An argument for `T` in `fn(T, &T)` has none of them.
+It names [an integer type's last value](../../validation/suite/rust-generics/tests/spec/hosted-names-of-const-values/main.rs)
+and a signed one's first: `Small<255>` is `Small<u8::MAX>`.
 
 ## Bounds, efficiency and later assignments
 

@@ -777,9 +777,8 @@ fn codeview_build(invocation: &Invocation, output: &ByteString) -> Option<CodeVi
     });
     Some(CodeViewBuild {
         object: full(output.as_bytes()),
-        cplusplus: source.is_some_and(|input| {
-            !input.inferred_c && !input.name.as_bytes().ends_with(b".c")
-        }),
+        cplusplus: source
+            .is_some_and(|input| !input.inferred_c && !input.name.as_bytes().ends_with(b".c")),
         hotpatch,
         version: concat!("urc version ", env!("CARGO_PKG_VERSION"))
             .as_bytes()

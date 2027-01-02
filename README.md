@@ -21,15 +21,15 @@
 urustc is a fast, self-hosting compiler for Rust, C, and C++ written in Rust, with no LLVM dependency.
 
 - **Drivers.** `urustc` accepts `rustc` flags, `urc` is the unified GCC/Clang-style driver for Rust, C, and C++ (with `cppgm` shipped as a compatibility binary for C and C++), and `cargo urc` runs Cargo with interface-based incremental reuse.
-- **Rust 1.101.0.** Compiles Rust for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WebAssembly (WASI), builds its own standard library from `rust-src`, and acts as a drop-in compiler for Cargo.
+- **Rust 1.101.0.** Compiles Rust for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WebAssembly (WASI and `wasm32-unknown-unknown`), builds its own standard library from `rust-src`, and acts as a drop-in compiler for Cargo.
 - **C and C++.** Compiles C and C++ (`urc`) for Linux, macOS, and WebAssembly (WASI) through the same typed LowIR backend (x86-64, AArch64, and Wasm).
 - **Compliance & lessons.** Ships with [component lessons](assignments/), a 51-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
 
-[Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
+[urustc.com](https://urustc.com) · [Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
 
 ## Quick start
 
-Download a prebuilt archive from the [v0.19.0 release](https://github.com/urustc/urustc/releases/tag/v0.19.0) (Linux, macOS, Windows, or WASI), unpack it, and build the Rust 1.101.0 standard library once from `rust-src`:
+Download a prebuilt archive from the [v0.19.1 release](https://github.com/urustc/urustc/releases/tag/v0.19.1) (Linux, macOS, Windows, or WASI), unpack it, and build the Rust 1.101.0 standard library once from `rust-src`:
 
 ```sh
 rustup toolchain install 1.101.0 --profile minimal --component rust-src
@@ -114,10 +114,10 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 
 ## Caveats
 
-- Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WASI Preview 1, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
+- Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), WASI Preview 1, and `wasm32-unknown-unknown`, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
 - `-C debuginfo` is currently accepted as a no-op (no Rust debug info is emitted yet); see [Known limits](doc/rust-integration.md#known-limits) for flag, proc-macro, and per-platform threading caveats.
 - C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library. For 64-bit Windows, `urc` writes MSVC-compatible objects; that target is [experimental](doc/windows.md).
-- `urustc` is pre-release software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
+- `urustc` is beta software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
 
 ## Documentation
 

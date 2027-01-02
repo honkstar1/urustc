@@ -312,11 +312,7 @@ impl<'a, E: ParserThrown> ParserState<'a, E> {
         self.tokens_
             .read_as(identifiers.intern_borrowed(b"_int64")?, ReadAs::LongLong)?;
         // `__FUNCSIG__`, and the wide spellings.
-        for predefined in [
-            b"__FUNCSIG__".as_slice(),
-            b"L__FUNCTION__",
-            b"L__FUNCSIG__",
-        ] {
+        for predefined in [b"__FUNCSIG__".as_slice(), b"L__FUNCTION__", b"L__FUNCSIG__"] {
             crate::compat::cpp_try!(self.scopes_.declare_ident(
                 self.scopes_.global(),
                 identifiers.intern_borrowed(predefined)?,

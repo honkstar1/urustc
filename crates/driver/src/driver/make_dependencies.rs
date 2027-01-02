@@ -1,6 +1,8 @@
 use crate::compat::byte_string::ByteString;
 
-pub use super::make_dependencies_cpp::{quote_make_name, write_make_rule, write_source_dependencies};
+pub use super::make_dependencies_cpp::{
+    quote_make_name, write_make_rule, write_source_dependencies,
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {

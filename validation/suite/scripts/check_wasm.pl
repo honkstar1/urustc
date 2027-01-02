@@ -553,6 +553,13 @@ for my $level (@{$expect->{levels} // [0, 1, 2, 3]}) {
                 if scalar(keys %$actual) != scalar(@{$expect->{export_names}}) ||
                    join("\0", sort keys %$actual) ne join("\0", sort @{$expect->{export_names}});
         }
+        if ($expect->{function_imports}) {
+            my (undef, undef, $interface) = CppgmWasmModule::export_interfaces($run_module);
+            my $actual = join(', ', sort map { "$_->[0].$_->[1]" } @{$interface->{function_imports}});
+            my $expected = join(', ', sort @{$expect->{function_imports}});
+            die "$test: function imports differ in $run_module: expected [$expected], got [$actual]\n"
+                if $actual ne $expected;
+        }
         if ($expect->{custom_sections}) {
             my $actual = custom_sections($run_module);
             my %expected = %{$expect->{custom_sections}};

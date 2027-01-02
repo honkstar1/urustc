@@ -135,7 +135,7 @@ impl<'o> Outputs<'o> {
     /// The file name rustc gives the crate linked as `kind`.
     fn link_name(&self, kind: CrateType) -> String {
         let library = &self.library;
-        if self.options.platform == Platform::Wasm32Wasi {
+        if self.options.platform.is_wasm() {
             match kind {
                 CrateType::Bin => return format!("{}.wasm", self.stem),
                 CrateType::Cdylib => return format!("{library}.wasm"),

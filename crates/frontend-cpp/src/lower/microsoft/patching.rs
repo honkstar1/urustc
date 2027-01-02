@@ -39,7 +39,12 @@ impl ProgramLowering<'_> {
         };
         let name = literal_name(units, width, wide);
         // Literals of other types with the same bytes stay private.
-        if !self.ms_program_.literal_names_.borrow_mut().insert(name.clone()) {
+        if !self
+            .ms_program_
+            .literal_names_
+            .borrow_mut()
+            .insert(name.clone())
+        {
             return Ok(());
         }
         let name = self.intern_bytes(&name)?;

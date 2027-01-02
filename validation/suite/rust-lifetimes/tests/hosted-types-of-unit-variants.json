@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-types-of-unit-variants/main.rs",
+  "source_sha256": "e1a9e0cf122fbc1aeef27f2f14e65be8056d6e47f179da6f69f9ab8fe70eb958",
+  "stdout": "false Some(\"text\") None\nfalse Full(\"text\") true\n"
+}

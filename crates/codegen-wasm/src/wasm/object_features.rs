@@ -4,7 +4,12 @@ use super::{
 };
 use crate::compat::{bit_vector::BitVector, byte_string::ByteString, ordered_map::OrderedMap};
 
-pub fn validate_link_features(objects: &[Object], active: &BitVector) -> Result<(), Error> {
+/// The features that the `active` ones of `objects` use, if none of them
+/// forbids one.
+pub fn link_features(
+    objects: &[Object],
+    active: &BitVector,
+) -> Result<OrderedMap<ByteString, ()>, Error> {
     let mut used = OrderedMap::<ByteString, ()>::new();
     let mut forbidden = OrderedMap::<ByteString, ()>::new();
     for (i, object) in objects.iter().enumerate() {
@@ -43,6 +48,7 @@ pub fn validate_link_features(objects: &[Object], active: &BitVector) -> Result<
             )?)?
             .into());
         }
-        Ok(())
-    })
+        Ok::<_, Error>(())
+    })?;
+    Ok(used)
 }

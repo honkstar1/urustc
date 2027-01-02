@@ -628,8 +628,7 @@ impl Lower<'_> {
         // only is none for the memory of a WebAssembly module.
         if let Some(section) = self.p.sections.get(&def)
             && self.typed.layouts.get(t).size != 0
-            && (self.platform != Platform::Wasm32Wasi
-                || crate::lints::linkage::plain_section(section))
+            && (!self.platform.is_wasm() || crate::lints::linkage::plain_section(section))
         {
             self.p.global_sections.insert(id, section.clone());
         }
@@ -664,7 +663,7 @@ impl Lower<'_> {
     /// that custom section of a WebAssembly module as well, whether the
     /// program uses the static or not (rustc's `check_link_section`).
     pub(super) fn custom_section(&mut self, def: u32) -> LResult<()> {
-        if self.platform != Platform::Wasm32Wasi {
+        if !self.platform.is_wasm() {
             return Ok(());
         }
         let Some(section) = self.p.sections.get(&def).cloned() else {

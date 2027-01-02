@@ -185,7 +185,12 @@ impl Draft {
         body.temps
             .extend_from_slice(&from.temps[..parameters as usize]);
         body.slots.extend_from_slice(&from.slots);
-        self.fill(body, (0..parameters).map(|t| (t, t)).collect(), layout, None)
+        self.fill(
+            body,
+            (0..parameters).map(|t| (t, t)).collect(),
+            layout,
+            None,
+        )
     }
 
     /// Puts the blocks of `layout` in `body`, which has the temps of its
@@ -221,7 +226,11 @@ impl Draft {
                 body.operands
                     .extend_from_slice(&from.operands[self.operands(&inst)]);
                 inst.extra_first = first;
-                for value in inst.ops.iter_mut().chain(&mut body.operands[first as usize..]) {
+                for value in inst
+                    .ops
+                    .iter_mut()
+                    .chain(&mut body.operands[first as usize..])
+                {
                     match (value.kind, &mut part) {
                         (ValueKind::Temp, _) => match temps.get(&value.index) {
                             Some(&temp) => value.index = temp,
@@ -233,7 +242,12 @@ impl Draft {
                         },
                         (ValueKind::Block, _) => value.index = blocks[&value.index],
                         (ValueKind::Slot, Some(part)) => {
-                            take(&mut part.slots, &mut value.index, &from.slots, &mut body.slots);
+                            take(
+                                &mut part.slots,
+                                &mut value.index,
+                                &from.slots,
+                                &mut body.slots,
+                            );
                         }
                         (ValueKind::Integer | ValueKind::Float, Some(part)) => {
                             let (have, own) = (&from.literals, &mut body.literals);
@@ -246,7 +260,12 @@ impl Draft {
                     && inst.location != 0
                 {
                     let mut at = inst.location - 1;
-                    take(&mut part.locations, &mut at, &from.locations, &mut body.locations);
+                    take(
+                        &mut part.locations,
+                        &mut at,
+                        &from.locations,
+                        &mut body.locations,
+                    );
                     inst.location = at + 1;
                 }
                 let id = body.instructions.len() as u32;
@@ -979,7 +998,15 @@ pub(super) fn outline(
     if !finally {
         codes.push((-1, region.handler as usize));
     }
-    let made = dispatch(&mut draft, guard, env.slots(), symbols, &codes, otherwise, &names);
+    let made = dispatch(
+        &mut draft,
+        guard,
+        env.slots(),
+        symbols,
+        &codes,
+        otherwise,
+        &names,
+    );
     let gone: BTreeSet<usize> = parts.body.iter().chain(&parts.second).copied().collect();
     let mut layout = Vec::new();
     for &block in &draft.layout {

@@ -90,10 +90,10 @@ pub fn rm(op: &Operand, inst: &Instruction) -> Result<RM, Error> {
         return Ok(RM::rip(address.symbol.symbol, address.displacement));
     }
     // The pinned host evaluates the index argument before the base argument.
-    // The index of a gather (VSIB) is a vector register of either width.
-    let index = if address.has_index && address.index.bank == RegisterBank::Vector {
-        address.index.number + 16
-    } else if address.has_index {
+    let index = if address.has_index {
+        if address.index.bank != RegisterBank::Gpr {
+            return fail(inst, b"only a gather or scatter has a vector as its index");
+        }
         physical(&address.index, inst)?
     } else {
         kNoReg

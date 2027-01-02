@@ -230,8 +230,7 @@ impl<'a> Analyzer<'a> {
         let is_signature = is_signature && !is_pretty;
         // Microsoft's `__FUNCTION__` names the scopes too, as Clang spells
         // it: neither the wide form nor one joined with literals does.
-        let scoped =
-            self.microsoft_.get() && !self.c_source() && is(self.function_name_.get());
+        let scoped = self.microsoft_.get() && !self.c_source() && is(self.function_name_.get());
         let pending = (is_pretty || is_signature || scoped) && self.template_depth_.get() != 0;
         let text = if pending {
             ByteString::new()

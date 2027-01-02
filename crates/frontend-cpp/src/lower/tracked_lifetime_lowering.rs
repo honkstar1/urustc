@@ -35,9 +35,14 @@ fn constructs_from(e: Node<'_, Expr>) -> bool {
     constructor.is_some_and(|constructor| {
         let made = constructor.base.owner.get();
         let made = made.and_then(|scope| scope.entity.get_as::<ClassEntity>());
-        let class = facts.r#type.get().and_then(|ty| ty.unqualified_type().class_entity());
+        let class = facts
+            .r#type
+            .get()
+            .and_then(|ty| ty.unqualified_type().class_entity());
         facts.category() != ValueCategory::PRValue
-            || !made.zip(class).is_some_and(|(made, class)| ptr::eq(made, class))
+            || !made
+                .zip(class)
+                .is_some_and(|(made, class)| ptr::eq(made, class))
     })
 }
 

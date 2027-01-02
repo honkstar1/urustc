@@ -1177,15 +1177,15 @@
     {
       "feature": "rust-wasi",
       "origin": "rust-wasi",
-      "title": "Rust for WASI",
-      "test_files": 31,
+      "title": "Rust for WebAssembly",
+      "test_files": 71,
       "cases": 0,
       "suite": "cross",
       "inputs": {
         "tests": null
       },
       "mode": "--emit-lowir",
-      "scope": "A target that is not Linux: words of 32 bits, the C convention of WebAssembly, imports from the host, panics that nothing catches, core::arch::wasm32, and modules that the compiler links itself",
+      "scope": "A target that is not Linux: words of 32 bits, the C convention of WebAssembly, imports from the host, panics that nothing catches, core::arch::wasm32, modules that the compiler links itself, and a host of which nothing is known",
       "test_families": [
         "words and layouts",
         "calls and imports",
@@ -1194,6 +1194,7 @@
         "panics",
         "what the target refuses",
         "Cargo builds and a module without main",
+        "modules without a system",
         "programs of the earlier lessons"
       ],
       "handout": "README.md"
@@ -1958,7 +1959,7 @@
     {
       "id": "wasi-target",
       "owner": "rust-wasi",
-      "title": "Rust for WASI",
+      "title": "Rust for WebAssembly",
       "depends_on": [
         "second-target"
       ],

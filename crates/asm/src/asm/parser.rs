@@ -121,6 +121,26 @@ impl Drop for Operand {
         drop(std::mem::replace(&mut self.target, ByteString::new()));
     }
 }
+/// The prefix that `{vex}` or `{evex}` before an instruction asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    Shortest,
+    Vex,
+    Evex,
+}
+/// How an instruction of AVX-512 rounds, and that it raises no exception. The
+/// first four are in the order of their numbers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    Nearest,
+    Down,
+    Up,
+    Zero,
+    /// Without exceptions, `{sae}`.
+    Suppressed,
+    /// As the control register says.
+    Current,
+}
 #[repr(C)]
 pub struct Instruction {
     pub label: bool,
@@ -144,6 +164,8 @@ pub struct Instruction {
     pub line: u32,
     pub column: u32,
     pub bits: u16,
+    pub rounding: Rounding,
+    pub encoding: Encoding,
 }
 impl Default for Instruction {
     fn default() -> Self {
@@ -169,6 +191,8 @@ impl Default for Instruction {
             line: 1,
             column: 1,
             bits: 0,
+            rounding: Rounding::Current,
+            encoding: Encoding::Shortest,
         }
     }
 }
@@ -317,6 +341,8 @@ impl Instruction {
         copy.line = self.line;
         copy.column = self.column;
         copy.bits = self.bits;
+        copy.rounding = self.rounding;
+        copy.encoding = self.encoding;
         Ok(copy)
     }
 }

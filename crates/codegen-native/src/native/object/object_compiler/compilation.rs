@@ -2878,10 +2878,10 @@ pub fn compile_program(
 
 #[path = "compilation/comdat_groups.rs"]
 mod comdat_groups;
-#[path = "compilation/patch_constants.rs"]
-mod patch_constants;
 #[path = "compilation/imports.rs"]
 mod imports;
+#[path = "compilation/patch_constants.rs"]
+mod patch_constants;
 #[path = "compilation/pruning.rs"]
 mod pruning;
 #[path = "compilation/selection.rs"]

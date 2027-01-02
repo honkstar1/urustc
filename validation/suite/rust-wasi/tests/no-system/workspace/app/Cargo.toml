@@ -1,0 +1,8 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+
+# Cargo asks the compiler for the configuration of the target.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+shapes = { path = "../shapes" }

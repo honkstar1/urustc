@@ -108,9 +108,9 @@ pub fn entry(platform: Platform, name: String, object: &[u8]) -> Result<Entry<'_
     Ok(Entry {
         name,
         parts: vec![object.into()],
-        defines: match platform {
-            Platform::Wasm32Wasi => urc_codegen_wasm::command::definitions(object)?,
-            _ => (object::definitions(object).iter())
+        defines: match platform.is_wasm() {
+            true => urc_codegen_wasm::command::definitions(object)?,
+            false => (object::definitions(object).iter())
                 .map(|name| name.to_vec())
                 .collect(),
         },

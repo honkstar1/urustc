@@ -7,14 +7,14 @@ use super::{
     wasm_module_h::Signature,
     wasm_object_code_cpp::validate_object_code,
     wasm_object_constants_cpp::{global_type, mutable_global},
-    wasm_object_features_cpp::validate_link_features,
+    wasm_object_features_cpp::link_features,
     wasm_object_h::{Object, ObjectChunk},
 };
 use crate::compat::{
     BadAlloc, algorithm::stable_partition, byte_string::ByteString, sequence,
     stable_sort::stable_sort, vector,
 };
-use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, hash_map::Entry};
 
 impl<'a> Linker<'a> {
     pub(super) fn indexed_symbol(
@@ -66,6 +66,7 @@ impl<'a> Linker<'a> {
                 .options
                 .wasm_link
                 .contains_import(source.name.as_bytes())
+            || self.options.wasm_link.import_undefined && (source.flags & 1) == 0
     }
 
     fn resolve(&mut self) -> Result<(), Error> {
@@ -508,13 +509,7 @@ impl<'a> Linker<'a> {
             self.objects[reference.0 as usize].functions[reference.1 as usize].imported
                 && self.weak_functions.find_ref(&reference).is_none()
         });
-        for (i, &reference) in self.ordered_functions.iter().enumerate() {
-            *self.functions.subscript_default(reference)? = i as u32;
-            self.imported += u32::from(
-                self.objects[reference.0 as usize].functions[reference.1 as usize].imported
-                    && self.weak_functions.find_ref(&reference).is_none(),
-            );
-        }
+        self.number_functions()?;
         stable_partition(&mut self.ordered_tags, |&reference| {
             self.objects[reference.0 as usize].tags[reference.1 as usize].imported
         });
@@ -564,6 +559,39 @@ impl<'a> Linker<'a> {
         Ok(())
     }
 
+    /// Gives each of the ordered functions, the imported ones first, its
+    /// index. Objects that import the same function at one type share it, as
+    /// tools expect that look for an import by its name.
+    fn number_functions(&mut self) -> Result<(), Error> {
+        let objects = self.objects;
+        let function =
+            |reference: ObjectRef| &objects[reference.0 as usize].functions[reference.1 as usize];
+        let mut first = HashMap::<(&[u8], &[u8]), Vec<(&Signature, u32)>>::new();
+        let mut kept = 0;
+        for at in 0..self.ordered_functions.len() {
+            let reference = self.ordered_functions[at];
+            let source = function(reference);
+            if source.imported && self.weak_functions.find_ref(&reference).is_none() {
+                let ty = &objects[reference.0 as usize].types[source.r#type as usize];
+                first.try_reserve(1).map_err(|_| BadAlloc)?;
+                let same = first
+                    .entry((source.module.as_bytes(), source.name.as_bytes()))
+                    .or_default();
+                if let Some(&(_, index)) = same.iter().find(|(known, _)| *known == ty) {
+                    *self.functions.subscript_default(reference)? = index;
+                    continue;
+                }
+                vector::push(same, (ty, kept as u32))?;
+                self.imported += 1;
+            }
+            *self.functions.subscript_default(reference)? = kept as u32;
+            self.ordered_functions[kept] = reference;
+            kept += 1;
+        }
+        self.ordered_functions.truncate(kept);
+        Ok(())
+    }
+
     fn run(&mut self, output: &mut Bytes) -> Result<(), Error> {
         self.resolve()?;
         self.collect()?;
@@ -582,18 +610,49 @@ impl<'a> Linker<'a> {
                 }
             }
         }
-        validate_link_features(self.objects, &self.active)?;
+        self.features = link_features(self.objects, &self.active)?;
         self.prepare_address_globals()?;
         self.prepare_data_exports()?;
         self.prepare_globals()?;
         self.prepare_table_slots()?;
+        self.number_types()?;
+        if self.options.wasm_link.fold_functions {
+            self.fold_functions()?;
+        }
+        self.emit(output)
+    }
+
+    /// The types that the linked functions and their calls through pointers
+    /// have, by object.
+    fn used_types(&self) -> BTreeSet<ObjectRef> {
+        let mut used = BTreeSet::new();
+        for &(at, index) in &self.ordered_functions {
+            let function = &self.objects[at as usize].functions[index as usize];
+            used.insert((at, function.r#type));
+            let calls = function.code.relocations.iter();
+            let calls = calls.filter(|call| call.kind == RelocationKind::TypeIndex);
+            used.extend(calls.map(|call| (at, call.index)));
+        }
+        for &(at, index) in &self.ordered_tags {
+            used.insert((at, self.objects[at as usize].tags[index as usize].r#type));
+        }
+        used
+    }
+
+    fn number_types(&mut self) -> Result<(), Error> {
+        let used = (self.options.wasm_link.used_types).then(|| self.used_types());
         for (object_index, object) in self.objects.iter().enumerate() {
             let mut indices = Vec::new();
             if !self.active.get(object_index) {
                 vector::push(&mut self.type_indices, indices)?;
                 continue;
             }
-            for ty in &object.types {
+            for (index, ty) in object.types.iter().enumerate() {
+                let reference = (object_index as u32, index as u32);
+                if used.as_ref().is_some_and(|used| !used.contains(&reference)) {
+                    vector::push(&mut indices, kAbsent)?;
+                    continue;
+                }
                 match self.types.iter().position(|candidate| candidate == ty) {
                     None => {
                         vector::push(&mut indices, self.types.len() as u32)?;
@@ -611,10 +670,7 @@ impl<'a> Linker<'a> {
             }
             vector::push(&mut self.type_indices, indices)?;
         }
-        if self.options.wasm_link.fold_functions {
-            self.fold_functions()?;
-        }
-        self.emit(output)
+        Ok(())
     }
 }
 

@@ -820,13 +820,13 @@
         "--print",
         "cfg",
         "--target",
-        "wasm32-unknown-unknown"
+        "riscv64gc-unknown-linux-gnu"
       ],
       "status": 0,
       "compare": "status",
       "difference": {
         "status": 1,
-        "names": "--target wasm32-unknown-unknown",
+        "names": "--target riscv64gc-unknown-linux-gnu",
         "class": "rejected: one target"
       }
     },
@@ -1101,6 +1101,41 @@
         "status": 1,
         "names": "-C relocation-model=static",
         "class": "rejected: all code is position-independent"
+      }
+    },
+    {
+      "name": "linker-flavor",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=gcc"
+      ],
+      "status": 0,
+      "compare": "stdout"
+    },
+    {
+      "name": "linker-flavor-unknown",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=gold"
+      ],
+      "status": 1,
+      "compare": "status"
+    },
+    {
+      "name": "linker-flavor-other",
+      "args": [
+        "--print",
+        "cfg",
+        "-Clinker-flavor=ld.lld"
+      ],
+      "status": 0,
+      "compare": "status",
+      "difference": {
+        "status": 1,
+        "names": "-C linker-flavor=ld.lld",
+        "class": "rejected: the C compiler calls the linker"
       }
     },
     {
@@ -3965,6 +4000,53 @@
         },
         {
           "program": "fast",
+          "status": 0
+        }
+      ]
+    },
+    {
+      "name": "cdylib-keeps-its-allocator",
+      "files": [
+        "staticlib/store.rs",
+        "staticlib/stores.c"
+      ],
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "--crate-name=first",
+            "staticlib/store.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "--crate-name=second",
+            "--cfg=second",
+            "staticlib/store.rs"
+          ],
+          "status": 0
+        },
+        {
+          "tool": "cc",
+          "args": [
+            "staticlib/stores.c",
+            "-L.",
+            "-lfirst",
+            "-lsecond",
+            "-Wl,-rpath,$ORIGIN",
+            "-o",
+            "program"
+          ],
+          "status": 0
+        }
+      ],
+      "runs": [
+        {
+          "program": "program",
           "status": 0
         }
       ]

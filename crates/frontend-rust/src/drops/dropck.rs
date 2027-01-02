@@ -434,6 +434,7 @@ impl Dropck {
                 // name, whatever type it hides (rustc's borrow check never
                 // reveals it).
                 TyKind::Opaque { .. } => live(rt, ty, clauses, f),
+                TyKind::Projection { .. } if of_opaque(rt, ty) => live(rt, ty, clauses, f),
                 // The concrete type, where type checking knows it, may
                 // still hold nothing its destruction reads. A projection
                 // that stays one is any type to the destruction of what
@@ -588,6 +589,18 @@ fn may_drop(typed: &Typed, ty: TyId) -> bool {
 /// `impl Copy + 'a` alone is never destroyed).
 fn hides(types: &Types, rt: &RTypes, (pty, ty): (TyId, RTy)) -> bool {
     rt.t.has_opaques(ty) || pty != NONE && types.has_projections(pty)
+}
+
+/// Whether `ty` is an associated type of an opaque type, or of such a one:
+/// as unknown to its user as the opaque type is.
+fn of_opaque(rt: &RTypes, mut ty: RTy) -> bool {
+    while let TyKind::Projection { targs, .. } = rt.kind(ty) {
+        match rt.list(targs).first() {
+            Some(&base) => ty = base,
+            None => return false,
+        }
+    }
+    matches!(rt.kind(ty), TyKind::Opaque { .. })
 }
 
 /// Adds every parameter declared type `ty` mentions to `need`.

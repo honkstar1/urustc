@@ -72,14 +72,17 @@ fn width(inst: &Instruction, form: &VexForm<'_>) -> Result<u32, Error> {
     // The name `vcvtpd2psx` tells what memory without a size has, and a
     // broadcast its number of elements.
     let bits = match (form.layout, operand.bits, form.lengths) {
-        (L::Narrow, _, _) if operand.broadcast != 0 => {
+        (L::Narrow | L::ClassMask, _, _) if operand.broadcast != 0 => {
             u32::from(operand.broadcast) * u32::from(form.memory_bits)
         }
         (L::Narrow, 0, 1) => 128,
         (L::Narrow, 0, 2) => 256,
         // (Only 512 bits become 256.)
         (L::Narrow, 0, _) if inst.operands[0].bits == 256 => 512,
+        // (So do the name of a class, and its size in memory.)
         (L::ClassMask, _, 1) => 128,
+        (L::ClassMask, _, 2) => 256,
+        (L::ClassMask, _, 4) => 512,
         (_, bits, _) => u32::from(bits),
     };
     if !matches!(bits, 128 | 256 | 512)
@@ -366,7 +369,7 @@ pub fn prepare_vector_encoding(
             }
             reg = u32::from(form.group);
             source = u32::from(dst.reg.number);
-            other = location(src, bits, bits, inst, register_count)?;
+            other = location(src, bits, memory_bits, inst, register_count)?;
             opcode = form.immediate_opcode;
             has_immediate = true;
             control = immediate(&operands[2], inst)?;

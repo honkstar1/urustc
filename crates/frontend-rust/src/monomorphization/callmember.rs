@@ -20,16 +20,14 @@
 //! up to Rust 1.98) give their argument as the declared result, a pointer
 //! or a transparent struct of one.
 
+use super::straight::Straight;
 use super::{Frame, Walk};
-use crate::bodies::{
-    Block, BodyKind, BodyRecord, Local, Place, ProjKind, Projection, Role, Rvalue, Stmt, StmtKind,
-    Term, Value,
-};
+use crate::bodies::{Place, ProjKind, Rvalue};
 use crate::lower::{LResult, LowerError};
 use crate::names::NONE;
 use crate::types::CastKind;
 use crate::types::traits::Lang;
-use crate::types::ty::{self, Binders, List, Region, TyId, TyKind};
+use crate::types::ty::{Binders, List, Region, TyId, TyKind};
 
 /// The [`Walk::adapter_items`] kind of a slot for a call trait that is made
 /// here, past those of the closures' adapters.
@@ -293,108 +291,5 @@ impl Walk<'_> {
             crate::lowered::SYM_INST + i,
             Some(Frame::new(body, i)),
         )))
-    }
-}
-
-/// A body of one block.
-struct Straight<'b> {
-    b: &'b mut crate::bodies::Bodies,
-    record: BodyRecord,
-}
-
-impl<'b> Straight<'b> {
-    /// A body of `def` at `source` with signature `signature`, its
-    /// parameters `params` the first locals.
-    fn new(
-        b: &'b mut crate::bodies::Bodies,
-        (def, source): (u32, (u32, u32)),
-        (signature, params, result): (TyId, &[TyId], TyId),
-    ) -> Self {
-        let record = BodyRecord {
-            kind: BodyKind::Function { signature },
-            def,
-            result,
-            source,
-            locals: b.locals.len() as u32,
-            values: b.values.len() as u32,
-            stmts: b.stmts.len() as u32,
-            blocks: b.blocks.len() as u32,
-            projections: b.projections.len() as u32,
-            closure: NONE,
-            inline: NONE,
-        };
-        let mut maker = Straight { b, record };
-        for (at, &ty) in (0..).zip(params) {
-            maker.parameter(at, ty);
-        }
-        maker
-    }
-
-    /// The future `result` that owns the async closure of type `closure`
-    /// at `place`, over the call's `inputs`.
-    fn owning(
-        &mut self,
-        (closure, place): (TyId, Place),
-        mut inputs: Vec<u32>,
-        result: TyId,
-    ) -> u32 {
-        inputs.push(self.value(closure, Rvalue::Read(place)));
-        let args = self.args(&inputs);
-        let variant = NONE;
-        self.value(result, Rvalue::Aggregate { variant, args })
-    }
-
-    fn push(&mut self, kind: StmtKind) {
-        let source = self.record.source.1;
-        self.b.stmts.push(Stmt { kind, source });
-    }
-
-    fn parameter(&mut self, at: u32, ty: TyId) {
-        self.b.locals.push(Local {
-            ty,
-            role: Role::Parameter(at),
-            def: NONE,
-            parent: at.checked_sub(1).unwrap_or(NONE),
-            source: self.record.source.1,
-            mutable: false,
-        });
-        self.push(StmtKind::Live(at));
-    }
-
-    fn value(&mut self, ty: TyId, rvalue: Rvalue) -> u32 {
-        let id = self.b.values.len() as u32 - self.record.values;
-        self.b.values.push(Value { ty, rvalue });
-        self.push(StmtKind::Value(id));
-        id
-    }
-
-    fn project(&mut self, ty: TyId, base: Place, kind: ProjKind) -> Place {
-        let id = self.b.projections.len() as u32 - self.record.projections;
-        self.b.projections.push(Projection { ty, base, kind });
-        self.push(StmtKind::Project(id));
-        Place::Projection(id)
-    }
-
-    fn args(&mut self, inputs: &[u32]) -> u32 {
-        let at = self.b.args.len() as u32;
-        self.b.args.push(inputs.len() as u32);
-        self.b.args.extend_from_slice(inputs);
-        at
-    }
-
-    /// Ends the body, which gives `value`.
-    fn finish(self, value: u32) -> u32 {
-        let term = match self.record.result {
-            ty::NEVER => Term::Unreachable,
-            _ => Term::Return(value),
-        };
-        self.b.blocks.push(Block {
-            first: self.record.stmts,
-            end: self.b.stmts.len() as u32,
-            term,
-            source: self.record.source.1,
-        });
-        self.b.bodies.push(self.record);
-        self.b.bodies.len() as u32 - 1
     }
 }

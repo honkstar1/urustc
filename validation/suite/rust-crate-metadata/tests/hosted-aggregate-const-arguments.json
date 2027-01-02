@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "sources": {
+    "spec/hosted-aggregate-const-arguments/levels.rs": "ef3c9ac091dede5b327d5c214bb567da79d88bdad7e9435ab14872159213a08b",
+    "spec/hosted-aggregate-const-arguments/main.rs": "ee30df381aa4ce05d997140a1db6961718efbe62e8e5b9dbfc46844e8b1a2f4d"
+  },
+  "guests": [
+    {
+      "name": "levels",
+      "edition": "2024",
+      "source": "spec/hosted-aggregate-const-arguments/levels.rs"
+    },
+    {
+      "name": "main",
+      "edition": "2024",
+      "source": "spec/hosted-aggregate-const-arguments/main.rs"
+    }
+  ],
+  "rustc_bootstrap": true,
+  "stdout": "At(3) Between { low: 1, high: 4 }\nAt(3)\ntrue [false, true, false]\n[false, true, false]\nAt(9)\ntrue\nlevels::Filter<levels::Level<u8>::At(u8::MAX)>\n"
+}

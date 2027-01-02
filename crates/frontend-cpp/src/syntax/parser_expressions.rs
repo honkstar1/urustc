@@ -2018,7 +2018,11 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         }
         let mut spelling = ByteString::new();
         spelling.push_back(1)?;
-        spelling.push_back(if wide { kind.to_ascii_uppercase() } else { kind })?;
+        spelling.push_back(if wide {
+            kind.to_ascii_uppercase()
+        } else {
+            kind
+        })?;
         spelling.append(pieces[0].len().to_string().as_bytes())?;
         spelling.push_back(b':')?;
         spelling.append(pieces[0].as_bytes())?;

@@ -214,6 +214,7 @@ mod proofrows;
 mod provided;
 mod provisional;
 pub mod ptrcast;
+mod publicity;
 pub mod quantified;
 mod quantwf;
 pub mod rangeindex;
@@ -3841,6 +3842,7 @@ fn check_declarations(cx: &mut Cx<'_>) -> TResult<()> {
     cx.record_header_outlives();
     cx.record_directives();
     cx.check_trait_uses()?;
+    cx.check_publicity()?;
     Ok(())
 }
 

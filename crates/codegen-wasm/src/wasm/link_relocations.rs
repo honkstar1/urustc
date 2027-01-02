@@ -14,7 +14,7 @@ impl Linker<'_> {
             b"__data_end" | b"__heap_base" => self.heap_base,
             b"__wasm_first_page_end" => 65536,
             b"__global_base" | b"__dso_handle" => self.data_base,
-            b"__heap_end" => (self.heap_base + 65535) & !65535,
+            b"__heap_end" => (self.initial_pages() * 65536) as u32,
             _ => {
                 let start = name.starts_with(b"__start_");
                 if !start && !name.starts_with(b"__stop_") {

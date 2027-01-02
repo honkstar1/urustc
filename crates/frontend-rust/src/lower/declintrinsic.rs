@@ -54,7 +54,6 @@
 use super::aggr::Repr;
 use super::func::Frame;
 use super::{LResult, Lower, UNSUPPORTED};
-use crate::configuration::Platform;
 use crate::lowered::{Assembly, BinOp, ConvOp, InlineAsm, Inst, Operand, Pred, Ty, UnOp};
 use crate::names::{Crate, NONE};
 use crate::types::layout::TOO_BIG;
@@ -932,7 +931,7 @@ impl Lower<'_> {
     /// `return_address()`: the word above the function's frame pointer, once
     /// calls are inlined. WebAssembly has none, so it is null there.
     fn return_address(&mut self) -> Operand {
-        if self.platform == Platform::Wasm32Wasi {
+        if self.platform.is_wasm() {
             return Operand::Null;
         }
         let dst = self.temp();

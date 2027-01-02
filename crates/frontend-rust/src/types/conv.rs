@@ -132,7 +132,7 @@ impl Conv {
     /// are only there, and WebAssembly has no functions of `"custom"`.
     pub fn is_of(self, platform: Platform) -> bool {
         if self == Conv::Custom {
-            return platform != Platform::Wasm32Wasi;
+            return !platform.is_wasm();
         }
         platform.is_x86()
             || !matches!(

@@ -309,9 +309,7 @@ impl Lower<'_> {
         let (feature, needed) = match classes {
             Classes::SSE256 => ("avx", &NEEDS_AVX),
             Classes::SSE512 => ("avx512f", &NEEDS_AVX512F),
-            _ if self.platform == Platform::Wasm32Wasi
-                && classes == Classes::shape(Element::V128, 1) =>
-            {
+            _ if self.platform.is_wasm() && classes == Classes::shape(Element::V128, 1) => {
                 ("simd128", &NEEDS_SIMD128)
             }
             _ => return Ok(()),

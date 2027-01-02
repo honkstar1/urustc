@@ -82,6 +82,8 @@ runtime linkage and initialization. Run freestanding dynamic initializers once
 at module instantiation; the core start function must not also call `main`.
 An unresolved symbol is an error unless
 explicitly declared as an import with its module, name and signature.
+Objects may declare one function of the host by different symbols. Write one
+import for an equal module, name and signature, and let all of them refer to it.
 Absent weak references follow the null-address and call rules in the target
 contract.
 

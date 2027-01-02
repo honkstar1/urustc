@@ -871,7 +871,7 @@
     "test": "rust-library-bindings/tests/spec/hosted-destructuring-order/main.rs",
     "path": "rust-cargo-builds/hosted/regressions.json",
     "before": "f0559303d2d6668854e8f4e2830d9b5209a93470",
-    "after": "22d8f2c85bb009ab8e8c36b7a9f84daa675f09db",
+    "after": "c95f980bb9a695e3757dbf26b0f3455ea69d4c3a",
     "reason": "Lists the programs over the standard library that urustc adds to earlier lessons. None of RustGM's is removed."
   },
   {
@@ -941,8 +941,8 @@
     "test": "rust-cargo-builds/tests/direct/configured_out_harness.rs",
     "path": "rust-cargo-builds/tests/outcomes.json",
     "before": "345570bf45bf4b89558ac364be78e3ef73d707ce",
-    "after": "a6c21a28f66da96459c28cd4559951f877393400",
-    "reason": "Declares the added cases `test-harness-configured-out`, `test-harness-repeated`, `test-harness-raw-names`, `macro-item-lints`, `macro-item-lints-own`, `compiled-edition2015-test`, `compiled-cross-crate-const-cell`, `compiled-cross-crate-const-cell-reject`, `compiled-extern-format-check`, `compiled-extern-format-reject`, `compiled-macro-crate-and-unused-extern`, `compiled-dylib-duplicate-std-reject`, `compiled-clashing-symbols`, `compiled-clashing-symbols-optimized`, `compiled-cdylib-shared-static` and `transmute-sizes`. The other cases are the same. Declares the added case `compiled-private-path`. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, and constants of a checked program. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, constants of a checked program, static libraries, and C libraries with modifiers."
+    "after": "fa2475ac9c508a5bbd700b77eb82bbbe293ede4f",
+    "reason": "Declares the added cases `test-harness-configured-out`, `test-harness-repeated`, `test-harness-raw-names`, `macro-item-lints`, `macro-item-lints-own`, `compiled-edition2015-test`, `compiled-cross-crate-const-cell`, `compiled-cross-crate-const-cell-reject`, `compiled-extern-format-check`, `compiled-extern-format-reject`, `compiled-macro-crate-and-unused-extern`, `compiled-dylib-duplicate-std-reject`, `compiled-clashing-symbols`, `compiled-clashing-symbols-optimized`, `compiled-cdylib-shared-static` and `transmute-sizes`. The other cases are the same. Declares the added case `compiled-private-path`. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, and constants of a checked program. Add the cases of Rust 1.101's command line: renamed paths, silent reports of unused crates, `embed-metadata`, module files in the input of macros, constants of a checked program, static libraries, and C libraries with modifiers. Declares the added cases `cdylib-keeps-its-allocator`, `linker-flavor`, `linker-flavor-unknown` and `linker-flavor-other`."
   },
   {
     "test": "rust-intrinsics-and-atomics/tests/spec/hosted-large-moves/main.rs",

@@ -39,7 +39,7 @@
 use super::aggr::Repr;
 use super::func::Frame;
 use super::{LResult, Lower, UNSUPPORTED};
-use crate::configuration::{Platform, Processor};
+use crate::configuration::Processor;
 use crate::lowered::{
     Assembly, AtomicKind, AtomicOp, BinOp, ConvOp, Inst, Operand, Pred, Term, Ty,
 };
@@ -64,9 +64,9 @@ enum Update {
 
 impl Lower<'_> {
     /// Whether a program of the target has one thread alone, and with it no
-    /// atomic instructions: WASI's without the feature `atomics`.
+    /// atomic instructions: WebAssembly's without the feature `atomics`.
     fn one_thread(&self) -> bool {
-        self.platform == Platform::Wasm32Wasi
+        self.platform.is_wasm()
     }
 
     /// A call of a declared atomic or volatile intrinsic `name` over

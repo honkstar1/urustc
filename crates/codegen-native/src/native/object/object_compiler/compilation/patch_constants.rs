@@ -29,7 +29,8 @@ impl ObjectCompiler<'_> {
             let (section, added) = match made.get(&name) {
                 Some(&found) => found,
                 None => {
-                    let section = out.add_section_name(c".rdata", SectionKind::Rodata, size.into())?;
+                    let section =
+                        out.add_section_name(c".rdata", SectionKind::Rodata, size.into())?;
                     let own = &mut out.sections[section as usize];
                     vector::insert_copy(&mut own.bytes, &bytes)?;
                     own.size = u64::from(size);

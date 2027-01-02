@@ -96,7 +96,7 @@ jobs:
           retention-days: 14
 
   rust-course:
-    name: Rust course and self-hosting
+    name: Rust course
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -135,16 +135,42 @@ jobs:
         run: >-
           python3 tools/reuse_edits.py . --urustc target/release/urustc
           --count 20 --seed "$GITHUB_RUN_NUMBER"
-      - name: Build the compiler with itself and run every lesson with the result
-        run: >-
-          make -C validation/suite/rust-frontend-acceptance test RUST_COMPILER="$PWD/target/release/urustc"
-          BIN_DIR="$PWD/target/release" JOBS="$(nproc)"
       - uses: actions/upload-artifact@v6
         with:
           name: test-counts-rust-${{ github.sha }}
           path: ${{ runner.temp }}/rust-tests.json
           if-no-files-found: error
           retention-days: 14
+
+  # The lessons a second time, which takes as long as the first. A pull request has
+  # them once; its jobs for macOS and Windows build the compiler with itself.
+  self-hosting:
+    name: Self-hosting
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Get the linkers for Arm64 and Windows and what runs their programs, and Wasmtime and the C library for WASI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user \
+            gcc-mingw-w64-x86-64 wine
+          perl validation/suite/scripts/install_wasm_tools.pl --prefix "$RUNNER_TEMP/wasm-tools"
+          echo "$RUNNER_TEMP/wasm-tools/bin" >> "$GITHUB_PATH"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasm-tools/wasi-sdk" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/urustc
+      - name: Build the compiler and get the pinned Rust crates
+        run: |
+          python3 validation/suite/rust-course/graphs.py --fetch
+          cargo build --release --locked --workspace --bins
+      - name: Build the compiler with itself and run every lesson with the result
+        run: >-
+          make -C validation/suite/rust-frontend-acceptance test RUST_COMPILER="$PWD/target/release/urustc"
+          BIN_DIR="$PWD/target/release" JOBS="$(nproc)"
 
   macos:
     name: Rust on macOS / ${{ matrix.target }}
@@ -460,7 +486,7 @@ jobs:
       full: ${{ inputs.full-boost || false }}
 
   assignment-badge:
-    needs: [rust, rust-course, strict, extended]
+    needs: [rust, rust-course, self-hosting, strict, extended]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

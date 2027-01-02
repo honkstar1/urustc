@@ -231,20 +231,6 @@ pub(super) fn lower_program(
     let (mono, frames) =
         mono.map_err(|error| report::lowering(expanded, (&origins, &sites), &error))?;
     (unit.provided.roots).retain(|def| !mono.uncallable.contains(def));
-    // An aggregate const argument's value is a type-level term the
-    // instances cannot yet build (`adt_const_params`); a crate that
-    // only declares such parameters lowers (core's `atomic_*`
-    // intrinsics take `const ORD: AtomicOrdering`).
-    if mono.aggregate_const
-        || mono
-            .instances
-            .iter()
-            .any(|i| monomorphization::aggregate_const_arg(&typed.types, i))
-    {
-        return Err(report::unimplemented(
-            "LowIR instances of aggregate const parameters",
-        ));
-    }
     plan.release_liveness();
     let lowered = lower::lower_crate(k, typed, &built, &unit, promoted, &plan, (&mono, &frames));
     let lowered =

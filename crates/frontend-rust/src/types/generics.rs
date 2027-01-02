@@ -118,24 +118,12 @@ impl Cx<'_> {
     /// signatures, and an alias with its target (the declaration order).
     pub fn declare_params(&mut self) -> TResult<()> {
         let k = self.k;
+        let mut seen = crate::names::FxMap::default();
         for def in k.own_defs() {
-            let d = &k.defs[def as usize];
-            if d.file == NONE {
-                continue;
-            }
             // An alias declares its parameters as its target is
             // elaborated ([`Self::alias_target`]).
-            if matches!(d.kind, DefKind::Struct | DefKind::Enum) {
-                self.declare_item_params(def)?;
-                // A header before its own may name it with its lifetimes
-                // (`struct P<'a, I = Q<'a>>(&'a I);` before `Q`).
-                let (file, _, item) = self.item_of(def);
-                let lifetimes = self.declared_lifetimes(file, &item);
-                if !lifetimes.is_empty() {
-                    let params = (lifetimes.iter())
-                        .map(|&(def, _)| super::LifetimeParam { def, early: true });
-                    self.record_generics(def, params, Vec::new());
-                }
+            if matches!(k.defs[def as usize].kind, DefKind::Struct | DefKind::Enum) {
+                self.declare_aggregate_params(def, &mut seen)?;
             }
         }
         self.declare_trait_params()?;
@@ -159,6 +147,78 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Declares the parameters of aggregate `first` of this crate, after
+    /// those of the aggregates that the types of its const parameters name
+    /// (`struct S<const P: Pair<u8>>;` before `Pair<T>`). `seen` has what
+    /// is declared, and what waits for that.
+    fn declare_aggregate_params(
+        &mut self,
+        first: u32,
+        seen: &mut crate::names::FxMap<u32, ()>,
+    ) -> TResult<()> {
+        let mut open = vec![(first, false)];
+        while let Some((def, ready)) = open.pop() {
+            let d = &self.k.defs[def as usize];
+            let (own, alias) = (d.file != NONE, d.kind == DefKind::Alias);
+            if !ready {
+                if own && seen.insert(def, ()).is_none() {
+                    open.push((def, true));
+                    let named = self.const_param_aggregates(def);
+                    open.extend(named.into_iter().map(|def| (def, false)));
+                }
+                continue;
+            }
+            if alias {
+                continue;
+            }
+            self.declare_item_params(def)?;
+            // A header before its own may name it with its lifetimes
+            // (`struct P<'a, I = Q<'a>>(&'a I);` before `Q`).
+            let (file, _, item) = self.item_of(def);
+            let lifetimes = self.declared_lifetimes(file, &item);
+            if !lifetimes.is_empty() {
+                let params =
+                    (lifetimes.iter()).map(|&(def, _)| super::LifetimeParam { def, early: true });
+                self.record_generics(def, params, Vec::new());
+            }
+        }
+        Ok(())
+    }
+
+    /// The structs, enums and aliases that the types of item `def`'s const
+    /// parameters name, and an alias's target.
+    fn const_param_aggregates(&self, def: u32) -> Vec<u32> {
+        let (file, _, item) = self.item_of(def);
+        let source = &self.k.files[file as usize];
+        let (ast, configured) = (&source.ast, &source.configured);
+        let mut nodes = Vec::new();
+        for &raw in ast.list(item.generics) {
+            let Some(node) = walk::active(ast, configured, NodeId::from_index(raw)) else {
+                continue;
+            };
+            if let Kind::Generic(id) = ast.node(node).kind
+                && let generic = ast.generic(id)
+                && generic.kind == GenericKind::Const
+            {
+                nodes.extend(generic.ty);
+            }
+        }
+        if let crate::syntax::ItemKind::TypeAlias { ty: Some(ty), .. } = item.kind {
+            nodes.push(ty);
+        }
+        let mut named = Vec::new();
+        while let Some(node) = nodes.pop() {
+            if let Some(def) = self.reference(file, node, Ns::Type)
+                && let Some(d) = self.k.defs.get(def as usize)
+                && matches!(d.kind, DefKind::Struct | DefKind::Enum | DefKind::Alias)
+            {
+                named.push(def);
+            }
+            walk::children(ast, node, &mut nodes);
+        }
+        named
+    }
+
     pub(super) fn declare_item_params(&mut self, def: u32) -> TResult<()> {
         self.declare_params_after(def, &[])
     }
@@ -179,6 +239,7 @@ impl Cx<'_> {
             .iter()
             .filter_map(|&raw| walk::active(ast, &source.configured, NodeId::from_index(raw)))
             .collect();
+        let mut values = self.const_param_types(file, &nodes)?.into_iter();
         let first = self.out.params.len() as u32;
         for p in prefix {
             self.out.params.push(*p);
@@ -230,7 +291,10 @@ impl Cx<'_> {
                     let Some(ty_node) = g.ty else {
                         return Err(self.error(file, node, CONST_TYPE));
                     };
-                    let ty = self.const_param_type(file, (node, pdef), ty_node)?;
+                    let ty = match values.next() {
+                        Some(Some(ty)) => ty,
+                        _ => self.const_param_type(file, (node, pdef), ty_node)?,
+                    };
                     let term = self.out.types.intern(TyKind::ConstParam {
                         def: pdef,
                         index,
@@ -303,6 +367,37 @@ impl Cx<'_> {
             return Ok(());
         }
         self.param_bounds(file, &item)
+    }
+
+    /// The type of each const parameter in `nodes` whose type is not a
+    /// primitive one. Lowering one may declare the parameters of an alias
+    /// that it names, and the parameters of an item follow each other.
+    fn const_param_types(&mut self, file: u32, nodes: &[NodeId]) -> TResult<Vec<Option<TyId>>> {
+        let mut types = Vec::new();
+        for &node in nodes {
+            let ast = &self.k.files[file as usize].ast;
+            let Kind::Generic(id) = ast.node(node).kind else {
+                continue;
+            };
+            let generic = *ast.generic(id);
+            if generic.kind != GenericKind::Const {
+                continue;
+            }
+            let named = |ty| {
+                let def = self.reference(file, ty, Ns::Type)?;
+                Some(self.k.defs.get(def as usize)?.kind)
+            };
+            types.push(match generic.ty {
+                Some(ty)
+                    if named(ty) != Some(DefKind::Primitive)
+                        && let Some(&def) = self.def_at.get(&node_key(file, node.index())) =>
+                {
+                    Some(self.const_param_type(file, (node, def), ty)?)
+                }
+                _ => None,
+            });
+        }
+        Ok(types)
     }
 
     /// A const parameter's type: an integer, `bool` or `char`, possibly

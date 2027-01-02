@@ -14,6 +14,7 @@ use super::native_asm_control_forms_h::{
 use super::native_asm_evex_forms_h::encode_evex_form;
 use super::native_asm_extend_forms_h::encode_extend_form;
 use super::native_asm_forms_h::{Encoding, Form, assembly_form};
+use super::native_asm_gather_forms_h::encode_gather_form;
 use super::native_asm_integer_forms_h::encode_integer_form;
 use super::native_asm_mask_forms_h::encode_mask_form;
 use super::native_asm_operands_h::{
@@ -777,7 +778,9 @@ fn check_string_operands(inst: &Instruction, form: &Form) -> Result<(), Error> {
 pub fn encode_instruction(out: &mut Assembler, inst: &Instruction) -> Result<(), Error> {
     let mnemonic = inst.mnemonic.as_bytes();
     if mnemonic.first() == Some(&b'v')
-        && (encode_evex_form(out, inst)? || encode_vex_form(out, inst)?)
+        && (encode_gather_form(out, inst)?
+            || encode_evex_form(out, inst)?
+            || encode_vex_form(out, inst)?)
     {
         return Ok(());
     }
@@ -1121,7 +1124,7 @@ fn encode_with_jumps(
             address_override |= (operand.address.has_base
                 && operand.address.base.bits != u16::from(inst.code_bits))
                 || (operand.address.has_index
-                    && operand.address.index.bank != RegisterBank::Vector
+                    && operand.address.index.bank == RegisterBank::Gpr
                     && operand.address.index.bits != u16::from(inst.code_bits));
         }
         if let Some(positions) = positions.as_deref_mut() {

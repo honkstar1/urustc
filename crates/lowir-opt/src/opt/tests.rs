@@ -2985,3 +2985,34 @@ fn the_target_decides_its_options() {
         );
     }
 }
+
+#[test]
+fn a_choice_of_floats_has_vectors_only_where_they_are_wanted() {
+    let source = r#"target wasm32 1
+function @least(%a : f64, %b : f64) -> f64 {
+  block ^entry:
+    %less = cmp lt f64 %a, %b
+    branch %less, ^first, ^second
+  block ^first:
+    jump ^end
+  block ^second:
+    jump ^end
+  block ^end:
+    %r = phi f64 [^first: %a, ^second: %b]
+    return f64 %r
+}
+"#;
+    for vectorize in [false, true] {
+        let mut program = parse_program(source);
+        let options = OptimizerOptions {
+            level: 3,
+            vectorize,
+            ..Default::default()
+        };
+        optimize_program(&mut program, &options, None).unwrap();
+        let mut text = ByteString::new();
+        write_program(&program, &mut text).unwrap();
+        let text = String::from_utf8_lossy(text.as_bytes());
+        assert_eq!(text.contains("vector"), vectorize, "{text}");
+    }
+}

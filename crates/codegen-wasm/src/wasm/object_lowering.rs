@@ -406,8 +406,7 @@ impl FunctionEmitter<'_> {
         }
         let instructions = &function.instructions;
         Ok(Emitted {
-            simd: function.locals.contains(&ValueType::V128)
-                || instructions.iter().any(|inst| (inst.op.0 >> 8) == 0xfd),
+            simd: function.has_vectors(),
             tail_calls: instructions
                 .iter()
                 .any(|inst| inst.op == Op::ReturnCallIndirect),
@@ -534,6 +533,7 @@ pub fn make_object(
     discard_unused_declarations(program, options.target == Target::Wasm64)?;
     module.relocatable = true;
     module.atomics = options.wasm_atomics;
+    module.stack_probes = options.wasm_stack_probes;
     prepare_exception_runtime(program, &mut module)?;
     prepare_module(program, &mut module)?;
     if !options.machine_ir.is_empty() {

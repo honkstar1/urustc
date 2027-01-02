@@ -1267,9 +1267,9 @@ impl Lower<'_> {
     /// nothing after a never-returning main).
     fn adapter(&mut self, main: u32, never: bool) {
         // A Wasm function has the exact type that its callers expect.
-        let status = match self.platform {
-            Platform::Wasm32Wasi => Ty::I32,
-            _ => Ty::I64,
+        let status = match self.platform.is_wasm() {
+            true => Ty::I32,
+            false => Ty::I64,
         };
         self.begin();
         self.runtime_relocs();

@@ -752,9 +752,11 @@ impl Plan {
             let end = self.draft.block(name);
             self.draft.blocks[end] = terminate_call(&mut self.draft, helper);
             let parameter = self.draft.temp(pointer());
-            return self.draft.function(empty, &[end], &self.env, &[parameter], &|_| {
-                super::seh_outlining_cpp::SehCall::Other
-            });
+            return self
+                .draft
+                .function(empty, &[end], &self.env, &[parameter], &|_| {
+                    super::seh_outlining_cpp::SehCall::Other
+                });
         }
         let end = self.draft.block(name);
         self.draft.blocks[end].push(make_instruction(Opcode::Return, void()));

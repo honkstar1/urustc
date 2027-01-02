@@ -2050,8 +2050,8 @@ impl Body<'_, '_> {
             {
                 return Ok(outcome);
             }
-            if self.open_application_bound(trait_def, targs) {
-                return Ok(Outcome::Proved);
+            if let Some(outcome) = self.open_application_outcome(trait_def, targs) {
+                return Ok(outcome);
             }
             if let Some(own) = self.own_application(self_ty, false) {
                 let mut of = targs.to_vec();

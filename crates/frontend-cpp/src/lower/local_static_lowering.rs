@@ -294,8 +294,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .map_err(SymbolFailure::from)
         );
         drop(spelling);
-        self.name_atexit_helper(symbol, global)
-            .map_err(SymbolFailure::from)?;
+        self.name_atexit_helper(symbol, global)?;
         let mut signature = Signature {
             first_parameter: self.program_.parameters_len() as u32,
             parameter_count: 0,

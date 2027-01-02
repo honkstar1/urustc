@@ -1,0 +1,7 @@
+{
+  "run --package app": "7.5 175\n",
+  "build --package shapes": "",
+  "build --package shapes --release": "",
+  "invoke shapes area 2.5 3": "7.5\n",
+  "invoke shapes digits 20": "175\n"
+}

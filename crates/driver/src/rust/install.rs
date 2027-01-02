@@ -16,6 +16,7 @@ use urc_codegen_native::native_program::Placement;
 use urc_frontend_rust::compile::{Request, Until, View, Wants};
 use urc_frontend_rust::configuration::Platform;
 use urc_frontend_rust::diagnostics;
+use urc_frontend_rust::isa::features::Table;
 use urc_frontend_rust::lints::Level;
 use urc_frontend_rust::lints::commandline::CommandLine;
 use urc_frontend_rust::metadata::profiles::SourceRole;
@@ -25,7 +26,7 @@ use urc_frontend_rust::session::Session;
 use super::files::{Files, Sources};
 use super::hosted::{self, CORE, Library};
 use super::libraries::{HOSTED, Set};
-use super::object::Code;
+use super::object::{self, Code};
 use super::options::Emit;
 use super::sysroot::Sysroot;
 use super::{archive, outputs, platform, report, unit};
@@ -180,6 +181,7 @@ fn compile(
             ..Placement::default()
         },
         members: true,
+        vectors: object::vectors(set.platform, Table::of(set.platform).usual()),
         threads: request.threads,
     };
     let built = unit::build(

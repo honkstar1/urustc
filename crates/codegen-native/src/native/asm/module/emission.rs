@@ -153,7 +153,7 @@ pub fn inline_needs_module(lines: &[ModuleLine]) -> Result<bool, ModuleError> {
         if cursor.current(0).is_ascii_digit() {
             continue;
         }
-        let name = cursor.word()?;
+        let name = cursor.statement()?;
         if cursor.take(b':') {
             continue;
         }
@@ -1143,7 +1143,7 @@ impl<'a> ModuleAssembler<'a> {
 
     pub fn declare(&mut self, line: &ModuleLine) -> Result<(), EnvironmentError> {
         let mut cursor = ModuleCursor::new(line);
-        let name = cursor.word()?;
+        let name = cursor.statement()?;
         if !self.relax_local_jumps_ && !is_darwin(self.target_) && !is_aarch64(self.target_) {
             if name.as_bytes() == b"." {
                 self.relax_local_jumps_ = cursor.take(b'=');
@@ -1250,7 +1250,7 @@ impl<'a> ModuleAssembler<'a> {
             &numeric
         };
         let mut cursor = ModuleCursor::with_symbols(line, uses);
-        let name = cursor.word()?;
+        let name = cursor.statement()?;
         let label = cursor.take(b':');
         if line.register_assignment.bits != 0 {
             self.flush()?;

@@ -284,7 +284,9 @@ impl Walk<'_, '_> {
 
     /// The type that the path of a constructor pattern or assignee names for
     /// a value of aggregate `def` without writing its lifetimes: that of the
-    /// impl for `Self { .. }` and `Self::Variant(..)`, or an alias's.
+    /// impl for `Self { .. }` and `Self::Variant(..)`, an alias's, or the
+    /// one that `<E<&'a u8>>::Variant` and `<T as Trait>::Kind::Variant`
+    /// write.
     pub(super) fn named_type(&mut self, pat: NodeId, path: NodeId, def: u32) -> Option<RTy> {
         // (`Self::Item { .. }` has the type recorded there.)
         let typed = self.rx.typed;
@@ -294,6 +296,13 @@ impl Walk<'_, '_> {
             true if noted.is_some() => self.annotation(path, 0),
             true if let Some(prefix) = self.projected_prefix(path) => self.annotation(prefix, 0),
             true => self.impl_self()?,
+            false if let Kind::Qualified { ty, .. } = self.ast.node(path).kind => {
+                match self.projected_prefix(path) {
+                    Some(prefix) => self.annotation(prefix, 0),
+                    None if self.names_region(ty) => self.annotation(ty, 0),
+                    None => return None,
+                }
+            }
             false => {
                 let segment = self.aliased_segment(path)?;
                 self.annotation(segment, 0)

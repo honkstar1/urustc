@@ -257,6 +257,7 @@ fn attempt(unit: &Unit, set: &Set, asked: &[String]) -> (Outcome, Vec<String>) {
         sections: true,
         placement: unit.wants.placement,
         members: false,
+        vectors: object::vectors(unit.platform, unit.features.0),
         threads: request.threads,
     };
     let compiled = build((&request, graph), &sources, &mut files, (code, &mut text));

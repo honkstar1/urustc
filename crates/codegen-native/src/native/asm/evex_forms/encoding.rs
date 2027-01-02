@@ -1,18 +1,22 @@
 use super::asm_model_h::{Register, RegisterBank, kNoId};
 use super::assembler_h::{Assembler, RM, fits_i8, kNoLabel};
-use super::assembly_parser_h::{Instruction, OperandKind};
+use super::assembly_parser_h::{Encoding, Instruction, Operand, OperandKind, Rounding};
 use super::backend_error_h::BackendError;
 use super::emitter_cpp::Error;
-use super::native_asm_operands_h::{fail, rm};
+use super::native_asm_operands_h::fail;
 use super::native_asm_vector_operands_h::{VectorEncodingPlan, prepare_vector_encoding};
 use super::native_asm_vex_forms_h::{Prefix, scalar_form};
 use super::registers_h::kNoReg;
 use super::x86_asm_model_h::{
     EvexForm, VexForm, VexLayout as L, evex_element_forms, evex_forms, evex_lane_forms,
-    evex_variants, vex_fma_forms, vex_forms, wide_evex_forms,
+    evex_variants, rounded_instructions, suppressed_instructions, vex_fma_forms, vex_forms,
+    wide_evex_forms,
 };
 
 fn required(inst: &Instruction) -> bool {
+    if inst.encoding == Encoding::Evex || inst.rounding != Rounding::Current {
+        return true;
+    }
     for operand in &inst.operands {
         if operand.mask != 0
             || operand.zero
@@ -166,13 +170,30 @@ fn address(out: &mut Assembler, reg: u32, rm: &RM, scale: u32) -> Result<(), Err
     Ok(())
 }
 
-fn emit(
-    out: &mut Assembler,
-    form: &EvexForm,
-    plan: &VectorEncodingPlan,
+/// What the last byte of the prefix says beside the length.
+struct Decoration {
     mask: u8,
     zero: bool,
     broadcast: bool,
+    rounding: Rounding,
+}
+
+impl Decoration {
+    fn mask(mask: u8) -> Decoration {
+        Decoration {
+            mask,
+            zero: false,
+            broadcast: false,
+            rounding: Rounding::Current,
+        }
+    }
+}
+
+fn emit(
+    out: &mut Assembler,
+    form: &VexForm<'_>,
+    plan: &VectorEncodingPlan,
+    decoration: &Decoration,
 ) -> Result<(), Error> {
     let other = &plan.other;
     let r = plan.reg & 8 != 0;
@@ -193,22 +214,21 @@ fn emit(
             | (if x { 0 } else { 0x40 })
             | (if b { 0 } else { 0x20 })
             | (if r2 { 0 } else { 0x10 })
-            | form.form.map,
+            | form.map,
     )?;
-    out.byte((form.form.w << 7) | (((!plan.source & 15) << 3) as u8) | 4 | form.form.pp)?;
-    let length = if plan.bits == 512 {
-        2
-    } else if plan.bits == 256 {
-        1
-    } else {
-        0
+    out.byte((form.w << 7) | (((!plan.source & 15) << 3) as u8) | 4 | form.pp)?;
+    // A rounding mode takes the place of the length, which it implies.
+    let (length, explicit) = match decoration.rounding {
+        Rounding::Current => ((plan.bits / 256) as u8, decoration.broadcast),
+        Rounding::Suppressed => (0, true),
+        mode => (mode as u8, true),
     };
     out.byte(
-        (if zero { 0x80 } else { 0 })
+        (if decoration.zero { 0x80 } else { 0 })
             | (length << 5)
-            | (if broadcast { 0x10 } else { 0 })
+            | (if explicit { 0x10 } else { 0 })
             | (if plan.source & 16 != 0 { 0 } else { 8 })
-            | mask,
+            | decoration.mask,
     )?;
     if other.is_reg || other.symbol != kNoId || other.label != kNoLabel {
         let mut low = *other;
@@ -249,21 +269,17 @@ pub fn encode_evex_vector_transfer(
         return Err(BackendError::from_cstr(c"invalid EVEX assembly vector transfer")?.into());
     }
     let scalar = bytes < 16;
-    let form = EvexForm {
-        form: VexForm {
-            mnemonic: b"transfer",
-            layout: L::Move,
-            opcode: if scalar { 0x10 } else { 0x6f },
-            map: 1,
-            pp: if bytes == 8 { 3 } else { 2 },
-            w: u8::from(bytes != 4),
-            lengths: 7,
-            memory_bits: 0,
-            immediate_opcode: 0,
-            group: 0,
-        },
-        element_bits: 64,
-        flags: 3,
+    let form = VexForm {
+        mnemonic: b"transfer",
+        layout: L::Move,
+        opcode: if scalar { 0x10 } else { 0x6f },
+        map: 1,
+        pp: if bytes == 8 { 3 } else { 2 },
+        w: u8::from(bytes != 4),
+        lengths: 7,
+        memory_bits: 0,
+        immediate_opcode: 0,
+        group: 0,
     };
     let plan = VectorEncodingPlan {
         bits: u32::from(reg.bits),
@@ -281,106 +297,66 @@ pub fn encode_evex_vector_transfer(
         control: 0,
         has_immediate: false,
     };
-    emit(out, &form, &plan, 0, false, false)
+    encode_evex_plan(out, &form, &plan, 0)
 }
 
-/// The gathers and scatters: a masked vector register and memory indexed by a
-/// vector (VSIB). AVX2 gathers have three operands and are VEX.
-fn gather_or_scatter(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
-    const NAMES: [&[u8]; 8] = [b"dd", b"dq", b"qd", b"qq", b"dps", b"dpd", b"qps", b"qpd"];
+pub fn encode_evex_plan(
+    out: &mut Assembler,
+    form: &VexForm<'_>,
+    plan: &VectorEncodingPlan,
+    mask: u8,
+) -> Result<(), Error> {
+    emit(out, form, plan, &Decoration::mask(mask))
+}
+
+/// Checks the rounding mode that `inst` states. It goes with registers alone,
+/// and with one number, if `scalar`, or 512 bits.
+fn check_rounding(inst: &Instruction, scalar: bool) -> Result<(), Error> {
     let name = inst.mnemonic.as_bytes();
-    let stem = name.strip_prefix(b"vp").or_else(|| name.strip_prefix(b"v"));
-    let Some(stem) = stem else {
-        return Ok(false);
+    let sized = name.strip_suffix(b"l").or(name.strip_suffix(b"q"));
+    let listed = |list: &[&[u8]]| (list.iter()).any(|&it| it == name || sized == Some(it));
+    let allowed = match inst.rounding {
+        Rounding::Current => return Ok(()),
+        Rounding::Suppressed => listed(suppressed_instructions()),
+        _ => listed(rounded_instructions()) || vex_fma_forms().iter().any(|it| it.mnemonic == name),
     };
-    // A gather reads the memory, operand 1; a scatter writes it, operand 0.
-    let (suffix, first, memory_at) = match stem.strip_prefix(b"gather") {
-        Some(suffix) => (suffix, 0x90, 1),
-        None => match stem.strip_prefix(b"scatter") {
-            Some(suffix) => (suffix, 0xa0, 0),
-            None => return Ok(false),
-        },
-    };
-    let Some(row) = NAMES.iter().position(|&it| it == suffix) else {
-        return Ok(false);
-    };
-    if inst.operands.len() != 2 {
-        return Ok(false);
-    }
-    let (data, memory) = (&inst.operands[1 - memory_at], &inst.operands[memory_at]);
-    let destination = &inst.operands[0];
-    if inst.prefix != 0
-        || data.kind != OperandKind::Register
-        || data.reg.bank != RegisterBank::Vector
-        || memory.kind != OperandKind::Memory
-        || memory.broadcast != 0
-        || !memory.address.has_index
-        || memory.address.index.bank != RegisterBank::Vector
-        || destination.mask == 0
-        || destination.zero
-        || inst.operands[1].mask != 0
+    let memory = |operand: &Operand| operand.kind == OperandKind::Memory;
+    if !allowed
+        || inst.operands.iter().any(memory)
+        || !(scalar || inst.operands.iter().any(|it| it.bits == 512))
     {
-        return fail(
-            inst,
-            b"gather and scatter require a vector, a vector-indexed memory operand and a mask",
-        );
+        return fail(inst, b"this instruction takes no such rounding mode");
     }
-    let index = &memory.address.index;
-    let w = (row & 1) as u8;
-    let form = EvexForm {
-        form: VexForm {
-            mnemonic: b"",
-            layout: L::Move,
-            opcode: first + (row / 2) as u8,
-            map: 2,
-            pp: 1,
-            w,
-            lengths: 7,
-            memory_bits: 0,
-            immediate_opcode: 0,
-            group: 0,
-        },
-        element_bits: 0,
-        flags: 1,
-    };
-    let plan = VectorEncodingPlan {
-        bits: u32::from(data.reg.bits.max(index.bits)),
-        memory_bits: 32 << w,
-        reg: u32::from(data.reg.number),
-        // The fifth bit of the index lies where a source register's does.
-        source: u32::from(index.number & 16),
-        other: rm(memory, inst)?,
-        opcode: first + (row / 2) as u8,
-        control: 0,
-        has_immediate: false,
-    };
-    emit(out, &form, &plan, destination.mask, false, false)?;
-    Ok(true)
+    Ok(())
 }
 
 pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
-    if gather_or_scatter(out, inst)? {
-        return Ok(true);
-    }
     let force = required(inst);
+    if inst.encoding == Encoding::Vex {
+        if force {
+            return fail(inst, b"the VEX prefix has no room for these operands");
+        }
+        return Ok(false);
+    }
     let scalar = match force || unsigned(inst) {
         true => scalar_form(inst, Prefix::Evex)?,
         false => None,
     };
     if let Some((form, plan)) = scalar {
-        let form = EvexForm {
-            form,
-            element_bits: 0,
-            flags: 0,
-        };
-        if inst
-            .operands
-            .iter()
-            .any(|it| it.mask != 0 || it.broadcast != 0)
-        {
+        // (A double has room for any integer of 32 bits.)
+        check_rounding(
+            inst,
+            form.opcode & 0x2e != 0x2a || form.pp != 3 || form.w != 0,
+        )?;
+        let decorated = |it: &Operand| it.mask != 0 || it.zero || it.broadcast != 0;
+        if inst.operands.iter().any(decorated) {
             return fail(inst, b"invalid EVEX destination mask");
         }
-        emit(out, &form, &plan, 0, false, false)?;
+        let decoration = Decoration {
+            rounding: inst.rounding,
+            ..Decoration::mask(0)
+        };
+        emit(out, &form, &plan, &decoration)?;
         return Ok(true);
     }
     let Some(mut form) = find(inst, force) else {
@@ -396,6 +372,7 @@ pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool,
         return fail(inst, b"EVEX instruction requires operands");
     }
     let destination = &inst.operands[0];
+    check_rounding(inst, form.form.lengths == 1)?;
     if (destination.mask != 0 && form.flags & 1 == 0)
         || (destination.zero
             && (form.flags & 2 == 0
@@ -412,7 +389,10 @@ pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool,
         if operand.broadcast != 0 {
             let layout = form.form.layout;
             let by = (inst.operands.last()).is_some_and(|it| it.kind == OperandKind::Immediate);
-            let control = matches!(layout, L::NdsImm | L::UnaryImm | L::CompareMask | L::Shift);
+            let control = matches!(
+                layout,
+                L::NdsImm | L::UnaryImm | L::CompareMask | L::ClassMask | L::Shift
+            );
             if broadcast != 0
                 || layout == L::Shift && !by
                 || form.flags & 4 == 0
@@ -442,13 +422,12 @@ pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool,
     if matches!(form.form.layout, L::Compress | L::Expand) {
         plan.memory_bits = u32::from(form.element_bits);
     }
-    emit(
-        out,
-        &form,
-        &plan,
-        destination.mask,
-        destination.zero,
-        broadcast != 0,
-    )?;
+    let decoration = Decoration {
+        mask: destination.mask,
+        zero: destination.zero,
+        broadcast: broadcast != 0,
+        rounding: inst.rounding,
+    };
+    emit(out, &form.form, &plan, &decoration)?;
     Ok(true)
 }

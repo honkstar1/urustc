@@ -4,7 +4,6 @@
 use super::files::{ANONYMOUS, Root};
 use super::options::{CrateType, Options};
 use super::report;
-use urc_frontend_rust::configuration::Platform;
 use urc_frontend_rust::root::Attributes;
 
 /// The crate's name: `--crate-name`, its attribute, or its file's.
@@ -58,15 +57,16 @@ pub fn crate_types(options: &Options, declared: &Attributes) -> Vec<CrateType> {
 }
 
 /// Leaves out the types that `platform` cannot have, with rustc's warning:
-/// a WASI host loads one module, and no library for the compiler or another.
+/// the host of a WebAssembly module loads that one, and no library for the
+/// compiler or another.
 pub fn drop_unsupported(options: &Options, types: &mut Vec<CrateType>) {
     let platform = options.platform;
     types.retain(|kind| {
         let supported = match kind {
-            CrateType::Dylib | CrateType::ProcMacro => !options.static_c(),
-            // A library of WASI is a module. Elsewhere it needs a shared C
+            CrateType::Dylib | CrateType::ProcMacro => !options.static_c() && !platform.is_wasm(),
+            // A library is a module there. Elsewhere it needs a shared C
             // library.
-            CrateType::Cdylib => !options.static_c() || platform == Platform::Wasm32Wasi,
+            CrateType::Cdylib => !options.static_c() || platform.is_wasm(),
             _ => true,
         };
         if !supported {

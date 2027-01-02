@@ -68,7 +68,10 @@ pub fn key_word(word: &[u8]) -> bool {
             word,
             b"-o" | b"-c" | b"-x" | b"-include" | b"-include-pch" | b"-fsyntax-only"
         )
-        && !matches!(word, b"-Xclang" | b"-fms-build-info" | b"-gcodeview" | TRUST)
+        && !matches!(
+            word,
+            b"-Xclang" | b"-fms-build-info" | b"-gcodeview" | TRUST
+        )
         && !matches!(word, INSTANTIATE | NO_INSTANTIATE)
         && !word.starts_with(b"-fms-source-dependencies=")
         && word != b"-w"

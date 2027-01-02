@@ -239,8 +239,25 @@ and blends have three vectors, `vcompressps` and `vpmovqb` can write memory,
 instruction its opcode, its layout, and how many bits an element and the memory
 operand have, and encode them from that. A displacement that fits into one byte
 counts units of the memory operand: 64 bytes for a whole ZMM register, 8 for
-`vpmovqb` from one, and one element for a broadcast. Static rounding,
-suppression of exceptions, gathers and scatters remain further goals.
+`vpmovqb` from one, and one element for a broadcast.
+
+Between registers, some of them take
+[a rounding mode](tests/source/200-rounding-and-gather-encodings.t) such as
+`{rn-sae}`, or only `{sae}` to suppress exceptions. It follows the vectors,
+before an immediate or an integer register. Its number stands where the vector
+length would, so accept it only with 512 bits or with one number, and only for the
+instructions that round. Gathers and scatters have an address whose index is a
+vector, and they need a write mask that is not zeroing. Count the lanes of the
+index and of the value: `vgatherdpd` with a ZMM result has a YMM index. The
+gathers of AVX2 take a third vector in place of the mask. Reject a vector as
+index everywhere else. `{vex}` and `{evex}` before a name ask for that encoding
+where an instruction has both; reject one that the operands do not fit.
+
+VEX also begins [some instructions on integers](tests/source/200-bit-field-encodings.t):
+`pext`, `mulx`, `bzhi`, `blsr` and their kind. Three operands stand in
+ModRM.reg, VEX.vvvv and ModRM.rm in two different orders, depending on which
+source may be in memory. `blsr`, `blsi` and `blsmsk` share an opcode, which
+ModRM.reg tells apart, and have their result in VEX.vvvv.
 
 Honor declared upper-vector and opmask clobbers, preserving any live values
 your allocator places there. These banks are caller-saved in the supported ABI.

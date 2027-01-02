@@ -1,0 +1,14 @@
+{
+  "source": true,
+  "llvm_interop": true,
+  "standalone_optimizer": true,
+  "units": ["400-one-host-import.t.1"],
+  "link_exports": [],
+  "export_names": ["both", "counted"],
+  "function_imports": ["host.add", "host.next"],
+  "hosts": {"host": "400-host-bindings.wat"},
+  "calls": [
+    {"export": "both", "args": ["5"], "result": "42052"},
+    {"export": "counted", "args": ["3"], "result": "13"}
+  ]
+}

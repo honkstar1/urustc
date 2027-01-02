@@ -63,7 +63,13 @@ export WASI_SDK_PATH=/path/to/wasi-sdk
 bin/urustc --target wasm32-wasip1 --urustc-build-sysroot
 bin/urustc --target wasm32-wasip1 hello.rs
 wasmtime hello.wasm
+
+# WebAssembly for browsers and other hosts — no SDK needed
+bin/urustc --target wasm32-unknown-unknown --urustc-build-sysroot
+bin/urustc --target wasm32-unknown-unknown --crate-type=cdylib shapes.rs
 ```
+
+With Cargo, `wasm32-unknown-unknown` also builds crates that use [`wasm-bindgen`](https://crates.io/crates/wasm-bindgen). Run the `wasm-bindgen` command on the module as after rustc.
 
 On macOS, the host `cc` links both `aarch64-apple-darwin` and `x86_64-apple-darwin`. Cross-compiling to macOS from Linux requires Clang, LLD, and an Apple SDK.
 
@@ -163,4 +169,4 @@ git checkout
 
 ### Maintainer releases
 
-Rehearse a release without publishing via `gh workflow run release.yml --ref main` (artifacts upload to `verified-downloads`). To publish a prerelease, bump the version in `Cargo.toml`, refresh `Cargo.lock`, rehearse the commit, and push a matching `vX.Y.Z` tag; see [release.yml](../.github/workflows/release.yml) for the full verification pipeline.
+Rehearse a release without publishing via `gh workflow run release.yml --ref main` (artifacts upload to `verified-downloads`). To publish a release, bump the version in `Cargo.toml`, refresh `Cargo.lock`, rehearse the commit, and push a matching `vX.Y.Z` tag; see [release.yml](../.github/workflows/release.yml) for the full verification pipeline.

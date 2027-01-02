@@ -65,10 +65,15 @@ enum Part {
     Linux,
     Wasi,
     Windows,
+    /// Every set of the platform without a C library.
+    Unknown,
     /// Every set of a platform with the crate [`MATHEMATICS`].
     Mathematics,
-    /// Every set but Linux's.
+    /// Every set of a platform whose C library lacks what
+    /// `compiler_builtins` has.
     Others,
+    /// Every set but Linux's.
+    NotLinux,
 }
 
 const fn library(name: &'static str, edition: Edition, root: &'static str) -> Library {
@@ -95,8 +100,24 @@ const LIBC: Library = Library {
     ..library("libc", Edition::E2021, "vendor/libc-0.2.191/src/lib.rs")
 };
 
+const BUILTINS: Library = Library {
+    features: &["arch", "compiler-builtins", "core", "unmangled-names"],
+    options: &[
+        "f128_enabled",
+        "f16_enabled",
+        "intrinsics_enabled",
+        "optimizations_enabled",
+    ],
+    part: Part::Others,
+    ..library(
+        "compiler_builtins",
+        Edition::E2024,
+        "compiler-builtins/compiler-builtins/src/lib.rs",
+    )
+};
+
 /// Every library, `core` first.
-static LIBRARIES: [Library; 26] = {
+static LIBRARIES: [Library; 28] = {
     use Edition::{E2015, E2018, E2021, E2024};
     [
         library("core", E2024, "core/src/lib.rs"),
@@ -108,20 +129,18 @@ static LIBRARIES: [Library; 26] = {
         },
         // Where no libgcc has the functions that code calls for what the
         // machine cannot do. (macOS has some of them, but not `f128`'s.)
+        BUILTINS,
+        // There, with `memcpy` and its like too.
         Library {
-            features: &["arch", "compiler-builtins", "core", "unmangled-names"],
-            options: &[
-                "f128_enabled",
-                "f16_enabled",
-                "intrinsics_enabled",
-                "optimizations_enabled",
+            features: &[
+                "arch",
+                "compiler-builtins",
+                "core",
+                "mem",
+                "unmangled-names",
             ],
-            part: Part::Others,
-            ..library(
-                "compiler_builtins",
-                E2024,
-                "compiler-builtins/compiler-builtins/src/lib.rs",
-            )
+            part: Part::Unknown,
+            ..BUILTINS
         },
         library("alloc", E2024, "alloc/src/lib.rs"),
         library(
@@ -154,13 +173,19 @@ static LIBRARIES: [Library; 26] = {
             ..LIBC
         },
         Library {
-            part: Part::Others,
+            part: Part::NotLinux,
             ..LIBC
         },
         Library {
             features: &["alloc", "core", "rustc-dep-of-std"],
             part: Part::Wasi,
             ..library("wasip1", E2018, "vendor/wasip1-1.0.0/src/lib.rs")
+        },
+        // The allocator, where no C library has one.
+        Library {
+            features: &["core", "rustc-dep-of-std"],
+            part: Part::Unknown,
+            ..library("dlmalloc", E2021, "vendor/dlmalloc-0.2.14/src/lib.rs")
         },
         library("unwind", E2024, "unwind/src/lib.rs"),
         Library {
@@ -257,8 +282,10 @@ pub fn set(platform: Platform, unwind: bool) -> impl Iterator<Item = &'static Li
         Part::Unwinding => unwind,
         Part::Whole => unwind || !platform.unwinds(),
         Part::Linux => platform.is_linux(),
-        Part::Others => !platform.is_linux(),
-        Part::Wasi => platform == Platform::Wasm32Wasi,
+        Part::Others => !platform.is_linux() && platform != Platform::Wasm32Unknown,
+        Part::NotLinux => !platform.is_linux(),
+        Part::Wasi => platform.is_wasi(),
+        Part::Unknown => platform == Platform::Wasm32Unknown,
         Part::Windows => platform.is_windows(),
         Part::Mathematics => lacks_mathematics(platform),
     })
@@ -347,5 +374,20 @@ mod tests {
             assert!(names.contains(&name), "{name}");
         }
         assert!(!names.contains(&"panic_unwind"));
+    }
+
+    #[test]
+    fn a_module_without_a_system_has_an_allocator_and_memcpy_of_its_own() {
+        let platform = Platform::Wasm32Unknown;
+        assert_eq!(strategies(platform), [false]);
+        let names = names(platform, false);
+        assert!(names.contains(&"dlmalloc") && !names.contains(&"wasip1"));
+        let builtins = set(platform, false).filter(|library| library.name == "compiler_builtins");
+        let options: Vec<_> = builtins.map(|library| library.options(false)).collect();
+        assert_eq!(options.len(), 1);
+        assert!(options[0].iter().any(|option| option == "feature=\"mem\""));
+        for other in Platform::ALL.into_iter().filter(|&other| other != platform) {
+            assert!(!set(other, false).any(|library| library.name == "dlmalloc"));
+        }
     }
 }

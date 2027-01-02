@@ -281,6 +281,14 @@ static VEX_FORMS: &[VexForm<'static>] = &[
     VexForm!(b"vpextrq", L::ExtractInteger, 0x16, 3, 1, 1, 1, 64, 0, 0),
     VexForm!(b"vperm2f128", L::NdsImm, 0x06, 3, 1, 0, 2, 0, 0x00, 0),
     VexForm!(b"vperm2i128", L::NdsImm, 0x46, 3, 1, 0, 2, 0, 0x00, 0),
+    // AVX-512 has these, too, and its form is taken unless `{vex}` asks for
+    // this one.
+    VexForm!(b"vpdpbusd", L::Nds, 0x50, 2, 1, 0, 3, 0, 0, 0),
+    VexForm!(b"vpdpbusds", L::Nds, 0x51, 2, 1, 0, 3, 0, 0, 0),
+    VexForm!(b"vpdpwssd", L::Nds, 0x52, 2, 1, 0, 3, 0, 0, 0),
+    VexForm!(b"vpdpwssds", L::Nds, 0x53, 2, 1, 0, 3, 0, 0, 0),
+    VexForm!(b"vpmadd52luq", L::Nds, 0xb4, 2, 1, 1, 3, 0, 0, 0),
+    VexForm!(b"vpmadd52huq", L::Nds, 0xb5, 2, 1, 1, 3, 0, 0, 0),
     VexForm!(b"vpsllw", L::Shift, 0xf1, 1, 1, 0, 3, 0, 0x71, 6),
     VexForm!(b"vpslld", L::Shift, 0xf2, 1, 1, 0, 3, 0, 0x72, 6),
     VexForm!(b"vpsllq", L::Shift, 0xf3, 1, 1, 0, 3, 0, 0x73, 6),

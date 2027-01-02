@@ -954,8 +954,7 @@ pub struct Pending {
 impl Body<'_, '_> {
     /// `builtin # asm(..)` at `node`.
     pub(super) fn inline_asm(&mut self, node: NodeId, options: u16) -> TResult<T> {
-        if self.cx.platform() == Platform::Wasm32Wasi
-            && !self.cx.feature(self.file, Feature::AsmExperimentalArch)
+        if self.cx.platform().is_wasm() && !self.cx.feature(self.file, Feature::AsmExperimentalArch)
         {
             return Err(self.error(node, EXPERIMENTAL));
         }

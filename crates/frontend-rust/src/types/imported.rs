@@ -1193,6 +1193,13 @@ impl Cx<'_> {
         if params.is_empty() {
             return Ok(List::EMPTY);
         }
+        // The type of a const parameter may declare an aggregate with
+        // parameters of its own, which precede these.
+        for param in params {
+            if param.const_prim == crate::metadata::CONST_TYPED {
+                self.import_type(c, param.const_ty)?;
+            }
+        }
         let first = self.out.params.len() as u32;
         let mut terms = Vec::with_capacity(params.len());
         for (
