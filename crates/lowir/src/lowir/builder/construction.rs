@@ -30,6 +30,7 @@ fn locate_in(
 
 /// The room that a body starts with, so that most need not be moved.
 const FIRST_INSTRUCTIONS: usize = 32;
+const FIRST_TEMPS: usize = 16;
 
 #[inline]
 fn append_to_body(
@@ -105,6 +106,10 @@ impl<Context, Body: DerefMut<Target = FunctionBody>> FunctionBuilder<'_, Context
         if body.temps.is_empty() {
             let parameters = program.parameter_list(signature);
             body.parameter_count = signature.parameter_count;
+            crate::compat::cpp_try!(vector::reserve(
+                &mut body.temps,
+                FIRST_TEMPS.max(parameters.len()),
+            ));
             for i in 0..signature.parameter_count {
                 crate::compat::cpp_try!(vector::push(
                     &mut body.temps,

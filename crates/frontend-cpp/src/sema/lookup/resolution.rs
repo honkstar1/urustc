@@ -48,7 +48,7 @@ use crate::compat::arena_h::{ArenaGrowBuf, ArenaNode, ExtendedRecord, MonotonicA
 use crate::compat::arena_link::SameArenaLink;
 use crate::compat::derived::GraphRef;
 use crate::compat::reentrant::{ScopedChain, Slot as MemberSlotCell};
-use crate::compat::zeroed_slots::{HashedEntries, PairSlot, QuadSlot};
+use crate::compat::zeroed_slots::{PairSlot, QuadSlot};
 use crate::compat::{BadAlloc, bit_vector::BitVector, byte_string::StringError, vector};
 use std::{cell::Cell, ptr};
 
@@ -58,7 +58,7 @@ fn NameBit(name: &Identifier) -> u64 {
 }
 
 #[inline(always)]
-fn Mix64(mut key: u64) -> u64 {
+pub(super) fn Mix64(mut key: u64) -> u64 {
     key = key.wrapping_mul(0x9e3779b97f4a7c15);
     key ^ (key >> 32)
 }
@@ -285,8 +285,8 @@ impl crate::compat::reentrant::SharedOwnerTarget for NameLookup<'_> {}
 impl<'g> NameLookup<'g> {
     #[inline(never)]
     pub fn new(arena: MonotonicArena<'g>) -> Result<Self, BadAlloc> {
-        let table = crate::compat::cpp_try!(HashedEntries::new(1024));
-        let overloads = crate::compat::cpp_try!(HashedEntries::new(256));
+        let table = crate::compat::cpp_try!(NameTable::new(1024));
+        let overloads = crate::compat::cpp_try!(OverloadTable::new(256));
         let members = crate::compat::cpp_try!(
             crate::compat::zeroed_slots::PowerOfTwoZeroedSlots::new_power_of_two(256)
         );
@@ -386,17 +386,15 @@ impl<'g> NameLookup<'g> {
         }
         let key = Self::key_of_id(scope, name_id);
         let (eref, inserted) = crate::compat::cpp_try!(self.table_.get_or_insert_ref(
-            Mix64(key) as u32,
-            |named| named.key == key,
-            NamedEntry {
-                key,
-                entry: initial,
-            },
+            key,
+            Mix64(key),
+            self.count_.get(),
+            initial,
         ));
         if inserted {
             self.count_.set(self.count_.get().wrapping_add(1));
         }
-        Ok((NameRef(eref), inserted))
+        Ok((eref, inserted))
     }
 
     #[inline]
@@ -417,14 +415,14 @@ impl<'g> NameLookup<'g> {
 
     #[inline(always)]
     pub fn entry_at(&self, index: u32) -> NameEntry<'g> {
-        self.table_.at(index).entry
+        self.table_.at(index)
     }
 
     #[inline(always)]
     pub fn set_entry_value(&self, index: u32, binding: Option<ArenaNode<'g, Binding>>) {
-        let mut named = self.table_.at(index);
-        named.entry.value = binding;
-        self.table_.set_at(index, named);
+        let mut entry = self.table_.at(index);
+        entry.value = binding;
+        self.table_.set_at(index, entry);
     }
 
     #[inline(always)]
@@ -433,8 +431,7 @@ impl<'g> NameLookup<'g> {
             return None;
         }
         let key = Self::key_of(scope, name);
-        self.table_
-            .find_index(Mix64(key) as u32, |named| named.key == key)
+        self.table_.find_index(key, Mix64(key))
     }
 
     #[inline]
@@ -448,10 +445,7 @@ impl<'g> NameLookup<'g> {
     /// The index and declarations of a name table key.
     #[inline(always)]
     fn find_name(&self, key: u64) -> Option<(u32, NameEntry<'g>)> {
-        let (index, named) = self
-            .table_
-            .find_entry(Mix64(key) as u32, |named| named.key == key)?;
-        Some((index, named.entry))
+        self.table_.find(key, Mix64(key))
     }
 
     pub fn declare(
@@ -597,7 +591,7 @@ impl<'g> NameLookup<'g> {
         if !templated {
             let slot_idx =
                 crate::compat::cpp_try!(self.ensure_overload_slot(scope, name_id, signature));
-            existing = self.overloads_.at(slot_idx).node;
+            existing = self.overloads_.node(slot_idx);
             target = OverloadTarget::OverloadSlot(slot_idx);
         } else if indexed_template {
             shape = function
@@ -661,9 +655,7 @@ impl<'g> NameLookup<'g> {
         }
         match target {
             OverloadTarget::OverloadSlot(slot_idx) => {
-                let mut overload = self.overloads_.at(slot_idx);
-                overload.node = Some(node);
-                self.overloads_.set_at(slot_idx, overload);
+                self.overloads_.set_node(slot_idx, Some(node));
             }
             OverloadTarget::TemplateOverload => {
                 let key = TemplateOverloadKey {
@@ -918,24 +910,20 @@ impl<'g> NameLookup<'g> {
         } else {
             self.find_overload_slot(scope, name, removed.signature.ptr())
         };
-        if let Some(slot_idx) = slot {
-            let mut overload = self.overloads_.at(slot_idx);
-            if let Some(node) = overload.node
-                && node.binding.get().must().entity.ptr().cast_const()
-                    == function.as_ptr().cast_const()
-            {
-                overload.node = None;
-                self.overloads_.set_at(slot_idx, overload);
-            }
+        if let Some(slot_idx) = slot
+            && let Some(node) = self.overloads_.node(slot_idx)
+            && node.binding.get().must().entity.ptr().cast_const() == function.as_ptr().cast_const()
+        {
+            self.overloads_.set_node(slot_idx, None);
         }
         Ok(())
     }
 
     /// The overload table's key and hash for a name's signature.
     #[inline(always)]
-    fn overload_key(scope: &Scope, name_id: u32, signature: *const Type) -> (u64, u32) {
+    fn overload_key(scope: &Scope, name_id: u32, signature: *const Type) -> (u64, u64) {
         let key = Self::key_of_id(scope, name_id);
-        (key, Mix64(key ^ Mix64(signature.addr() as u64)) as u32)
+        (key, Mix64(key ^ Mix64(signature.addr() as u64)))
     }
 
     #[inline(never)]
@@ -946,9 +934,8 @@ impl<'g> NameLookup<'g> {
         signature: *const Type,
     ) -> Option<u32> {
         let (key, hash) = Self::overload_key(scope, name.id(), signature);
-        self.overloads_.find_index(hash, |overload| {
-            overload.key == key && overload.signature == signature
-        })
+        self.overloads_
+            .find_index(scope, name.id(), key, hash, signature)
     }
 
     #[inline(never)]
@@ -959,16 +946,7 @@ impl<'g> NameLookup<'g> {
         signature: *const Type,
     ) -> Result<u32, BadAlloc> {
         let (key, hash) = Self::overload_key(scope, name_id, signature);
-        let (index, _) = crate::compat::cpp_try!(self.overloads_.get_or_insert(
-            hash,
-            |overload| overload.key == key && overload.signature == signature,
-            OverloadEntry {
-                key,
-                signature,
-                node: None,
-            },
-        ));
-        Ok(index)
+        self.overloads_.ensure(scope, name_id, key, hash, signature)
     }
 
     #[inline(never)]
@@ -984,11 +962,10 @@ impl<'g> NameLookup<'g> {
             return self.template_overloads_.find(&key);
         }
         let (key, hash) = Self::overload_key(scope, name.id(), signature);
-        self.overloads_
-            .find(hash, |overload| {
-                overload.key == key && overload.signature == signature
-            })?
-            .node
+        let index = self
+            .overloads_
+            .find_index(scope, name.id(), key, hash, signature)?;
+        self.overloads_.node(index)
     }
 
     #[cold]
@@ -1180,7 +1157,7 @@ impl<'g> NameLookup<'g> {
         &self,
         entry_index: u32,
     ) -> Result<Option<ArenaNode<'g, FunctionList>>, BadAlloc> {
-        let head = self.table_.at(entry_index).entry.functions;
+        let head = self.table_.at(entry_index).functions;
         let limit = self.limit_.get();
         if limit == Self::kNoLimit {
             return Ok(head);

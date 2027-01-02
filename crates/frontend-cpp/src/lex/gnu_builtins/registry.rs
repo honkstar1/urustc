@@ -236,6 +236,13 @@ pub(super) static kGnuBuiltins: &[Builtin] = &[
         0,
     ),
     builtin(
+        c"__builtin_elementwise_fma",
+        GnuBuiltin::VectorElementwise,
+        VectorLanewiseOp::FusedMultiplyAdd.0,
+        None,
+        0,
+    ),
+    builtin(
         c"__builtin_elementwise_max",
         GnuBuiltin::ElementwiseMinMax,
         1,

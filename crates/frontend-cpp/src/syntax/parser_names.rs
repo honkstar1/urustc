@@ -1332,7 +1332,14 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             else {
                 return Ok(false);
             };
-            let mut type_name = is_type(this.st().lexical_hints_, &name, &info);
+            // [temp.res]: a member of an unknown specialization is a value
+            // without typename, also if a declaration of it is a type.
+            let unknown_member = info.prefix_dependent
+                && !name.typename_keyword.get()
+                && !info
+                    .prefix_scope
+                    .is_some_and(|scope| this.st().current_instantiation(scope));
+            let mut type_name = !unknown_member && is_type(this.st().lexical_hints_, &name, &info);
             if !type_name
                 && info.category == NameCategory::None
                 && ((info.prefix == PrefixState::Known && !info.prefix_dependent)

@@ -187,8 +187,27 @@ fn configure_msvc_environment(
     }
     options.builtin_declarations.move_assign(declarations);
     configure_target_atomics(options, false)?;
+    // These follow the options, not the compiler that gave the other macros.
+    if options.language != SourceLanguage::C {
+        if options.modes.rtti && options.modes.rtti_data {
+            options
+                .command_line
+                .insert_prefix(b"#define _CPPRTTI 1\n")?;
+        }
+        if !options.modes.rtti {
+            options
+                .command_line
+                .insert_prefix(b"#define _HAS_STATIC_RTTI 0\n")?;
+        }
+        if options.modes.exceptions {
+            options
+                .command_line
+                .insert_prefix(b"#define _CPPUNWIND 1\n")?;
+        }
+    }
     options.command_line.insert_prefix(
         b"\
+#undef _CPPRTTI\n#undef _CPPUNWIND\n\
 #undef __linux__\n#undef __linux\n#undef __gnu_linux__\n#undef __ELF__\n\
 #undef __unix__\n#undef __unix\n#undef __APPLE__\n#undef __MACH__\n\
 #undef __LP64__\n#undef _LP64\n\

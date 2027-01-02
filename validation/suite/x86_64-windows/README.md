@@ -73,6 +73,7 @@ No list of tests needs to change. The expectation accepts these keys:
 | `peer_flags` | Extra arguments for the Clang halves |
 | `exit` | Expected exit status, 0 by default |
 | `run` | `false` to compile only |
+| `cpu` | A feature the program needs beyond x86-64, such as `avx512`. Without it the program prints `no <feature>` before running any such instruction, and the run counts as skipped |
 | `caller` | `"clang"` if only Clang can build the caller half |
 | `lacks` | Texts that urc's objects must not hold, such as the name of a symbol or a section that is not needed |
 | `precompiled` | A header that both halves include first. On Windows the halves are also compiled with it saved by `-x c++-header`, which has to lead to the same objects |
@@ -90,7 +91,7 @@ temporary folder, and the steps run there in order. Each step is one of:
 | Step | Meaning |
 | --- | --- |
 | `{"urc": [...]}` | Runs the compiler. `status` (0), `says` and `silent` (texts the output must and must not hold), `env`, `in` (folder to run in), `program` (a copy made by an earlier step) |
-| `{"write": f, "text": t}`, `{"append": f, "text": t}` | Writes a file |
+| `{"write": f, "text": t}`, `{"append": f, "text": t}` | Writes a file. `$here` in the text of `write` is the full path of the folder |
 | `{"copy": [from, to]}` | Copies a file; `"$urc"` names the compiler |
 | `{"folder": f}`, `{"remove": f}` | Makes a folder, removes a file |
 | `{"cut": [f, bytes]}` | Truncates a file |

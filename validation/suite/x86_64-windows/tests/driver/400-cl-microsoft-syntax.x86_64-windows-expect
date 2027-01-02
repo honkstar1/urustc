@@ -1,0 +1,71 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "folder": "outer"
+  },
+  {
+   "folder": "outer/middle"
+  },
+  {
+   "folder": "outer/middle/inner"
+  },
+  {
+   "folder": "path"
+  },
+  {
+   "write": "outer/outer.h",
+   "text": "#include \"middle/middle.h\"\n"
+  },
+  {
+   "write": "outer/shared.h",
+   "text": "#define FOUND 1\n"
+  },
+  {
+   "write": "outer/middle/middle.h",
+   "text": "#include \"inner/inner.h\"\n"
+  },
+  {
+   "write": "outer/middle/shared.h",
+   "text": "#define FOUND 2\n"
+  },
+  {
+   "write": "outer/middle/own.h",
+   "text": "#define OWN 2\n"
+  },
+  {
+   "write": "outer/middle/inner/inner.h",
+   "text": "#include \"shared.h\"\n#include \"own.h\"\n"
+  },
+  {
+   "write": "outer/middle/inner/own.h",
+   "text": "#define OWN 1\n"
+  },
+  {
+   "write": "path/shared.h",
+   "text": "#define FOUND 3\n"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Ipath",
+    "main.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--target=x86_64-unknown-linux-gnu",
+    "-std=c++20",
+    "-Ipath",
+    "-c",
+    "main.cpp"
+   ],
+   "status": 1,
+   "says": [
+    "extra tokens"
+   ]
+  }
+ ]
+}

@@ -74,6 +74,59 @@ pub fn write_make_rule(
     Ok(())
 }
 
+/// The dependencies as `cl /sourceDependencies` writes them: JSON with
+/// absolute paths, each once.
+pub fn write_source_dependencies(
+    out: &mut dyn OutputStream,
+    source: &ByteString,
+    precompiled: &ByteString,
+    headers: &[ByteString],
+) {
+    let quoted = |path: &ByteString| {
+        let path = String::from_utf8_lossy(path.as_bytes()).into_owned();
+        let mut text = String::from("\"");
+        if !path.is_empty() {
+            let full = std::path::absolute(&path).map_or(path, |p| p.to_string_lossy().into());
+            for c in full.chars() {
+                match c {
+                    '"' | '\\' => text.extend(['\\', c]),
+                    c if c < ' ' => text.push_str(&format!("\\u{:04x}", u32::from(c))),
+                    c => text.push(c),
+                }
+            }
+        }
+        text.push('"');
+        text
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut includes = Vec::new();
+    for header in headers {
+        let name = quoted(header);
+        let key = if cfg!(windows) {
+            name.to_ascii_lowercase()
+        } else {
+            name.clone()
+        };
+        if seen.insert(key) {
+            includes.push(format!("\n            {name}"));
+        }
+    }
+    let end = if includes.is_empty() {
+        ""
+    } else {
+        "\n        "
+    };
+    let text = format!(
+        "{{\n    \"Version\": \"1.2\",\n    \"Data\": {{\n        \"Source\": {},\n        \
+         \"ProvidedModule\": \"\",\n        \"PCH\": {},\n        \"Includes\": [{}{end}],\n        \
+         \"ImportedModules\": [],\n        \"ImportedHeaderUnits\": []\n    }}\n}}",
+        quoted(source),
+        quoted(precompiled),
+        includes.join(","),
+    );
+    out.insert_bytes(text.as_bytes());
+}
+
 /// The rule as Clang writes it for `clang-cl`: targets as given, paths without
 /// a leading `./`, and continuation lines of two spaces. On a Windows host the
 /// paths have backslashes, a file that differs only in case is named once,

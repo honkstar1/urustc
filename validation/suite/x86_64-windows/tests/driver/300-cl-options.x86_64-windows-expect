@@ -227,6 +227,7 @@
     "/Focheck.obj",
     "/GR-",
     "/DCASE_RTTI",
+    "/DCASE_NO_RTTI_DATA",
     "checks.cpp"
    ]
   },
@@ -363,8 +364,6 @@
     "/Gw",
     "/GF",
     "/GS-",
-    "/Zi",
-    "/Z7",
     "-gline-tables-only",
     "/Zc:__cplusplus",
     "/fp:fast",
@@ -609,12 +608,12 @@
    "urc": [
     "--driver-mode=cl",
     "/c",
-    "/Zp4",
+    "/Zp3",
     "checks.cpp"
    ],
    "status": 1,
    "says": [
-    "unsupported option in the cl driver mode: /Zp4"
+    "unsupported option in the cl driver mode: /Zp3"
    ]
   },
   {
@@ -657,12 +656,13 @@
    "urc": [
     "--driver-mode=cl",
     "/c",
-    "/sourceDependencies",
+    "/sourceDependencies:directives",
+    "out.json",
     "checks.cpp"
    ],
    "status": 1,
    "says": [
-    "unsupported option in the cl driver mode: /sourceDependencies"
+    "unsupported option in the cl driver mode: /sourceDependencies:directives"
    ]
   },
   {
@@ -1054,6 +1054,43 @@
    "holds": [
     "byname.obj",
     "marker"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++20",
+    "/Zp",
+    "/DCASE_PACK=1",
+    "pack.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++20",
+    "/Zp4",
+    "/DCASE_PACK=4",
+    "pack.cpp"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Focheck.obj",
+    "/std:c++20",
+    "-Xclang",
+    "-Oz",
+    "-Xclang",
+    "-gno-codeview-command-line",
+    "-fdebug-compilation-dir=.",
+    "/DCASE_PACK=8",
+    "pack.cpp"
    ]
   }
  ]

@@ -9,6 +9,7 @@ use crate::compat::file_input::{FolderNames, LISTS_FOLDERS, folder_names, path_p
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
 
 type Name = Box<[u8]>;
 type Names = HashSet<Name, BuildHasherDefault<NameHasher>>;
@@ -33,8 +34,26 @@ impl Hasher for NameHasher {
 #[derive(Default)]
 pub struct IncludeFolders {
     /// `None` for a folder whose listing could not be read.
-    listings: RefCell<ByName<Option<Names>>>,
+    listings: RefCell<ByName<Option<Rc<Names>>>>,
+    /// The same listings by the folders as they are written.
+    written: RefCell<ByName<Option<Rc<Names>>>>,
     order: OnceCell<SearchOrder>,
+}
+
+/// The first part of an included name in lower case, empty if it does not say
+/// what the folder has to list.
+pub struct IncludeStart(pub(super) Name);
+
+impl IncludeStart {
+    pub fn of(name: &[u8]) -> Self {
+        let first = name.split(|&byte| separator(byte)).next().unwrap_or(b"");
+        let listed = LISTS_FOLDERS && plain_name(first) && !may_be_short(first);
+        Self(if listed {
+            first.to_ascii_lowercase().into()
+        } else {
+            Name::default()
+        })
+    }
 }
 
 /// The include folders by the names that are directly in them.
@@ -46,6 +65,13 @@ struct SearchOrder {
 
 fn separator(byte: u8) -> bool {
     byte == b'/' || byte == b'\\'
+}
+
+/// Whether `path` starts at the root of a drive, where hosts have drives.
+pub fn starts_at_drive(path: &[u8]) -> bool {
+    cfg!(windows)
+        && matches!(path, [letter, b':', next, ..]
+            if letter.is_ascii_alphabetic() && separator(*next))
 }
 
 /// Whether Windows takes `name` as it is, apart from case. It reads streams in
@@ -71,26 +97,50 @@ fn folder_and_name(path: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     if rest.first().copied().is_some_and(separator) {
         return None;
     }
-    let mut folder = Vec::new();
+    let mut folder = Vec::with_capacity(path.len() + 1);
     if drive {
         folder.extend([path[0].to_ascii_lowercase(), b':', b'/']);
     }
-    let mut parts = Vec::new();
+    // Where the last of the parts after the first `fixed` bytes starts.
+    let last = |folder: &[u8], fixed: usize| {
+        let end = folder.len().checked_sub(1).filter(|&end| end >= fixed)?;
+        let slash = folder[fixed..end].iter().rposition(|&byte| byte == b'/');
+        Some(fixed + slash.map_or(0, |at| at + 1))
+    };
+    let mut fixed = folder.len();
     for part in rest.split(|&byte| separator(byte)) {
         match part {
             b"" | b"." => {}
-            b".." if parts.pop().is_some() => {}
-            b".." if !drive => folder.extend(b"../"),
-            _ if plain_name(part) => parts.push(part.to_ascii_lowercase()),
+            b".." => {
+                if let Some(start) = last(&folder, fixed) {
+                    folder.truncate(start);
+                } else if drive {
+                    return None;
+                } else {
+                    folder.extend(b"../");
+                    fixed = folder.len();
+                }
+            }
+            _ if plain_name(part) => {
+                folder.extend(part.iter().map(u8::to_ascii_lowercase));
+                folder.push(b'/');
+            }
             _ => return None,
         }
     }
-    let name = parts.pop()?;
-    for part in parts {
-        folder.extend(part);
-        folder.push(b'/');
-    }
+    let start = last(&folder, fixed)?;
+    folder.pop();
+    let name = folder.split_off(start);
     Some((folder, name))
+}
+
+/// What the folder listings say of a path.
+pub enum Listed {
+    /// There is no file.
+    Absent,
+    /// There may be one. The plain form of its path, as `plain_path` gives it.
+    Plain(Vec<u8>),
+    Unknown,
 }
 
 /// One name for all the ways to write the path of a file, where paths can be
@@ -109,29 +159,64 @@ pub fn plain_path(path: &ByteString) -> Option<Vec<u8>> {
 impl IncludeFolders {
     /// False only if there is no file at `path`.
     pub fn may_hold(&self, path: &ByteString) -> bool {
+        !matches!(self.look_up(path), Listed::Absent)
+    }
+
+    pub fn look_up(&self, path: &ByteString) -> Listed {
         if !LISTS_FOLDERS {
-            return true;
+            return Listed::Unknown;
         }
-        match folder_and_name(path_prefix(path).to_bytes()) {
-            Some((folder, name)) => self.lists(folder, &name),
-            None => true,
+        let Some((mut folder, name)) = folder_and_name(path_prefix(path).to_bytes()) else {
+            return Listed::Unknown;
+        };
+        if may_be_short(&name) {
+            Listed::Unknown
+        } else if self.lists(&folder, &name) {
+            folder.extend(name);
+            Listed::Plain(folder)
+        } else {
+            Listed::Absent
         }
     }
 
-    fn lists(&self, folder: Vec<u8>, name: &[u8]) -> bool {
+    fn lists(&self, folder: &[u8], name: &[u8]) -> bool {
         if may_be_short(name) {
             return true;
         }
-        if let Some(listing) = self.listings.borrow().get(&folder[..]) {
+        if let Some(listing) = self.listings.borrow().get(folder) {
             return listing.as_ref().is_none_or(|names| names.contains(name));
         }
-        let listing = if self.parent_lacks(&folder) {
+        let listing = if self.parent_lacks(folder) {
             Some(Names::default())
         } else {
-            read_listing(&folder)
+            read_listing(folder)
         };
+        let listing = listing.map(Rc::new);
         let found = listing.as_ref().is_none_or(|names| names.contains(name));
         self.listings.borrow_mut().insert(folder.into(), listing);
+        found
+    }
+
+    /// Whether the folder, as written and with its separator, can hold a path
+    /// that begins with `start`. It is asked for every includer of a header,
+    /// so it does not take the path of the folder apart each time.
+    pub fn may_start_at(&self, folder: &[u8], start: &IncludeStart) -> bool {
+        if start.0.is_empty() {
+            return true;
+        }
+        if let Some(listing) = self.written.borrow().get(folder) {
+            return listing
+                .as_ref()
+                .is_none_or(|names| names.contains(&start.0));
+        }
+        let listing = folder_and_name(&[folder, b"x"].concat()).and_then(|(key, name)| {
+            self.lists(&key, &name);
+            self.listings.borrow().get(&key[..]).cloned().flatten()
+        });
+        let found = listing
+            .as_ref()
+            .is_none_or(|names| names.contains(&start.0));
+        self.written.borrow_mut().insert(folder.into(), listing);
         found
     }
 
@@ -190,10 +275,10 @@ impl IncludeFolders {
                 order.unlisted.push(index);
                 continue;
             };
-            self.lists(key.clone(), &name);
+            self.lists(&key, &name);
             match self.listings.borrow().get(&key[..]) {
                 Some(Some(names)) => {
-                    for name in names {
+                    for name in names.iter() {
                         order.holders.entry(name.clone()).or_default().push(index);
                     }
                 }

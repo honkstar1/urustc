@@ -7,7 +7,7 @@ use super::ast_expressions_h::{CallExpr, Expr};
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{ConversionContext, FunctionLowering, Place, RValue};
 use super::function_records_h::FunctionEntity;
-use super::instruction_table_h::{Sequence, instruction_sequence};
+use super::instruction_table_h::{Sequence, instruction_sequence, wide_instruction};
 use super::lowir_builder_cpp::make_instruction;
 use super::lowir_instruction_h::Value;
 use super::lowir_local_kinds_h::SlotKind;
@@ -61,6 +61,7 @@ pub(super) fn call_only_intrinsic(function: &FunctionEntity, target: Target) -> 
     }
     let intrinsic = !name.starts_with("_byteswap_")
         && (instruction_sequence(name.as_bytes(), target).is_some()
+            || wide_instruction(name.as_bytes(), target).is_some()
             || (is_msvc(target) && SPECIAL.contains(&name)));
     intrinsic.then_some(name)
 }
@@ -103,8 +104,11 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         {
             return Ok(Some(value));
         }
-        match instruction_sequence(name.as_bytes(), target) {
-            Some(row) => self.instruction(expr, function, row).map(Some),
+        if let Some(row) = instruction_sequence(name.as_bytes(), target) {
+            return self.instruction(expr, function, row).map(Some);
+        }
+        match wide_instruction(name.as_bytes(), target) {
+            Some(row) => self.wide(expr, function, row).map(Some),
             None => Ok(None),
         }
     }
@@ -166,7 +170,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     /// The integral constant an immediate operand requires.
-    fn constant_argument(&self, expr: Node<'u, Expr>) -> Result<u64, EmissionFailure> {
+    pub(super) fn constant_argument(&self, expr: Node<'u, Expr>) -> Result<u64, EmissionFailure> {
         let value = cpp_try!(self.operand(expr, ConversionContext::Argument));
         let mut bits = 0;
         if self.is_integer_literal(&value, &mut bits) {
@@ -180,7 +184,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     /// The address of a copy of a vector argument.
-    fn vector_address(
+    pub(super) fn vector_address(
         &self,
         expr: Node<'u, Expr>,
         ty: &'u SemanticType,
@@ -275,7 +279,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
 
     /// An `asm` statement with register operands, written in AT&T syntax with
     /// the registers named. `output` is its letter, type and address.
-    fn sequence_asm(
+    pub(super) fn sequence_asm(
         &self,
         expr: Node<'u, CallExpr>,
         text: &str,
@@ -309,9 +313,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             cpp_try!(vector::push(&mut types, value.r#type));
             cpp_try!(vector::push(&mut values, value.value));
         }
-        let source = cpp_try!(
-            ByteString::from_bytes(text.replace('%', "%%").as_bytes()).map_err(string_failure)
-        );
+        // The template language's own characters stand for themselves.
+        let escaped = text
+            .replace('%', "%%")
+            .replace('{', "%{")
+            .replace('}', "%}");
+        let source = cpp_try!(ByteString::from_bytes(escaped.as_bytes()).map_err(string_failure));
         let mut names = Vec::new();
         for clobber in clobbers {
             let name = cpp_try!(ByteString::from_bytes(clobber.as_bytes()).map_err(string_failure));

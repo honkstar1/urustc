@@ -157,7 +157,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         let unit_type = element.unwrap_or_else(|| facts.r#type.get().must().element_type().must());
         let unit = crate::compat::cpp_try!(self.storage_type(unit_type));
-        self.string_object(unit, &units)
+        let wide = unit_type.unqualified_type().fundamental == FundamentalType::WcharT;
+        self.string_object(unit, &units, wide)
     }
     pub fn predefined_name(&self, text: &[u8]) -> Result<SymbolId, SymbolFailure> {
         let mut scratch = Vec::new();
@@ -171,6 +172,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         self.string_object(
             Type::scalar(TypeKind::I8),
             &StringCodeUnits::from_scratch(&units_guard.1),
+            false,
         )
     }
     /// `L__FUNCTION__`: the name in the target's wide code units.
@@ -195,7 +197,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             }
         }
         crate::compat::cpp_try!(vector::push(&mut units_guard.1, 0));
-        self.string_object(unit, &StringCodeUnits::from_scratch(&units_guard.1))
+        self.string_object(unit, &StringCodeUnits::from_scratch(&units_guard.1), true)
     }
     pub fn predefined_variable(
         &self,
@@ -250,6 +252,7 @@ impl ProgramLowering<'_> {
         &self,
         unit: Type,
         units: &StringCodeUnits<'_>,
+        wide: bool,
     ) -> Result<SymbolId, SymbolFailure> {
         let mut mixed = 0xcbf29ce484222325u64 ^ unit.kind().0 as u64;
         for i in 0..units.size() {
@@ -358,6 +361,7 @@ impl ProgramLowering<'_> {
                 self.counters_.globals.set(counter);
             }
         }
+        self.name_literal(symbol, unit, units, wide)?;
         Ok(symbol)
     }
 }

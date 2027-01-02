@@ -1,0 +1,55 @@
+// [temp.deduct.call]/4.2: a pointer to a noexcept member function converts to
+// the type of a parameter that is not noexcept.
+struct Gate {
+    int value;
+    int get() const noexcept { return value; }
+    int add(int more) noexcept { return value += more; }
+    explicit operator bool() const noexcept { return value != 0; }
+};
+
+template <class Result, class Class, class... Arguments>
+constexpr int kind(Result (Class::*)(Arguments...)) {
+    return 10 + sizeof...(Arguments);
+}
+template <class Result, class Class, class... Arguments>
+constexpr int kind(Result (Class::*)(Arguments...) const) {
+    return 20 + sizeof...(Arguments);
+}
+
+// A noexcept parameter is the better match, and keeps what it deduces.
+template <class Result, class Class>
+constexpr bool strict(Result (Class::*)() const) {
+    return false;
+}
+template <class Result, class Class>
+constexpr bool strict(Result (Class::*)() const noexcept) {
+    return true;
+}
+template <class Result, class Class, bool Nothrow>
+constexpr bool deduced(Result (Class::*)() const noexcept(Nothrow)) {
+    return Nothrow;
+}
+
+template <class Target, class Result, class Class, class... Arguments>
+Result call(Target& target, Result (Class::*member)(Arguments...), Arguments... arguments) {
+    return (target.*member)(arguments...);
+}
+template <class Member>
+constexpr int passed(Member member) {
+    return kind(member);
+}
+
+static_assert(kind(&Gate::get) == 20);
+static_assert(kind(&Gate::add) == 11);
+static_assert(kind(&Gate::operator bool) == 20);
+static_assert(passed(&Gate::get) == 20);
+static_assert(strict(&Gate::get));
+static_assert(deduced(&Gate::get));
+
+int main() {
+    Gate gate{3};
+    if (call(gate, &Gate::add, 4) != 7) return 1;
+    int (Gate::*member)() const noexcept = &Gate::get;
+    if (kind(member) != 20) return 2;
+    return (gate.*member)() == 7 ? 0 : 3;
+}

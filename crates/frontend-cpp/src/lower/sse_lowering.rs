@@ -244,6 +244,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     #[inline(never)]
     pub fn lanewise_vector(&self, expr: Node<'u, CallExpr>) -> Result<RValue, EmissionFailure> {
         let facts = expr.get().base_.facts.get().must();
+        if V((facts.value() >> 8 & 0xff) as u8) == V::FusedMultiplyAdd {
+            return self.fused_multiply_add(expr);
+        }
         let mut call = LanewiseCall {
             operation: V((facts.value() >> 8 & 0xff) as u8),
             scalar: (facts.value() >> 16 & 1) != 0,

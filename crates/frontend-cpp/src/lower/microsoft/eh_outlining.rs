@@ -24,7 +24,7 @@ use super::lowir_model_h::ValueKind;
 use super::lowir_program_h::FunctionBody;
 use super::lowir_types_h::{ComparePredicate, Opcode, Type, TypeKind};
 use super::microsoft_eh_handlers_cpp::{Handlers, extract};
-use super::seh_outlining_cpp::{Draft, Failure, demote, slots_of};
+use super::seh_outlining_cpp::{Draft, Env, Failure, demote, slots_of};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a called function means in a landing pad.
@@ -84,7 +84,7 @@ pub(crate) struct Plan {
     draft: Draft,
     pub states: Vec<State>,
     landings: BTreeMap<usize, i32>,
-    env: Vec<u32>,
+    env: Env,
     pub handlers: Handlers,
 }
 
@@ -685,7 +685,7 @@ pub(crate) fn plan(
         }
     }
     demote(&mut draft, &owner, names[0])?;
-    let mut env = Vec::new();
+    let mut env = Env::default();
     for state in &mut states {
         state.direct = direct_call(&draft, &state.blocks).filter(|&(callee, _)| direct(callee));
         if state.direct.is_none() {
@@ -705,7 +705,7 @@ pub(crate) fn plan(
 }
 
 /// Adds to `env` the slots that a handler shares with another part.
-fn share(draft: &Draft, handlers: &Handlers, env: &mut Vec<u32>) {
+fn share(draft: &Draft, handlers: &Handlers, env: &mut Env) {
     let copied: BTreeSet<usize> = handlers
         .catches
         .iter()
@@ -718,27 +718,24 @@ fn share(draft: &Draft, handlers: &Handlers, env: &mut Vec<u32>) {
         .filter(|block| !copied.contains(block))
         .collect();
     let mut uses = BTreeMap::new();
-    let mut parent = Vec::new();
+    let mut parent = Env::default();
     slots_of(draft, &rest, &mut parent);
-    for &slot in &parent {
+    for &slot in parent.slots() {
         *uses.entry(slot).or_insert(0) += 1;
     }
     for catch in &handlers.catches {
-        let mut own = Vec::new();
+        let mut own = Env::default();
         slots_of(draft, &catch.blocks, &mut own);
-        for slot in own {
+        for &slot in own.slots() {
             *uses.entry(slot).or_insert(0) += 1;
         }
         for &slot in &catch.shared {
             *uses.entry(slot).or_insert(0) += 2;
         }
     }
-    let had: BTreeSet<u32> = env.iter().copied().collect();
-    env.extend(
-        uses.into_iter()
-            .filter(|&(slot, count)| count > 1 && !had.contains(&slot))
-            .map(|(slot, _)| slot),
-    );
+    for (slot, _) in uses.into_iter().filter(|&(_, count)| count > 1) {
+        env.add(slot);
+    }
 }
 
 impl Plan {
@@ -755,7 +752,7 @@ impl Plan {
             let end = self.draft.block(name);
             self.draft.blocks[end] = terminate_call(&mut self.draft, helper);
             let parameter = self.draft.temp(pointer());
-            return self.draft.function(empty, &[end], &[], &[parameter], &|_| {
+            return self.draft.function(empty, &[end], &self.env, &[parameter], &|_| {
                 super::seh_outlining_cpp::SehCall::Other
             });
         }
@@ -947,10 +944,10 @@ impl Plan {
         let draft = &mut self.draft;
 
         let mut list = Vec::new();
-        let r#type = Type::object(self.env.len().max(1) as u64 * 8, 3);
+        let r#type = Type::object(self.env.slots().len().max(1) as u64 * 8, 3);
         let array = draft.slot(names[2], r#type);
         let base = draft.value(&mut list, Opcode::Addr, pointer(), pointer(), &[array]);
-        for (at, &slot) in self.env.iter().enumerate() {
+        for (at, &slot) in self.env.slots().iter().enumerate() {
             let slot = Value::slot(slot);
             let address = draft.value(&mut list, Opcode::Addr, pointer(), pointer(), &[slot]);
             let offset = draft.integer(at as i64 * 8);
@@ -1055,6 +1052,6 @@ impl Plan {
             .filter(|block| kept.remove(block))
             .collect();
         layout.extend(kept);
-        draft.finish(&layout, false)
+        draft.finish(&layout)
     }
 }

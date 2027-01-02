@@ -898,8 +898,8 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
     }
 
     /// What the prefix that `parse` read looked at.
-    pub fn take_prefix_record(&mut self) -> Option<super::preprocessor_h::PrefixRecord> {
-        self.parser_.tokens_mut().input_mut().take_prefix_record()
+    pub fn end_prefix(&mut self) -> Option<super::preprocessor_h::PrefixRecord> {
+        self.parser_.tokens_mut().input_mut().end_prefix()
     }
 
     #[inline(never)]

@@ -5,6 +5,7 @@ use super::{
     aarch64_link_h::read_input as read_aarch64_input,
     analyzer_h::{AnalysisMode, Analyzer},
     backend_options_h::{Options, WasmLinkOptions},
+    codeview_build_cpp::CodeViewBuild,
     coff_object_writer_cpp::{CoffLinker, write_coff_object},
     elf_object_h::{read_elf_object, write_elf_assembly, write_elf_object},
     emitter_h::{IndirectBranch, X86CodeOptions},
@@ -21,7 +22,9 @@ use super::{
     lowir_text_writer_cpp::write_program_file_definitions,
     lowir_text_writer_h::{DefinitionStream, write_program_file},
     macho_object_h::{read_macho_object, write_macho_object},
-    make_dependencies_h::{MakeDependencies, Mode, quote_make_name, write_make_rule},
+    make_dependencies_h::{
+        MakeDependencies, Mode, quote_make_name, write_make_rule, write_source_dependencies,
+    },
     mir_h::EhModel,
     native_assembly_h::{assembly_preprocessor_options, assembly_source, compile_native_assembly},
     number_literal_h::{NumberDialect, number_syntax},
@@ -148,6 +151,10 @@ pub struct Invocation {
     pub disable_sse2: bool,
     pub disable_mmx: bool,
     pub function_sections: bool,
+    /// Windows objects say how they were built (`-fms-build-info`, `-gcodeview`, `/Z7`).
+    pub codeview: bool,
+    /// The files that the unit includes, for the same record.
+    pub(super) built_from: std::cell::RefCell<Vec<ByteString>>,
     pub compile_only: bool,
     pub target: Target,
     pub standard: ByteString,
@@ -223,6 +230,8 @@ impl Invocation {
             disable_sse2: false,
             disable_mmx: false,
             function_sections: false,
+            codeview: false,
+            built_from: std::cell::RefCell::default(),
             compile_only: false,
             target,
             standard,
@@ -359,6 +368,17 @@ fn parse_include_option(
     }
     Ok(true)
 }
+/// `-fpack-struct=N`: the packing limit of every class without `#pragma pack`.
+pub fn packing_limit(arg: &[u8]) -> Option<u8> {
+    match arg.strip_prefix(b"-fpack-struct=")? {
+        b"1" => Some(1),
+        b"2" => Some(2),
+        b"4" => Some(4),
+        b"8" => Some(8),
+        b"16" => Some(16),
+        _ => None,
+    }
+}
 pub fn refused_flag(arg: &ByteString) -> bool {
     const FLAGS: &[&[u8]] = &[
         b"-fshort-enums",
@@ -388,7 +408,7 @@ pub fn refused_flag(arg: &ByteString) -> bool {
             return true;
         }
     }
-    starts_with(arg, b"-fpack-struct=")
+    (starts_with(arg, b"-fpack-struct=") && packing_limit(arg.as_bytes()).is_none())
         || starts_with(arg, b"-mabi=")
         || (arg.as_bytes() != b"-fpatchable-function-entry=0"
             && starts_with(arg, b"-fpatchable-function-entry="))
@@ -532,6 +552,8 @@ fn parse_dependency_option(
         }
     } else if bytes == b"-MP" {
         options.phony = true;
+    } else if let Some(file) = bytes.strip_prefix(b"-fms-source-dependencies=") {
+        options.json = ByteString::from_bytes(file)?;
     } else if option_value(args, i, b"-MF", &mut options.file)? {
         if options.file.as_bytes().is_empty() {
             return Err(Failure::invocation(
@@ -1783,9 +1805,9 @@ pub fn preprocess_unit(
                     if invocation.trace_includes {
                         preprocessor.trace_includes(cerr, outputs.cout())?;
                     }
-                    if dependencies.mode == Mode::SideFile {
+                    if dependencies.beside_output() {
                         let headers =
-                            preprocessor.dependency_headers(dependencies.include_system)?;
+                            preprocessor.dependency_headers(dependencies.system_headers())?;
                         write_side_dependencies(invocation, input, &headers, outputs.cout())?;
                     }
                     Ok(true)

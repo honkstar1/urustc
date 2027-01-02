@@ -364,7 +364,9 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         if which >= Intrinsic::AddOverflow && which <= Intrinsic::MulOverflow {
             return self.overflow_builtin(e, out);
         }
-        if which >= Intrinsic::SourceFile && which <= Intrinsic::SourceLocationRecord {
+        if (which >= Intrinsic::SourceFile && which <= Intrinsic::SourceLocationRecord)
+            || which == Intrinsic::SourceSignature
+        {
             return self.source_location(e, out);
         }
         if which >= Intrinsic::IsGreater && which <= Intrinsic::IsUnordered {
@@ -793,7 +795,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         let text = if which == Intrinsic::SourceFile {
             cpp_try!(Analyzer::source_file(self.analyzer_, loc))
         } else if let Some(function) = function {
-            cpp_try!(PredefinedFunctionName(function))
+            cpp_try!(self.analyzer_.source_function_name(which, function))
         } else {
             ByteString::new()
         };

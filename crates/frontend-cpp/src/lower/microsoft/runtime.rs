@@ -79,7 +79,7 @@ impl ProgramLowering<'_> {
         section: &[u8],
         function: SymbolId,
         owner: SymbolId,
-    ) -> Result<(), SymbolFailure> {
+    ) -> Result<SymbolId, SymbolFailure> {
         let name = self.program_.spelling_bytes_with(
             self.program_.symbol(function as usize).name,
             ByteString::from_bytes,
@@ -98,7 +98,7 @@ impl ProgramLowering<'_> {
         self.program_
             .set_symbol_storage(symbol as usize, GSM_READONLY);
         self.program_.set_symbol_association(symbol, owner);
-        Ok(())
+        Ok(symbol)
     }
 
     /// The directive that makes the runtime run the pointers of `.CRT$XDU`.
@@ -126,6 +126,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         let name = self.object_spelling(global)?;
         let spelling = ByteString::concat(b"__cppgm_init__", name.as_bytes())?;
         let function = self.internal_procedure(spelling.as_bytes())?;
+        self.name_initializer(function, variable)?;
         {
             let scope = FunctionLoweringScope::new(self, function, None, EntryVariant::Complete)?;
             let body = scope.lowering();
@@ -140,7 +141,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             body.finish_initializer()?;
         }
         self.release_definition(function)?;
-        self.associated_pointer(b".CRT$XCU", function, global)?;
+        let pointer = self.associated_pointer(b".CRT$XCU", function, global)?;
+        self.name_initializer_pointer(pointer, global)?;
         let directive = ByteString::concat(b"/INCLUDE:", name.as_bytes())?;
         self.linker_directive(directive.as_bytes());
         Ok(())

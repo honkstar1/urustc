@@ -87,7 +87,7 @@ pub fn IsProvidedFeature(
         return Ok(modes.exceptions);
     }
     if Equals(b"cxx_rtti", spelling, length) {
-        return Ok(modes.rtti);
+        return Ok(modes.rtti && modes.rtti_data);
     }
     if Equals(b"gnu_asm", spelling, length) {
         return Ok(true);

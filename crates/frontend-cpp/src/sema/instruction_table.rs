@@ -3,8 +3,9 @@
 //! `1` for r11); a vector is passed as its address, and a vector result is written
 //! through the address in `output`. `i` is a constant that replaces `#`.
 //! Both tables are in byte order of the names; `microsoft_intrinsics` holds
-//! Microsoft's.
+//! Microsoft's and `instruction_table_avx512` AVX-512's.
 
+use super::instruction_table_avx512_h::{WIDE, Wide};
 use super::microsoft_intrinsics_cpp::MICROSOFT;
 use super::target_model_h::{Target, is_msvc};
 
@@ -37,6 +38,42 @@ pub fn instruction_sequence(name: &[u8], target: Target) -> Option<&'static Sequ
         .binary_search_by(|row| row.name.as_bytes().cmp(name))
         .ok()?;
     Some(&rows[at])
+}
+
+/// The AVX-512 instruction an undefined function of this name is on `target`.
+pub fn wide_instruction(name: &[u8], target: Target) -> Option<&'static Wide> {
+    if !is_msvc(target) {
+        return None;
+    }
+    let name = name.strip_prefix(b"__builtin_ia32_")?;
+    let at = WIDE
+        .binary_search_by(|row| row.name.as_bytes().cmp(name))
+        .ok()?;
+    Some(&WIDE[at])
+}
+
+/// The signature of a `__builtin_ia32_` function that either table has.
+pub fn builtin_signature_letters(name: &[u8], target: Target) -> Option<&'static str> {
+    instruction_sequence(name, target)
+        .map(|row| row.signature)
+        .or_else(|| wide_instruction(name, target).map(|row| row.signature))
+}
+
+/// The arguments, as a set of bits, that the instruction encodes as immediates.
+pub fn immediate_arguments(name: &[u8], target: Target) -> u32 {
+    let (letters, is_immediate): (&str, fn(u8) -> bool) =
+        if let Some(row) = instruction_sequence(name, target) {
+            (row.inputs, |letter| letter == b'i')
+        } else if let Some(row) = wide_instruction(name, target) {
+            (&row.signature[1..], |letter| matches!(letter, b'n' | b'r'))
+        } else {
+            return 0;
+        };
+    letters
+        .bytes()
+        .enumerate()
+        .filter(|&(_, letter)| is_immediate(letter))
+        .fold(0, |set, (i, _)| set | 1 << i)
 }
 
 pub(crate) const fn s(

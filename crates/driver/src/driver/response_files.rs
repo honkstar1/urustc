@@ -25,6 +25,23 @@ pub fn cl_mode(program: &[u8], args: &[ByteString]) -> bool {
     name == b"cl" || name.ends_with(b"-cl")
 }
 
+/// Whether the command line is a `cl` one, and its arguments with the response
+/// files read. As in Clang, a file may choose the mode too; it is then read
+/// with that mode's quoting.
+pub fn command_line(
+    program: &[u8],
+    args: Vec<ByteString>,
+) -> Result<(bool, Vec<ByteString>), Failure> {
+    let cl = cl_mode(program, &args);
+    let original = vector::copy_strings(&args)?;
+    let expanded = expand(args, cl)?;
+    let chosen = cl_mode(program, &expanded);
+    if chosen == cl {
+        return Ok((cl, expanded));
+    }
+    Ok((chosen, expand(original, chosen)?))
+}
+
 /// Whether the command line, the program's name first, asks for a precompiled
 /// header to be written.
 pub fn writes_precompiled_header(words: impl Iterator<Item = std::ffi::OsString>) -> bool {
@@ -35,9 +52,8 @@ pub fn writes_precompiled_header(words: impl Iterator<Item = std::ffi::OsString>
     let Ok(args) = words.collect::<Result<Vec<_>, _>>() else {
         return false;
     };
-    let cl = cl_mode(program.as_bytes(), &args);
     // A failure is reported when the compile reads the file again.
-    let Ok(args) = expand(args, cl) else {
+    let Ok((cl, args)) = command_line(program.as_bytes(), args) else {
         return false;
     };
     if cl {
@@ -100,6 +116,79 @@ fn expand_into(
     }
     open.pop();
     Ok(())
+}
+
+/// The command line to record in an object, as a tool needs it that compiles
+/// `source` again: the arguments without the source, which is recorded beside
+/// them. Only the response files that name the source are written out.
+pub fn recorded_command(program: &[u8], args: Vec<ByteString>, source: &[u8]) -> Vec<u8> {
+    let windows_quoting = vector::copy_strings(&args)
+        .ok()
+        .and_then(|args| command_line(program, args).ok())
+        .is_some_and(|(cl, _)| cl);
+    let mut words = Vec::new();
+    for arg in &args {
+        without_source(arg.as_bytes(), windows_quoting, source, 0, &mut words);
+    }
+    let words: Vec<_> = words.iter().map(|word| quoted(word)).collect();
+    words.join(&b' ')
+}
+
+/// Appends `arg` to `out`, a response file as such unless it names the source.
+/// Says whether it did.
+fn without_source(
+    arg: &[u8],
+    windows_quoting: bool,
+    source: &[u8],
+    depth: usize,
+    out: &mut Vec<Vec<u8>>,
+) -> bool {
+    if arg == source {
+        return true;
+    }
+    let text = arg
+        .strip_prefix(b"@")
+        .filter(|_| depth < 16)
+        .and_then(path_of)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(decode);
+    if let Some(text) = text {
+        let words = if windows_quoting {
+            split_windows(&text)
+        } else {
+            split_gnu(&text)
+        };
+        let mut inner = Vec::new();
+        let mut named = false;
+        for word in words {
+            named |= without_source(&word, windows_quoting, source, depth + 1, &mut inner);
+        }
+        if named {
+            out.append(&mut inner);
+            return true;
+        }
+    }
+    out.push(arg.to_vec());
+    false
+}
+
+/// A word as the quoting of Windows command lines reads it back.
+fn quoted(word: &[u8]) -> Vec<u8> {
+    if !word.is_empty() && !word.iter().any(|c| matches!(c, b' ' | b'\t' | b'"')) {
+        return word.to_vec();
+    }
+    let mut out = vec![b'"'];
+    let mut backslashes = 0;
+    for &c in word {
+        if c == b'"' {
+            out.extend(std::iter::repeat_n(b'\\', backslashes + 1));
+        }
+        backslashes = if c == b'\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n(b'\\', backslashes));
+    out.push(b'"');
+    out
 }
 
 fn failure(prefix: &[u8], arg: &[u8]) -> Result<Failure, Failure> {
@@ -258,6 +347,13 @@ mod tests {
             words(split_gnu(br#"-I 'a b' -D"X=\"y\"" c\ d e\\f ''"#)),
             ["-I", "a b", r#"-DX="y""#, "c d", r"e\f", ""]
         );
+    }
+
+    #[test]
+    fn quoted_words_are_read_back() {
+        for word in ["a", "", "a b", r#"-DX="y z""#, r"c\d\", r"e f\", r#"g\"h"#] {
+            assert_eq!(words(split_windows(&quoted(word.as_bytes()))), [word]);
+        }
     }
 
     #[test]

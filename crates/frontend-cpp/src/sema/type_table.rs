@@ -13,7 +13,9 @@ use super::target_model_h::{
     word_integer,
 };
 use super::type_table_cpp::InternedTypeKey;
-use crate::compat::arena_h::{ArenaNode, MonotonicArena, TaggedNode};
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+use crate::compat::arena_h::TaggedNode;
+use crate::compat::arena_h::{ArenaNode, MonotonicArena};
 use crate::compat::node::Must as _;
 use std::{cell::Cell, mem, ptr};
 
@@ -59,10 +61,21 @@ pub(super) struct SubobjectAddressHash;
 #[derive(Default)]
 pub(super) struct InternedTypeHash;
 
-/// A published type and the upper half of its hash. The whole hash is in the
-/// record's `params.aux`.
+/// Where a precompiled header can be saved: a published type and the upper
+/// half of its hash. The whole hash is in the record's `params.aux`.
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
 pub(super) type Slot<'g> = Option<TaggedNode<'g, Type>>;
-const _: () = assert!(mem::size_of::<Slot<'_>>() == 8);
+/// Elsewhere a probe compares the hash without reading the record.
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+pub(super) type Slot<'g> = crate::compat::zeroed_slots::PairSlot<u32, Option<ArenaNode<'g, Type>>>;
+const _: () = assert!(
+    mem::size_of::<Slot<'_>>()
+        == if urc_memory::stored::COMPACT {
+            8
+        } else {
+            2 * size_of::<usize>()
+        }
+);
 
 impl<'g> TypeTable<'g> {
     #[inline]

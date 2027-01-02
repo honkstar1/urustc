@@ -1463,7 +1463,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         } else {
             None
         };
-        let saved = self.full_root(single);
+        let object = |expr: &Node<'u, Expr>| {
+            let facts = WithoutParentheses(*expr).get().facts.get();
+            facts.is_none_or(|facts| Self::object_class(facts.r#type.get().must()).is_some())
+        };
+        let saved =
+            self.full_root(single.filter(|expr| variable.constructor.is_null() || object(expr)));
         if ty.kind == TypeKind::Array {
             crate::compat::cpp_try!(self.construct_array(
                 ty,

@@ -362,9 +362,10 @@ impl<'q> Selecting<'q> {
         // take it for the neighbouring object, so such an address used to
         // pin the whole frame.  A spare word after the slot keeps the
         // address inside the slot's own object.
-        let mut spare = Vec::new();
-        vector::resize(&mut spare, body.slots.len(), 0u8)?;
+        let mut spare = std::mem::take(&mut self.state_.scratch_.spare);
+        spare.clear();
         if self.state_.level_ >= 3 {
+            vector::resize(&mut spare, body.slots.len(), 0u8)?;
             for expr in &self.state_.addrs_ {
                 let s = expr.base as usize;
                 if expr.kind != AddrKind::Frame
@@ -426,7 +427,7 @@ impl<'q> Selecting<'q> {
                 } else {
                     slot_bytes(ty)?
                 };
-                if spare[s] != 0 {
+                if spare.get(s).is_some_and(|&word| word != 0) {
                     bytes = super::operands_cpp::spare_word_room(bytes);
                     self.state_.slot_room_[s] = bytes;
                 }
@@ -446,6 +447,7 @@ impl<'q> Selecting<'q> {
                 ty,
             ));
         }
+        self.state_.scratch_.spare = spare;
         // The slots that share an object share its spare word.
         for (s, &lead) in owner.iter().enumerate() {
             if lead != kNoId && lead != s as u32 && self.state_.slot_state_[s] == SS_NORMAL {

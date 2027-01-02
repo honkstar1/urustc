@@ -128,6 +128,10 @@ impl<'q> Emitting<'q> {
             self.loop_barriers_.clear();
         }
         self.frame_reserve(function);
+        if self.code_options_.hotpatch && !cold_pass {
+            // What follows can be one byte long, as `push rbp` or `ret`.
+            crate::compat::cpp_try!(self.asm_.nops(2));
+        }
         if !cold_pass && !function.shrink_wrapped {
             crate::compat::cpp_try!(self.prologue(function));
         }

@@ -1,0 +1,49 @@
+// A member of a class that depends on a template parameter is a value without
+// typename. A specialization may declare a type of that name, which matters
+// only where the template is used with it.
+template <bool B, class T, class U>
+struct Choose { using type = T; };
+template <class T, class U>
+struct Choose<false, T, U> { using type = U; };
+
+template <int N>
+using IsZero = typename Choose<N == 0, int, char>::type;
+template <int N>
+struct Number { static constexpr int value = N; };
+
+template <class T>
+struct Traits : Traits<decltype(&T::operator())> {};
+template <class R, class... A>
+struct Traits<R (*)(A...)> { static constexpr int count = sizeof...(A); };
+
+template <class T>
+struct Named : Named<decltype(&T::operator())> {};
+template <class R, class... A>
+struct Named<R (*)(A...)> { using count = Number<sizeof...(A)>; };
+
+template <class F> using Empty = IsZero<Traits<F>::count>;
+template <class F> using Count = Number<Traits<F>::count>;
+template <class F> struct Holder { Number<Traits<F>::count> number; };
+
+// Never used, so the type that Named declares does no harm.
+template <class F> using Unused = IsZero<Named<F>::count>;
+template <class F> struct UnusedHolder { Number<Named<F>::count> number; };
+
+static_assert(sizeof(Empty<void (*)()>) == sizeof(int));
+static_assert(sizeof(Empty<void (*)(int)>) == 1);
+static_assert(Count<void (*)(int, int)>::value == 2);
+
+// Inside its own class the name is known to be a type.
+template <class T>
+struct Own {
+    using Item = T;
+    Choose<true, Own::Item, char> first;
+    Choose<true, Own<T>::Item, char> second;
+};
+
+int main() {
+    Holder<int (*)(int, int, int)> holder;
+    Own<long> own;
+    decltype(own.first)::type item = 1;
+    return holder.number.value == 3 && item == 1 ? 0 : 1;
+}

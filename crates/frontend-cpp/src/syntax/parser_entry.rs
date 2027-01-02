@@ -36,6 +36,7 @@ pub fn assign_options(
     out.target = source.target;
     out.c_freestanding = source.c_freestanding;
     out.c_contract_by_default = source.c_contract_by_default;
+    out.vector_level = source.vector_level;
     out.atomics_enabled = source.atomics_enabled;
     out.author.assign(source.author.as_bytes())?;
     out.date.assign(source.date.as_bytes())?;
@@ -49,6 +50,7 @@ pub fn assign_options(
     out.literals = source.literals;
     out.plain_char_unsigned = source.plain_char_unsigned;
     out.short_wchar = source.short_wchar;
+    out.default_pack = source.default_pack;
     out.ms_anonymous_structs = source.ms_anonymous_structs;
     out.sse = source.sse;
     out.sse2 = source.sse2;
@@ -84,6 +86,7 @@ pub fn copy_preprocessor_options(
         target: base.target,
         c_freestanding: base.c_freestanding,
         c_contract_by_default: base.c_contract_by_default,
+        vector_level: base.vector_level,
         atomics_enabled: base.atomics_enabled,
         author: ByteString::from_bytes(base.author.as_bytes())?,
         date: ByteString::from_bytes(base.date.as_bytes())?,
@@ -97,6 +100,7 @@ pub fn copy_preprocessor_options(
         literals: base.literals,
         plain_char_unsigned: base.plain_char_unsigned,
         short_wchar: base.short_wchar,
+        default_pack: base.default_pack,
         ms_anonymous_structs: base.ms_anonymous_structs,
         sse: base.sse,
         sse2: base.sse2,

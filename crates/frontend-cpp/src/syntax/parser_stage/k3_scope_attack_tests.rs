@@ -34,7 +34,7 @@ impl<'a> ParserCursor<'a, ()> for Cursor<'a> {
         Err(())
     }
 
-    fn take_prefix_record(&mut self) -> Option<super::super::preprocessor_h::PrefixRecord> {
+    fn end_prefix(&mut self) -> Option<super::super::preprocessor_h::PrefixRecord> {
         None
     }
 

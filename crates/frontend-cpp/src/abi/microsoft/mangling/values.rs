@@ -367,8 +367,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             w.source_name(member_name(member).ok_or_else(unsupported)?);
             w.byte(b'@');
         } else if model <= kMultiple {
+            // From the start of the class, also for a member of an anonymous union.
+            let offset = crate::compat::cpp_try!(self.member_home_offset(variable, 0));
             w.byte(b'0');
-            w.number((member.offset.get() / 8) as i64);
+            w.number(offset as i64);
         } else {
             return Err(unsupported());
         }

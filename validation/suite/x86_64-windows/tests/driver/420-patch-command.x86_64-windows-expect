@@ -1,0 +1,15 @@
+{"steps": [
+  {"write": "value.h", "text": "#define VALUE 3\n"},
+  {"write": "options.rsp", "text": "\"source.cpp\"\n/I\"$here\\sub folder\"\n/fp:fast\n"},
+  {"write": "patch.rsp", "text": "-c @options.rsp --driver-mode=cl -fms-build-info -Fo\"patch.obj\" -sourceDependencies \"patch.dep.json\""},
+  {"urc": ["@patch.rsp"]},
+  {"holds": ["patch.obj", ".debug$T", "urc version", "source.cpp", "value.h"]},
+  {"write": "common.rsp", "text": "/DNAME=\"a b\"\n"},
+  {"write": "unit.rsp", "text": "\"source.cpp\"\n@common.rsp\n/D\"TWO=1 2\"\n"},
+  {"urc": ["@unit.rsp", "--driver-mode=cl", "/c", "-fms-build-info", "/Founit.obj"]},
+  {"holds": ["unit.obj", "@common.rsp \"/DTWO=1 2\" --driver-mode=cl /c -fms-build-info /Founit.obj"]},
+  {"lacks": ["unit.obj", "@unit.rsp", "/DNAME"]},
+  {"holds": ["patch.dep.json", "\"Version\": \"1.2\"", "\"Source\": \"", "source.cpp\"", "\"PCH\": \"\"", "value.h\""]},
+  {"urc": ["--driver-mode=cl", "/c", "/hotpatch", "source.cpp", "/Foplain.obj"]},
+  {"lacks": ["plain.obj", ".debug$T", "value.h"]}
+]}

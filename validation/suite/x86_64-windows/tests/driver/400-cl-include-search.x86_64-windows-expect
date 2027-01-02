@@ -291,6 +291,41 @@
    "says": [
     "missing argument after -MF"
    ]
+  },
+  {
+   "folder": "full"
+  },
+  {
+   "write": "full/main.c",
+   "text": "#include \"$here/full/first.h\"\n"
+  },
+  {
+   "write": "full/main.cpp",
+   "text": "#include \"$here/full/first.h\"\n"
+  },
+  {
+   "write": "full/first.h",
+   "text": "#include \"second.h\"\n"
+  },
+  {
+   "write": "full/second.h",
+   "text": "extern int second;\n"
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Fofull.obj",
+    "full/main.c"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/Fofull.obj",
+    "full/main.cpp"
+   ]
   }
  ]
 }

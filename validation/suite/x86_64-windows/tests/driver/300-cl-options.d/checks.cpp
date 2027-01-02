@@ -15,10 +15,20 @@ static_assert(_MSVC_LANG > 202002L);
 static_assert(_MT == 1 && _DLL == 1);
 #endif
 #ifdef CASE_EH
-static_assert(__cpp_exceptions);
+static_assert(__cpp_exceptions && _CPPUNWIND && __has_feature(cxx_exceptions));
 #endif
 #ifdef CASE_RTTI
 static_assert(__cpp_rtti);
+#ifdef CASE_NO_RTTI_DATA
+#if defined(_CPPRTTI) || __has_feature(cxx_rtti)
+#error type information without /GR
+#endif
+#else
+static_assert(_CPPRTTI == 1 && __has_feature(cxx_rtti));
+#endif
+#endif
+#if defined(__GXX_RTTI) || defined(__EXCEPTIONS)
+#error a macro of another compiler
 #endif
 #ifdef CASE_SIZE
 static_assert(__OPTIMIZE_SIZE__);
@@ -48,7 +58,7 @@ static_assert(_DEBUG == 1);
 static_assert(_VC_NODEFAULTLIB == 1);
 #endif
 #ifdef CASE_NOEH
-#ifdef __cpp_exceptions
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
 #error exceptions without /EH
 #endif
 #endif

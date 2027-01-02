@@ -325,6 +325,10 @@ pub struct ClassTemplateFacts {
     // Analyzer::aliased_of). Unknown slots keep the written expansions.
     // A direct class forwarding alias can retain an associated pattern.
     pub alias_stand_in: Cell<bool>,
+    // A specialization: how many of its last arguments were default
+    // arguments where it was first named. Clang leaves those out of its name
+    // (see Analyzer::printed_arguments).
+    pub defaulted: Cell<u8>,
     // A template's partial specializations that no argument indexes (the
     // first, each linking the next), and the argument positions (below 64)
     // that index the others: a partial specialization whose argument at
@@ -394,6 +398,7 @@ impl Zeroed for ClassTemplateFacts {
         explicit_instantiation: Cell::new(false),
         extern_instantiation: Cell::new(false),
         alias_stand_in: Cell::new(false),
+        defaulted: Cell::new(0),
         partials: SameArenaLink::null(),
         next_partial: SameArenaLink::null(),
         partial_positions: Cell::new(0),

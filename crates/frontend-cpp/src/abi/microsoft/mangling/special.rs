@@ -33,8 +33,10 @@ pub enum MsSpecialName<'n, 'u> {
         class: &'u ClassEntity,
         path: &'n [&'u ClassEntity],
     },
+    /// `??_F`: calls a default constructor that has parameters.
+    DefaultClosure(&'u FunctionEntity),
     /// `??_D`: destroys an object of the class with its virtual bases.
-    VbaseDestructor(&'u ClassEntity),
+    VbaseDestructor(&'u FunctionEntity),
     /// `??_G`: destroys and, by its flag, deallocates.
     ScalarDeletingDestructor(&'u FunctionEntity),
     /// `??_E`: the same for arrays, the vftable's entry.
@@ -114,11 +116,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 self.ms_qualified_class(&mut w, class)?;
                 w.byte(b'8');
             }
-            S::VbaseDestructor(class) => {
-                w.put(b"??_D");
-                self.ms_qualified_class(&mut w, class)?;
-                w.put(b"QEAAXXZ");
+            S::DefaultClosure(constructor) => {
+                self.ms_member_helper(&mut w, b"??_F", constructor)?
             }
+            S::VbaseDestructor(destructor) => self.ms_member_helper(&mut w, b"??_D", destructor)?,
             S::ScalarDeletingDestructor(function) => {
                 self.ms_function(&mut w, function, EntryVariant::Deleting, b"?_G", None)?;
             }

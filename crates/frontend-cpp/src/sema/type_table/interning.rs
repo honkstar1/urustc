@@ -13,10 +13,10 @@ use super::subobject_address_h::{
 };
 use super::target_model_h::{ExtendedFloat, Target, data_layout};
 use super::type_table_h::{
-    InternedTypeHash, SlotStorage, SubobjectAddressHash, TypeTable, UnionSelectionHash,
+    InternedTypeHash, Slot, SlotStorage, SubobjectAddressHash, TypeTable, UnionSelectionHash,
 };
 use crate::compat::BadAlloc;
-use crate::compat::arena_h::{ArenaNode, MonotonicArena, TaggedNode};
+use crate::compat::arena_h::{ArenaNode, MonotonicArena};
 use crate::compat::arena_slice::PackedRefSlice;
 use crate::compat::derived::GraphRef;
 use crate::compat::node::Must as _;
@@ -545,7 +545,7 @@ impl<'g> TypeTable<'g> {
         let mut index = hash as usize;
         loop {
             let slot = slots.copy_at(index);
-            let candidate = slot.must().node();
+            let candidate = slot::published(slot);
             if ptr::eq(candidate.as_ref(), ty) {
                 return candidate;
             }
@@ -584,12 +584,20 @@ impl<'g> TypeTable<'g> {
             .and_then(ArenaNode::downcast::<TemplateParameterEntity>)
     }
 
+    /// Grow now if a unit that goes on from here would likely have to. That
+    /// reads every type, which is slow to do again in each of the units that
+    /// share a saved header.
+    pub fn make_room(&self) -> Result<(), BadAlloc> {
+        if self.count_.get() as usize * 8 > self.slots_.len() * 3 {
+            crate::compat::cpp_try!(self.grow());
+        }
+        Ok(())
+    }
+
     #[inline(never)]
     fn grow(&self) -> Result<(), BadAlloc> {
         let new_len = self.slots_.len().wrapping_mul(2);
-        self.slots_.grow_rehash(new_len, |slot| {
-            slot.map_or(0, |slot| slot.node().as_ref().params.aux as usize)
-        })?;
+        slot::grow(&self.slots_, new_len)?;
         Ok(())
     }
 
@@ -603,24 +611,18 @@ impl<'g> TypeTable<'g> {
     ) -> Result<&'g Type, usize> {
         let slots = self.slots_.probe_window();
         let mut index = hash as usize;
-        let tag = Self::slot_tag(hash);
         loop {
-            let Some(slot) = slots.copy_at(index) else {
+            let Some(found) = slot::probed(slots.copy_at(index), hash) else {
                 return Err(index);
             };
-            if slot.tag() == tag {
-                let candidate = slot.node().as_ref();
-                if candidate.params.aux == hash && Self::same(candidate, key, params, prefix) {
+            if let Some(candidate) = found {
+                let candidate = candidate.as_ref();
+                if Self::same(candidate, key, params, prefix) {
                     return Ok(candidate);
                 }
             }
             index = index.wrapping_add(1);
         }
-    }
-
-    #[inline(always)]
-    fn slot_tag(hash: u32) -> u16 {
-        (hash >> 16) as u16
     }
 
     // The constructor knows most fields of a fresh key. Keep hashing
@@ -709,7 +711,7 @@ impl<'g> TypeTable<'g> {
         });
         self.slots_
             .probe_window()
-            .set_at(index, Some(TaggedNode::new(node, Self::slot_tag(hash))));
+            .set_at(index, slot::filled(node, hash));
         self.count_.set(self.count_.get().wrapping_add(1));
         if self.count_.get().wrapping_mul(2) as usize > self.slots_.len() {
             crate::compat::cpp_try!(self.grow());
@@ -1303,5 +1305,76 @@ impl<'g> FlatMapHash<SubobjectAddressKey<'g>> for SubobjectAddressHash {
             ),
             Bits(address.storage.map_or(ptr::null(), ptr::from_ref)) ^ u64::from(address.one_past),
         )
+    }
+}
+
+/// The slots that hold tagged pointers ([`Slot`]).
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+mod slot {
+    use super::*;
+    use crate::compat::arena_h::TaggedNode;
+
+    #[inline(always)]
+    fn tag(hash: u32) -> u16 {
+        (hash >> 16) as u16
+    }
+
+    #[inline(always)]
+    pub(super) fn filled<'g>(node: ArenaNode<'g, Type>, hash: u32) -> Slot<'g> {
+        Some(TaggedNode::new(node, tag(hash)))
+    }
+
+    /// The type of an occupied slot.
+    #[inline(always)]
+    pub(super) fn published<'g>(slot: Slot<'g>) -> ArenaNode<'g, Type> {
+        slot.must().node()
+    }
+
+    /// `None` for an empty slot, else its type if that has `hash`.
+    #[inline(always)]
+    pub(super) fn probed<'g>(slot: Slot<'g>, hash: u32) -> Option<Option<ArenaNode<'g, Type>>> {
+        let slot = slot?;
+        Some(
+            (slot.tag() == tag(hash))
+                .then(|| slot.node())
+                .filter(|node| node.as_ref().params.aux == hash),
+        )
+    }
+
+    pub(super) fn grow(slots: &SlotStorage<'_>, new_len: usize) -> Result<(), BadAlloc> {
+        slots.grow_rehash(new_len, |slot| {
+            slot.map_or(0, |slot| slot.node().as_ref().params.aux as usize)
+        })?;
+        Ok(())
+    }
+}
+
+/// The slots that hold a hash beside its pointer ([`Slot`]).
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+mod slot {
+    use super::*;
+
+    #[inline(always)]
+    pub(super) fn filled<'g>(node: ArenaNode<'g, Type>, hash: u32) -> Slot<'g> {
+        Slot::new(hash, Some(node))
+    }
+
+    /// The type of an occupied slot.
+    #[inline(always)]
+    pub(super) fn published<'g>(slot: Slot<'g>) -> ArenaNode<'g, Type> {
+        slot.second.must()
+    }
+
+    /// `None` for an empty slot, else its type if that has `hash`.
+    #[inline(always)]
+    pub(super) fn probed<'g>(slot: Slot<'g>, hash: u32) -> Option<Option<ArenaNode<'g, Type>>> {
+        let node = slot.second?;
+        Some((slot.first == hash).then_some(node))
+    }
+
+    #[inline(always)]
+    pub(super) fn grow(slots: &SlotStorage<'_>, new_len: usize) -> Result<(), BadAlloc> {
+        slots.grow_rehash_by_first(new_len)?;
+        Ok(())
     }
 }

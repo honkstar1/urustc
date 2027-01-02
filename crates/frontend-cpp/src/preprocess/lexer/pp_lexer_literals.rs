@@ -16,7 +16,17 @@ const kMaxRawStringDelimiterChars: usize = 16;
 
 struct RawStringExtent {
     end: u32,
+    /// Whether the spelling is the source's bytes.
     verbatim: bool,
+}
+
+/// Whether `c` ends a line together with the character after it: such a line
+/// of a raw string ends with a new-line character alone.
+fn IsCarriageReturn(
+    reader: &TranslationReader<'_, '_>,
+    c: SourceChar,
+) -> Result<bool, SourceFailure> {
+    Ok(c.code_point == b'\r' as i32 && reader.raw(c.end)?.code_point == b'\n' as i32)
 }
 
 fn IsMappedByte(c: SourceChar) -> bool {
@@ -92,7 +102,7 @@ fn ScanRawString(
                 .map_err(SourceFailure::Allocation)
             )));
         }
-        verbatim = verbatim && !IsMappedByte(c);
+        verbatim = verbatim && !IsMappedByte(c) && !IsCarriageReturn(reader, c)?;
         if c.code_point != b')' as i32 {
             continue;
         }
@@ -368,8 +378,10 @@ impl PPLexer<'_, '_> {
             let mut offset = begin;
             while offset < extent.end {
                 let c = crate::compat::cpp_try!(self.reader_.raw(offset));
-                crate::compat::cpp_try!(self.append(c));
                 offset = c.end;
+                if !IsCarriageReturn(&self.reader_, c)? {
+                    crate::compat::cpp_try!(self.append(c));
+                }
             }
         }
         self.cur_ = crate::compat::cpp_try!(self.reader_.logical(extent.end, false));

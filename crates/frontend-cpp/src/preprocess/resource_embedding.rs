@@ -332,7 +332,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         if name.contains(&0) {
             return Ok(false);
         }
-        if name[0] == b'/' {
+        if name[0] == b'/' || super::include_folders::starts_at_drive(name) {
             path.assign(name)?;
             return Ok(ResourceSize(path, size));
         }

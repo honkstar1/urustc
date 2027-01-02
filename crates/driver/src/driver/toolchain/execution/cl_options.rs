@@ -1,7 +1,8 @@
 //! The `cl` driver mode: clang-cl's command line, translated into the
 //! compilations of the GNU-style driver, one for each source.
 //!
-//! Debug information options are accepted, but no CodeView is written.
+//! `/Z7` and `/Zi` write the build command as CodeView, but no information
+//! about the program: no lines, types or variables.
 
 use super::*;
 
@@ -101,18 +102,15 @@ const IGNORED: &[&[u8]] = &[
     b"GS",
     b"GS-",
     b"GT",
+    b"Gw",
+    b"Gw-",
     b"GL",
     b"GL-",
     b"Gm",
     b"Gm-",
-    b"Gw",
-    b"Gw-",
-    b"Gy",
-    b"Gy-",
     b"Ge",
     b"sdl",
     b"sdl-",
-    b"hotpatch",
     b"JMC",
     b"JMC-",
     b"Zo",
@@ -134,8 +132,6 @@ const IGNORED: &[&[u8]] = &[
     b"analyze-",
     b"await:strict",
     b"volatile:iso",
-    b"Z7",
-    b"Zi",
     b"ZI",
     b"Zd",
 ];
@@ -211,7 +207,7 @@ const REFUSED_PREFIXES: &[&[u8]] = &[
     b"FA",
     b"Fa",
     b"Fi",
-    b"sourceDependencies",
+    b"sourceDependencies:directives",
     b"headerUnit",
     b"interface",
     b"internalPartition",
@@ -274,6 +270,17 @@ impl Request {
         if REFUSED.contains(&name) {
             return Err(refusal(b"unsupported option in the cl driver mode: ", arg));
         }
+        // `/arch:` says which registers return wide vectors.
+        if let Some(arch) = name.strip_prefix(b"arch:") {
+            if arch.starts_with(b"AVX512") || arch.starts_with(b"AVX10") {
+                self.gnu(b"-mavx512f");
+            } else if arch == b"AVX2" {
+                self.gnu(b"-mavx2");
+            } else if arch == b"AVX" {
+                self.gnu(b"-mavx");
+            }
+            return Ok(true);
+        }
         // Longer names come before the names that they start with.
         if let Some(language) = name.strip_prefix(b"std:") {
             self.standard.push(language.to_vec());
@@ -323,6 +330,9 @@ impl Request {
             return Ok(self.optimize(letters));
         } else if let Some(letters) = name.strip_prefix(b"EH") {
             return Ok(self.exception_handling(letters));
+        } else if name.starts_with(b"sourceDependencies") && !name.contains(&b':') {
+            let file = joined_or_next(arg, 19, rest)?;
+            self.gnu(&[b"-fms-source-dependencies=", file].concat());
         } else if REFUSED_PREFIXES.iter().any(|p| name.starts_with(p)) {
             return Err(refusal(b"unsupported option in the cl driver mode: ", arg));
         } else if let Some(option) = UNUSED_VALUE.iter().find(|p| name.starts_with(p)) {
@@ -357,8 +367,17 @@ impl Request {
             }
             b"X" => self.no_standard_includes = true,
             b"J" => self.gnu(b"-funsigned-char"),
+            b"hotpatch" => self.gnu(b"-fms-hotpatch"),
+            b"Z7" | b"Zi" => self.gnu(b"-fms-build-info"),
+            b"Gy" => self.gnu(b"-ffunction-sections"),
+            b"Gy-" => self.gnu(b"-fno-function-sections"),
             b"w" | b"W0" => self.gnu(b"-w"),
             b"Y-" => self.no_precompiled = true,
+            // `/Zp` alone is the strictest limit.
+            b"Zp" => self.gnu(b"-fpack-struct=1"),
+            b"Zp1" | b"Zp2" | b"Zp4" | b"Zp8" | b"Zp16" => {
+                self.gnu(&[b"-fpack-struct=", &name[2..]].concat());
+            }
             _ => return false,
         }
         true
@@ -489,10 +508,15 @@ impl Request {
                 None => return Err(missing()),
             },
             super::pch::TRUST => self.trusted_pch = true,
+            super::pch::INSTANTIATE | super::pch::NO_INSTANTIATE => {
+                self.options.push(option.to_vec());
+            }
+            b"-Os" | b"-Oz" => (self.optimization, self.size) = (2, true),
             b"-fno-pch-timestamp"
             | b"-fvalidate-ast-input-files-content"
-            | b"-gcodeview-ghash"
             | b"-mno-constructor-aliases" => {}
+            // No debug information is written, so its form does not matter.
+            _ if option.starts_with(b"-g") => {}
             _ => return Err(refusal(b"unsupported -Xclang option: ", option)),
         }
         Ok(())
@@ -814,6 +838,9 @@ fn compilation(
     for file in &request.forced_includes {
         add(&[b"-include", file]);
     }
+    if matches!(precompiled, PrecompiledHeader::Create { .. }) {
+        add(&[super::pch::INSTANTIATE]);
+    }
     out.extend(request.options.iter().cloned());
     let mut add = |items: &[&[u8]]| out.extend(items.iter().map(|item| item.to_vec()));
     if request.syntax_only {
@@ -1015,6 +1042,24 @@ mod tests {
     }
 
     #[test]
+    fn a_created_header_has_its_templates_instantiated_unless_told_not_to() {
+        use super::super::pch::{INSTANTIATE, NO_INSTANTIATE};
+        for (option, last) in [
+            ("/nologo", INSTANTIATE),
+            ("/clang:-fpch-instantiate-templates", INSTANTIATE),
+            ("/clang:-fno-pch-instantiate-templates", NO_INSTANTIATE),
+            ("-Xclang -fno-pch-instantiate-templates", NO_INSTANTIATE),
+        ] {
+            let plan = planned(&format!("/c /YcP.h {option} p.cpp"));
+            let arguments = &plan.compilations[0].arguments;
+            let chosen = arguments
+                .iter()
+                .rfind(|a| [INSTANTIATE, NO_INSTANTIATE].contains(&&a[..]));
+            assert_eq!(chosen.map(|a| &a[..]), Some(last), "{option}");
+        }
+    }
+
+    #[test]
     fn the_file_beside_a_first_forced_include_is_used() {
         let folder = std::env::temp_dir().join(format!("urc-forced-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1041,7 +1086,11 @@ mod tests {
         assert_eq!(plan.compilations.len(), 2);
         assert!(refused("/c /bogus a.cpp"));
         assert!(refused("/E a.cpp"));
-        assert!(refused("/c /Zp1 a.cpp"));
+        assert!(refused("/c /Zp3 a.cpp"));
+        assert!(arguments("/c /Zp8 a.cpp").contains(" -fpack-struct=8 "));
+        assert!(
+            arguments("/c -Xclang -Oz -Xclang -gno-codeview-command-line a.cpp").contains(" -Os ")
+        );
         assert!(refused("a.cpp"));
         assert!(refused("/c -Xclang -ast-dump a.cpp"));
     }

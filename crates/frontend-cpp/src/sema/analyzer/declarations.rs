@@ -57,11 +57,14 @@ impl<'a> Analyzer<'a> {
         self.c_ms_anonymous_structs_
             .set(self.c_source_.get() && options.ms_anonymous_structs);
         self.microsoft_.set(options.modes.microsoft);
+        self.vector_level_.set(options.vector_level);
         self.externc_nounwind_.set(options.modes.externc_nounwind);
-        if !options.modes.microsoft
-            && let Some(name) = self.wide_function_name_.replace(None)
-        {
-            name.set_names_function(false);
+        if !options.modes.microsoft {
+            for name in [&self.wide_function_name_, &self.wide_function_signature_] {
+                if let Some(name) = name.replace(None) {
+                    name.set_names_function(false);
+                }
+            }
         }
         self.conversions()
             .rules()
@@ -349,6 +352,8 @@ impl<'g> SemanticGraph<'g> {
             unnamed_member_definitions: std::cell::Cell::new(false),
             local_classes: Slot::new(Vec::new()),
             unnamed_local_ordinals: Slot::new(PointerMap::new()),
+            unnamed_locations: Slot::new(PointerMap::new()),
+            defaulted_arguments: std::cell::Cell::new((0, 0)),
             local_discriminators: Slot::new(PointerMap::new()),
             inherited_root_list: Slot::new(Vec::new()),
             inherited_root_index: Slot::new(PointerMap::new()),
@@ -761,6 +766,7 @@ impl<'a> Analyzer<'a> {
         c_pedantic_: slot false,
         c_ms_anonymous_structs_: slot false,
         microsoft_: slot false,
+        vector_level_: slot 0,
         externc_nounwind_: slot false,
         c_explicit_extension_: slot false,
         c_freestanding_: slot false,
@@ -792,6 +798,7 @@ impl<'a> Analyzer<'a> {
         func_: slot None,
         function_name_: slot None,
         wide_function_name_: slot None,
+        wide_function_signature_: slot None,
         access_unchecked_: slot None,
         pretty_function_: slot None,
         function_signature_: slot None,
@@ -975,6 +982,7 @@ impl<'a> Analyzer<'a> {
 
         labels_: slot Vec::new(),
         gotos_: slot Vec::new(),
+        closure_order_: slot 0,
         local_numbers_: slot super::flat_map_h::FlatMap::new(),
         closure_context_numbers_: slot super::flat_map_h::FlatMap::new(),
         goto_chain_: slot Vec::new(),
@@ -1143,6 +1151,11 @@ impl<'a> Analyzer<'a> {
                 .set(Some(crate::compat::cpp_try!(
                     analyzer.special_key_ref(c"L__FUNCTION__")
                 )));
+            analyzer
+                .wide_function_signature_
+                .set(Some(crate::compat::cpp_try!(
+                    analyzer.special_key_ref(c"L__FUNCSIG__")
+                )));
             analyzer.pretty_function_.set(Some(crate::compat::cpp_try!(
                 analyzer.special_key_ref(c"__PRETTY_FUNCTION__")
             )));
@@ -1155,6 +1168,7 @@ impl<'a> Analyzer<'a> {
                 &analyzer.func_,
                 &analyzer.function_name_,
                 &analyzer.wide_function_name_,
+                &analyzer.wide_function_signature_,
                 &analyzer.pretty_function_,
                 &analyzer.function_signature_,
             ] {
@@ -2158,6 +2172,56 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
+    /// Prepare the tables for the units that go on from here.
+    pub fn make_room(
+        this: &crate::compat::initialized_fields::Stationary<'_, Self>,
+    ) -> Result<(), AnalyzerFailure> {
+        Ok(this.shared_ref().types_.make_room()?)
+    }
+
+    /// Instantiate the definitions that the parts so far use, so that the
+    /// units that go on from here share them. Those that the parts do not
+    /// define yet, or leave to another unit, wait for the end of the unit.
+    pub fn instantiate_part(
+        this: &crate::compat::initialized_fields::Stationary<'_, Self>,
+    ) -> Result<(), AnalyzerFailure> {
+        let analyzer = this.shared_ref();
+        if !analyzer.semantic() {
+            return Ok(());
+        }
+        let demanded = &analyzer.demanded_definitions_;
+        let mut waiting = Vec::new();
+        let mut i = 0;
+        while i < demanded.len() {
+            let function = demanded.at(i);
+            if !analyzer.instantiate_demanded(function)? {
+                crate::compat::cpp_try!(vector::push(&mut waiting, function));
+            }
+            i += 1;
+        }
+        demanded.clear();
+        for function in waiting {
+            crate::compat::cpp_try!(demanded.push(function));
+        }
+        Ok(())
+    }
+
+    /// Whether a used function has its definition now.
+    fn instantiate_demanded(
+        &self,
+        function_node: ArenaNode<'a, FunctionEntity>,
+    ) -> Result<bool, AnalyzerFailure> {
+        let function = function_node.as_ref();
+        if function.deleted.get()
+            || function.implicit.get()
+            || function.defaulted.get()
+            || Self::InstantiationSuppressed_function(function)
+        {
+            return Ok(false);
+        }
+        self.instantiate_definition(function_node)
+    }
+
     /// The end-of-unit work of a unit analyzed in parts.
     pub fn finish(
         this: &crate::compat::initialized_fields::Stationary<'_, Self>,
@@ -2321,15 +2385,7 @@ impl<'a> Analyzer<'a> {
             let (mut i, mut exported) = (0, 0);
             loop {
                 if i < self.demanded_definitions_.len() {
-                    let function_node = self.demanded_definitions_.at(i);
-                    let function = function_node.as_ref();
-                    if !function.deleted.get()
-                        && !function.implicit.get()
-                        && !function.defaulted.get()
-                        && !Self::InstantiationSuppressed_function(function)
-                    {
-                        crate::compat::cpp_try!(self.instantiate_definition(function_node));
-                    }
+                    self.instantiate_demanded(self.demanded_definitions_.at(i))?;
                     i += 1;
                 } else if exported < self.dll_exports_.len() {
                     // Instantiated definitions can complete more such classes.

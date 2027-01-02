@@ -1,0 +1,35 @@
+// A line of a raw string ends with one new-line character, also in a source
+// file whose lines end with CR LF, as this one's do.
+#include <cstdio>
+#include <cstring>
+
+#define WIDE2(x) L##x
+#define WIDE(x) WIDE2(x)
+#define SAME(x) x
+
+template <class C, unsigned long long N> void put(const C (&text)[N]) {
+    for (unsigned long long i = 0; i != N; ++i)
+        std::printf("%x ", static_cast<unsigned>(text[i]));
+    std::puts("");
+}
+
+static_assert(sizeof(R"(
+)") == 2);
+
+int main() {
+    put(R"X(a
+b
+)X");
+    put(L"q" R"(
+z)");
+    put(SAME(R"(1
+2)"));
+    put(WIDE(R"D(x
+"y" \\ \n
+    z
+)D"));
+    put(u8R"(line \
+next)");
+    put("joined \
+line");
+}

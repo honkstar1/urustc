@@ -3,7 +3,7 @@ use super::assembler_h::{Assembler, RM, fits_i8, kNoLabel};
 use super::assembly_parser_h::{Instruction, OperandKind};
 use super::backend_error_h::BackendError;
 use super::emitter_cpp::Error;
-use super::native_asm_operands_h::fail;
+use super::native_asm_operands_h::{fail, rm};
 use super::native_asm_vector_operands_h::{VectorEncodingPlan, prepare_vector_encoding};
 use super::native_asm_vex_forms_h::{Prefix, scalar_form};
 use super::registers_h::kNoReg;
@@ -284,7 +284,84 @@ pub fn encode_evex_vector_transfer(
     emit(out, &form, &plan, 0, false, false)
 }
 
+/// The gathers and scatters: a masked vector register and memory indexed by a
+/// vector (VSIB). AVX2 gathers have three operands and are VEX.
+fn gather_or_scatter(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
+    const NAMES: [&[u8]; 8] = [b"dd", b"dq", b"qd", b"qq", b"dps", b"dpd", b"qps", b"qpd"];
+    let name = inst.mnemonic.as_bytes();
+    let stem = name.strip_prefix(b"vp").or_else(|| name.strip_prefix(b"v"));
+    let Some(stem) = stem else {
+        return Ok(false);
+    };
+    // A gather reads the memory, operand 1; a scatter writes it, operand 0.
+    let (suffix, first, memory_at) = match stem.strip_prefix(b"gather") {
+        Some(suffix) => (suffix, 0x90, 1),
+        None => match stem.strip_prefix(b"scatter") {
+            Some(suffix) => (suffix, 0xa0, 0),
+            None => return Ok(false),
+        },
+    };
+    let Some(row) = NAMES.iter().position(|&it| it == suffix) else {
+        return Ok(false);
+    };
+    if inst.operands.len() != 2 {
+        return Ok(false);
+    }
+    let (data, memory) = (&inst.operands[1 - memory_at], &inst.operands[memory_at]);
+    let destination = &inst.operands[0];
+    if inst.prefix != 0
+        || data.kind != OperandKind::Register
+        || data.reg.bank != RegisterBank::Vector
+        || memory.kind != OperandKind::Memory
+        || memory.broadcast != 0
+        || !memory.address.has_index
+        || memory.address.index.bank != RegisterBank::Vector
+        || destination.mask == 0
+        || destination.zero
+        || inst.operands[1].mask != 0
+    {
+        return fail(
+            inst,
+            b"gather and scatter require a vector, a vector-indexed memory operand and a mask",
+        );
+    }
+    let index = &memory.address.index;
+    let w = (row & 1) as u8;
+    let form = EvexForm {
+        form: VexForm {
+            mnemonic: b"",
+            layout: L::Move,
+            opcode: first + (row / 2) as u8,
+            map: 2,
+            pp: 1,
+            w,
+            lengths: 7,
+            memory_bits: 0,
+            immediate_opcode: 0,
+            group: 0,
+        },
+        element_bits: 0,
+        flags: 1,
+    };
+    let plan = VectorEncodingPlan {
+        bits: u32::from(data.reg.bits.max(index.bits)),
+        memory_bits: 32 << w,
+        reg: u32::from(data.reg.number),
+        // The fifth bit of the index lies where a source register's does.
+        source: u32::from(index.number & 16),
+        other: rm(memory, inst)?,
+        opcode: first + (row / 2) as u8,
+        control: 0,
+        has_immediate: false,
+    };
+    emit(out, &form, &plan, destination.mask, false, false)?;
+    Ok(true)
+}
+
 pub fn encode_evex_form(out: &mut Assembler, inst: &Instruction) -> Result<bool, Error> {
+    if gather_or_scatter(out, inst)? {
+        return Ok(true);
+    }
     let force = required(inst);
     let scalar = match force || unsigned(inst) {
         true => scalar_form(inst, Prefix::Evex)?,

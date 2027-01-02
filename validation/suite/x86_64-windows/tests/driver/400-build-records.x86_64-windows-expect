@@ -1,0 +1,10 @@
+{"steps": [
+  {"urc": ["--driver-mode=cl", "/c", "source.cpp", "/Foplain.obj"]},
+  {"lacks": ["plain.obj", ".debug$S", ".debug$T"]},
+  {"urc": ["--driver-mode=cl", "/c", "/Z7", "/hotpatch", "/Gy", "source.cpp", "/Foboth.obj"]},
+  {"holds": ["both.obj", ".debug$S", ".debug$T", "urc version", "source.cpp", "/hotpatch"]},
+  {"urc": ["--driver-mode=cl", "/c", "/Z7", "/hotpatch", "/Gy", "source.cpp", "/Foagain.obj"]},
+  {"urc": ["--driver-mode=cl", "/c", "/hotpatch", "source.cpp", "/Fomarked.obj"]},
+  {"holds": ["marked.obj", ".debug$S", "urc version"]},
+  {"lacks": ["marked.obj", ".debug$T"]}
+]}

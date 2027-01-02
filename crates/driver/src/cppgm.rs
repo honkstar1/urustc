@@ -1593,12 +1593,12 @@ pub fn main(
     let result = (|| {
         let program = (!argv.is_empty()).then(|| argv.get(0).to_bytes().to_vec());
         let args = collect_args(argv)?;
-        let cl = crate::cpp::response_files::cl_mode(program.as_deref().unwrap_or_default(), &args);
+        let program = program.as_deref().unwrap_or_default();
         // A Rust command line is `urustc`'s, which reads its own `@` files.
-        if !cl {
+        if !crate::cpp::response_files::cl_mode(program, &args) {
             crate::cpp::rust_command::run(&args)?;
         }
-        let args = crate::cpp::response_files::expand(args, cl)?;
+        let (cl, args) = crate::cpp::response_files::command_line(program, args)?;
         if cl {
             return toolchain_cpp::run_cl(
                 &args,

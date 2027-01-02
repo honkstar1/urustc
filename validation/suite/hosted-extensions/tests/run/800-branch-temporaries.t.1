@@ -1,0 +1,74 @@
+extern "C" int printf(const char *, ...);
+// A temporary in a branch of `?:` lives to the end of the full-expression.
+struct Text {
+    char letters[8];
+    Text() { letters[0] = 'o'; letters[1] = 'k'; letters[2] = 0; }
+    ~Text() { letters[0] = '#'; printf("~"); }
+    const char *get() const { return letters; }
+    bool yes() const { return letters[0] == 'o'; }
+};
+Text text() { return Text(); }
+struct Copy {
+    char c;
+    Copy(const char *s) : c(s[0]) { printf("<"); }
+    Copy(const Copy &o) : c(o.c) {}
+    ~Copy() {}
+};
+struct Plain { char c; Plain(const char *s) : c(s[0]) { printf("<"); } };
+struct Truth { char c; Truth(bool b) : c(b ? 'y' : 'n') { printf("<"); } ~Truth() {} };
+struct Wide { char c; long long more[4]; Wide(const char *s) : c(s[0]), more{} { printf("<"); } };
+
+template <class T> T returned(bool b) { return b ? text().get() : "no"; }
+template <class T> T nested(bool a, bool b) { return a ? b ? text().get() : "in" : "no"; }
+template <class T> T explicitly(bool b) { return T(b ? text().get() : "no"); }
+template <class T> T listed(bool b) { return {b ? text().get() : "no"}; }
+template <class T> T named(bool b) { T t = b ? text().get() : "no"; return t; }
+template <class T> T direct(bool b) { T t(b ? text().get() : "no"); return t; }
+template <class T> T kept(bool b) { static T t = b ? text().get() : "no"; return t; }
+template <class T> T thrown(bool b) { T *t = new T(b ? text().get() : "no"); T r(*t); delete t; return r; }
+template <class T> char passed(T t) { return t.c; }
+template <class T> char bound(const T &t) { return t.c; }
+template <class T> struct Holder {
+    T one, two = flag ? text().get() : "no";
+    static inline bool flag = true;
+    Holder(bool b) : one(b ? text().get() : "no") {}
+};
+template <class T> struct Derived : T { Derived(bool b) : T(b ? text().get() : "no") {} };
+Truth either(bool b) { return b || text().yes(); }
+Truth both(bool b) { return b && text().yes(); }
+bool flag = true;
+Copy global = flag ? text().get() : "no";
+Plain plain = flag ? text().get() : "no";
+Wide wide(flag ? text().get() : "no");
+
+template <class T> void all(bool b) {
+    printf("%c", returned<T>(b).c);
+    printf("%c", nested<T>(true, b).c);
+    printf("%c", nested<T>(b, true).c);
+    printf("%c", explicitly<T>(b).c);
+    printf("%c", listed<T>(b).c);
+    printf("%c", named<T>(b).c);
+    printf("%c", direct<T>(b).c);
+    printf("%c", kept<T>(b).c);
+    printf("%c", thrown<T>(b).c);
+    printf("%c", passed<T>(b ? text().get() : "no"));
+    printf("%c", bound<T>(b ? text().get() : "no"));
+    Holder<T> h(b);
+    printf("%c%c", h.one.c, h.two.c);
+    printf("%c", Derived<T>(b).c);
+    T many[] = {b ? text().get() : "no", "x"};
+    printf("%c", many[0].c);
+    auto lambda = [&]() -> T { return b ? text().get() : "no"; };
+    printf("%c\n", lambda().c);
+}
+
+int main() {
+    printf("\n%c%c%c\n", global.c, plain.c, wide.c);
+    for (int b = 0; b != 2; ++b) {
+        all<Copy>(b);
+        all<Plain>(b);
+        all<Wide>(b);
+        printf("%c", either(b).c);
+        printf("%c\n", both(b).c);
+    }
+}

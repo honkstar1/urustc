@@ -1322,6 +1322,26 @@ impl<'a> Analyzer<'a> {
                     crate::compat::cpp_try!(self.overloaded_argument(argument, scope))
             {
                 crate::compat::cpp_try!(out.push(Some(set)));
+            } else if let Some(name) = crate::compat::cpp_try!(self.implied_type_argument(
+                argument,
+                scope,
+                // A pack takes every argument that follows.
+                parameter.filter(|&own| {
+                    params
+                        .iter()
+                        .take(index)
+                        .all(|&param| !param.pack.get() || ptr::eq(param, own))
+                }),
+            )) {
+                let ty = crate::compat::cpp_try!(self.named_type(
+                    name,
+                    scope,
+                    super::super::analyzer_h::NameTypeUse::Type
+                ));
+                if ty.is_none() {
+                    return Ok(false);
+                }
+                crate::compat::cpp_try!(out.push(ty));
             } else {
                 let Some(ty) = crate::compat::cpp_try!(self.template_argument(
                     argument,
@@ -1351,6 +1371,45 @@ impl<'a> Analyzer<'a> {
         }
         Ok(true)
     }
+    /// The dependent name that Microsoft's compiler takes as a type without
+    /// its typename, since it is the argument for a type parameter.
+    fn implied_type_argument(
+        &self,
+        argument: &'a super::super::ast_names_h::TemplateArgument,
+        scope: ArenaNode<'a, Scope>,
+        parameter: Option<&'a TemplateParameterEntity>,
+    ) -> Result<Option<&'a super::super::ast_names_h::Name>, AnalyzerFailure> {
+        use super::super::ast_expressions_h::{ExprKind, IdExpr};
+        use super::super::ast_names_h::NameComponentKind;
+        use super::super::lookup_h::LookupFilter;
+        use super::super::template_records_h::IsDependentMember;
+        if !self.microsoft_.get()
+            || !parameter.is_some_and(|parameter| {
+                parameter.value_type.is_null() && !parameter.template_template.get()
+            })
+        {
+            return Ok(None);
+        }
+        let Some(name) = argument
+            .expression
+            .get()
+            .filter(|expression| expression.kind == ExprKind::Id)
+            .and_then(|expression| expression.cast::<IdExpr>().get().name.get())
+            .map(|name| name.get())
+            .filter(|name| {
+                name.qualified() && name.last_component().kind == NameComponentKind::Identifier
+            })
+        else {
+            return Ok(None);
+        };
+        let found = crate::compat::cpp_try!(self.lookup_name(name, scope, LookupFilter::Ordinary));
+        let dependent = self.last_prefix_.get().dependent.is_some()
+            || found
+                .binding
+                .is_some_and(|binding| IsDependentMember(binding.as_ref()));
+        Ok(dependent.then_some(name))
+    }
+
     pub(in super::super) fn argument_target(
         &self,
         head: &'a super::super::template_records_h::TemplateHead,
@@ -1756,7 +1815,9 @@ impl<'a> Analyzer<'a> {
             ));
             return Ok(());
         }
-        for (i, &param) in params.iter().enumerate().skip(arguments.len()) {
+        // For the class specialization the caller names next.
+        let given = arguments.len();
+        for (i, &param) in params.iter().enumerate().skip(given) {
             if param.pack.get() {
                 break;
             }
@@ -1784,6 +1845,10 @@ impl<'a> Analyzer<'a> {
                 arguments_dependent = arguments_dependent || self.dependent_type(argument);
             }
         }
+        let added = arguments.len().saturating_sub(given);
+        self.graph_
+            .defaulted_arguments
+            .set((ptr::from_ref(head) as usize, added as u32));
         Ok(())
     }
     #[inline(always)]

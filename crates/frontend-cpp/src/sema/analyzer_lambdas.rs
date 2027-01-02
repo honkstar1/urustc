@@ -1394,6 +1394,9 @@ impl<'a> Analyzer<'a> {
         }
         let where_ = self.declaration_scope_node(scope);
         let closure = self.new_class(TokenKind::KW_CLASS, None, Some(where_))?;
+        self.graph_
+            .unnamed_locations
+            .set(ptr::from_ref(closure.as_ref()).cast(), location)?;
         let mut buffer = [0u8; 40];
         let local_num = self.graph_.local_types.get().wrapping_add(1);
         self.graph_.local_types.set(local_num);
@@ -1444,9 +1447,6 @@ impl<'a> Analyzer<'a> {
         closure_ref.complete.set(true);
         closure_ref.empty.set(true);
         closure_ref.not_aggregate.set(true);
-        if self.semantic() {
-            self.number_closure(closure, facts_node)?;
-        }
         let frame = LambdaFrame {
             closure: Some(closure),
             facts: Some(facts_node),
@@ -1459,6 +1459,10 @@ impl<'a> Analyzer<'a> {
         let deducible =
             self.with_lambda_frame(frame, |frame_id| -> Result<bool, AnalyzerFailure> {
                 let capture_scope = self.explicit_captures(frame_id, scope)?;
+                // The closures of its initialized captures come first.
+                if self.semantic() {
+                    self.number_closure(closure, facts_node)?;
+                }
                 let mut body_draft = self
                     .arena_
                     .as_discard_arena()
@@ -2083,7 +2087,11 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                 }
-                InitializedCapture {
+                // A lambda in the initializer must not end this one's record of
+                // what it captures.
+                let depth = self.lambda_bodies_.get();
+                self.lambda_bodies_.set(depth.wrapping_add(1));
+                let captured = InitializedCapture {
                     analyzer: self,
                     frame: frame_id,
                     capture,
@@ -2091,7 +2099,9 @@ impl<'a> Analyzer<'a> {
                     inner,
                     initializer,
                 }
-                .initialized_capture()?;
+                .initialized_capture();
+                self.lambda_bodies_.set(depth);
+                captured?;
                 continue;
             }
             if capture.kind == TokenKind::KW_THIS || capture.kind == TokenKind::OP_STAR {
@@ -2573,11 +2583,38 @@ impl<'a> Analyzer<'a> {
     }
 
     #[inline(never)]
+    /// How many closures there are, and the order the next one gets.
+    pub(super) fn closure_mark(&self) -> (usize, u32) {
+        (self.graph_.closures.len(), self.closure_order_.get())
+    }
+
+    /// Microsoft names count the elements of a right fold from the last to the
+    /// first, as clang instantiates them: moves the closures between two marks
+    /// after the ones since the second.
+    pub(super) fn number_closures_after(&self, first: (usize, u32), second: (usize, u32)) {
+        let (end, next) = self.closure_mark();
+        let (moved, passed) = (second.1 - first.1, next - second.1);
+        if moved == 0 || passed == 0 {
+            return;
+        }
+        for i in first.0..end {
+            let order = &self.graph_.closures.at(i).as_ref().order;
+            if (first.1..second.1).contains(&order.get()) {
+                order.set(order.get() + passed);
+            } else if (second.1..next).contains(&order.get()) {
+                order.set(order.get() - moved);
+            }
+        }
+    }
+
     pub(super) fn number_closure(
         &self,
         closure: ArenaNode<'a, ClassEntity>,
         facts: ArenaNode<'a, ClosureFacts>,
     ) -> Result<(), AnalyzerFailure> {
+        let order = self.closure_order_.get();
+        facts.as_ref().order.set(order);
+        self.closure_order_.set(order.wrapping_add(1));
         let Some((body_function, closure_context, default_argument)) =
             self.with_body_ref(|body| (body.function, body.closure_context, body.default_argument))
         else {

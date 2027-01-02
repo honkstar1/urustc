@@ -1243,6 +1243,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             || self.pending_thunk_.get() < self.thunks_.len()
             || !self.pending_copies_.is_empty()
             || !self.ms_unit_.deleting_queue_.borrow().is_empty()
+            || !self.ms_unit_.closure_queue_.borrow().is_empty()
         {
             if !self.pending_copies_.is_empty() {
                 let copy = self.pending_copies_.last().must();
@@ -1314,6 +1315,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 let thunk = self.thunks_.at(self.pending_thunk_.get());
                 self.pending_thunk_.set(self.pending_thunk_.get() + 1);
                 crate::compat::cpp_try!(self.emit_thunk(&thunk));
+                continue;
+            }
+            let closure = self.ms_unit_.closure_queue_.borrow_mut().pop();
+            if let Some((constructor, symbol)) = closure {
+                crate::compat::cpp_try!(self.emit_default_closure(constructor, symbol));
                 continue;
             }
             // Last, since a `new[]` in any of the above decides what it does.

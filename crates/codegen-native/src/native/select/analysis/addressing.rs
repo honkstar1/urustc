@@ -339,12 +339,14 @@ impl<'q> Selecting<'q> {
     pub fn find_addresses(&mut self) -> Result<(), Error> {
         let program = self.program();
         let body = self.body();
-        IndexSpace::with2(
+        let mut other_value_use = std::mem::take(&mut self.state_.scratch_.other_value_use);
+        let mut eager = std::mem::take(&mut self.state_.scratch_.eager);
+        let result = IndexSpace::with2(
             body.instructions.len(),
             self.state_.temps_.len(),
             |insts, temps| -> Result<(), Error> {
                 let body_insts = insts.slice(&body.instructions);
-                let mut other_value_use = Vec::new();
+                other_value_use.clear();
                 if self.state_.level_ >= 1 {
                     crate::compat::cpp_try!(
                         vector::assign(&mut other_value_use, temps.len(), 0u8,)
@@ -411,7 +413,6 @@ impl<'q> Selecting<'q> {
                         }
                     }
                 }
-                let mut eager = Vec::new();
                 crate::compat::cpp_try!(vector::assign(&mut eager, temps.len(), 0u8,));
                 let mut again = true;
                 while again {
@@ -562,7 +563,10 @@ impl<'q> Selecting<'q> {
                 }
                 Ok(())
             },
-        )
+        );
+        self.state_.scratch_.other_value_use = other_value_use;
+        self.state_.scratch_.eager = eager;
+        result
     }
     pub fn canonical_step(&self, v: Value) -> bool {
         {

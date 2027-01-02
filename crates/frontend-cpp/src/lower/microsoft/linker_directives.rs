@@ -229,6 +229,14 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                         .get()
                         .is_some_and(|owner| std::ptr::eq(owner, scope))
                 });
+                if current.kind == BindingKind::Function
+                    && let Some(function) =
+                        member.and_then(|member| member.downcast::<FunctionEntity>())
+                    // The inline ones are listed themselves.
+                    && !function.get().is_inline.get()
+                {
+                    self.demand_default_closure(function.get())?;
+                }
                 if current.kind == BindingKind::Variable
                     && let Some(variable) =
                         member.and_then(|member| member.downcast::<VariableEntity>())
@@ -258,14 +266,15 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if function.destructor.get() && !function.templated.get() {
             self.demand_vbase_destructor(function)?;
         }
-        if function.templated.get()
-            || function.deleted.get()
-            || !function.is_inline.get()
-            || !function.defined.get()
-        {
+        if !function.is_inline.get() {
+            // A member that is `dllexport` without its class.
+            return self.demand_default_closure(function);
+        }
+        if function.templated.get() || function.deleted.get() || !function.defined.get() {
             return Ok(());
         }
-        self.demand(function, EntryVariant::Complete)
+        crate::compat::cpp_try!(self.demand(function, EntryVariant::Complete));
+        self.demand_default_closure(function)
     }
 
     /// The distinct uuids of a class: its own or, for a specialization without

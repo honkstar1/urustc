@@ -15,6 +15,7 @@ impl<'a> Analyzer<'a> {
         let templ_facts = templ.templ.get().must();
         let head = templ_facts.head.get();
         let stand_in = Self::IsStandIn(Some(templ)) || templ_facts.alias_stand_in.get();
+        let (defaulted_head, defaulted) = self.graph_.defaulted_arguments.replace((0, 0));
         let mut canonical = TypeList::new();
         if stand_in {
             for &arg in arguments.as_slice() {
@@ -97,6 +98,9 @@ impl<'a> Analyzer<'a> {
             .dependence
             .set(if dependent { 2 } else { 1 });
         facts.as_ref().primary_arguments.set(own);
+        if head.is_some_and(|head| ptr::from_ref(head) as usize == defaulted_head) {
+            facts.defaulted.set(defaulted.min(255) as u8);
+        }
         entity.set_cstr_link(
             |c| &c.label,
             templ
@@ -138,7 +142,7 @@ impl<'a> Analyzer<'a> {
         head: &'a super::super::template_records_h::TemplateHead,
         arguments: &[Option<&'a Type>],
     ) -> Result<u32, AnalyzerFailure> {
-        self.qualifier_arguments(self.arena_.own_ref(head), arguments)
+        self.qualifier_arguments(self.arena_.own_ref(head), arguments, None)
     }
     #[inline(always)]
     pub(in super::super) fn qualifier_arguments_node(
@@ -146,7 +150,7 @@ impl<'a> Analyzer<'a> {
         head_node: ArenaNode<'a, super::super::template_records_h::TemplateHead>,
         arguments: &[Option<&'a Type>],
     ) -> Result<u32, AnalyzerFailure> {
-        self.qualifier_arguments(head_node.as_in_arena(), arguments)
+        self.qualifier_arguments(head_node.as_in_arena(), arguments, None)
     }
     #[inline(never)]
     pub(in super::super) fn qualifier_arguments(
@@ -156,6 +160,9 @@ impl<'a> Analyzer<'a> {
             super::super::template_records_h::TemplateHead,
         >,
         arguments: &[Option<&'a Type>],
+        // For Clang's printed names: from this position on, the arguments
+        // were defaults; before it, only the defaults Clang recognizes count.
+        named: Option<usize>,
     ) -> Result<u32, AnalyzerFailure> {
         use super::super::analyzer_keys_h::DefaultKey;
         use super::super::lookup_h::NameLookup;
@@ -169,6 +176,10 @@ impl<'a> Analyzer<'a> {
         while count != 0 {
             let index = count.wrapping_sub(1);
             let idx = index as usize;
+            if idx < params.len() && !params[idx].pack.get() && named.is_some_and(|n| idx >= n) {
+                count -= 1;
+                continue;
+            }
             if idx >= params.len()
                 || params[idx].pack.get()
                 || params[idx].template_template.get()
@@ -224,6 +235,9 @@ impl<'a> Analyzer<'a> {
             let Some(unbound) = unbound else {
                 break;
             };
+            if named.is_some() && !self.clang_sees_default(unbound, default_values[idx].get()) {
+                break;
+            }
             let mut depth = u32::from(params[0].depth.get());
             let mut binding = parameters.bindings.get();
             while let Some(current) = binding {
@@ -273,13 +287,103 @@ impl<'a> Analyzer<'a> {
                     None,
                 ));
             }
-            if bound.is_none_or(|b| !ptr::eq(b.canonical_type(), arg_canonical)) {
+            // Clang compares a number's value, whatever its type.
+            let same_number = |b: &Type| {
+                named.is_some()
+                    && b.kind == TypeKind::Value
+                    && arg_canonical.kind == TypeKind::Value
+                    && b.entity.is_null()
+                    && arg_canonical.entity.is_null()
+                    && b.param_list().is_empty()
+                    && b.bound == arg_canonical.bound
+                    && !self.dependent_type(b)
+            };
+            if bound.is_none_or(|b| !ptr::eq(b.canonical_type(), arg_canonical) && !same_number(b))
+            {
                 break;
             }
             count = count.wrapping_sub(1);
         }
         Ok(count)
     }
+    /// Whether Clang's `isSubstitutedDefaultArgument` compares an argument
+    /// with this default: a default that depends on no parameter, and ones
+    /// made of parameters by pointers, references and template-ids.
+    fn clang_sees_default(
+        &self,
+        default: &Type,
+        value: Option<&super::super::ast_expressions_h::Expr>,
+    ) -> bool {
+        // An expression of parameters (`N + 1`) is none of Clang's forms.
+        if value.is_some_and(|e| e.kind == super::super::ast_expressions_h::ExprKind::Binary) {
+            return false;
+        }
+        if !self.dependent_type(default) {
+            return true;
+        }
+        match default.kind {
+            TypeKind::TemplateParameter => {
+                default.entity.get_as::<TemplateParameterEntity>().is_some()
+            }
+            TypeKind::Pointer
+            | TypeKind::LValueReference
+            | TypeKind::RValueReference
+            | TypeKind::MemberPointer => default
+                .element_type()
+                .is_some_and(|element| self.clang_sees_default(element, None)),
+            TypeKind::Class => default
+                .class_entity()
+                .and_then(|cls| cls.templ.get())
+                .filter(|facts| facts.role.get() == TemplateRole::Specialization)
+                .and_then(|facts| facts.argument_types())
+                .is_some_and(|arguments| {
+                    arguments
+                        .iter()
+                        .all(|&a| a.is_some_and(|a| self.clang_sees_default(a, None)))
+                }),
+            TypeKind::Template => true,
+            // A parameter's name alone, not an expression using it.
+            TypeKind::Value => {
+                value.is_none_or(|e| e.kind == super::super::ast_expressions_h::ExprKind::Id)
+            }
+            _ => false,
+        }
+    }
+
+    /// How many of a specialization's arguments Clang prints in its name:
+    /// trailing defaults are left out. `qualifier` for the name before `::`,
+    /// where an explicit specialization's are too.
+    pub(in super::super) fn printed_arguments(
+        &self,
+        cls: &'a super::super::entity_records_h::ClassEntity,
+        qualifier: bool,
+    ) -> usize {
+        let Some(facts) = cls.templ.get() else {
+            return 0;
+        };
+        let arguments = facts.argument_types().unwrap_or(&[]);
+        let named = arguments
+            .len()
+            .saturating_sub(facts.defaulted.get() as usize);
+        if !qualifier
+            && (facts.explicit_specialization.get()
+                || facts.explicit_instantiation.get()
+                || facts.extern_instantiation.get())
+        {
+            return named;
+        }
+        let Some(head) = facts
+            .pattern
+            .get()
+            .and_then(|pattern| pattern.templ.get())
+            .and_then(|templ| templ.head.get())
+        else {
+            return arguments.len();
+        };
+        self.qualifier_arguments(self.arena_.own_ref(head), arguments, Some(named))
+            .map_or(arguments.len(), |count| count as usize)
+    }
+
     #[inline(never)]
     pub(in super::super) fn qualifying_template(
         &self,

@@ -1015,8 +1015,9 @@ where
 /// entries. A slot is 8 bytes, the entries hold the keys, and a probe
 /// reads an entry only where the 32-bit hashes agree.
 ///
-/// The entries lie in chunks of [`CHUNK`] that never move, so a growth copies
-/// none of them: pages of a saved precompiled header stay shared. Every index
+/// Where a precompiled header can be saved the entries lie in chunks of
+/// [`CHUNK`] that never move, so a growth copies none of them: pages of a
+/// saved header stay shared. Elsewhere they lie in one vector. Every index
 /// written into `slots` comes from a successful push, so lookups read entries
 /// without a runtime bounds check.
 ///
@@ -1024,12 +1025,18 @@ where
 /// gives unspecified but memory-safe results. Every entry index a lookup
 /// returns still names a pushed entry.
 pub struct HashedEntries<V: Copy> {
-    chunks: crate::storage_slot::StorageSlot<Vec<Vec<V>>>,
+    entries: crate::storage_slot::StorageSlot<Entries<V>>,
     len: Cell<u32>,
     slots: PowerOfTwoZeroedSlots<PairSlot<u32, u32>, false>,
 }
 
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+type Entries<V> = Vec<Vec<V>>;
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+type Entries<V> = Vec<V>;
+
 /// Entries per chunk of a [`HashedEntries`].
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
 const CHUNK: usize = 1 << 12;
 
 /// Verified handle to an existing entry inside a specific [`HashedEntries`]
@@ -1071,13 +1078,93 @@ impl<'a, V: Copy> EntryRef<'a, V> {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86_64", not(miri)))]
+impl<V: Copy> HashedEntries<V> {
+    /// Make room in the list of chunks for `count` entries.
+    #[inline]
+    pub fn reserve_entries(&self, count: usize) -> Result<(), BadAlloc> {
+        // SAFETY: a short exclusive borrow that calls only the allocator.
+        let chunks = unsafe { &mut *self.entries.raw() };
+        let more = count.div_ceil(CHUNK).saturating_sub(chunks.len());
+        chunks.try_reserve(more).map_err(|_| BadAlloc)
+    }
+
+    /// # Safety
+    /// `index` was returned by [`Self::push`], and no borrow of `entries` is
+    /// live.
+    #[inline(always)]
+    unsafe fn entry(&self, index: u32) -> *mut V {
+        debug_assert!(index < self.len.get());
+        // SAFETY: the caller's contract: the chunk exists and the entry lies
+        // within its initialized length.
+        unsafe {
+            let chunks = &mut *self.entries.raw();
+            chunks
+                .get_unchecked_mut(index as usize / CHUNK)
+                .as_mut_ptr()
+                .add(index as usize % CHUNK)
+        }
+    }
+
+    fn push(&self, value: V) -> Result<(), BadAlloc> {
+        let index = self.len.get();
+        // SAFETY: a short exclusive borrow that calls only the allocator; a
+        // chunk's push stays within its reserved capacity, so no entry moves.
+        let chunks = unsafe { &mut *self.entries.raw() };
+        if index as usize / CHUNK == chunks.len() {
+            let mut chunk = Vec::new();
+            chunk.try_reserve_exact(CHUNK).map_err(|_| BadAlloc)?;
+            chunks.try_reserve(1).map_err(|_| BadAlloc)?;
+            chunks.push(chunk);
+        }
+        chunks[index as usize / CHUNK].push(value);
+        self.len.set(index + 1);
+        Ok(())
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<V: Copy> HashedEntries<V> {
+    /// Make room for `count` entries.
+    #[inline]
+    pub fn reserve_entries(&self, count: usize) -> Result<(), BadAlloc> {
+        // SAFETY: a short exclusive borrow that calls only the allocator, and
+        // no reference into the entries outlives a call.
+        let entries = unsafe { &mut *self.entries.raw() };
+        let more = count.saturating_sub(entries.len());
+        entries.try_reserve(more).map_err(|_| BadAlloc)
+    }
+
+    /// # Safety
+    /// `index` was returned by [`Self::push`], and no borrow of `entries` is
+    /// live.
+    #[inline(always)]
+    unsafe fn entry(&self, index: u32) -> *mut V {
+        debug_assert!(index < self.len.get());
+        // SAFETY: the caller's contract: the entry lies within the
+        // initialized length. The pointer is read anew after every push.
+        unsafe { (*self.entries.raw()).as_mut_ptr().add(index as usize) }
+    }
+
+    fn push(&self, value: V) -> Result<(), BadAlloc> {
+        let index = self.len.get();
+        // SAFETY: a short exclusive borrow that calls only the allocator; every
+        // access reads the vector's pointer anew.
+        let entries = unsafe { &mut *self.entries.raw() };
+        entries.try_reserve(1).map_err(|_| BadAlloc)?;
+        entries.push(value);
+        self.len.set(index + 1);
+        Ok(())
+    }
+}
+
 impl<V: Copy> HashedEntries<V> {
     /// Allocate an empty entry vector and a power-of-two `calloc` slot table.
     #[inline]
     pub fn new(initial_slots: usize) -> Result<Self, BadAlloc> {
         let slots = PowerOfTwoZeroedSlots::new_power_of_two(initial_slots)?;
         Ok(Self {
-            chunks: crate::storage_slot::StorageSlot::new(Vec::new()),
+            entries: crate::storage_slot::StorageSlot::new(Vec::new()),
             len: Cell::new(0),
             slots,
         })
@@ -1093,53 +1180,11 @@ impl<V: Copy> HashedEntries<V> {
         self.len.get() as usize
     }
 
-    /// Make room in the list of chunks for `count` entries.
-    #[inline]
-    pub fn reserve_entries(&self, count: usize) -> Result<(), BadAlloc> {
-        // SAFETY: a short exclusive borrow that calls only the allocator.
-        let chunks = unsafe { &mut *self.chunks.raw() };
-        let more = count.div_ceil(CHUNK).saturating_sub(chunks.len());
-        chunks.try_reserve(more).map_err(|_| BadAlloc)
-    }
-
     /// Double the slot table capacity, moving slots by their stored hashes.
     #[inline(never)]
     pub fn grow(&self) -> Result<(), BadAlloc> {
         let new_len = self.slots.len().wrapping_mul(2);
         self.slots.grow_rehash_by_first(new_len)?;
-        Ok(())
-    }
-
-    /// # Safety
-    /// `index` was returned by [`Self::push`], and no borrow of `chunks` is
-    /// live.
-    #[inline(always)]
-    unsafe fn entry(&self, index: u32) -> *mut V {
-        debug_assert!(index < self.len.get());
-        // SAFETY: the caller's contract: the chunk exists and the entry lies
-        // within its initialized length.
-        unsafe {
-            let chunks = &mut *self.chunks.raw();
-            chunks
-                .get_unchecked_mut(index as usize / CHUNK)
-                .as_mut_ptr()
-                .add(index as usize % CHUNK)
-        }
-    }
-
-    fn push(&self, value: V) -> Result<(), BadAlloc> {
-        let index = self.len.get();
-        // SAFETY: a short exclusive borrow that calls only the allocator; a
-        // chunk's push stays within its reserved capacity, so no entry moves.
-        let chunks = unsafe { &mut *self.chunks.raw() };
-        if index as usize / CHUNK == chunks.len() {
-            let mut chunk = Vec::new();
-            chunk.try_reserve_exact(CHUNK).map_err(|_| BadAlloc)?;
-            chunks.try_reserve(1).map_err(|_| BadAlloc)?;
-            chunks.push(chunk);
-        }
-        chunks[index as usize / CHUNK].push(value);
-        self.len.set(index + 1);
         Ok(())
     }
 
@@ -1233,6 +1278,251 @@ impl<V: Copy> HashedEntries<V> {
         assert!(index < self.len.get(), "entry index outside the table");
         // SAFETY: as `at`; no reference into the entries is live.
         unsafe { self.entry(index).write(value) }
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+/// Stateless hash function for non-zero `u64` keys in [`MonotonicKeyedEntries`].
+pub trait KeyHash64 {
+    fn hash_key(key: u64) -> usize;
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+struct KeySlotHash<H: KeyHash64>(PhantomData<H>);
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<H: KeyHash64> PureSlotHash<PairSlot<u64, u32>> for KeySlotHash<H> {
+    #[inline(always)]
+    fn initial_index(row: &PairSlot<u64, u32>) -> usize {
+        H::hash_key(row.first)
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+/// Where no precompiled header is saved: an open-addressed `u64 -> u32` slot table paired with a monotonic `Vec<V>` of
+/// `Copy` entries.
+///
+/// Field order (`entries` before `slots`) preserves C++ reverse-declaration
+/// destruction order (entries vector drops before slots buffer). Because
+/// `entries` only grows and every index written into `slots` comes from a
+/// successful `entries.push`, lookups read `entries` without a runtime bounds
+/// check.
+///
+/// A [`KeyHash64`] that mutates the table re-entrantly (through a
+/// `thread_local!`) gives unspecified but memory-safe results: keys can be
+/// lost from the slots (their entries stay), so lookups can miss them, and a
+/// growth panics if re-entrant insertions fill its destination. Every entry
+/// index a lookup returns still names a pushed entry.
+pub struct MonotonicKeyedEntries<V: Copy> {
+    entries: crate::storage_slot::StorageSlot<Vec<V>>,
+    slots: PowerOfTwoZeroedSlots<PairSlot<u64, u32>, false>,
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+/// Verified handle to an existing entry inside a specific
+/// [`MonotonicKeyedEntries`] instance. Because `MonotonicKeyedEntries` only
+/// grows its backing `Vec<V>`, `index < entries.len()` holds for the entire
+/// lifetime `'a` even across reallocations, allowing check-free reads and writes
+/// that are tied to their owning table instance.
+pub struct KeyedRef<'a, V: Copy> {
+    table: &'a MonotonicKeyedEntries<V>,
+    index: u32,
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<V: Copy> Clone for KeyedRef<'_, V> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<V: Copy> Copy for KeyedRef<'_, V> {}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<'a, V: Copy> KeyedRef<'a, V> {
+    #[inline(always)]
+    pub fn index(self) -> u32 {
+        self.index
+    }
+
+    #[inline(always)]
+    pub fn get(self) -> V {
+        // SAFETY: `KeyedRef` is constructed exclusively by `self.table` with an
+        // index minted by `self.table.entries.push`, and `self.table.entries`
+        // never shrinks. Re-reading `entries.raw()` handles intervening growth.
+        unsafe {
+            let vec = &*self.table.entries.raw();
+            debug_assert!((self.index as usize) < vec.len());
+            *vec.as_ptr().add(self.index as usize)
+        }
+    }
+
+    #[inline(always)]
+    pub fn set(self, value: V) {
+        // SAFETY: as `get`; no other reference into `entries` is live during
+        // this leaf write of a `Copy` value.
+        unsafe {
+            let vec = &mut *self.table.entries.raw();
+            debug_assert!((self.index as usize) < vec.len());
+            *vec.as_mut_ptr().add(self.index as usize) = value;
+        }
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64", not(miri))))]
+impl<V: Copy> MonotonicKeyedEntries<V> {
+    /// Allocate an empty entry vector and a power-of-two `calloc` slot table.
+    #[inline]
+    pub fn new(initial_slots: usize) -> Result<Self, BadAlloc> {
+        let slots = PowerOfTwoZeroedSlots::new_power_of_two(initial_slots)?;
+        Ok(Self {
+            entries: crate::storage_slot::StorageSlot::new(Vec::new()),
+            slots,
+        })
+    }
+
+    #[inline(always)]
+    pub fn slots_len(&self) -> usize {
+        self.slots.len()
+    }
+
+    #[inline(always)]
+    pub fn entries_len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub fn reserve_entries(&self, count: usize) -> Result<(), BadAlloc> {
+        self.entries.reserve_move(count)
+    }
+
+    /// Double the slot table capacity, rehashing occupied keys via `H`.
+    #[inline(never)]
+    pub fn grow<H: KeyHash64>(&self) -> Result<(), BadAlloc> {
+        let new_len = self.slots.len().wrapping_mul(2);
+        self.slots.grow_rehash_pure::<KeySlotHash<H>>(new_len)?;
+        Ok(())
+    }
+
+    /// Look up `key` (must be non-zero) and return its entry index, if present.
+    ///
+    /// The user's hash runs before the probe reads the table's mask.
+    #[inline(always)]
+    pub fn find_index<H: KeyHash64>(&self, key: u64) -> Option<u32> {
+        debug_assert!(key != 0);
+        let hash = H::hash_key(key);
+        let slots = self.slots.probe_window();
+        let mask = self.slots.mask();
+        let mut index = hash & mask;
+        loop {
+            let slot = slots.copy_at(index);
+            if slot.first == 0 {
+                return None;
+            }
+            if slot.first == key {
+                return Some(slot.second);
+            }
+            index = index.wrapping_add(1) & mask;
+        }
+    }
+
+    /// Look up `key` (must be non-zero) and return `(entry_index, entry)` with
+    /// zero runtime bounds check on the monotonic entry storage.
+    #[inline(always)]
+    pub fn find_entry<H: KeyHash64>(&self, key: u64) -> Option<(u32, V)> {
+        let entry_index = self.find_index::<H>(key)?;
+        // SAFETY: `entry_index` came from `self.slots`, which only ever stores
+        // indices minted by `self.entries.push` on this same monotonic instance
+        // (and `self.entries` never shrinks). No mutable borrow of `self.entries`
+        // is live, and the `Copy` read ends immediately.
+        let value = unsafe {
+            let vec = &*self.entries.raw();
+            debug_assert!((entry_index as usize) < vec.len());
+            *vec.as_ptr().add(entry_index as usize)
+        };
+        Some((entry_index, value))
+    }
+
+    /// Look up `key` (must be non-zero) and return its copied `V` with zero
+    /// runtime bounds check.
+    #[inline(always)]
+    pub fn find<H: KeyHash64>(&self, key: u64) -> Option<V> {
+        self.find_entry::<H>(key).map(|(_, v)| v)
+    }
+
+    /// Look up `key` (must be non-zero), growing the slot table when load
+    /// exceeds 50% and inserting `default` into `entries` on miss. Returns
+    /// `(entry_index, inserted)`.
+    ///
+    /// The user's hash runs after the growth check and before the probe
+    /// reads the table's mask.
+    #[inline]
+    pub fn get_or_insert<H: KeyHash64>(
+        &self,
+        key: u64,
+        count_before: u32,
+        default: V,
+    ) -> Result<(u32, bool), BadAlloc> {
+        debug_assert!(key != 0);
+        if count_before.wrapping_add(1).wrapping_mul(2) as usize > self.slots.len() {
+            self.grow::<H>()?;
+        }
+        let hash = H::hash_key(key);
+        let mask = self.slots.mask();
+        let mut index = hash & mask;
+        {
+            let slots = self.slots.probe_window();
+            loop {
+                let stored = slots.copy_at(index);
+                if stored.first == 0 {
+                    break;
+                }
+                if stored.first == key {
+                    return Ok((stored.second, false));
+                }
+                index = index.wrapping_add(1) & mask;
+            }
+        }
+        let entry_index = self.entries.len() as u32;
+        self.entries.push(default)?;
+        self.slots
+            .probe_window()
+            .set_at(index, PairSlot::new(key, entry_index));
+        Ok((entry_index, true))
+    }
+
+    /// Look up `key` (must be non-zero), growing the slot table when load
+    /// exceeds 50% and inserting `default` into `entries` on miss. Returns
+    /// `(entry_ref, inserted)` with check-free entry access bound to `self`.
+    #[inline]
+    pub fn get_or_insert_ref<H: KeyHash64>(
+        &self,
+        key: u64,
+        count_before: u32,
+        default: V,
+    ) -> Result<(KeyedRef<'_, V>, bool), BadAlloc> {
+        let (index, inserted) = self.get_or_insert::<H>(key, count_before, default)?;
+        Ok((KeyedRef { table: self, index }, inserted))
+    }
+
+    /// Look up `key` (must be non-zero) and return a verified [`KeyedRef`]
+    /// bound to `self`, if present.
+    #[inline(always)]
+    pub fn find_ref<H: KeyHash64>(&self, key: u64) -> Option<KeyedRef<'_, V>> {
+        let index = self.find_index::<H>(key)?;
+        Some(KeyedRef { table: self, index })
+    }
+
+    #[inline(always)]
+    pub fn at(&self, index: u32) -> V {
+        self.entries.at(index as usize)
+    }
+
+    #[inline(always)]
+    pub fn set_at(&self, index: u32, value: V) {
+        self.entries.set_at(index as usize, value);
     }
 }
 
@@ -1617,5 +1907,53 @@ mod default_state_tests {
         window.set_at(6, PairSlot::new(6, &ROW));
         assert_eq!(pairs.grow_rehash_by_first(8).unwrap(), 1);
         assert_eq!(pairs.try_probe_window().unwrap().copy_at(6).first, 6);
+    }
+}
+
+#[cfg(all(test, not(all(windows, target_arch = "x86_64", not(miri)))))]
+mod keyed_entries_tests {
+    use super::{KeyHash64, MonotonicKeyedEntries};
+
+    /// Puts all keys on three starting slots, so that probes pass other keys.
+    struct Colliding;
+    impl KeyHash64 for Colliding {
+        #[inline(always)]
+        fn hash_key(key: u64) -> usize {
+            (key % 3) as usize
+        }
+    }
+
+    #[test]
+    fn entries_keep_their_indices_and_handles_through_growths() {
+        let table = MonotonicKeyedEntries::<[u64; 2]>::new(4).unwrap();
+        let insert = |key: u64, value: u64| {
+            let count = table.entries_len() as u32;
+            table
+                .get_or_insert::<Colliding>(key, count, [key, value])
+                .unwrap()
+        };
+        assert_eq!(insert(1, 10), (0, true));
+        let first = table.find_ref::<Colliding>(1).unwrap();
+        for key in 2..=40u64 {
+            assert_eq!(insert(key, key * 10), (key as u32 - 1, true));
+            assert_eq!(insert(key, 0), (key as u32 - 1, false));
+        }
+        assert_eq!(table.entries_len(), 40);
+        assert!(table.slots_len() >= 80);
+        // The handle predates the growths of both the slots and the entries.
+        assert_eq!((first.index(), first.get()), (0, [1, 10]));
+        first.set([1, 11]);
+        assert_eq!(table.find::<Colliding>(1), Some([1, 11]));
+        for key in 2..=40u64 {
+            let entry = (key as u32 - 1, [key, key * 10]);
+            assert_eq!(table.find_entry::<Colliding>(key), Some(entry));
+        }
+        let (seventh, inserted) = table.get_or_insert_ref::<Colliding>(7, 40, [0, 0]).unwrap();
+        assert!(!inserted);
+        seventh.set([7, 71]);
+        table.set_at(1, [2, 21]);
+        assert_eq!((table.at(6), table.at(1)), ([7, 71], [2, 21]));
+        assert_eq!(table.find_index::<Colliding>(41), None);
+        assert!(table.find_ref::<Colliding>(41).is_none());
     }
 }

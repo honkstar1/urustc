@@ -282,6 +282,11 @@ impl<'a, const ELF32: bool> Encoder<'a, ELF32> {
             section.align = 4;
             section.entry_size = 4;
             let kind = if group.plain { 0 } else { kGrpComdat };
+            // The kind, and a word for each member and its relocations.
+            crate::compat::cpp_try!(vector::reserve(
+                &mut section.built,
+                8 * group.sections.len() + 4,
+            ));
             crate::compat::cpp_try!(put32(&mut section.built, kind as u64));
             for &member in &group.sections {
                 crate::compat::cpp_try!(put32(

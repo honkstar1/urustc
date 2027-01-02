@@ -1598,6 +1598,7 @@ impl<'a> Analyzer<'a> {
             BindingKind::Enumerator => {
                 let enumerator = member.entity.handle().must().cast::<EnumeratorEntity>();
                 let enum_ref = enumerator.get();
+                Self::note_enumerator(enum_ref);
                 let facts = crate::compat::cpp_try!(self.new_facts_node(
                     expr,
                     enum_ref.value.get().r#type,
@@ -1981,3 +1982,14 @@ mod member_access;
 mod operators;
 #[path = "analyzer_expressions/special_expressions.rs"]
 mod special_expressions;
+
+impl<'a> Analyzer<'a> {
+    /// Notes that an enumerator of a scoped enumeration was named.
+    pub(super) fn note_enumerator(enumerator: &EnumeratorEntity) {
+        if let Some(enumeration) = enumerator.enumeration.get()
+            && enumeration.scoped.get()
+        {
+            enumeration.enumerator_named.set(true);
+        }
+    }
+}

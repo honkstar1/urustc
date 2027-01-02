@@ -95,6 +95,8 @@ pub struct PreprocessorOptions {
     pub sse: bool,
     pub ms_anonymous_structs: bool,
     pub short_wchar: bool,
+    /// The packing limit where no `#pragma pack` is in effect, 0 for none.
+    pub default_pack: u8,
     pub plain_char_unsigned: bool,
     pub literals: NumberDialect,
     pub keep_comments: bool,
@@ -109,6 +111,9 @@ pub struct PreprocessorOptions {
     pub target: super::target_model_h::Target,
     pub atomics_enabled: bool,
     pub c_contract_by_default: bool,
+    /// The wide vector registers every function may use: 0 none, 1 AVX,
+    /// 2 AVX-512F. Windows' convention returns wide vectors in them.
+    pub vector_level: u8,
     pub c_freestanding: bool,
     pub language: super::source_language_h::SourceLanguage,
     /// Read the command line and stop there; the primary file is opened when
@@ -162,6 +167,7 @@ impl PreprocessorOptions {
             target: super::target_model_h::Target::Linux,
             c_freestanding: false,
             c_contract_by_default: false,
+            vector_level: 0,
             atomics_enabled: true,
             author: ByteString::new(),
             date: ByteString::new(),
@@ -175,6 +181,7 @@ impl PreprocessorOptions {
             literals: NumberDialect::Cxx11,
             plain_char_unsigned: false,
             short_wchar: false,
+            default_pack: 0,
             ms_anonymous_structs: false,
             sse: true,
             sse2: true,
@@ -426,6 +433,8 @@ pub(super) struct PreprocessorShared<'env, 'tu> {
     pub(super) pack_stack_: RefCell<Vec<u32>>,
     pub(super) vtordisp_stack_: RefCell<Vec<u32>>,
     pub(super) pack_: Cell<u32>,
+    /// What `#pragma pack()` goes back to.
+    pub(super) default_pack_: u32,
     pub(super) finished_: Cell<bool>,
     pub(super) guarded_skips_: Cell<Counter>,
     pub(super) includes_: Cell<Counter>,
@@ -447,8 +456,12 @@ pub(super) struct PreprocessorShared<'env, 'tu> {
     pub(super) missing_headers_note_: RefCell<ByteString>,
     pub(super) system_paths_: Cell<usize>,
     pub(super) angle_paths_: Cell<usize>,
+    /// The headers that the search lists gave for `<...>` and for `"..."`.
     pub(super) angle_headers_: RefCell<UnorderedMap<PathKey, (i32, SourceFileHandle<'tu>)>>,
+    pub(super) quoted_headers_: RefCell<UnorderedMap<PathKey, (i32, SourceFileHandle<'tu>)>>,
     pub(super) embed_dependencies_: RefCell<Vec<(ByteString, bool)>>,
+    /// How many inclusions belong to the precompiled prefix.
+    pub(super) prefix_inclusions_: Cell<u32>,
     pub(super) embed_paths_: RefCell<Vec<ByteString>>,
     pub(super) include_paths_: RefCell<Vec<ByteString>>,
     pub(super) builtin_end_: Cell<u32>,

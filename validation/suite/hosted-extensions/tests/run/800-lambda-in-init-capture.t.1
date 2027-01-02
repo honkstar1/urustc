@@ -1,0 +1,33 @@
+// A lambda in an initialized capture names the same variables as the lambda
+// that holds the capture.
+extern "C" int printf(const char *, ...);
+
+int plain(int &p) {
+    return [&p, y = [&p] { return p + 1; }()] { return p * 100 + y; }();
+}
+
+int copied(int p) {
+    return [p, y = [p] { return p + 2; }(), z = [&p] { return ++p; }()] { return p * 100 + y * 10 + z; }();
+}
+
+int nested(int &p) {
+    return [&p, y = [&p, z = [&p] { return p; }()] { return p + z; }()] { return p * 100 + y; }();
+}
+
+int defaulted(int p, int q) {
+    return [=, y = [&p] { return p; }()] { return p * 100 + q * 10 + y; }();
+}
+
+template <class... A> int pack(int &p, A... a) {
+    return (0 + ... + [&p, a, y = [&p, a] { return p + a; }()] { return p * 100 + a * 10 + y; }());
+}
+
+int generic(int &p) {
+    return [&p, y = [&p](auto add) { return p + add; }(3)](auto by) { return p * by + y; }(100);
+}
+
+int main() {
+    int one = 1;
+    printf("%d %d %d %d %d %d\n", plain(one), copied(2), nested(one), defaulted(3, 4),
+           pack(one, 2, 3), generic(one));
+}

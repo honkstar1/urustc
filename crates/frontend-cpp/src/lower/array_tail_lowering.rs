@@ -11,7 +11,7 @@ fn PlainZeroChild<'a>(depth: u32, typ: impl FnOnce() -> &'a Type) -> bool {
     depth <= 64 && PlainZeroStorage(typ(), depth)
 }
 
-fn PlainZeroStorage(ty: &Type, depth: u32) -> bool {
+pub(super) fn PlainZeroStorage(ty: &Type, depth: u32) -> bool {
     if ty.is_reference() || ty.cv & (kVolatile | kAtomic) != 0 {
         return false;
     }

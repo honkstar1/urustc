@@ -1047,7 +1047,10 @@ impl<'a> Analyzer<'a> {
         }
         let binding_ref = binding.must();
         if name.qualified() && !name.typename_keyword.get() {
-            if self.last_prefix_.get().dependent.is_some() || IsDependentMember(binding_ref) {
+            // Microsoft's compiler does without it where only a type can stand.
+            if !self.microsoft_.get()
+                && (self.last_prefix_.get().dependent.is_some() || IsDependentMember(binding_ref))
+            {
                 return Err(Self::error(
                     self,
                     name.location,

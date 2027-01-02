@@ -86,7 +86,7 @@ impl ProgramLowering<'_> {
         if drop_idle_regions(&mut draft, &throws) {
             return Some(draft);
         }
-        let body = draft.finish(&draft.layout, false);
+        let body = draft.finish(&draft.layout);
         self.program_
             .with_function_body_mut(detail, |own| *own = body);
         None

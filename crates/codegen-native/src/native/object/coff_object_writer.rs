@@ -1,5 +1,6 @@
 //! Relocatable objects in the format of 64-bit Windows.
 use super::object_file_h::*;
+use crate::codeview_build_cpp::CodeViewBuild;
 use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::decimal;
 use crate::compat::stdio;
@@ -216,6 +217,7 @@ struct Writer<'o> {
     /// by the symbols' names: as GCC has them, which a linker can fill when
     /// the program starts.
     cells: BTreeMap<&'o [u8], usize>,
+    build: Option<&'o CodeViewBuild>,
 }
 
 /// The numbers of the symbols that relocations name.
@@ -300,6 +302,26 @@ impl<'o> Writer<'o> {
         Ok(())
     }
 
+    /// The CodeView sections, after all that symbols or relocations are of.
+    fn codeview(&mut self) {
+        let Some((symbols, types)) = self.build.map(CodeViewBuild::sections) else {
+            return;
+        };
+        let named = [(&b".debug$S"[..], Some(symbols)), (b".debug$T", types)];
+        for (name, bytes) in named {
+            let Some(bytes) = bytes else { continue };
+            self.sections.push(CoffSection {
+                name: name.to_vec(),
+                flags: INITIALIZED | DISCARDABLE | READ,
+                align: 4,
+                size: bytes.len() as u64,
+                bytes,
+                relocations: Vec::new(),
+                leader: None,
+            });
+        }
+    }
+
     fn cell(&mut self, symbol: u32) -> usize {
         let name = self.string(self.object.symbols[symbol as usize].name);
         let next = self.sections.len();
@@ -318,7 +340,14 @@ impl<'o> Writer<'o> {
         at
     }
 
+    /// Whether the object is for patching a running program: every reference
+    /// then names a symbol, as matching a changed object against it needs.
+    fn patchable(&self) -> bool {
+        self.build.is_some_and(|build| build.hotpatch)
+    }
+
     fn relocations(&mut self) -> Result<(), Refused> {
+        let patchable = self.patchable();
         for (at, section) in self.object.sections[1..].iter().enumerate() {
             for asked in &section.relocations {
                 let Some((kind, bytes, relative)) = relocation(asked.r#type) else {
@@ -337,7 +366,7 @@ impl<'o> Writer<'o> {
                     && symbol.section < kAbsoluteSection;
                 let target = if by_cell(asked.r#type) {
                     Target::Cell(self.cell(asked.symbol))
-                } else if own {
+                } else if own && !(patchable && self.named(asked.symbol)) {
                     addend += symbol.value as i64;
                     let place = Self::place(symbol.section);
                     // Another object may give the section, so that this one's
@@ -367,6 +396,13 @@ impl<'o> Writer<'o> {
             }
         }
         Ok(())
+    }
+
+    /// Whether the object's symbol `at` has a name of its own.
+    fn named(&self, at: u32) -> bool {
+        let symbol = &self.object.symbols[at as usize];
+        !matches!(symbol.r#type, SymbolType::Section | SymbolType::File)
+            && !self.string(symbol.name).is_empty()
     }
 
     /// Writes the symbols.
@@ -416,6 +452,7 @@ impl<'o> Writer<'o> {
             // A relocation goes by the section, and so does everything else
             // that looks for a constant of this file alone.
             let constant = self.linker == CoffLinker::Microsoft
+                && !self.patchable()
                 && symbol.r#type == SymbolType::Object
                 && self
                     .object
@@ -428,11 +465,42 @@ impl<'o> Writer<'o> {
                 numbers[at as usize] = self.symbol(out, at, false, &numbers)?;
             }
         }
+        if self.patchable() {
+            self.section_names(out)?;
+        }
         Ok(Numbers {
             sections: own,
             symbols: numbers,
             cells,
         })
+    }
+
+    /// Gives each section of the image that no symbol names one of its own: a
+    /// patcher drops the others from a changed object. The prefixes are those
+    /// it knows for tables it never strips.
+    fn section_names(&self, out: &mut Symbols) -> Result<(), Refused> {
+        let mut named = vec![false; self.sections.len()];
+        for at in 1..self.object.symbols.len() as u32 {
+            let symbol = &self.object.symbols[at as usize];
+            let defined = symbol.section != kUndefinedSection && symbol.section < kAbsoluteSection;
+            if defined && self.named(at) {
+                named[Self::place(symbol.section)] = true;
+            }
+        }
+        for (at, section) in self.sections.iter().enumerate() {
+            if named[at] || section.flags & (DISCARDABLE | REMOVE) != 0 || section.size == 0 {
+                continue;
+            }
+            let prefix: &[u8] = match section.name.as_slice() {
+                b".pdata" => b"$pdata$",
+                b".xdata" => b"$unwind$",
+                _ => b"$section$",
+            };
+            let number = decimal::unsigned(at as u64 + 1)?;
+            let name = [prefix, number.as_bytes()].concat();
+            out.add(&name, (0, at as i32 + 1, 0), STATIC, None);
+        }
+        Ok(())
     }
 
     fn symbol(
@@ -506,6 +574,7 @@ impl<'o> Writer<'o> {
     fn write(mut self, out: &mut Vec<u8>) -> Result<(), Refused> {
         self.sections()?;
         self.relocations()?;
+        self.codeview();
         let large = self.sections.len() > FEW_SECTIONS;
         let mut symbols = Symbols {
             large,
@@ -626,11 +695,12 @@ fn far_name(at: u32) -> Result<[u8; 8], Refused> {
 pub fn write_coff_object(
     object: &ObjectFile,
     linker: CoffLinker,
+    build: Option<&CodeViewBuild>,
     path: &ByteString,
     error: &mut ByteString,
 ) -> Result<bool, StringError> {
     let mut image = Vec::new();
-    if !encode_coff_object(object, linker, &mut image, error)? {
+    if !encode(object, linker, build, &mut image, error)? {
         return Ok(false);
     }
     let written =
@@ -653,11 +723,22 @@ pub fn encode_coff_object(
     bytes: &mut Vec<u8>,
     error: &mut ByteString,
 ) -> Result<bool, StringError> {
+    encode(object, linker, None, bytes, error)
+}
+
+fn encode(
+    object: &ObjectFile,
+    linker: CoffLinker,
+    build: Option<&CodeViewBuild>,
+    bytes: &mut Vec<u8>,
+    error: &mut ByteString,
+) -> Result<bool, StringError> {
     let writer = Writer {
         object,
         linker,
         sections: Vec::with_capacity(object.sections.len()),
         cells: BTreeMap::new(),
+        build,
     };
     match writer.write(bytes) {
         Ok(()) => Ok(true),

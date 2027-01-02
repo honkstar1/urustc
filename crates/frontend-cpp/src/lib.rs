@@ -346,12 +346,16 @@ pub mod immediate_names_cpp;
 pub mod initializer_list_lowering_cpp;
 #[path = "sema/instantiation_context.rs"]
 pub mod instantiation_context_h;
+#[path = "sema/instruction_table_avx512.rs"]
+pub mod instruction_table_avx512_h;
 #[path = "sema/instruction_table.rs"]
 pub mod instruction_table_h;
 #[path = "sema/integral_arithmetic/operations.rs"]
 pub mod integral_arithmetic_cpp;
 #[path = "sema/integral_arithmetic.rs"]
 pub mod integral_arithmetic_h;
+#[path = "lower/microsoft/closures.rs"]
+mod microsoft_closures_cpp;
 #[path = "lower/microsoft/deleting.rs"]
 pub mod microsoft_deleting_cpp;
 #[path = "lower/microsoft/eh_handlers.rs"]
@@ -366,6 +370,8 @@ mod microsoft_exceptions_cpp;
 pub mod microsoft_local_numbers_cpp;
 #[path = "lower/microsoft/native_intrinsics.rs"]
 mod microsoft_native_intrinsics_cpp;
+#[path = "lower/microsoft/patching.rs"]
+mod microsoft_patching_cpp;
 #[path = "lower/microsoft/rtti.rs"]
 mod microsoft_rtti_cpp;
 #[path = "lower/microsoft/state.rs"]
@@ -387,6 +393,8 @@ pub mod virtual_bases_cpp;
 
 #[path = "lower/instruction_lowering.rs"]
 mod instruction_lowering_cpp;
+#[path = "lower/wide_instruction_lowering.rs"]
+mod wide_instruction_lowering_cpp;
 
 #[path = "sema/analyzer_microsoft_numbers.rs"]
 mod analyzer_microsoft_numbers_cpp;

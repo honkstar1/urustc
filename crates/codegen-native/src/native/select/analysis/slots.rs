@@ -1,4 +1,5 @@
 use super::*;
+use crate::selector_state_h::AnalysisScratch;
 
 /// The temporaries that a proof that a value is zero or one looks at.
 const BOOLEAN_STEPS: u32 = 64;
@@ -10,7 +11,8 @@ impl<'q> Selecting<'q> {
         if count == 0 {
             return Ok(());
         }
-        IndexSpace::with4(
+        let mut scratch = std::mem::take(&mut self.state_.scratch_);
+        let result = IndexSpace::with4(
             body.instructions.len(),
             count,
             body.blocks.len(),
@@ -35,31 +37,33 @@ impl<'q> Selecting<'q> {
                 let body_slots = slots.slice(&body.slots);
                 let body_blocks = body_blks.slice(&body.blocks);
                 let body_temps = temps.slice(&body.temps);
-                let mut loads = Vec::new();
-                crate::compat::cpp_try!(vector::assign(&mut loads, count, 0u32));
-                let mut stores = Vec::new();
-                crate::compat::cpp_try!(vector::assign(&mut stores, count, 0u32));
-                let mut escaped = Vec::new();
-                crate::compat::cpp_try!(vector::assign(&mut escaped, count, 0u8));
-                let mut stored_in_entry = Vec::new();
-                crate::compat::cpp_try!(vector::assign(&mut stored_in_entry, count, 0u8));
+                let AnalysisScratch {
+                    loads,
+                    stores,
+                    escaped,
+                    stored_in_entry,
+                    named_in,
+                    ..
+                } = &mut scratch;
+                crate::compat::cpp_try!(vector::assign(loads, count, 0u32));
+                crate::compat::cpp_try!(vector::assign(stores, count, 0u32));
+                crate::compat::cpp_try!(vector::assign(escaped, count, 0u8));
+                crate::compat::cpp_try!(vector::assign(stored_in_entry, count, 0u8));
                 let entry_has_preds =
                     self.state_.blocks_.is_empty() || self.state_.blocks_[0].preds != 0;
-                let mut named_in = Vec::new();
                 vector::assign(
-                    &mut named_in,
+                    named_in,
                     if self.state_.level_ >= 1 { count } else { 0 },
                     kNoId,
                 )?;
                 let sites = self.state_.level_ >= 1
                     && self.state_.eh_model_ == EhModel::Host
                     && !self.state_.eh_.eh_sites_.is_empty();
-                let mut loads_d = slots.slice_mut(&mut loads);
-                let mut stores_d = slots.slice_mut(&mut stores);
-                let mut escaped_d = slots.slice_mut(&mut escaped);
-                let mut stored_in_entry_d = slots.slice_mut(&mut stored_in_entry);
-                let mut named_in_d =
-                    (self.state_.level_ >= 1).then(|| slots.slice_mut(&mut named_in));
+                let mut loads_d = slots.slice_mut(loads);
+                let mut stores_d = slots.slice_mut(stores);
+                let mut escaped_d = slots.slice_mut(escaped);
+                let mut stored_in_entry_d = slots.slice_mut(stored_in_entry);
+                let mut named_in_d = (self.state_.level_ >= 1).then(|| slots.slice_mut(named_in));
                 let program = self.program();
                 let (stats, s) = self.stats_state();
                 let mut slot_state_d = slots.slice_mut(&mut s.slot_state_);
@@ -221,7 +225,9 @@ impl<'q> Selecting<'q> {
                 }
                 Ok(())
             },
-        )
+        );
+        self.state_.scratch_ = scratch;
+        result
     }
     pub fn alias_compatible(&self, to: Type, from: Type) -> bool {
         alias_compatible_types(to, from)

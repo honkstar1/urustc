@@ -212,6 +212,9 @@ pub struct X86CodeOptions {
     pub split_cold_blocks: bool,
     pub rodata_jump_tables: bool,
     pub data_sections: bool,
+    /// A function starts with an instruction of two bytes or more, which a
+    /// debugger or patcher can replace with a short jump.
+    pub hotpatch: bool,
     /// The threads that may select functions; the code does not depend on it.
     pub threads: Threads,
 }
@@ -238,6 +241,7 @@ impl Default for X86CodeOptions {
             split_cold_blocks: false,
             rodata_jump_tables: false,
             data_sections: false,
+            hotpatch: false,
             threads: Threads::ONE,
         }
     }

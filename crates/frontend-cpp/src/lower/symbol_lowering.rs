@@ -1835,7 +1835,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         signature.boundary.result_classes = if incomplete_result || indirect {
             0
         } else {
-            crate::compat::cpp_try!(self.result_classes(result))
+            let level = self.ms_vector_level(function);
+            match crate::compat::cpp_try!(self.ms_wide_vector_result(result, level)) {
+                Some(classes) => classes,
+                None => crate::compat::cpp_try!(self.result_classes(result)),
+            }
         };
         if needs_aggregate_shape(self.program_.target()) && signature.result.is_object() {
             signature.boundary.result_shape =
@@ -1883,7 +1887,20 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         &self,
         member_pointer: &'u SemanticType,
         nothrow: bool,
+        level: u8,
     ) -> Result<u32, SymbolFailure> {
+        let wide = crate::compat::cpp_try!(
+            self.ms_wide_vector_result(
+                member_pointer
+                    .element_type()
+                    .must()
+                    .canonical_type()
+                    .element_type()
+                    .must(),
+                level,
+            )
+        );
+        let cached = wide.is_none() || level == self.ms_unit_vector_level();
         let member_pointer = member_pointer.canonical_type().unqualified_type();
         let signatures = if nothrow {
             &self.nothrow_call_signatures_
@@ -1891,7 +1908,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             &self.call_signatures_
         };
         let known = signatures.find(ptr::from_ref(member_pointer).cast());
-        if known != PointerMap::kMissing {
+        if cached && known != PointerMap::kMissing {
             return Ok(known);
         }
         let r#type = member_pointer.element_type().must().canonical_type();
@@ -1954,6 +1971,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         };
         signature.boundary.result_classes = if indirect {
             0
+        } else if let Some(classes) = wide {
+            classes
         } else {
             crate::compat::cpp_try!(self.result_classes(result))
         };
@@ -1968,6 +1987,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             signature.boundary.unwind = CUM_NO;
         }
         let id = crate::compat::cpp_try!(self.program_.add_signature(&signature));
+        if !cached {
+            return Ok(id);
+        }
         crate::compat::cpp_try!(signatures.set(ptr::from_ref(member_pointer).cast(), id));
         Ok(id)
     }
@@ -1978,14 +2000,29 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         function: &'u SemanticType,
         nothrow: bool,
     ) -> Result<u32, SymbolFailure> {
+        self.call_signature_at(function, nothrow, self.ms_unit_vector_level())
+    }
+
+    /// `call_signature` for a caller with the wide vector registers of `level`.
+    pub fn call_signature_at(
+        &self,
+        function: &'u SemanticType,
+        nothrow: bool,
+        level: u8,
+    ) -> Result<u32, SymbolFailure> {
         let r#type = function.canonical_type();
+        let wide = crate::compat::cpp_try!(
+            self.ms_wide_vector_result(r#type.element_type().must(), level)
+        );
+        // Only such a result makes the signature depend on the caller.
+        let cached = wide.is_none() || level == self.ms_unit_vector_level();
         let signatures = if nothrow {
             &self.nothrow_call_signatures_
         } else {
             &self.call_signatures_
         };
         let known = signatures.find(ptr::from_ref(r#type).cast());
-        if known != PointerMap::kMissing {
+        if cached && known != PointerMap::kMissing {
             return Ok(known);
         }
         let mut signature = Signature {
@@ -2032,6 +2069,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         };
         signature.boundary.result_classes = if indirect {
             0
+        } else if let Some(classes) = wide {
+            classes
         } else {
             crate::compat::cpp_try!(self.result_classes(result))
         };
@@ -2047,6 +2086,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         }
         let id = crate::compat::cpp_try!(self.program_.add_signature(&signature));
         if complete {
+            if !cached {
+                return Ok(id);
+            }
             crate::compat::cpp_try!(signatures.set(ptr::from_ref(r#type).cast(), id));
         }
         Ok(id)

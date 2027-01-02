@@ -191,6 +191,8 @@ impl Intrinsic {
     pub const AtomicIsLockFree: Self = Self(115);
     pub const ClassifyType: Self = Self(116);
     pub const ExtractReturnAddress: Self = Self(117);
+    /// `__builtin_FUNCSIG`.
+    pub const SourceSignature: Self = Self(118);
 }
 
 #[repr(transparent)]
@@ -590,6 +592,74 @@ impl FunctionFields {
     pub const COLD: u8 = 1;
     pub const UNWIND_FREE: u8 = 2;
     pub const NOTHROW: u8 = 4;
+    // GNU `target("...")` names AVX or AVX-512F: Windows' convention returns
+    // wide vectors in the registers those have.
+    pub const TARGET_AVX: u8 = 8;
+    pub const TARGET_AVX512: u8 = 16;
+
+    /// 0 without AVX, 1 with it, 2 with AVX-512F, as `target("...")` says.
+    pub fn target_vector_level(&self) -> u8 {
+        if self.hints.get() & Self::TARGET_AVX512 != 0 {
+            2
+        } else {
+            u8::from(self.hints.get() & Self::TARGET_AVX != 0)
+        }
+    }
+
+    /// Adds what the string literal of `target("...")` names.
+    pub fn add_target(&self, literal: &[u8]) {
+        let list = literal.split(|&c| c == b'"').nth(1).unwrap_or_default();
+        for item in list.split(|&c| c == b',') {
+            let item = item.trim_ascii();
+            let wide: &[&[u8]] = &[
+                b"skylake-avx512",
+                b"cannonlake",
+                b"icelake-client",
+                b"icelake-server",
+                b"cascadelake",
+                b"cooperlake",
+                b"tigerlake",
+                b"rocketlake",
+                b"sapphirerapids",
+                b"znver4",
+                b"znver5",
+                b"x86-64-v4",
+                b"knl",
+            ];
+            let narrow: &[&[u8]] = &[
+                b"sandybridge",
+                b"ivybridge",
+                b"haswell",
+                b"broadwell",
+                b"skylake",
+                b"alderlake",
+                b"znver1",
+                b"znver2",
+                b"znver3",
+                b"x86-64-v3",
+            ];
+            let arch = item.strip_prefix(b"arch=");
+            if item.starts_with(b"avx512")
+                || item.starts_with(b"avx10")
+                || arch.is_some_and(|name| wide.contains(&name))
+            {
+                self.add_hint(Self::TARGET_AVX512);
+            } else if item.starts_with(b"avx")
+                || [
+                    &b"fma"[..],
+                    b"f16c",
+                    b"fma4",
+                    b"xop",
+                    b"vaes",
+                    b"vpclmulqdq",
+                ]
+                .contains(&item)
+                || arch.is_some_and(|name| narrow.contains(&name))
+            {
+                self.add_hint(Self::TARGET_AVX);
+            }
+        }
+    }
 
     #[inline(always)]
     pub fn hint(&self, hint: u8) -> bool {
@@ -810,10 +880,13 @@ pub struct ClosureFacts {
     pub enclosing: crate::compat::arena_link::RefLink<FunctionEntity>,
     pub clause_token: Cell<u32>,
     pub body_token: Cell<u32>,
+    // Counts the unit's closures as they were numbered: in source order, and
+    // once for each element of a pack expansion.
+    pub order: Cell<u32>,
 }
 const _: () = assert!(
     urc_memory::stored::COMPACT
-        || size_of::<ClosureFacts>() == urc_memory::host_layout(60, 96)
+        || size_of::<ClosureFacts>() == urc_memory::host_layout(64, 104)
             && align_of::<ClosureFacts>() == size_of::<usize>()
 );
 impl ClosureFacts {
@@ -883,6 +956,7 @@ impl Zeroed for ClosureFacts {
         enclosing: Link::null(),
         clause_token: Cell::new(0),
         body_token: Cell::new(0),
+        order: Cell::new(0),
     };
 }
 impl CppDefault for ClosureFacts {

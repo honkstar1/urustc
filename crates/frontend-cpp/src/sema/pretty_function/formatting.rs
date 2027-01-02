@@ -1,3 +1,4 @@
+use super::analyzer_h::Analyzer;
 use super::conversions_h::IsFloating;
 use super::entity_records_h::{ClassEntity, EntityKind, EnumeratorEntity, NamespaceEntity};
 use super::function_records_h::FunctionEntity;
@@ -8,7 +9,6 @@ use super::semantic_graph_h::{Scope, ScopeKind};
 use super::semantic_types_h::{
     RefQualifier, Type, TypeKind, kAtomic, kConst, kRestrict, kVolatile,
 };
-use super::semantic_unit_h::SemanticGraph;
 use super::subobject_address_h::{SubobjectAddress, SubobjectOf};
 use super::template_addresses_cpp::AddressArgument;
 use super::template_records_h::{TemplateHead, TemplateRole};
@@ -17,6 +17,7 @@ use crate::ast_types_h::Declarator;
 use crate::compat::byte_string::{ByteString, StringError};
 use crate::compat::node::Must as _;
 use crate::compat::{decimal, vector};
+use crate::pointer_map_h::PointerMap;
 use std::ptr;
 
 /// Which of Clang's spellings is printed.
@@ -30,12 +31,66 @@ pub(crate) enum Spelling {
     Signature,
 }
 
+/// A spelling, and the analyzer that knows what Clang says of a name: which
+/// default arguments it leaves out, and where an unnamed type was declared.
+#[derive(Clone, Copy)]
+pub(crate) struct Style<'s, 'a> {
+    spelling: Spelling,
+    analyzer: Option<&'s Analyzer<'a>>,
+}
+
+impl PartialEq<Spelling> for Style<'_, '_> {
+    fn eq(&self, other: &Spelling) -> bool {
+        self.spelling == *other
+    }
+}
+
+/// `path` as Clang writes it in a type's name: a relative one with `/`, an
+/// absolute one with the host's separator.
+fn AppendPath(path: &[u8], out: &mut ByteString) -> Result<(), StringError> {
+    let absolute =
+        matches!(path.first(), Some(b'/' | b'\\')) || path.get(1).is_some_and(|&c| c == b':');
+    let (from, to) = if absolute && cfg!(windows) {
+        (b'/', b'\\')
+    } else {
+        (b'\\', b'/')
+    };
+    for &byte in path {
+        out.push_back(if byte == from { to } else { byte })?;
+    }
+    Ok(())
+}
+
+/// `(unnamed struct at FILE:LINE:COLUMN)`, or before `::` without the place.
+fn AppendUnnamed(
+    what: &[u8],
+    location: Option<u32>,
+    out: &mut ByteString,
+    clang: Style<'_, '_>,
+) -> Result<(), StringError> {
+    out.push_back(b'(')?;
+    out.append(what)?;
+    if let Some(location) = location
+        && let Some(positions) = clang.analyzer.and_then(|a| a.positions_.get())
+    {
+        out.append(b" at ")?;
+        AppendPath(positions.file_of(location)?.as_bytes(), out)?;
+        for number in [
+            positions.line_of(location).unwrap_or(0),
+            positions.column_of(location).unwrap_or(0),
+        ] {
+            out.push_back(b':')?;
+            out.append(decimal::unsigned(number)?.as_bytes())?;
+        }
+    }
+    out.push_back(b')')
+}
+
 /// The prefix of the names of the template parameters an `auto` parameter
 /// declares.
 const kInvented: &[u8] = b" auto:";
 
-/// Clang never names an enumerator of an enumeration a class template
-/// specialization holds.
+/// Whether a class template specialization holds the scope.
 fn InSpecialization(mut scope: Option<&Scope>) -> bool {
     while let Some(current) = scope {
         if current.kind == ScopeKind::Class
@@ -80,10 +135,10 @@ fn FundamentalSpelling(r#type: FundamentalType) -> &'static [u8] {
     }
 }
 
-fn AppendParameters(
-    function: &Type,
+fn AppendParameterTypes<'a>(
+    function: &'a Type,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
 ) -> Result<(), StringError> {
     crate::compat::cpp_try!(out.push_back(b'('));
     for (i, &parameter) in function.param_list().iter().enumerate() {
@@ -122,7 +177,15 @@ fn AppendParameters(
             b"..."
         }));
     }
-    crate::compat::cpp_try!(out.push_back(b')'));
+    out.push_back(b')')
+}
+
+fn AppendParameters<'a>(
+    function: &'a Type,
+    out: &mut ByteString,
+    clang: Style<'_, 'a>,
+) -> Result<(), StringError> {
+    AppendParameterTypes(function, out, clang)?;
     if function.function_cv & kConst != 0 {
         crate::compat::cpp_try!(out.append(b" const"));
     }
@@ -139,16 +202,15 @@ fn AppendParameters(
     Ok(())
 }
 
-fn AppendClassName(
-    cls: &ClassEntity,
+fn AppendClassName<'a>(
+    cls: &'a ClassEntity,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
     in_type: bool,
 ) -> Result<(), StringError> {
-    // `__FUNCSIG__` names a local class in a type by itself.
+    // A type names a local class by itself.
     let local =
         in_type
-            && clang == Spelling::Signature
             && cls.base.owner.get().is_some_and(|owner| {
                 !matches!(owner.kind, ScopeKind::Namespace | ScopeKind::Class)
             });
@@ -156,14 +218,20 @@ fn AppendClassName(
         crate::compat::cpp_try!(AppendScope(cls.base.owner.get(), out, clang));
     }
     let Some(name) = cls.base.name.borrow() else {
-        crate::compat::cpp_try!(out.append(if cls.key.get() == TokenKind::KW_UNION {
-            b"(anonymous union)"
+        let graph = clang.analyzer.map(|analyzer| analyzer.graph_);
+        let what: &[u8] = if graph.is_some_and(|g| g.closure_call(ptr::from_ref(cls)).is_some()) {
+            b"lambda"
+        } else if cls.key.get() == TokenKind::KW_UNION {
+            b"unnamed union"
         } else if cls.key.get() == TokenKind::KW_STRUCT {
-            b"(anonymous struct)"
+            b"unnamed struct"
         } else {
-            b"(anonymous class)"
-        }));
-        return Ok(());
+            b"unnamed class"
+        };
+        let location = graph
+            .map(|g| g.unnamed_locations.find(ptr::from_ref(cls).cast()))
+            .filter(|&location| in_type && location != PointerMap::kMissing);
+        return AppendUnnamed(what, location, out, clang);
     };
     crate::compat::cpp_try!(out.append(name.spelling_cstr().to_bytes()));
     let Some(facts) = cls.templ.get() else {
@@ -172,10 +240,17 @@ fn AppendClassName(
     if facts.role.get() != TemplateRole::Specialization {
         return Ok(());
     }
+    let mut printed = clang
+        .analyzer
+        .map_or(usize::MAX, |a| a.printed_arguments(cls, !in_type));
     crate::compat::cpp_try!(out.push_back(b'<'));
     let mut first = true;
     if let Some(arguments) = facts.argument_types() {
         for &argument in arguments {
+            if printed == 0 {
+                break;
+            }
+            printed -= 1;
             let argument_type = argument.must();
             if argument_type.kind == TypeKind::Pack {
                 for &element in argument_type.param_list() {
@@ -198,10 +273,10 @@ fn AppendClassName(
     Ok(())
 }
 
-fn AppendScope(
-    mut scope: Option<&Scope>,
+fn AppendScope<'a>(
+    mut scope: Option<&'a Scope>,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
 ) -> Result<(), StringError> {
     while let Some(candidate) = scope {
         if candidate.kind == ScopeKind::Namespace
@@ -251,9 +326,10 @@ fn AppendScope(
     let function = entity.cast::<FunctionEntity>().get();
     crate::compat::cpp_try!(AppendScope(function.base.owner.get(), out, clang));
     crate::compat::cpp_try!(
-        out.append(crate::compat::cpp_try!(predefined_function_name(function)).as_bytes())
+        out.append(crate::compat::cpp_try!(NameOf(function, clang.analyzer)).as_bytes())
     );
-    crate::compat::cpp_try!(AppendParameters(
+    // Without the qualifiers that follow the parameters.
+    crate::compat::cpp_try!(AppendParameterTypes(
         function.base.r#type.get().must(),
         out,
         clang,
@@ -263,27 +339,29 @@ fn AppendScope(
 }
 
 fn AppendCharacter(value: u64, out: &mut ByteString) -> Result<(), StringError> {
-    if (0x20..0x7f).contains(&value) && value != b'\'' as u64 && value != b'\\' as u64 {
-        crate::compat::cpp_try!(out.push_back(value as u8));
-    } else {
-        // snprintf("\\x%llx") uses a bounded 24-byte local buffer and cannot
-        // allocate. Produce exactly those lowercase hexadecimal bytes.
-        let mut buffer = [0u8; 24];
-        let mut end = buffer.len();
-        let mut digits = value;
-        loop {
-            end -= 1;
-            buffer[end] = b"0123456789abcdef"[(digits & 15) as usize];
-            digits >>= 4;
-            if digits == 0 {
-                break;
-            }
+    let escape: &[u8] = match value {
+        0x5c => b"\\\\",
+        0x27 => b"\\'",
+        7 => b"\\a",
+        8 => b"\\b",
+        12 => b"\\f",
+        10 => b"\\n",
+        13 => b"\\r",
+        9 => b"\\t",
+        11 => b"\\v",
+        0x20..0x7f => return out.push_back(value as u8),
+        _ => {
+            let text = if value < 0x100 {
+                format!("\\x{value:02x}")
+            } else if value <= 0xffff {
+                format!("\\u{value:04x}")
+            } else {
+                format!("\\U{value:08x}")
+            };
+            return out.append(text.as_bytes());
         }
-        end -= 2;
-        buffer[end..end + 2].copy_from_slice(b"\\x");
-        crate::compat::cpp_try!(out.append(&buffer[end..]));
-    }
-    Ok(())
+    };
+    out.append(escape)
 }
 
 /// `clang` spells a value as Clang does for the msvc target, whose libraries
@@ -310,11 +388,11 @@ fn FloatingSpelling(r#type: &Type, bits: u64) -> String {
     format!("{sign}{name}")
 }
 
-fn AppendValue(
-    mut r#type: &Type,
+fn AppendValue<'a>(
+    mut r#type: &'a Type,
     bits: u64,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
 ) -> Result<(), StringError> {
     if IsFloating(r#type) {
         return out.append(FloatingSpelling(r#type, bits).as_bytes());
@@ -328,7 +406,12 @@ fn AppendValue(
         };
         let mut binding = scope
             .filter(|_| {
-                !(clang != Spelling::Pretty && InSpecialization(enumeration.base.owner.get()))
+                // Clang knows the enumerators once the definition is
+                // instantiated, which a scoped one's is not until used.
+                !(clang != Spelling::Pretty
+                    && enumeration.scoped.get()
+                    && !enumeration.enumerator_named.get()
+                    && InSpecialization(enumeration.base.owner.get()))
             })
             .and_then(|scope| scope.bindings.get());
         while let Some(current) = binding {
@@ -427,6 +510,13 @@ fn AppendValue(
             crate::compat::cpp_try!(out.append(combined.as_bytes()));
         }
         FundamentalType::Int => crate::compat::cpp_try!(out.append(digits.as_bytes())),
+        FundamentalType::SignedChar | FundamentalType::UnsignedChar => {
+            out.push_back(b'(')?;
+            out.append(FundamentalSpelling(r#type.fundamental))?;
+            out.append(b")'")?;
+            AppendCharacter(bits & 0xff, out)?;
+            out.push_back(b'\'')?;
+        }
         _ => {
             crate::compat::cpp_try!(out.push_back(b'('));
             crate::compat::cpp_try!(out.append(FundamentalSpelling(r#type.fundamental)));
@@ -437,10 +527,10 @@ fn AppendValue(
     Ok(())
 }
 
-fn AppendSubobject(
-    address: &SubobjectAddress,
+fn AppendSubobject<'a>(
+    address: &'a SubobjectAddress,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
     qualified: bool,
 ) -> Result<(), StringError> {
     let Some(path) = address.described_path() else {
@@ -479,10 +569,134 @@ fn AppendSubobject(
     Ok(())
 }
 
-fn AppendArgument(
-    argument: &Type,
+/// A class or array value's braces, as Clang's `APValue` prints them. The
+/// analyzer leaves out the zeros at a value's end, so `value` is absent for a
+/// subobject that is all zero.
+fn AppendObject<'a>(
+    ty: &'a Type,
+    value: Option<&'a Type>,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
+) -> Result<(), StringError> {
+    let elements = value.map_or(&[][..], Type::param_list);
+    out.push_back(b'{')?;
+    if ty.kind == TypeKind::Array {
+        let element = ty.element_type().must();
+        for (i, &given) in elements.iter().enumerate() {
+            if i != 0 {
+                out.append(b", ")?;
+            }
+            AppendMemberValue(element, Some(given), out, clang)?;
+        }
+        return out.push_back(b'}');
+    }
+    let Some(class) = ty.class_entity() else {
+        return out.push_back(b'}');
+    };
+    let mut member = class.members.get();
+    if class.key.get() == TokenKind::KW_UNION {
+        // The bound is the active member's number, from 1.
+        let active = value.map_or(0, |value| value.bound);
+        while let Some(current) = member {
+            if u64::from(current.ordinal.get()) + 1 == active
+                && let Some(variable) = current.variable.get()
+                && let Some(ty) = variable.r#type.get()
+            {
+                if let Some(name) = variable.name.borrow() {
+                    out.push_back(b'.')?;
+                    out.append(name.spelling_cstr().to_bytes())?;
+                    out.append(b" = ")?;
+                }
+                AppendMemberValue(ty, elements.first().copied(), out, clang)?;
+                break;
+            }
+            member = current.next.get();
+        }
+        return out.push_back(b'}');
+    }
+    let mut elements = elements.iter().copied();
+    let mut first = true;
+    let mut base = class.bases.get();
+    while let Some(current) = base {
+        if !first {
+            out.append(b", ")?;
+        }
+        first = false;
+        if let Some(ty) = current.entity().r#type.get() {
+            AppendMemberValue(ty, elements.next(), out, clang)?;
+        }
+        base = current.next.get();
+    }
+    while let Some(current) = member {
+        if !first {
+            out.append(b", ")?;
+        }
+        let variable = current.variable.get().must();
+        // Clang separates an unnamed bit-field and prints nothing for it.
+        if !(current.bit_field.get() && variable.name.is_null()) {
+            first = false;
+            AppendMemberValue(variable.r#type.get().must(), elements.next(), out, clang)?;
+        }
+        member = current.next.get();
+    }
+    out.push_back(b'}')
+}
+
+/// A member, base or element of a value: numbers have no type or suffix.
+fn AppendMemberValue<'a>(
+    ty: &'a Type,
+    value: Option<&'a Type>,
+    out: &mut ByteString,
+    clang: Style<'_, 'a>,
+) -> Result<(), StringError> {
+    let bare = ty.unqualified_type();
+    let bits = value.map_or(0, |value| value.bound);
+    match bare.kind {
+        TypeKind::Class | TypeKind::Array => AppendObject(bare, value, out, clang),
+        TypeKind::Fundamental if bare.fundamental == FundamentalType::Bool => {
+            out.append(if bits != 0 { b"true" } else { b"false" })
+        }
+        TypeKind::Fundamental if bare.fundamental == FundamentalType::NullptrT => {
+            out.append(b"nullptr")
+        }
+        TypeKind::Fundamental if IsFloating(bare) => {
+            out.append(FloatingSpelling(bare, bits).as_bytes())
+        }
+        TypeKind::Fundamental | TypeKind::Enum => {
+            let signed = match bare.enum_entity().and_then(|e| e.underlying.get()) {
+                Some(underlying) => IsSignedType(Some(underlying)),
+                None => IsSignedType(Some(bare)),
+            };
+            let text = if signed {
+                decimal::signed(bits as i64)?
+            } else {
+                decimal::unsigned(bits)?
+            };
+            out.append(text.as_bytes())
+        }
+        _ => match value.filter(|value| !value.entity.is_null()) {
+            // Clang names an object's address here without its scope.
+            Some(value) if bare.kind == TypeKind::Pointer => {
+                out.push_back(b'&')?;
+                if let Some(name) = value.entity.get().and_then(|e| e.name.borrow()) {
+                    out.append(name.spelling_cstr().to_bytes())?;
+                }
+                match SubobjectOf(value) {
+                    Some(address) => AppendSubobject(address, out, clang, false),
+                    None => Ok(()),
+                }
+            }
+            Some(value) => AppendArgument(value, out, clang, false),
+            None if bare.kind == TypeKind::MemberPointer => out.push_back(b'0'),
+            None => out.append(b"nullptr"),
+        },
+    }
+}
+
+fn AppendArgument<'a>(
+    argument: &'a Type,
+    out: &mut ByteString,
+    clang: Style<'_, 'a>,
     source_location: bool,
 ) -> Result<(), StringError> {
     match argument.kind {
@@ -514,6 +728,13 @@ fn AppendArgument(
                     }
                 }
                 return Ok(());
+            }
+            let bare = argument.element_type().must().unqualified_type();
+            if matches!(bare.kind, TypeKind::Class | TypeKind::Array) {
+                if bare.kind == TypeKind::Class {
+                    AppendType(bare, ByteString::new(), out, clang)?;
+                }
+                return AppendObject(bare, Some(argument), out, clang);
             }
             crate::compat::cpp_try!(AppendValue(
                 argument.element_type().must(),
@@ -549,11 +770,11 @@ fn AppendArgument(
     Ok(())
 }
 
-fn AppendType(
-    mut r#type: &Type,
+fn AppendType<'a>(
+    mut r#type: &'a Type,
     mut inner: ByteString,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
 ) -> Result<(), StringError> {
     loop {
         let wrap = !inner.as_bytes().is_empty();
@@ -671,6 +892,9 @@ fn AppendType(
             TypeKind::Function => {
                 let mut parameters = ByteString::new();
                 crate::compat::cpp_try!(AppendParameters(r#type, &mut parameters, clang));
+                if r#type.is_nothrow_function() {
+                    parameters.append(b" noexcept")?;
+                }
                 crate::compat::cpp_try!(inner.append(parameters.as_bytes()));
                 r#type = r#type.element_type().must();
                 continue;
@@ -691,18 +915,20 @@ fn AppendType(
                 ))
             }
             TypeKind::Enum => {
+                let enumeration = r#type.enum_entity().must();
                 let entity = r#type.entity.get().must();
-                crate::compat::cpp_try!(AppendScope(entity.owner.get(), out, clang));
-                crate::compat::cpp_try!(
-                    out.append(
-                        entity
-                            .name
-                            .borrow()
-                            .map_or(b"(anonymous enum)" as &[u8], |name| name
-                                .spelling_cstr()
-                                .to_bytes()),
-                    )
-                );
+                let local = entity.owner.get().is_some_and(|owner| {
+                    !matches!(owner.kind, ScopeKind::Namespace | ScopeKind::Class)
+                });
+                if !local {
+                    crate::compat::cpp_try!(AppendScope(entity.owner.get(), out, clang));
+                }
+                if let Some(name) = entity.name.borrow() {
+                    out.append(name.spelling_cstr().to_bytes())?;
+                } else {
+                    let location = enumeration.definition.get().map(|d| d.location);
+                    AppendUnnamed(b"unnamed enum", location, out, clang)?;
+                }
             }
             TypeKind::Expansion => {
                 crate::compat::cpp_try!(AppendType(
@@ -732,9 +958,7 @@ fn AppendType(
                         .get()
                         .and_then(|entity| entity.name.borrow())
                         .map(|name| name.spelling_cstr().to_bytes())
-                        .filter(|name| {
-                            clang != Spelling::Signature || !name.starts_with(kInvented)
-                        })
+                        .filter(|name| { !name.starts_with(kInvented) })
                         .unwrap_or(b"auto"),
                 )
             ),
@@ -821,12 +1045,12 @@ fn AppendInvented(
 }
 
 fn AppendBindings<'a>(
-    head: &TemplateHead,
+    head: &'a TemplateHead,
     arguments: impl IntoIterator<Item = Option<&'a Type>>,
     out: &mut ByteString,
-    clang: Spelling,
+    clang: Style<'_, 'a>,
     source_location: bool,
-    invented_by: Option<&FunctionEntity>,
+    invented_by: Option<&'a FunctionEntity>,
 ) -> Result<(), StringError> {
     for (&parameter, argument) in head.parameter_list().iter().zip(arguments) {
         let Some(name) = parameter.base.name.borrow() else {
@@ -838,7 +1062,7 @@ fn AppendBindings<'a>(
             b", "
         }));
         let mut name = name.spelling_cstr().to_bytes();
-        if clang == Spelling::Signature && name.starts_with(kInvented) {
+        if name.starts_with(kInvented) {
             if let Some(declared) = invented_by {
                 crate::compat::cpp_try!(AppendInvented(declared, name, out));
             }
@@ -854,6 +1078,14 @@ fn AppendBindings<'a>(
 pub(super) fn predefined_function_name(
     function: &FunctionEntity,
 ) -> Result<ByteString, StringError> {
+    NameOf(function, None)
+}
+
+/// A function's name; `analyzer` spells the type a conversion function names.
+fn NameOf<'a>(
+    function: &'a FunctionEntity,
+    analyzer: Option<&Analyzer<'a>>,
+) -> Result<ByteString, StringError> {
     let label = function.label.as_bytes().must();
     if function.conversion.get() {
         let mut name = crate::compat::cpp_try!(ByteString::from_bytes(b"operator "));
@@ -861,7 +1093,10 @@ pub(super) fn predefined_function_name(
             function.base.r#type.get().must().element_type().must(),
             ByteString::new(),
             &mut name,
-            Spelling::Pretty,
+            Style {
+                spelling: Spelling::Pretty,
+                analyzer,
+            },
         ));
         return Ok(name);
     }
@@ -873,12 +1108,12 @@ pub(super) fn predefined_function_name(
     ByteString::from_bytes(label)
 }
 
-pub(super) fn pretty_function_name(
-    function: &FunctionEntity,
-    graph: &SemanticGraph,
+pub(super) fn pretty_function_name<'a>(
+    function: &'a FunctionEntity,
     source_location: bool,
-    spelling: Spelling,
+    spelling: Style<'_, 'a>,
 ) -> Result<ByteString, StringError> {
+    let graph = spelling.analyzer.map(|analyzer| analyzer.graph_);
     let signature = spelling == Spelling::Signature;
     // `__FUNCSIG__` spells a specialization's type as its template does.
     let pattern = if signature && !function.explicit_specialization.get() {
@@ -907,7 +1142,7 @@ pub(super) fn pretty_function_name(
         spelling
     ));
     crate::compat::cpp_try!(
-        declarator.append(crate::compat::cpp_try!(predefined_function_name(function)).as_bytes())
+        declarator.append(crate::compat::cpp_try!(NameOf(function, spelling.analyzer)).as_bytes())
     );
     let parameters = declarator.len();
     crate::compat::cpp_try!(AppendParameters(shape, &mut declarator, spelling));
@@ -922,7 +1157,7 @@ pub(super) fn pretty_function_name(
             && owner
                 .entity
                 .get_as::<ClassEntity>()
-                .and_then(|cls| graph.closure_call(ptr::from_ref(cls)))
+                .and_then(|cls| graph.and_then(|g| g.closure_call(ptr::from_ref(cls))))
                 .is_some_and(|call| ptr::eq(call, function))
     });
     if function.constructor.get() || function.destructor.get() {
@@ -1006,10 +1241,26 @@ pub fn PredefinedFunctionName(function: &FunctionEntity) -> Result<ByteString, S
     predefined_function_name(function)
 }
 
+/// `__FUNCTION__` in Microsoft's mode: the name after the scopes that hold it.
 #[inline(never)]
-pub fn PrettyFunctionName(
-    function: &FunctionEntity,
-    graph: &SemanticGraph,
+pub(crate) fn ScopedFunctionName<'a>(
+    function: &'a FunctionEntity,
+    analyzer: &Analyzer<'a>,
+) -> Result<ByteString, StringError> {
+    let style = Style {
+        spelling: Spelling::Msvc,
+        analyzer: Some(analyzer),
+    };
+    let mut name = ByteString::new();
+    AppendScope(function.base.owner.get(), &mut name, style)?;
+    name.append(NameOf(function, style.analyzer)?.as_bytes())?;
+    Ok(name)
+}
+
+#[inline(never)]
+pub(crate) fn PrettyFunctionName<'a>(
+    function: &'a FunctionEntity,
+    analyzer: &Analyzer<'a>,
     source_location: bool,
     clang_values: bool,
 ) -> Result<ByteString, StringError> {
@@ -1018,28 +1269,17 @@ pub fn PrettyFunctionName(
     } else {
         Spelling::Pretty
     };
-    pretty_function_name(function, graph, source_location, spelling)
+    let analyzer = Some(analyzer);
+    pretty_function_name(function, source_location, Style { spelling, analyzer })
 }
 
 /// Microsoft's `__FUNCSIG__`, as Clang spells it.
 #[inline(never)]
-pub fn FunctionSignature(
-    function: &FunctionEntity,
-    graph: &SemanticGraph,
+pub(crate) fn FunctionSignature<'a>(
+    function: &'a FunctionEntity,
+    analyzer: &Analyzer<'a>,
 ) -> Result<ByteString, StringError> {
-    let text = pretty_function_name(function, graph, false, Spelling::Signature)?;
-    // Clang calls the class of a lambda expression `(lambda)`.
-    let mut scope = function.base.owner.get();
-    while let Some(owner) = scope {
-        if owner.kind == ScopeKind::Class
-            && let Some(class) = owner.entity.get_as::<ClassEntity>()
-            && graph.closure_call(ptr::from_ref(class)).is_some()
-        {
-            let spelled = String::from_utf8_lossy(text.as_bytes())
-                .replace("(anonymous class)::", "(lambda)::");
-            return ByteString::from_bytes(spelled.as_bytes());
-        }
-        scope = owner.parent.get();
-    }
-    Ok(text)
+    let spelling = Spelling::Signature;
+    let analyzer = Some(analyzer);
+    pretty_function_name(function, false, Style { spelling, analyzer })
 }

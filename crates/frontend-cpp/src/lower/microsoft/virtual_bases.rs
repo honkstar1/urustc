@@ -174,9 +174,8 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if let Some(found) = self.ms_unit_.vbase_destructors_.borrow().get(&key) {
             return Ok(*found);
         }
-        let cls = owner_class(destructor);
-        let object =
-            crate::compat::cpp_try!(self.ms_special_name(MsSpecialName::VbaseDestructor(cls)));
+        let name = MsSpecialName::VbaseDestructor(destructor);
+        let object = crate::compat::cpp_try!(self.ms_special_name(name));
         let mut spelling = crate::compat::cpp_try!(self.function_spelling(destructor));
         crate::compat::cpp_try!(spelling.append(b"__vbase"));
         // The image that exports a class has its vbase destructor too.

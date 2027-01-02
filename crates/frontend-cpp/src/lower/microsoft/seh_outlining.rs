@@ -142,10 +142,15 @@ impl Draft {
         inst.extra_first as usize..(inst.extra_first + inst.extra_count) as usize
     }
 
+    /// Every operand, in the order of its place.
+    pub fn values(&self, inst: &Instruction) -> impl Iterator<Item = Value> + '_ {
+        let others = self.base.operands[self.operands(inst)].iter().copied();
+        inst.ops.into_iter().chain(others)
+    }
+
     /// Every operand, with its place: 0 to 2, or 3 and on for the others.
     pub fn each(&self, inst: &Instruction) -> Vec<(usize, Value)> {
-        let others = self.base.operands[self.operands(inst)].iter().copied();
-        inst.ops.iter().copied().chain(others).enumerate().collect()
+        self.values(inst).enumerate().collect()
     }
 
     pub fn set(&mut self, inst: &mut Instruction, place: usize, value: Value) {
@@ -160,47 +165,52 @@ impl Draft {
     pub fn targets(&self, block: usize) -> Vec<usize> {
         let mut out = Vec::new();
         for inst in &self.blocks[block] {
-            for (_, value) in self.each(inst) {
-                if value.kind == ValueKind::Block {
-                    out.push(value.index as usize);
-                }
-            }
+            let blocks = self.values(inst).filter(|v| v.kind == ValueKind::Block);
+            out.extend(blocks.map(|value| value.index as usize));
         }
         out
     }
 
-    /// The body of the blocks of `layout`, with temps and blocks renumbered,
-    /// and also slots when `compact`. A value that no block of `layout` makes
-    /// is one of a path that a constant condition rules out. What uses it, such
-    /// as the cleanup that the path would have asked for, never runs, and
-    /// takes zero.
-    pub fn finish(&self, layout: &[usize], compact: bool) -> FunctionBody {
+    /// The body of the blocks of `layout`, with temps and blocks renumbered.
+    pub fn finish(&self, layout: &[usize]) -> FunctionBody {
         let from = &self.base;
-        let parameters = from.parameter_count as usize;
-        let mut temps: BTreeMap<u32, u32> = (0..parameters as u32).map(|t| (t, t)).collect();
-        let mut slots: BTreeMap<u32, u32> = BTreeMap::new();
-        let mut blocks = BTreeMap::new();
-        for (new, &old) in layout.iter().enumerate() {
-            blocks.insert(old as u32, new as u32);
-        }
+        let parameters = from.parameter_count;
         let mut body = FunctionBody::default();
-        body.parameter_count = from.parameter_count;
+        body.parameter_count = parameters;
         body.construction_state = from.construction_state;
         body.pointer_bytes = from.pointer_bytes;
         body.literals = from.literals.clone();
         body.locations = from.locations.clone();
         body.argument_facts = from.argument_facts.clone();
-        body.temps.extend_from_slice(&from.temps[..parameters]);
-        for &old in layout {
+        body.temps
+            .extend_from_slice(&from.temps[..parameters as usize]);
+        body.slots.extend_from_slice(&from.slots);
+        self.fill(body, (0..parameters).map(|t| (t, t)).collect(), layout, None)
+    }
+
+    /// Puts the blocks of `layout` in `body`, which has the temps of its
+    /// parameters, for which those of `temps` stand. A `part` takes from the
+    /// tables of this body only what its blocks name, since a function may have
+    /// thousands of parts. A value that no block of `layout` makes is one of a
+    /// path that a constant condition rules out. What uses it, such as the
+    /// cleanup that the path would have asked for, never runs, and takes zero.
+    fn fill(
+        &self,
+        mut body: FunctionBody,
+        mut temps: BTreeMap<u32, u32>,
+        layout: &[usize],
+        mut part: Option<Taken>,
+    ) -> FunctionBody {
+        let from = &self.base;
+        let mut blocks = BTreeMap::new();
+        for (new, &old) in layout.iter().enumerate() {
+            blocks.insert(old as u32, new as u32);
             for inst in &self.blocks[old] {
                 if inst.result != kNoId {
                     temps.insert(inst.result, body.temps.len() as u32);
                     body.temps.push(from.temps[inst.result as usize]);
                 }
             }
-        }
-        if !compact {
-            body.slots.extend_from_slice(&from.slots);
         }
         for (new, &old) in layout.iter().enumerate() {
             let mut block = from.blocks[old];
@@ -211,31 +221,33 @@ impl Draft {
                 body.operands
                     .extend_from_slice(&from.operands[self.operands(&inst)]);
                 inst.extra_first = first;
-                let literals = &mut body.literals;
-                let mut map = |value: &mut Value, slot_list: &mut Vec<Slot>| match value.kind {
-                    ValueKind::Temp => match temps.get(&value.index) {
-                        Some(&temp) => value.index = temp,
-                        None => {
-                            literals.push(integer_literal(0));
-                            *value = Value::make(ValueKind::Integer, literals.len() as u32 - 1);
+                for value in inst.ops.iter_mut().chain(&mut body.operands[first as usize..]) {
+                    match (value.kind, &mut part) {
+                        (ValueKind::Temp, _) => match temps.get(&value.index) {
+                            Some(&temp) => value.index = temp,
+                            None => {
+                                body.literals.push(integer_literal(0));
+                                let zero = body.literals.len() as u32 - 1;
+                                *value = Value::make(ValueKind::Integer, zero);
+                            }
+                        },
+                        (ValueKind::Block, _) => value.index = blocks[&value.index],
+                        (ValueKind::Slot, Some(part)) => {
+                            take(&mut part.slots, &mut value.index, &from.slots, &mut body.slots);
                         }
-                    },
-                    ValueKind::Block => value.index = blocks[&value.index],
-                    ValueKind::Slot if compact => {
-                        let next = slot_list.len() as u32;
-                        let new = *slots.entry(value.index).or_insert(next);
-                        if new == next {
-                            slot_list.push(from.slots[value.index as usize]);
+                        (ValueKind::Integer | ValueKind::Float, Some(part)) => {
+                            let (have, own) = (&from.literals, &mut body.literals);
+                            take(&mut part.literals, &mut value.index, have, own);
                         }
-                        value.index = new;
+                        _ => {}
                     }
-                    _ => {}
-                };
-                for value in &mut inst.ops {
-                    map(value, &mut body.slots);
                 }
-                for value in &mut body.operands[first as usize..] {
-                    map(value, &mut body.slots);
+                if let Some(part) = &mut part
+                    && inst.location != 0
+                {
+                    let mut at = inst.location - 1;
+                    take(&mut part.locations, &mut at, &from.locations, &mut body.locations);
+                    inst.location = at + 1;
                 }
                 let id = body.instructions.len() as u32;
                 if inst.result != kNoId {
@@ -262,6 +274,67 @@ impl Draft {
             }
         }
         body
+    }
+
+    /// The new function of `blocks`, with the parameters of `empty`, for which
+    /// `takes` stand. The last one holds the addresses in `env`.
+    pub fn function(
+        &mut self,
+        empty: FunctionBody,
+        blocks: &[usize],
+        env: &Env,
+        takes: &[u32],
+        calls: &dyn Fn(SymbolId) -> SehCall,
+    ) -> Result<FunctionBody, Failure> {
+        reach_through_env(self, blocks, env, takes[takes.len() - 1], calls)?;
+        // The parameters are the first temps of a body.
+        let mut body = FunctionBody::default();
+        body.parameter_count = empty.parameter_count;
+        body.construction_state = empty.construction_state;
+        body.pointer_bytes = self.base.pointer_bytes;
+        body.temps
+            .extend_from_slice(&empty.temps[..empty.parameter_count as usize]);
+        let temps = takes.iter().copied().zip(0..).collect();
+        Ok(self.fill(body, temps, blocks, Some(Taken::default())))
+    }
+}
+
+/// What a part took from the tables of its parent, and its places there.
+#[derive(Default)]
+struct Taken {
+    slots: BTreeMap<u32, u32>,
+    literals: BTreeMap<u32, u32>,
+    locations: BTreeMap<u32, u32>,
+}
+
+/// Renumbers `index`, which names an entry of `from`, for `own`, and copies the
+/// entry when it is the first use.
+fn take<T: Copy>(taken: &mut BTreeMap<u32, u32>, index: &mut u32, from: &[T], own: &mut Vec<T>) {
+    let entry = from[*index as usize];
+    *index = *taken.entry(*index).or_insert_with(|| {
+        own.push(entry);
+        own.len() as u32 - 1
+    });
+}
+
+/// The parent's slots that its parts use, in the order of their addresses in
+/// the array that the parts get.
+#[derive(Default)]
+pub(super) struct Env {
+    slots: Vec<u32>,
+    places: BTreeMap<u32, u32>,
+}
+
+impl Env {
+    pub fn add(&mut self, slot: u32) {
+        let next = self.slots.len() as u32;
+        if *self.places.entry(slot).or_insert(next) == next {
+            self.slots.push(slot);
+        }
+    }
+
+    pub fn slots(&self) -> &[u32] {
+        &self.slots
     }
 }
 
@@ -327,23 +400,31 @@ pub(super) fn demote(
 ) -> Result<(), Failure> {
     let part = |block: usize| owner.get(&block).copied().unwrap_or(0);
     let parameters = draft.base.parameter_count;
-    let mut defined = BTreeMap::new();
+    let mut defined = vec![0; draft.base.temps.len()];
     for &block in &draft.layout {
         for inst in &draft.blocks[block] {
             if inst.result != kNoId {
-                defined.insert(inst.result, part(block));
+                defined[inst.result as usize] = part(block);
             }
         }
     }
+    let enters = |value: Value, here: u32| {
+        value.kind == ValueKind::Temp && defined[value.index as usize] != here
+    };
     let mut crossing: BTreeMap<u32, Value> = BTreeMap::new();
     for at in 0..draft.layout.len() {
         let block = draft.layout[at];
+        let here = part(block);
+        if !draft.blocks[block]
+            .iter()
+            .any(|inst| draft.values(inst).any(|value| enters(value, here)))
+        {
+            continue;
+        }
         let mut list = Vec::new();
         for mut inst in std::mem::take(&mut draft.blocks[block]) {
             for (place, value) in draft.each(&inst) {
-                if value.kind != ValueKind::Temp
-                    || defined.get(&value.index).copied().unwrap_or(0) == part(block)
-                {
+                if !enters(value, here) {
                     continue;
                 }
                 if inst.op == Opcode::Phi {
@@ -364,6 +445,9 @@ pub(super) fn demote(
             list.push(inst);
         }
         draft.blocks[block] = list;
+    }
+    if crossing.is_empty() {
+        return Ok(());
     }
     let entry = draft.layout[0];
     for block in draft.layout.clone() {
@@ -435,7 +519,7 @@ fn refuse(inst: &Instruction, call: SehCall, has_slot: bool) -> Result<(), Failu
 fn reach_through_env(
     draft: &mut Draft,
     blocks: &[usize],
-    env: &[u32],
+    env: &Env,
     parameter: u32,
     calls: &dyn Fn(SymbolId) -> SehCall,
 ) -> Result<(), Failure> {
@@ -443,18 +527,21 @@ fn reach_through_env(
         let mut list = Vec::new();
         for mut inst in std::mem::take(&mut draft.blocks[block]) {
             let has_slot = draft
-                .each(&inst)
-                .iter()
-                .any(|(_, value)| value.kind == ValueKind::Slot);
+                .values(&inst)
+                .any(|value| value.kind == ValueKind::Slot);
             if !draft.cxx {
                 refuse(&inst, call_of(&inst, calls), has_slot)?;
+            }
+            if !has_slot {
+                list.push(inst);
+                continue;
             }
             for (place, value) in draft.each(&inst) {
                 if value.kind != ValueKind::Slot {
                     continue;
                 }
                 // A slot that no other part uses is the function's own.
-                let Some(at) = env.iter().position(|&slot| slot == value.index) else {
+                let Some(&at) = env.places.get(&value.index) else {
                     continue;
                 };
                 let offset = draft.integer(at as i64 * 8);
@@ -483,15 +570,10 @@ fn reach_through_env(
     Ok(())
 }
 
-pub(super) fn slots_of(draft: &Draft, blocks: &[usize], env: &mut Vec<u32>) {
-    let mut known: BTreeSet<u32> = env.iter().copied().collect();
-    for &block in blocks {
-        for inst in &draft.blocks[block] {
-            for (_, value) in draft.each(inst) {
-                if value.kind == ValueKind::Slot && known.insert(value.index) {
-                    env.push(value.index);
-                }
-            }
+pub(super) fn slots_of(draft: &Draft, blocks: &[usize], env: &mut Env) {
+    for inst in blocks.iter().flat_map(|&block| &draft.blocks[block]) {
+        for value in draft.values(inst).filter(|v| v.kind == ValueKind::Slot) {
+            env.add(value.index);
         }
     }
 }
@@ -886,7 +968,7 @@ pub(super) fn outline(
     let mut body_blocks = vec![body_entry];
     body_blocks.extend(&parts.body);
 
-    let mut env = Vec::new();
+    let mut env = Env::default();
     slots_of(&draft, &body_blocks, &mut env);
     slots_of(&draft, &second_blocks, &mut env);
     let [empty_body, empty_second] = empty;
@@ -897,7 +979,7 @@ pub(super) fn outline(
     if !finally {
         codes.push((-1, region.handler as usize));
     }
-    let made = dispatch(&mut draft, guard, &env, symbols, &codes, otherwise, &names);
+    let made = dispatch(&mut draft, guard, env.slots(), symbols, &codes, otherwise, &names);
     let gone: BTreeSet<usize> = parts.body.iter().chain(&parts.second).copied().collect();
     let mut layout = Vec::new();
     for &block in &draft.layout {
@@ -920,64 +1002,8 @@ pub(super) fn outline(
         blocks: numbers
             .map(|(new, &old)| (old as u32, new as u32))
             .collect(),
-        parent: draft.finish(&layout, false),
+        parent: draft.finish(&layout),
         body,
         second,
     })
-}
-
-impl Draft {
-    /// The new function of `blocks`, with the parameters of `empty`, for which
-    /// `takes` stand. The last one holds the addresses in `env`.
-    pub fn function(
-        &mut self,
-        empty: FunctionBody,
-        blocks: &[usize],
-        env: &[u32],
-        takes: &[u32],
-        calls: &dyn Fn(SymbolId) -> SehCall,
-    ) -> Result<FunctionBody, Failure> {
-        reach_through_env(self, blocks, env, takes[takes.len() - 1], calls)?;
-        // The parameters are the first temps of a body.
-        let count = empty.parameter_count;
-        let renumbered = |index: u32| match takes.iter().position(|&temp| temp == index) {
-            Some(parameter) => parameter as u32,
-            None => index + count,
-        };
-        let mut temps = empty.temps[..count as usize].to_vec();
-        temps.extend_from_slice(&self.base.temps);
-        let mut base = FunctionBody::default();
-        base.parameter_count = count;
-        base.construction_state = empty.construction_state;
-        base.pointer_bytes = self.base.pointer_bytes;
-        base.temps = temps;
-        base.slots = self.base.slots.clone();
-        base.blocks = self.base.blocks.clone();
-        base.operands = self.base.operands.clone();
-        base.literals = self.base.literals.clone();
-        base.locations = self.base.locations.clone();
-        base.argument_facts = self.base.argument_facts.clone();
-        let mut own = Draft {
-            base,
-            blocks: self.blocks.clone(),
-            layout: blocks.to_vec(),
-            cxx: self.cxx,
-        };
-        for &block in blocks {
-            let mut list = std::mem::take(&mut own.blocks[block]);
-            for inst in &mut list {
-                for (place, mut value) in own.each(inst) {
-                    if value.kind == ValueKind::Temp {
-                        value.index = renumbered(value.index);
-                        own.set(inst, place, value);
-                    }
-                }
-                if inst.result != kNoId {
-                    inst.result = renumbered(inst.result);
-                }
-            }
-            own.blocks[block] = list;
-        }
-        Ok(own.finish(blocks, true))
-    }
 }

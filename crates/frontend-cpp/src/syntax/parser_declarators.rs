@@ -870,6 +870,7 @@ impl<'a, E: ParserThrown, G: DeclaratorDeps<'a, E>> Staged<'a, E, G> {
                     | AttributeKind::GnuInline
                     | AttributeKind::Weak
                     | AttributeKind::Section
+                    | AttributeKind::Target
                     | AttributeKind::DllImport
                     | AttributeKind::DllExport
                     | AttributeKind::SelectAny

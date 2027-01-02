@@ -1,10 +1,57 @@
 use super::*;
+
+/// `PreprocessorOptions::vector_level` after an option that names AVX.
+fn vector_option(option: &[u8], level: &mut u8) {
+    if option == b"-mno-avx" {
+        *level = 0;
+    } else if option == b"-mno-avx512f" {
+        *level = (*level).min(1);
+    } else if option.starts_with(b"-mavx512")
+        || option.starts_with(b"-mavx10")
+        || matches!(
+            option,
+            b"-march=x86-64-v4"
+                | b"-march=skylake-avx512"
+                | b"-march=cascadelake"
+                | b"-march=icelake-client"
+                | b"-march=icelake-server"
+                | b"-march=tigerlake"
+                | b"-march=sapphirerapids"
+                | b"-march=znver4"
+                | b"-march=znver5"
+        )
+    {
+        *level = 2;
+    } else if option.starts_with(b"-mavx")
+        || matches!(
+            option,
+            b"-mfma"
+                | b"-mf16c"
+                | b"-mfma4"
+                | b"-mxop"
+                | b"-march=x86-64-v3"
+                | b"-march=sandybridge"
+                | b"-march=ivybridge"
+                | b"-march=haswell"
+                | b"-march=broadwell"
+                | b"-march=skylake"
+                | b"-march=alderlake"
+                | b"-march=znver1"
+                | b"-march=znver2"
+                | b"-march=znver3"
+        )
+    {
+        *level = (*level).max(1);
+    }
+}
 pub(super) fn x86_float_option(
     arg: &ByteString,
     invocation: &mut Invocation,
 ) -> Result<bool, Failure> {
     let preprocessor = &mut invocation.preprocessor;
     let spelling = arg.as_bytes();
+    // Only recorded: the option means what it did before.
+    vector_option(spelling, &mut preprocessor.vector_level);
     match spelling {
         b"-mno-sse" => {
             preprocessor.sse = false;
@@ -455,6 +502,10 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
         } else if machine_code_option(arg, &mut invocation)?
             || position_option(arg, &mut pic_level, &mut pie_level)
         {
+        } else if matches!(a, b"-fms-build-info" | b"-gcodeview") {
+            invocation.codeview = true;
+        } else if a == b"-fms-hotpatch" {
+            invocation.x86_code.hotpatch = true;
         } else if a == b"-ffunction-sections" || a == b"-fno-function-sections" {
             invocation.function_sections = a == b"-ffunction-sections";
         } else if a == b"-pthread" {
@@ -509,6 +560,8 @@ pub fn parse(args: &[ByteString], base: &PreprocessorOptions) -> Result<Invocati
             invocation.pch.include.assign(args[i].as_bytes())?;
         } else if a == pch::TRUST {
             invocation.pch.trusted = true;
+        } else if matches!(a, pch::INSTANTIATE | pch::NO_INSTANTIATE) {
+            invocation.pch.instantiate = a == pch::INSTANTIATE;
         } else if a == b"-Xclang"
             && args
                 .get(i + 1)
@@ -823,6 +876,8 @@ fn parse_language_option(
         invocation.preprocessor.modes.rtti_data = a == b"-frtti-data";
     } else if a == b"-fshort-wchar" || a == b"-fno-short-wchar" {
         invocation.preprocessor.short_wchar = a == b"-fshort-wchar";
+    } else if let Some(limit) = packing_limit(a) {
+        invocation.preprocessor.default_pack = limit;
     } else if a == b"-funsigned-char"
         || a == b"-fno-signed-char"
         || a == b"-fsigned-char"

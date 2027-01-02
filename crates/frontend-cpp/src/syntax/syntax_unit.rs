@@ -79,6 +79,11 @@ impl<'a, 'env, 'tu> SyntaxUnit<'a, 'env, 'tu> {
     ) -> Result<Vec<ByteString>, ExpansionFailure> {
         self.preprocessor_.dependency_headers(include_system)
     }
+    /// The user's files that the unit includes itself, without those of its
+    /// precompiled header.
+    pub fn unit_files(&self) -> Result<Vec<ByteString>, ExpansionFailure> {
+        self.preprocessor_.unit_files()
+    }
     pub fn spelling_bytes(&self) -> u64 {
         self.parser_.state.spelling_bytes()
     }

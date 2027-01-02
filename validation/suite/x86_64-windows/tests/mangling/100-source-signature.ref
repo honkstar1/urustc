@@ -1,0 +1,10 @@
+S | __cdecl n::S::S(void) | 24
+S | __cdecl n::S::S(void) | 24
+reference | int &__cdecl n::S::reference(int, const char *) const | 28
+operator() | auto __cdecl n::S::reference(int, const char *)::(lambda)::operator()(int) const | 29
+operator bool | bool __cdecl n::S::operator bool(void) const | 32
+shared | static void __cdecl n::S::shared(void) | 33
+generic | void __cdecl n::S::generic(T, T *) [T = double] | 34
+plain | void __cdecl n::C<char, 3>::plain(void) [T = char, N = 3] | 37
+[] [] void __cdecl callee_print(void)
+~S | __cdecl n::S::~S(void) | 25

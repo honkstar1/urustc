@@ -1,0 +1,59 @@
+// A concept-id or requires-expression that names a template parameter has no
+// value yet. Reading it as false selects the wrong specialization, wherever
+// the default argument is named a second time inside a template.
+template <class A, class B> constexpr bool same = false;
+template <class A> constexpr bool same<A, A> = true;
+
+template <class T> concept Enum = __is_enum(T);
+template <class T> concept Unscoped = Enum<T> && requires(T t) { static_cast<int>(t); t + 1; };
+template <class T> struct Byte { T value; };
+
+template <class T, bool = Unscoped<T>> struct Packed { using type = Byte<T>; };
+template <class T> struct Packed<T, false> { using type = T; };
+template <class T> using Packed_t = typename Packed<T>::type;
+
+template <class T, bool = Enum<T>> struct Kept { using type = Byte<T>; };
+template <class T> struct Kept<T, true> { using type = T; };
+template <class T> using Kept_t = typename Kept<T>::type;
+template <class T> using KeptAgain_t = typename Kept<T>::type;
+
+template <class T, bool = requires { typename T::member; }> struct Member { using type = Byte<T>; };
+template <class T> struct Member<T, false> { using type = T; };
+template <class T> using Member_t = typename Member<T>::type;
+template <class T> using MemberAgain_t = typename Member<T>::type;
+
+template <class T, bool = !Enum<T> || sizeof(T) == 1> struct Mixed { using type = T; };
+template <class T> struct Mixed<T, false> { using type = Byte<T>; };
+template <class T> using Mixed_t = typename Mixed<T>::type;
+template <class T> using MixedAgain_t = typename Mixed<T>::type;
+
+template <class T, bool = !requires(int) { typename T::member; }> struct Lacks { static constexpr bool value = false; };
+template <class T> struct Lacks<T, true> { static constexpr bool value = true; };
+template <class T> using Lacks_t = Lacks<T>;
+
+enum Plain { One };
+enum class Scoped { One };
+struct With { using member = int; };
+
+static_assert(same<Packed_t<Plain>, Byte<Plain>> && same<Packed_t<Scoped>, Scoped>);
+static_assert(same<Packed_t<float>, float> && same<Packed<Plain>::type, Byte<Plain>>);
+static_assert(same<Kept_t<Plain>, Plain> && same<KeptAgain_t<Plain>, Plain>);
+static_assert(same<KeptAgain_t<int>, Byte<int>>);
+static_assert(same<Member_t<With>, Byte<With>> && same<MemberAgain_t<With>, Byte<With>>);
+static_assert(same<MemberAgain_t<int>, int>);
+static_assert(Lacks_t<int>::value && !Lacks_t<With>::value);
+static_assert(same<Mixed_t<Plain>, Byte<Plain>> && same<MixedAgain_t<Plain>, Byte<Plain>>);
+static_assert(same<MixedAgain_t<int>, int>);
+
+// Inside a class template, as the type of a member.
+template <class T, unsigned I>
+struct Argument {
+    using type = Packed_t<T>;
+    type value;
+};
+template <class... T>
+struct Arguments : Argument<T, sizeof(T)>... {};
+static_assert(same<Argument<Plain, 0>::type, Byte<Plain>>);
+static_assert(same<Argument<const char*, 0>::type, const char*>);
+
+int main() { return 0; }

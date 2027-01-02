@@ -141,7 +141,15 @@ impl<'a> Analyzer<'a> {
         let saturates = operation == VectorLanewiseOp::AddSaturate
             || operation == VectorLanewiseOp::SubSaturate;
         let store = operation == VectorLanewiseOp::StoreValue;
-        if expr.arguments.len() != if saturates || store { 2 } else { 1 } {
+        let fused = operation == VectorLanewiseOp::FusedMultiplyAdd;
+        let wanted = if fused {
+            3
+        } else if saturates || store {
+            2
+        } else {
+            1
+        };
+        if expr.arguments.len() != wanted {
             return Err(Self::error(
                 self,
                 expr.base_.location,
@@ -170,6 +178,23 @@ impl<'a> Analyzer<'a> {
         } else if store {
             typed = typed && last.kind == TypeKind::Pointer;
             result = self.types_.fundamental_ref(FundamentalType::Void).must();
+        } else if fused {
+            // `float` or `double`, or vectors of one of them, of one type.
+            let lanes = |r#type: &'a Type| {
+                let r#type = r#type.unqualified_type();
+                match r#type.element_type() {
+                    Some(element) if r#type.kind == TypeKind::Vector => {
+                        (element.unqualified_type(), r#type.bound)
+                    }
+                    _ => (r#type, 0),
+                }
+            };
+            let (element, bound) = lanes(first);
+            typed = IsFloating(element)
+                && (1..3).all(|i| {
+                    let other = lanes(BuiltinArgumentType(BuiltinArgument(expr, i)));
+                    ptr::eq(other.0, element) && other.1 == bound
+                });
         } else if operation == VectorLanewiseOp::Sqrt {
             let float_ty = self.types_.fundamental_ref(FundamentalType::Float).must();
             let double_ty = self.types_.fundamental_ref(FundamentalType::Double).must();

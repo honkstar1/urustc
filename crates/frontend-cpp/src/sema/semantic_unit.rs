@@ -84,6 +84,11 @@ pub struct SemanticGraph<'g> {
     pub unnamed_member_definitions: Cell<bool>,
     pub local_classes: Slot<Vec<&'g ClassEntity>>,
     pub unnamed_local_ordinals: Slot<PointerMap>,
+    // The location of each unnamed class and closure type, which Clang names
+    // it by.
+    pub unnamed_locations: Slot<PointerMap>,
+    // The template head last given default arguments, and how many.
+    pub defaulted_arguments: Cell<(usize, u32)>,
     pub local_discriminators: Slot<PointerMap>,
     pub inherited_root_list: Slot<Vec<&'g FunctionEntity>>,
     pub inherited_root_index: Slot<PointerMap>,

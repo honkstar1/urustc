@@ -10,6 +10,9 @@ use crate::compat::vector;
 use std::ffi::CStr;
 use std::ptr;
 
+/// The capacity that a name takes when a source name outgrows it.
+const NAME_ROOM: usize = 96;
+
 fn fail(message: &CStr) -> Result<(), EncoderError> {
     Err(EncoderError::Encoding(crate::compat::cpp_try!(
         EncodingError::from_cstr(message)
@@ -52,6 +55,11 @@ impl Encoding<'_> {
     fn put_source_name(&mut self, string: AbiNode) -> Result<(), EncoderError> {
         let text = self.graph().text(string);
         crate::compat::cpp_try!(self.put_number(text.len() as u64));
+        // Most mangled names are long: skip the first small capacities.
+        let needed = self.out().len() + text.len();
+        if needed > self.out().capacity() {
+            crate::compat::cpp_try!(self.out().reserve(needed.max(NAME_ROOM)));
+        }
         crate::compat::cpp_try!(self.out().append(text));
         Ok(())
     }

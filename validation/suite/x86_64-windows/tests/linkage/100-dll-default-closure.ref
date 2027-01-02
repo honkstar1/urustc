@@ -1,0 +1,15 @@
+plain 304
+inline 50
+temporary 8
+temporary gone 8
+temporary 8
+private 6
+member 9
+explicit 11
+instantiated 12
+virtual base, own 2
+virtual base, shared 7
+no parameters: none
+variadic: none
+required: none
+template constructor: none

@@ -246,6 +246,8 @@ pub struct BinaryExpr {
     pub op: TokenKind,
     // Spelled as an alternative token (`and` stays `and` in the dump).
     pub alternative: bool,
+    // Joins an element of an expanded right fold to the elements after it.
+    pub right_fold: bool,
     pub left: OptChild<Expr>,
     pub right: OptChild<Expr>,
 }
@@ -1276,6 +1278,7 @@ impl crate::compat::zeroed::Zeroed for BinaryExpr {
         base_: crate::compat::zeroed::Zeroed::ZEROED,
         op: crate::compat::zeroed::Zeroed::ZEROED,
         alternative: crate::compat::zeroed::Zeroed::ZEROED,
+        right_fold: crate::compat::zeroed::Zeroed::ZEROED,
         left: crate::compat::zeroed::Zeroed::ZEROED,
         right: crate::compat::zeroed::Zeroed::ZEROED,
     };
@@ -1469,6 +1472,7 @@ impl crate::compat::node::DraftCopy for BinaryExpr {
             base_: crate::compat::node::DraftCopy::copy_plain(&src.base_),
             op: src.op,
             alternative: src.alternative,
+            right_fold: src.right_fold,
             left: OptChild::null(),
             right: OptChild::null(),
         }

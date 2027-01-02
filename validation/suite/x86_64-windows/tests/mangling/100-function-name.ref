@@ -1,0 +1,30 @@
+n::S::S
+n::C<int>::C
+n::C<char, 4>::C
+n::S::member
+n::S::shared
+plain
+n::S::operator+
+n::S::operator const char *
+n::S::Inner::get
+n::S::generic
+n::befriended
+n::C<int>::member
+n::C<int>::generic
+n::C<char, 4>::member
+n::function
+(anonymous namespace)::Hidden::member
+Versioned::member
+[narrow]
+<const char *__cdecl W::signature(void)>
+{generic}
+W::lambda()::(lambda)::operator()
+W::inside()::(lambda)::operator()(int)::L::get
+(lambda)::operator()
+callee_print()::Local::member
+callee_print
+wide
+const wchar_t *__cdecl W::wide_signature(void)
+"joined: x\
+(mixed)
+n::S::~S

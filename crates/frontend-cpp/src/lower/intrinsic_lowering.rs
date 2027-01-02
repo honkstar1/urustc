@@ -663,7 +663,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.lowering_.predefined_name(file.as_bytes()))
         } else if let Some(function) = function {
             let name = crate::compat::cpp_try!(
-                super::pretty_function_h::PredefinedFunctionName(function)
+                self.lowering_
+                    .analyzer()
+                    .source_function_name(kind, function)
                     .map_err(SymbolFailure::from)
             );
             crate::compat::cpp_try!(self.lowering_.predefined_name(name.as_bytes()))
@@ -1834,6 +1836,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             Intrinsic::SourceFile
             | Intrinsic::SourceLine
             | Intrinsic::SourceFunction
+            | Intrinsic::SourceSignature
             | Intrinsic::SourceColumn => {
                 return self.source_location(kind, expr.base_.location);
             }

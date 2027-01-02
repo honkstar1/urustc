@@ -24,6 +24,11 @@ pub const CL_UNIT: &[u8] = b"--internal-cl-unit";
 /// `-Xclang -fno-validate-pch`: the build system knows that the file fits.
 pub const TRUST: &[u8] = b"-fno-validate-pch";
 
+/// Instantiate what the header uses once, when it is saved, and not again in
+/// every unit. clang-cl does so unless the second option says otherwise.
+pub const INSTANTIATE: &[u8] = b"-fpch-instantiate-templates";
+pub const NO_INSTANTIATE: &[u8] = b"-fno-pch-instantiate-templates";
+
 /// What the command line says about precompiled headers.
 #[derive(Default)]
 pub struct Settings {
@@ -33,6 +38,8 @@ pub struct Settings {
     pub include: ByteString,
     /// The files and the include searches of the prefix are not looked at.
     pub trusted: bool,
+    /// The header's templates are instantiated before it is saved.
+    pub instantiate: bool,
     /// The unit itself includes the header, by `/FI` or in its source.
     pub cl_unit: bool,
     /// What the creating process compiles after the header: the command line
@@ -61,7 +68,9 @@ pub fn key_word(word: &[u8]) -> bool {
             word,
             b"-o" | b"-c" | b"-x" | b"-include" | b"-include-pch" | b"-fsyntax-only"
         )
-        && !matches!(word, b"-Xclang" | TRUST)
+        && !matches!(word, b"-Xclang" | b"-fms-build-info" | b"-gcodeview" | TRUST)
+        && !matches!(word, INSTANTIATE | NO_INSTANTIATE)
+        && !word.starts_with(b"-fms-source-dependencies=")
         && word != b"-w"
         && !word.starts_with(b"-W")
         && !word.starts_with(b"-M")

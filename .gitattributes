@@ -16,3 +16,6 @@ validation/suite/rust-course/maintainer/** -text -whitespace
 validation/suite/rust-course/shared/** -text -whitespace
 validation/suite/benchmarks/rust-codegen/** -text -whitespace
 validation/suite/third_party/rustgm/** -text whitespace=-blank-at-eof
+
+# The line ends are what this test is about.
+validation/suite/hosted-extensions/tests/run/800-raw-string-lines.t.1 -text -whitespace

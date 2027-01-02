@@ -83,6 +83,7 @@ impl<'a> Analyzer<'a> {
                 }
                 let enumerator = binding.entity.handle().must().cast::<EnumeratorEntity>();
                 let enum_ref = enumerator.get();
+                Self::note_enumerator(enum_ref);
                 if !enum_ref.argument.is_null() {
                     return self
                         .argument_name(expr, enum_ref)
@@ -1004,7 +1005,9 @@ impl<'a> Analyzer<'a> {
             node = bin.get().left.get();
         }
         let uses = self.names_.dependent_uses();
+        let fold = (expr.get().right_fold && self.microsoft_.get()).then(|| self.closure_mark());
         let mut result = crate::compat::cpp_try!(self.typed(node, scope));
+        let element = self.closure_mark();
         let mut i = self.binary_spine_.len();
         while result.is_some() && i > base {
             i -= 1;
@@ -1017,6 +1020,9 @@ impl<'a> Analyzer<'a> {
             }
         }
         self.binary_spine_.truncate(base);
+        if let Some(fold) = fold {
+            self.number_closures_after(fold, element);
+        }
         Ok(result)
     }
     #[inline(never)]

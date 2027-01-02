@@ -185,6 +185,8 @@ impl AttributeKind {
     // `__declspec(property(get=G, put=P))`, one for each accessor named.
     pub const PropertyGet: Self = Self(45);
     pub const PropertyPut: Self = Self(46);
+    // GNU `target("...")`: the string literal is the expression.
+    pub const Target: Self = Self(47);
 }
 
 #[repr(C)]

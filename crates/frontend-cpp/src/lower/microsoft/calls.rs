@@ -4,7 +4,10 @@
 use super::entity_records_h::ClassEntity;
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{Cleanup, FunctionLowering};
-use super::ir_symbol_model_h::{OC_RESULT_ADDRESS, OC_RESULT_AFTER_THIS, PPM_BY_ADDRESS};
+use super::function_records_h::FunctionEntity;
+use super::ir_symbol_model_h::{
+    OC_RESULT_ADDRESS, OC_RESULT_AFTER_THIS, OC_SSE256, OC_SSE512, PPM_BY_ADDRESS,
+};
 use super::lowir_instruction_h::{Value, kNoId};
 use super::lowir_program_h::Parameter;
 use super::program_lowering_h::UnitLowering;
@@ -15,6 +18,28 @@ use crate::compat::node::Must as _;
 
 /// The class parameters that a function has to destroy, in their order.
 pub(super) type OwnedParameters<'u> = Vec<(Value, &'u Type)>;
+
+impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
+    /// The wide vector registers of the code a call is in.
+    pub(super) fn ms_caller_vector_level(&self) -> u8 {
+        match self.function_.get() {
+            Some(function) => self.lowering_.ms_vector_level(function),
+            None => self.lowering_.ms_unit_vector_level(),
+        }
+    }
+}
+
+/// The class of a 256-bit or 512-bit vector result that a function whose wide
+/// vector registers are those of `level` returns in one of them. clang splits
+/// such a value without that register, which is not done here: the result then
+/// stays in memory.
+fn ms_vector_class(bytes: u64, level: u8) -> Option<u8> {
+    match (bytes, level) {
+        (32, 1..) => Some(OC_SSE256.0),
+        (64, 2..) => Some(OC_SSE512.0),
+        _ => None,
+    }
+}
 
 /// How the hidden address of a result is passed: before the other arguments,
 /// or after `this` for a class that a non-static member returns.
@@ -46,6 +71,44 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<bool, SymbolFailure> {
         Ok(crate::compat::cpp_try!(self.passed_directly(entity))
             && self.analyzer().trivial_for_msvc(entity)?)
+    }
+
+    /// The wide vector registers of code that says nothing itself.
+    pub(super) fn ms_unit_vector_level(&self) -> u8 {
+        self.analyzer().vector_level_.get()
+    }
+
+    /// The wide vector registers of `function`'s code.
+    pub(super) fn ms_vector_level(&self, function: &FunctionEntity) -> u8 {
+        self.ms_unit_vector_level()
+            .max(function.target_vector_level())
+    }
+
+    /// The class of a result that is a 256-bit or 512-bit vector which the
+    /// MSVC targets return in a vector register; `None` for any other.
+    pub(super) fn ms_wide_vector_result(
+        &self,
+        result: &'u Type,
+        level: u8,
+    ) -> Result<Option<u8>, SymbolFailure> {
+        let vector = result.unqualified_type();
+        if !is_msvc(self.program_.target())
+            || !self.object_mode_.get()
+            || vector.kind != TypeKind::Vector
+        {
+            return Ok(None);
+        }
+        let bytes = crate::compat::cpp_try!(self.size_of(vector, 0));
+        let lane = crate::compat::cpp_try!(self.size_of(vector.element_type().must(), 0));
+        // clang returns the other vectors in memory, as `result_classes` says.
+        if !matches!(bytes, 32 | 64) || lane > 8 || vector.bound * lane != bytes {
+            return Ok(None);
+        }
+        let stored = crate::compat::cpp_try!(self.storage_type(result));
+        if !stored.is_object() || u64::from(1u32 << stored.align_log2()) != bytes {
+            return Ok(None);
+        }
+        Ok(ms_vector_class(bytes, level))
     }
 
     /// Whether the target passes a value of the type, which is no class, by

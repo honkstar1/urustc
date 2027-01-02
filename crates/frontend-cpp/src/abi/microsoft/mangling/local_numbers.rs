@@ -23,8 +23,8 @@ struct Numbers {
     // Internal entities by (function, name), in the order first named.
     local_names: HashMap<(usize, usize), u32>,
     locals: HashMap<usize, u32>,
-    // The body tokens of each numbering context's closures, in source order,
-    // over the `closures_seen` closures of the unit.
+    // The closures of each numbering context, by `ClosureFacts::order`, over
+    // the `closures_seen` closures of the unit.
     contexts: HashMap<(usize, u32), BTreeSet<u32>>,
     closures_seen: usize,
     // Closures and unnamed tags numbered through the whole unit.
@@ -153,11 +153,11 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             let key = self.ms_closure_key(closure, facts);
             self.ms_index_closures();
             let numbers = self.ms_program_.ms_numbers_.0.borrow();
-            let token = facts.body_token.get();
+            let order = facts.order.get();
             numbers
                 .contexts
                 .get(&key)
-                .map_or(0, |tokens| tokens.range(..token).count()) as u32
+                .map_or(0, |closures| closures.range(..order).count()) as u32
                 + 1
         } else {
             let mut numbers = self.ms_program_.ms_numbers_.0.borrow_mut();
@@ -222,7 +222,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .contexts
                 .entry(key)
                 .or_default()
-                .insert(facts.body_token.get());
+                .insert(facts.order.get());
         }
         self.ms_program_.ms_numbers_.0.borrow_mut().closures_seen = count;
     }

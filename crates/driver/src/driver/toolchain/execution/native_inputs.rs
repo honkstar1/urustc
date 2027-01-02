@@ -79,27 +79,30 @@ pub(super) fn lower_source(
                     let invocation = invocation.current();
                     if invocation.pch.written.get() {
                         // The prefix's dependencies, for the saved file.
-                        if invocation.dependencies.mode == Mode::SideFile {
+                        if invocation.dependencies.beside_output() {
                             write_side_dependencies(
                                 invocation,
                                 path,
-                                &u.dependency_headers(invocation.dependencies.include_system)?,
+                                &u.dependency_headers(invocation.dependencies.system_headers())?,
                                 cout,
                             )?;
                         }
                         return Ok(true);
                     }
-                    if invocation.dependencies.mode == Mode::SideFile {
+                    if invocation.dependencies.beside_output() {
                         write_side_dependencies(
                             invocation,
                             path,
-                            &u.dependency_headers(invocation.dependencies.include_system)?,
+                            &u.dependency_headers(invocation.dependencies.system_headers())?,
                             cout,
                         )?;
                     }
                     *front_ms += milliseconds_since(start);
                     if invocation.syntax_only {
                         return Ok(true);
+                    }
+                    if invocation.codeview {
+                        *invocation.built_from.borrow_mut() = u.unit_files()?;
                     }
                     lowering.add_linker_options(&u.linker_options());
                     lowering.set_segment_changes(u.segment_changes());
@@ -175,9 +178,13 @@ fn analyze_split<'a, 'u: 'a>(
 ) -> Result<bool, Failure> {
     let mut part = Analyzer::begin(analyzer)?;
     Analyzer::analyze_part(analyzer, &mut part, unit.parsed_tree())?;
+    if invocation.pch.instantiate {
+        Analyzer::instantiate_part(analyzer)?;
+    }
+    Analyzer::make_room(analyzer)?;
     cout.flush();
     crate::compat::cpp_try!(unit.trim_scopes());
-    pch::checkpoint(invocation, unit.take_prefix_record())?;
+    pch::checkpoint(invocation, unit.end_prefix())?;
     // Without a unit to go on with, the creating process is done.
     let Some(current) = invocation.pch.unit.get() else {
         return Ok(true);
@@ -292,6 +299,9 @@ pub(super) fn compile_native_sources(
                 lowering.set_c_constant_demand(!invocation.debug_info);
                 lowering.set_debug_locations(invocation.debug_info);
                 lowering.set_debug_types(invocation.debug_types);
+                lowering.set_patchable_initializers(
+                    invocation.x86_code.hotpatch && is_msvc(invocation.target),
+                );
                 lowering.set_host_objects(eh_model == EhModel::Host);
                 lowering.set_macho_objects(is_darwin(invocation.target));
                 lowering.set_optimizing(true);
@@ -539,14 +549,14 @@ pub fn compile_input(
             )?);
         }
         let dependencies = &invocation.dependencies;
-        let side_file = dependencies.mode == Mode::SideFile;
+        let side_file = dependencies.beside_output();
         let mut headers = Vec::new();
         if !compile_native_assembly(
             &input.name,
             &invocation.preprocessor,
             invocation.target,
             (object, side_file.then_some(&mut headers)),
-            dependencies.include_system,
+            dependencies.system_headers(),
             invocation.x86_code.code16gcc,
             (cin, cout, cerr),
         )? {
@@ -649,6 +659,21 @@ pub(super) fn write_side_dependencies(
     cout: &mut dyn OutputStream,
 ) -> Result<(), Failure> {
     let options = &invocation.dependencies;
+    if !options.json.as_bytes().is_empty() {
+        check_output(invocation, &options.json)?;
+        let mut stream = FileOutput::open(&options.json)?;
+        let written = {
+            let mut out = ClassicOutputStream::new(&mut stream);
+            write_source_dependencies(&mut out, path, &invocation.pch.include, headers);
+            out.rdstate() & 5 == 0
+        };
+        if !stream.close() || !written {
+            return Err(unwritten(&options.json)?);
+        }
+        if options.mode != Mode::SideFile {
+            return Ok(());
+        }
+    }
     let source = ByteString::from_bytes(if path.as_bytes() == b"-" {
         b""
     } else {
@@ -701,12 +726,15 @@ pub(super) fn write_side_dependencies(
         out.rdstate() & 5 == 0
     };
     if !stream.close() || !written {
-        let message = ByteString::concat(b"cannot write ", file.as_bytes())?;
-        return Err(Failure::Io(super::super::tool_errors_h::InputOutputError(
-            crate::compat::RuntimeError::new(message.as_bytes())?,
-        )));
+        return Err(unwritten(&file)?);
     }
     Ok(())
+}
+fn unwritten(file: &ByteString) -> Result<Failure, Failure> {
+    let message = ByteString::concat(b"cannot write ", file.as_bytes())?;
+    Ok(Failure::Io(super::super::tool_errors_h::InputOutputError(
+        crate::compat::RuntimeError::new(message.as_bytes())?,
+    )))
 }
 pub fn object_eh_model(output: &ByteString, target: Target) -> EhModel {
     if ends_with(output, b".obj") && !is_msvc(target) {
@@ -714,6 +742,61 @@ pub fn object_eh_model(output: &ByteString, target: Target) -> EhModel {
     } else {
         EhModel::Host
     }
+}
+/// What a Windows object says of its compilation, if it is to say anything.
+fn codeview_build(invocation: &Invocation, output: &ByteString) -> Option<CodeViewBuild> {
+    let hotpatch = invocation.x86_code.hotpatch;
+    if !hotpatch && !invocation.codeview {
+        return None;
+    }
+    let full = |path: &[u8]| {
+        let path = String::from_utf8_lossy(path);
+        std::path::absolute(&*path).map_or_else(
+            |_| path.as_bytes().to_vec(),
+            |path| path.into_os_string().into_encoded_bytes(),
+        )
+    };
+    let source = invocation.inputs.first();
+    let command = invocation.codeview.then(|| {
+        let folder = std::env::current_dir().unwrap_or_default();
+        let tool = std::env::current_exe().unwrap_or_default();
+        let mut words = std::env::args_os().map(std::ffi::OsString::into_encoded_bytes);
+        let program = words.next().unwrap_or_default();
+        let words = words.map(|word| ByteString::from_bytes(&word));
+        let line = super::super::response_files::recorded_command(
+            &program,
+            words.collect::<Result<_, _>>().unwrap_or_default(),
+            source.map_or(b"", |input| input.name.as_bytes()),
+        );
+        [
+            folder.into_os_string().into_encoded_bytes(),
+            tool.into_os_string().into_encoded_bytes(),
+            source.map_or(Vec::new(), |input| input.name.as_bytes().to_vec()),
+            line,
+        ]
+    });
+    Some(CodeViewBuild {
+        object: full(output.as_bytes()),
+        cplusplus: source.is_some_and(|input| {
+            !input.inferred_c && !input.name.as_bytes().ends_with(b".c")
+        }),
+        hotpatch,
+        version: concat!("urc version ", env!("CARGO_PKG_VERSION"))
+            .as_bytes()
+            .to_vec(),
+        files: if invocation.codeview {
+            let headers = invocation.built_from.borrow();
+            source
+                .iter()
+                .map(|input| &input.name)
+                .chain(headers.iter())
+                .map(|path| full(path.as_bytes()))
+                .collect()
+        } else {
+            Vec::new()
+        },
+        command,
+    })
 }
 pub(super) fn write_native_output(
     object: &ObjectFile,
@@ -726,7 +809,14 @@ pub(super) fn write_native_output(
     let written = if invocation.x86_code.assembly_text {
         write_elf_assembly(object, output, &mut error, cout)?
     } else if is_msvc(invocation.target) {
-        write_coff_object(object, CoffLinker::Microsoft, output, &mut error)?
+        let build = codeview_build(invocation, output);
+        write_coff_object(
+            object,
+            CoffLinker::Microsoft,
+            build.as_ref(),
+            output,
+            &mut error,
+        )?
     } else if is_darwin(invocation.target) {
         write_macho_object(object, output, &mut error)?
     } else {

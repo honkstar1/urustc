@@ -4,6 +4,7 @@ use super::controlling_expression_h::{
     ControllingExpressionStatus, ExpressionTokenCursor, ExpressionTokenRecord,
 };
 use super::identifier_table_h::Identifier;
+use super::include_folders::{IncludeStart, starts_at_drive};
 use super::ir_symbol_model_h::{SV_DEFAULT, source_visibility};
 use super::linker_pragma::{add_linker_pragma, linker_pragma_name};
 use super::macro_definition_h::MacroDefinition;
@@ -15,7 +16,7 @@ use super::preprocessor_h::{
     PreprocessorPositions, PreprocessorShared, SavedMacro, SavedMacroLink, SourcePositions,
 };
 use super::preprocessor_names_h::{IdentifierRole, RoleOf};
-use super::source_files_h::{SearchStart, SourceFileHandle, SourceLineState};
+use super::source_files_h::{SearchStart, SourceFileHandle, SourceLineState, kNoInclusion};
 use super::source_language_h::{CEdition, SourceLanguage};
 use super::source_stack_h::{GuardState, SourceStack};
 use super::string_concatenation_h::StringLiteralSequence;
@@ -248,7 +249,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         if role == IdentifierRole::If {
             taken = crate::compat::cpp_try!(self.evaluate_condition(source, expander, directive));
         } else {
-            let name = Self::conditional_macro(
+            let name = self.conditional_macro(
                 source,
                 directive,
                 c"#ifdef and #ifndef require an identifier",
@@ -277,6 +278,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
     }
 
     fn conditional_macro(
+        &self,
         source: &mut SourceStack<'_, 'tu>,
         directive: &StablePPToken<'tu>,
         message: &CStr,
@@ -285,7 +287,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         if name.kind() != PPTokenKind::Identifier {
             return Err(PreprocessError::new(directive.begin(), message)?.into());
         }
-        Self::expect_end_of_directive(source, directive)?;
+        self.expect_end_of_directive(source, directive)?;
         Ok(name
             .identifier()
             .expect("identifier token carries an interned identifier"))
@@ -334,7 +336,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         };
         Self::check_elif_macro(self.shared_.position_fields(), role, directive)?;
         if role == IdentifierRole::Endif {
-            crate::compat::cpp_try!(Self::expect_end_of_directive(source, directive));
+            crate::compat::cpp_try!(self.expect_end_of_directive(source, directive));
             self.shared_.conditionals_.borrow_mut().pop();
             return Ok(());
         }
@@ -352,7 +354,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                 .last_mut()
                 .unwrap()
                 .in_else = true;
-            crate::compat::cpp_try!(Self::expect_end_of_directive(source, directive));
+            crate::compat::cpp_try!(self.expect_end_of_directive(source, directive));
         } else {
             crate::compat::cpp_try!(source.skip_line());
         }
@@ -476,7 +478,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         self.track_guard(source, role);
         Self::check_elif_macro(self.shared_.position_fields(), role, name)?;
         if role == IdentifierRole::Endif {
-            crate::compat::cpp_try!(Self::expect_end_of_directive(source, name));
+            crate::compat::cpp_try!(self.expect_end_of_directive(source, name));
             self.shared_.conditionals_.borrow_mut().pop();
             return Ok(true);
         }
@@ -499,12 +501,12 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                 .last_mut()
                 .unwrap()
                 .in_else = true;
-            crate::compat::cpp_try!(Self::expect_end_of_directive(source, name));
+            crate::compat::cpp_try!(self.expect_end_of_directive(source, name));
         } else if taken {
             crate::compat::cpp_try!(source.skip_line());
             return Ok(false);
         } else if IsElifMacro(role) {
-            let binding = Self::conditional_macro(
+            let binding = self.conditional_macro(
                 source,
                 name,
                 c"#elifdef and #elifndef require an identifier",
@@ -622,11 +624,16 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         Ok(result.value.bits != 0)
     }
 
+    /// Microsoft's compiler skips what follows a directive, as in `#endif NAME`.
     fn expect_end_of_directive(
+        &self,
         source: &mut SourceStack<'_, 'tu>,
         directive: &StablePPToken<'tu>,
     ) -> Result<(), ExpansionFailure> {
         if crate::compat::cpp_try!(source.next_in_line()).kind() != PPTokenKind::NewLine {
+            if self.shared_.modes_.microsoft {
+                return source.skip_line();
+            }
             return Err(crate::compat::cpp_try!(PreprocessError::new(
                 directive.begin(),
                 c"extra tokens at the end of the directive",
@@ -738,7 +745,7 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         directive: &StablePPToken<'tu>,
     ) -> Result<(), ExpansionFailure> {
         let identifier = crate::compat::cpp_try!(self.read_macro_name(source, directive));
-        crate::compat::cpp_try!(Self::expect_end_of_directive(source, directive));
+        crate::compat::cpp_try!(self.expect_end_of_directive(source, directive));
         Self::bind_macro(&self.shared_.macro_state_, identifier, None);
         Ok(())
     }
@@ -775,7 +782,8 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
                 source.begin_line_input(Some(&after));
                 self.read_replaced_line(source, expander)?;
                 source.end_line_input()?;
-                if !self.shared_.line_tokens_.borrow().is_empty() {
+                if !self.shared_.line_tokens_.borrow().is_empty() && !self.shared_.modes_.microsoft
+                {
                     return Err(PreprocessError::new(
                         directive.begin(),
                         c"extra tokens at the end of the directive",
@@ -899,22 +907,35 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             );
         }
         let c_source = self.shared_.modes_.language == 0;
-        if c_source && name.as_bytes().first() == Some(&b'/') {
+        if c_source && name.as_bytes().first() == Some(&b'/') || starts_at_drive(name.as_bytes()) {
             crate::compat::cpp_try!(path.assign(name.as_bytes()));
             return Ok(crate::compat::cpp_try!(self.shared_.files_.open(path)));
         }
-        if angle {
-            // Only the fixed search list is independent of the including file.
-            // Leave path empty on a hit until we know the guard lets us enter.
-            let headers = &self.shared_.angle_headers_;
+        // Only the fixed search list is independent of the including file.
+        // Leave path empty on a hit until we know the guard lets us enter.
+        let search_list = |path: &mut ByteString,
+                           index: &mut i32|
+         -> Result<Option<SourceFileHandle<'tu>>, ExpansionFailure> {
+            let headers = if angle {
+                &self.shared_.angle_headers_
+            } else {
+                &self.shared_.quoted_headers_
+            };
             if let Some((i, file)) = headers.borrow().find(name.as_bytes()) {
                 *index = i;
+                crate::compat::cpp_try!(path.assign(b""));
                 return Ok(Some(file));
             }
-            if let Some(file) = search(start, path, index)? {
+            let found = search(start, path, index)?;
+            if let Some(file) = found {
                 headers
                     .borrow_mut()
                     .emplace(name.as_bytes(), (*index, file))?;
+            }
+            Ok(found)
+        };
+        if angle {
+            if let Some(file) = search_list(path, index)? {
                 return Ok(Some(file));
             }
             if c_source {
@@ -938,13 +959,20 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             crate::compat::cpp_try!(path.assign(&current.as_bytes()[..slash.map_or(0, |i| i + 1)]));
             slash
         };
+        let files = self.shared_.files_;
+        let begin = files.include_start(name);
+        let beside = crate::compat::cpp_try!(files.may_start_at(path.as_bytes(), &begin));
         crate::compat::cpp_try!(path.append(name.as_bytes()));
-        let found = crate::compat::cpp_try!(self.shared_.files_.open(path));
-        if found.is_some() {
-            return Ok(found);
+        if beside && let Some(found) = crate::compat::cpp_try!(files.open(path)) {
+            return Ok(Some(found));
         }
         if !angle {
-            let found = crate::compat::cpp_try!(search(start, path, index));
+            if self.shared_.modes_.microsoft
+                && let Some(found) = self.beside_includers(name, &begin, c_source, path)?
+            {
+                return Ok(Some(found));
+            }
+            let found = search_list(path, index)?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -955,6 +983,46 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
             crate::compat::cpp_try!(path.assign(name.as_bytes()));
             Ok(crate::compat::cpp_try!(self.shared_.files_.open(path)))
         }
+    }
+
+    /// Microsoft's search for a quoted name goes on in the folders of the files
+    /// that included this one, the nearest first.
+    fn beside_includers(
+        &self,
+        name: &ByteString,
+        start: &IncludeStart,
+        c_source: bool,
+        path: &mut ByteString,
+    ) -> Result<Option<SourceFileHandle<'tu>>, ExpansionFailure> {
+        let files = self.shared_.files_;
+        let mut tried = path.len() - name.len();
+        let mut parent = files
+            .inclusion(self.shared_.current_inclusion_.get())
+            .parent;
+        while parent != kNoInclusion {
+            let includer = files.inclusion(parent);
+            parent = includer.parent;
+            let written = if c_source {
+                includer.entry_name()
+            } else {
+                &includer.presumed_name
+            };
+            let folder = written.as_bytes();
+            let separator = |&byte: &u8| std::path::is_separator(char::from(byte));
+            let folder = &folder[..folder.iter().rposition(separator).map_or(0, |at| at + 1)];
+            if folder == &path.as_bytes()[..tried] {
+                continue;
+            }
+            path.assign(folder)?;
+            tried = folder.len();
+            path.append(name.as_bytes())?;
+            if crate::compat::cpp_try!(files.may_start_at(folder, start))
+                && let Some(found) = crate::compat::cpp_try!(files.open(path))
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     pub(super) fn can_include(
@@ -1642,8 +1710,10 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         if has_value && value != 0 && (value & value.wrapping_sub(1)) != 0 {
             return Ok(());
         }
-        if has_value || (!push && !pop) {
+        if value != 0 {
             self.set_pack_limit(value.min(kPackMask));
+        } else if has_value || (!push && !pop) {
+            self.set_pack_limit(self.shared_.default_pack_);
         }
         Ok(())
     }

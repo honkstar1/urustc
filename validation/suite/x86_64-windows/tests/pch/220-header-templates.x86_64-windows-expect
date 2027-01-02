@@ -1,0 +1,236 @@
+{
+ "host": "windows",
+ "steps": [
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/Y-",
+    "/FIt.h",
+    "a.cpp",
+    "/Fotextod.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/Yct.h",
+    "/Fptod.pch",
+    "a.cpp",
+    "/Foycod.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/Yut.h",
+    "/Fptod.pch",
+    "/FIt.h",
+    "a.cpp",
+    "/Foyuod.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "ycod.obj",
+    "textod.obj"
+   ]
+  },
+  {
+   "same": [
+    "yuod.obj",
+    "textod.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/O2",
+    "/Y-",
+    "/FIt.h",
+    "a.cpp",
+    "/Fotexto2.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/O2",
+    "/Yct.h",
+    "/Fpto2.pch",
+    "a.cpp",
+    "/Foyco2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/O2",
+    "/Yut.h",
+    "/Fpto2.pch",
+    "/FIt.h",
+    "a.cpp",
+    "/Foyuo2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "yco2.obj",
+    "texto2.obj"
+   ]
+  },
+  {
+   "same": [
+    "yuo2.obj",
+    "texto2.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "-fno-pch-instantiate-templates",
+    "/Yct.h",
+    "/Fplate.pch",
+    "a.cpp",
+    "/Folate.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "-fpch-instantiate-templates",
+    "/Yut.h",
+    "/Fplate.pch",
+    "/FIt.h",
+    "a.cpp",
+    "/Folate2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "late.obj",
+    "textod.obj"
+   ]
+  },
+  {
+   "same": [
+    "late2.obj",
+    "textod.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/DLATE",
+    "/Yct.h",
+    "/Fpl.pch",
+    "a.cpp",
+    "/Fol.obj"
+   ],
+   "status": 1,
+   "says": [
+    "undeclared function name"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/DLATE",
+    "/Y-",
+    "/FIt.h",
+    "a.cpp",
+    "/Foltext.obj"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/DLATE",
+    "/clang:-fno-pch-instantiate-templates",
+    "/Yct.h",
+    "/Fpl.pch",
+    "a.cpp",
+    "/Fol.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "urc": [
+    "--driver-mode=cl",
+    "/c",
+    "/std:c++20",
+    "/Od",
+    "/DLATE",
+    "/Yut.h",
+    "/Fpl.pch",
+    "/FIt.h",
+    "a.cpp",
+    "/Fol2.obj"
+   ],
+   "silent": [
+    "not used"
+   ]
+  },
+  {
+   "same": [
+    "l.obj",
+    "ltext.obj"
+   ]
+  },
+  {
+   "same": [
+    "l2.obj",
+    "ltext.obj"
+   ]
+  }
+ ]
+}

@@ -277,6 +277,21 @@ pub struct SelectorState {
     pub(super) layout_odds_: Vec<u16>,
     pub(super) layout_chain_: Vec<u32>,
     pub(super) layout_live_: Vec<u8>,
+    pub(super) scratch_: AnalysisScratch,
+}
+
+/// Tables that one pass fills and drops, kept for the next function so that
+/// each function need not allocate them again.
+#[derive(Default)]
+pub struct AnalysisScratch {
+    pub(super) loads: Vec<u32>,
+    pub(super) stores: Vec<u32>,
+    pub(super) escaped: Vec<u8>,
+    pub(super) stored_in_entry: Vec<u8>,
+    pub(super) named_in: Vec<u32>,
+    pub(super) other_value_use: Vec<u8>,
+    pub(super) eager: Vec<u8>,
+    pub(super) spare: Vec<u8>,
 }
 impl SelectorState {
     pub(super) fn reset_register_masks(
@@ -477,6 +492,7 @@ impl Default for SelectorState {
             layout_odds_: Vec::new(),
             layout_chain_: Vec::new(),
             layout_live_: Vec::new(),
+            scratch_: AnalysisScratch::default(),
         }
     }
 }

@@ -1,5 +1,18 @@
+use super::super::array_tail_lowering_cpp::PlainZeroStorage;
+use super::super::vtable_records_h::NonVirtualAlignment;
 use super::*;
 use crate::compat::node::OptChildSlot;
+
+/// Aggregates up to this size that get no value are stored to member by member, as clang does.
+const kFieldStoreBytes: u64 = 16;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClearedFirst {
+    Nothing,
+    BeforeMembers,
+    Whole,
+}
+
 impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     pub fn drop_member_cleanups(&self, first: usize) {
         let mut kept = first;
@@ -314,6 +327,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     pub(super) fn aggregate_needs_initialization(
         entity: &'u ClassEntity,
     ) -> Result<bool, EmissionFailure> {
+        if entity.key.get() == TokenKind::KW_UNION && !entity.empty.get() {
+            return Ok(true);
+        }
         let mut next = entity.bases.get();
         while let Some(base) = next {
             let cls = base.class();
@@ -378,7 +394,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             *next = list_node.get().elements.len();
             return Ok(());
         }
+        let cleared = Self::cleared_first(entity, cv, list, *next);
+        if cleared != ClearedFirst::Nothing {
+            let object = crate::compat::cpp_try!(self.path_address(path));
+            crate::compat::cpp_try!(self.clear_class(entity, object));
+        }
         self.bit_unit_.set(0);
+        if cleared == ClearedFirst::Whole {
+            return Ok(());
+        }
         self.bit_high_.set(0);
         let saved_limit = self.bit_limit_.get();
         self.bit_limit_.set(u64::MAX);
@@ -441,24 +465,13 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 list
             };
             if member.bit_field.get() {
-                let element = if *next < list.len() {
-                    let element = list.get(*next);
-                    *next += 1;
-                    element
-                } else {
-                    None
-                };
-                let element = element.and_then(BitFieldInitializer);
-                crate::compat::cpp_try!(self.initialize_bit_field(
-                    (member, variable.get()),
+                crate::compat::cpp_try!(self.aggregate_bit_field(
+                    (entity, member, variable),
                     path,
-                    element,
+                    (list, next),
                     value_first,
                     location,
                     cv,
-                ));
-                self.bit_high_.set(crate::compat::cpp_try!(
-                    self.member_end_bits(member, location)
                 ));
                 if entity.key.get() == TokenKind::KW_UNION {
                     break;
@@ -518,6 +531,40 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         self.bit_limit_.set(saved_limit);
         Ok(())
     }
+    /// How much of an aggregate its initializer list clears as one block, before or instead of
+    /// initializing its members. Programs read a union's other members, or hash a whole object,
+    /// through bytes that no initialized member covers, and clang clears those as well.
+    fn cleared_first(
+        entity: &'u ClassEntity,
+        cv: u8,
+        list: InitListSource<'u>,
+        next: u32,
+    ) -> ClearedFirst {
+        let is_union = entity.key.get() == TokenKind::KW_UNION;
+        if entity.empty.get()
+            || cv & kVolatile != 0
+            || !(is_union || entity.nvsize.get() > kFieldStoreBytes)
+        {
+            return ClearedFirst::Nothing;
+        }
+        let ty = entity.base.r#type.get().must();
+        if list.get(next).is_none()
+            && ProgramLowering::zero_value_initialized(ty, 0)
+            && PlainZeroStorage(ty, 0)
+        {
+            ClearedFirst::Whole
+        } else if is_union {
+            ClearedFirst::BeforeMembers
+        } else {
+            ClearedFirst::Nothing
+        }
+    }
+    fn clear_class(&self, entity: &'u ClassEntity, object: Value) -> Result<(), EmissionFailure> {
+        let ty = entity.base.r#type.get().must();
+        let alignment = NonVirtualAlignment(entity).max(1);
+        crate::compat::cpp_try!(self.zero_bytes(object, entity.nvsize.get(), alignment));
+        self.null_data_member_pointers(ty, object, 0, false)
+    }
     pub(super) fn aggregate_default_member(
         &self,
         (owner, member): (&'u ClassEntity, GraphRef<'u, VariableEntity>),
@@ -527,14 +574,6 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         value_first: bool,
         location: u32,
     ) -> Result<(), EmissionFailure> {
-        let saved_class = self.initializer_class_.get();
-        let saved_object = self.initializer_object_.get();
-        let saved_site = self.source_site_.get();
-        if self.source_site_.get() == Self::kNoSourceSite {
-            self.source_site_.set(location);
-        }
-        self.initializer_class_.set(Some(owner));
-        self.initializer_object_.set(object);
         let element = member
             .get()
             .member_initializer
@@ -542,35 +581,98 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             .must()
             .expression
             .get();
-        let single = InitListSource::Single(element);
-        let mut next = 0;
-        let cls = if ty.is_reference() {
-            None
-        } else {
-            ClassOfRef(ty)
-        };
-        if let Some(cls) = cls {
-            crate::compat::cpp_try!(self.aggregate_class_item(
-                (cls, ty),
-                path,
-                (single, &mut next),
-                location,
-                false,
-                Some(member),
-            ));
-        } else {
-            crate::compat::cpp_try!(self.aggregate_item_from(
-                ty,
-                path,
-                single,
-                &mut next,
-                value_first,
-                location
-            ));
+        self.in_default_initializer(owner, object, location, || {
+            let single = InitListSource::Single(element);
+            let mut next = 0;
+            let cls = if ty.is_reference() {
+                None
+            } else {
+                ClassOfRef(ty)
+            };
+            if let Some(cls) = cls {
+                crate::compat::cpp_try!(self.aggregate_class_item(
+                    (cls, ty),
+                    path,
+                    (single, &mut next),
+                    location,
+                    false,
+                    Some(member),
+                ));
+            } else {
+                crate::compat::cpp_try!(self.aggregate_item_from(
+                    ty,
+                    path,
+                    single,
+                    &mut next,
+                    value_first,
+                    location
+                ));
+            }
+            Ok(())
+        })
+    }
+    /// Runs `lower` for a default member initializer, whose `this` is `object`.
+    fn in_default_initializer(
+        &self,
+        owner: &'u ClassEntity,
+        object: Value,
+        location: u32,
+        lower: impl FnOnce() -> Result<(), EmissionFailure>,
+    ) -> Result<(), EmissionFailure> {
+        let saved_class = self.initializer_class_.get();
+        let saved_object = self.initializer_object_.get();
+        let saved_site = self.source_site_.get();
+        if saved_site == Self::kNoSourceSite {
+            self.source_site_.set(location);
         }
+        self.initializer_class_.set(Some(owner));
+        self.initializer_object_.set(object);
+        crate::compat::cpp_try!(lower());
         self.source_site_.set(saved_site);
         self.initializer_class_.set(saved_class);
         self.initializer_object_.set(saved_object);
+        Ok(())
+    }
+    /// Initializes a bit-field of an aggregate from the next list element, its default member
+    /// initializer or zero.
+    fn aggregate_bit_field(
+        &self,
+        (owner, member, variable): (
+            &'u ClassEntity,
+            &'u DataMember,
+            GraphRef<'u, VariableEntity>,
+        ),
+        path: &AddressPath,
+        (list, next): (InitListSource<'u>, &mut u32),
+        value_first: bool,
+        location: u32,
+        cv: u8,
+    ) -> Result<(), EmissionFailure> {
+        let lower = |element: Option<Node<'u, Expr>>| {
+            self.initialize_bit_field(
+                (member, variable.get()),
+                path,
+                element.and_then(BitFieldInitializer),
+                value_first,
+                location,
+                cv,
+            )
+        };
+        if *next < list.len() {
+            let element = list.get(*next);
+            *next += 1;
+            crate::compat::cpp_try!(lower(element));
+        } else if let Some(default) = variable.get().member_initializer.get() {
+            let object = crate::compat::cpp_try!(self.path_address(path));
+            crate::compat::cpp_try!(self.in_default_initializer(owner, object, location, || {
+                lower(default.expression.get())
+            }));
+        } else {
+            crate::compat::cpp_try!(lower(None));
+        }
+        self.bit_high_.set(crate::compat::cpp_try!(
+            self.member_end_bits(member, location)
+        ));
         Ok(())
     }
     #[inline(never)]
@@ -1611,7 +1713,14 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             };
             return self.aggregate_class(entity, cv, &path, list, next, location);
         }
+        let cleared = Self::cleared_first(entity, cv, list, *next);
+        if cleared != ClearedFirst::Nothing {
+            crate::compat::cpp_try!(self.clear_class(entity, object));
+        }
         self.bit_unit_.set(0);
+        if cleared == ClearedFirst::Whole {
+            return Ok(());
+        }
         self.bit_high_.set(0);
         let saved_limit = self.bit_limit_.get();
         self.bit_limit_.set(u64::MAX);
@@ -1636,29 +1745,18 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 list
             };
             if member.bit_field.get() {
-                let element = if *next < list.len() {
-                    let element = list.get(*next);
-                    *next += 1;
-                    element
-                } else {
-                    None
-                };
-                let element = element.and_then(BitFieldInitializer);
                 let path = AddressPath {
                     root: AddressPathRoot::Value,
                     base: object,
                     first_step: self.path_steps_.len(),
                 };
-                crate::compat::cpp_try!(self.initialize_bit_field(
-                    (member, variable.get()),
+                crate::compat::cpp_try!(self.aggregate_bit_field(
+                    (entity, member, variable),
                     &path,
-                    element,
+                    (list, next),
                     false,
                     location,
                     cv,
-                ));
-                self.bit_high_.set(crate::compat::cpp_try!(
-                    self.member_end_bits(member, location)
                 ));
                 if entity.key.get() == TokenKind::KW_UNION {
                     break;

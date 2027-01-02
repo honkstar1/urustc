@@ -1390,9 +1390,14 @@ impl<'a> Analyzer<'a> {
                 && let Some(bound_expr) = suffix.bound.get()
                 && self.template_depth_.get() != 0
             {
-                let owner = crate::compat::cpp_try!(self.dependent_decltype(bound_expr, scope));
+                let bound = crate::compat::cpp_try!(self.fixed_array_bound(bound_expr, scope));
+                let owner = if bound == 0 {
+                    crate::compat::cpp_try!(self.dependent_decltype(bound_expr, scope))
+                } else {
+                    None
+                };
                 return Ok(Some(crate::compat::cpp_try!(
-                    self.types_.array(elem, 0, owner)
+                    self.types_.array(elem, bound, owner)
                 )));
             }
             return Ok(Some(array));

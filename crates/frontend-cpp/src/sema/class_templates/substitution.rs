@@ -611,6 +611,16 @@ impl<'a> Analyzer<'a> {
                 return Ok(None);
             }
         }
+        // The defaults stay defaults in the name of what this forms.
+        let written = ty.class_entity().and_then(|cls| cls.templ.get());
+        if let Some(defaulted) = written.map(|facts| facts.defaulted.get())
+            && defaulted != 0
+            && let Some(head) = templ.templ.get().and_then(|t| t.head.get())
+        {
+            self.graph_
+                .defaulted_arguments
+                .set((ptr::from_ref(head) as usize, u32::from(defaulted)));
+        }
         let Some(specialization) = crate::compat::cpp_try!(self.class_specialization_ref(
             templ,
             &arguments,

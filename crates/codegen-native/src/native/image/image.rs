@@ -77,6 +77,8 @@ pub struct Image {
     pub(crate) data_fixups_: Vec<DataFixup>,
     pub(crate) rodata_pc32_fixups_: Vec<RodataPc32Fixup>,
     pub(crate) constants_: UnorderedMap<PathKey, u32>,
+    /// Each constant of `constants_` in this image, with its size.
+    pub(crate) constant_list_: Vec<(u32, u32)>,
     pub(crate) text_address_: u64,
     pub(crate) rodata_address_: u64,
     pub(crate) data_address_: u64,

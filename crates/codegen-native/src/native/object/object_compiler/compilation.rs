@@ -202,6 +202,8 @@ pub(super) struct ObjectCompiler<'a> {
     named_sections_: NamedSections,
     rodata_constants_section_: u32,
     rodata_constants_base_: u64,
+    /// The symbol and section of each constant of a hotpatch object.
+    patch_constants_: Vec<(u32, u32)>,
 }
 impl<'a> ObjectCompiler<'a> {
     fn slot(&self, image_symbol: u32) -> u32 {
@@ -307,6 +309,7 @@ impl<'a> ObjectCompiler<'a> {
             named_sections_: NamedSections::default(),
             rodata_constants_section_: 0,
             rodata_constants_base_: 0,
+            patch_constants_: Vec::new(),
         };
         crate::compat::cpp_try!(this.configure(
             eh_model,
@@ -2467,9 +2470,11 @@ impl<'a> ObjectCompiler<'a> {
         crate::compat::cpp_try!(self.place_startup(program, out));
         crate::compat::cpp_try!(self.place_unwind(program, out));
         crate::compat::cpp_try!(self.add_symbols(program, out));
+        self.name_constants(out)?;
         crate::compat::cpp_try!(self.add_relocations(program, out));
         crate::compat::cpp_try!(self.add_unwind_relocations(program, out));
         crate::compat::cpp_try!(self.add_groups(program, out));
+        self.group_constants(out)?;
         if is_msvc(program.target) {
             crate::compat::cpp_try!(windows_seh_runtime::add_seh_runtime(out));
             self.finish_cxx_tables(program, out)?;
@@ -2873,6 +2878,8 @@ pub fn compile_program(
 
 #[path = "compilation/comdat_groups.rs"]
 mod comdat_groups;
+#[path = "compilation/patch_constants.rs"]
+mod patch_constants;
 #[path = "compilation/imports.rs"]
 mod imports;
 #[path = "compilation/pruning.rs"]

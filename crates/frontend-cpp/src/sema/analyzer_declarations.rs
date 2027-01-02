@@ -843,9 +843,13 @@ impl<'a> Analyzer<'a> {
         if function_ref.is_inline.get()
             && !function_ref.templated.get()
             && self.template_depth_.get() == 0
-            && crate::compat::cpp_try!(self.reserved_wrapper(body_node.get(), parent.must()))
+            && body_node.get().reserved_call.get().is_some()
         {
-            function_ref.unanalyzed_body().set(true);
+            // Only the first reserved call is recorded: a later one that is
+            // lacking is deferred where it is found.
+            if crate::compat::cpp_try!(self.reserved_wrapper(body_node.get(), parent.must())) {
+                function_ref.unanalyzed_body().set(true);
+            }
             crate::compat::cpp_try!(self.wrapper_body(
                 function,
                 ty,

@@ -143,7 +143,12 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 }
             }
             Qualifiers::Result => {
-                if (!pointer && cv & (kConst | kVolatile) != 0) || tag || bare.kind == K::Array {
+                // Clang drops the qualifiers of a `void` result.
+                let void = bare.kind == K::Fundamental && bare.fundamental == FundamentalType::Void;
+                if (!pointer && !void && cv & (kConst | kVolatile) != 0)
+                    || tag
+                    || bare.kind == K::Array
+                {
                     w.byte(b'?');
                     w.byte(qualifier_letter(cv));
                 }

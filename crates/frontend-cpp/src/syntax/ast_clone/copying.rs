@@ -1600,6 +1600,7 @@ impl<'out, 'exp, 'ident: 'out, E: CloneThrown> Cloner<'_, 'out, 'exp, 'ident, E>
                 .set(|b| &b.location, fold.base_.location);
             node.set(|n| &n.op, fold.op);
             node.set(|n| &n.alternative, false);
+            node.set(|n| &n.right_fold, right);
             node.set_child(|n| &n.left, left);
             node.set_child(|n| &n.right, right_operand);
             Ok(Some(node.publish_derived().upcast()))

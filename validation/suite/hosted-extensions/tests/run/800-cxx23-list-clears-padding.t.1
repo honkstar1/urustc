@@ -1,0 +1,55 @@
+// An aggregate over 16 bytes that gets no value is cleared with its padding and the rest of its unions,
+// and a constant list clears them in a local variable. Programs read another member of a union through
+// them, and hash or compare whole objects.
+using size_t = decltype(sizeof 0);
+void* operator new(size_t, void* p) noexcept { return p; }
+struct Buffer { unsigned long long first; unsigned count, stride; int flags; };
+struct Texture { unsigned mip, mips, slice, slices, plane; float clamp; };
+struct View {
+    int format, dimension;
+    unsigned mapping;
+    union { Buffer buffer; Texture texture; };
+};
+union Small { char c; long long w; };
+struct Padded { long long a; char b; long long c; };
+struct Holder { int before = 1; View v{}; };
+
+alignas(16) unsigned char storage[128];
+int failures;
+void* dirty() {
+    for (unsigned char& b : storage) b = 0xcc;
+    return storage;
+}
+void zero(const void* p, size_t n) {
+    for (size_t i = 0; i < n; ++i) failures += static_cast<const unsigned char*>(p)[i] != 0;
+}
+template <class T>
+void rest(const T& x, size_t covered) {
+    zero(reinterpret_cast<const unsigned char*>(&x) + covered, sizeof x - covered);
+}
+[[gnu::noinline]] void stain() {
+    volatile unsigned char stack[512];
+    for (volatile unsigned char& b : stack) b = 0xcc;
+}
+[[gnu::noinline]] void local(int x) {
+    View v{};
+    zero(&v.texture, sizeof v.texture);
+    View w{x, 2};
+    zero(&w.texture, sizeof w.texture);
+    View c{.format = 3, .buffer = {5}};
+    zero(&c.texture.slice, 16);
+    Small s{'x'};
+    rest(s, 1);
+    Small z = {0};
+    rest(z, 0);
+}
+int main() {
+    zero(&(new (dirty()) View{})->texture, sizeof(Texture));
+    zero(&(new (dirty()) View{1, 2})->texture, sizeof(Texture));
+    rest(*new (dirty()) Padded{}, 0);
+    Holder* h = new (dirty()) Holder;
+    zero(&h->v.texture, sizeof(Texture));
+    stain();
+    local(failures);
+    return failures != 0;
+}

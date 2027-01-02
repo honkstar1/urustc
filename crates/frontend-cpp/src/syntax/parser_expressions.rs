@@ -1949,7 +1949,8 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
         }
     }
 
-    /// Whether `__FUNCTION__` stands next to a string literal here, which
+    /// Whether the name of the function (`__FUNCTION__`, `__FUNCSIG__` or
+    /// their wide forms) stands next to a string literal here, which
     /// Microsoft's compilers concatenate with it.
     fn at_function_name_concatenation(
         mut this: Ps<'_, '_, 'a, E>,
@@ -1969,25 +1970,34 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
                 .tokens()
                 .tok_payload(other)?
                 .identifier()
-                .is_some_and(|name| name.spelling_bytes() == b"__FUNCTION__"))
+                .is_some_and(|name| {
+                    let name = name.spelling_bytes();
+                    let name = name.strip_prefix(b"L").unwrap_or(name);
+                    name == b"__FUNCTION__" || name == b"__FUNCSIG__"
+                }))
     }
 
     /// `"a" __FUNCTION__ "b"`: an id-expression whose name holds the two
-    /// literals' spellings, `\x01 <length of the first> : a b`. Analysis
-    /// declares it as the function's predefined array with the name between
-    /// the literals.
+    /// literals' spellings, `\x01 <kind> <length of the first> : a b`. The
+    /// kind is `n` for the name and `s` for the signature, in upper case for
+    /// wide characters. Analysis declares it as the function's predefined
+    /// array with the name between the literals.
     #[inline(never)]
     fn parse_function_name_concatenation<'s>(
         mut this: Ps<'_, 's, 'a, E>,
         location: u32,
     ) -> Result<Option<Node<'s, Expr>>, ParserFailure<E>> {
         let mut pieces = [ByteString::new(), ByteString::new()];
+        let mut kind = b'n';
+        let mut wide = false;
         for (i, piece) in pieces.iter_mut().enumerate() {
             let token = this.st().tok(0)?;
             if token.is_literal() && token.flags & kStringLiteral != 0 {
                 let spelling = this.st().tokens().tok_payload(0)?.spelling();
-                // Only an ordinary literal.
-                if !(spelling.starts_with(b"\"") || spelling.starts_with(b"R\"")) {
+                // Only an ordinary or a wide literal.
+                wide |= spelling.starts_with(b"L");
+                let plain = spelling.strip_prefix(b"L").unwrap_or(spelling);
+                if !(plain.starts_with(b"\"") || plain.starts_with(b"R\"")) {
                     this.st().fail()?;
                     return Ok(None);
                 }
@@ -1996,11 +2006,19 @@ impl<'a, E: ParserThrown, G: ExpressionDeps<'a, E>> Staged<'a, E, G> {
             }
             if i == 0 {
                 // The name itself.
+                if let Some(name) = this.st().tokens().tok_payload(0)?.identifier() {
+                    let name = name.spelling_bytes();
+                    wide |= name.starts_with(b"L");
+                    if name.ends_with(b"SIG__") {
+                        kind = b's';
+                    }
+                }
                 this.st().next();
             }
         }
         let mut spelling = ByteString::new();
         spelling.push_back(1)?;
+        spelling.push_back(if wide { kind.to_ascii_uppercase() } else { kind })?;
         spelling.append(pieces[0].len().to_string().as_bytes())?;
         spelling.push_back(b':')?;
         spelling.append(pieces[0].as_bytes())?;

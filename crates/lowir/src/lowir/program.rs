@@ -471,6 +471,7 @@ impl Program {
         (self.order.as_vec(), &self.names, self.symbols.as_mut_vec())
     }
 
+    #[inline]
     pub fn pointer_type(&self) -> Type {
         Type::pointer(target_model::data_layout(self.target).pointer_bytes as u32)
     }

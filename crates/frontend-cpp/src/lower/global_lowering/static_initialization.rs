@@ -783,31 +783,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 (true, registered),
             ));
         } else if dynamic {
-            if FunctionLowering::object_class(ty).is_some() && !ty.is_reference() {
-                crate::compat::cpp_try!(
-                    crate::compat::cpp_try!(self.initializer_function()).construct_global(
-                        symbol,
-                        variable,
-                        initializer,
-                        location,
-                    )
-                );
-            } else {
-                crate::compat::cpp_try!(
-                    crate::compat::cpp_try!(self.initializer_function()).lower_dynamic_initializer(
-                        symbol,
-                        variable,
-                        initializer.must(),
-                        location,
-                    )
-                );
-            }
-            if registered {
-                crate::compat::cpp_try!(
-                    crate::compat::cpp_try!(self.initializer_function())
-                        .register_destruction(symbol, ty, location, false)
-                );
-            }
+            crate::compat::cpp_try!(self.ordered_initialization(
+                symbol,
+                variable,
+                initializer,
+                location,
+                (true, registered),
+            ));
         } else if evaluated {
             if let Some(constructor) = variable.constructor.get()
                 && !constructor.trivial.get()
@@ -866,10 +848,13 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 (false, true),
             ));
         } else if registered && !dynamic && !per_thread {
-            crate::compat::cpp_try!(
-                crate::compat::cpp_try!(self.initializer_function())
-                    .register_destruction(symbol, ty, location, false)
-            );
+            crate::compat::cpp_try!(self.ordered_initialization(
+                symbol,
+                variable,
+                initializer,
+                location,
+                (false, true),
+            ));
         } else if FunctionLowering::needs_destruction(ty) && !registered {
             crate::compat::cpp_try!(self.finalize(symbol, ty, location, guard));
             let at_index = self.finalizers_.len() - 1;

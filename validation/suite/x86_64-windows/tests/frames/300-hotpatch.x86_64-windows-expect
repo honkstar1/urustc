@@ -1,0 +1,1 @@
+{"flags": ["-fms-hotpatch", "-ffunction-sections"], "peer_flags": ["-fms-hotpatch"]}

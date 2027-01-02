@@ -1276,6 +1276,11 @@ impl<'a> Analyzer<'a> {
             let entity = crate::compat::cpp_try!(self.new_class(s_ref.key, None, Some(where_),));
             entity.anonymous.set(true);
             crate::compat::cpp_try!(self.number_unnamed_local_type(&entity.as_ref().base));
+            crate::compat::cpp_try!(
+                self.graph_
+                    .unnamed_locations
+                    .set(ptr::from_ref(entity.as_ref()).cast(), s_ref.location)
+            );
             let binding = crate::compat::cpp_try!(self.new_binding_node(
                 BindingKind::Type,
                 None,

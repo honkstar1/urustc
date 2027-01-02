@@ -728,6 +728,18 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
             attribute.set_child(|a| &a.expression, expression);
             return Ok(expression.is_some() && this.st().expect(TokenKind::OP_RPAREN)?);
         }
+        if (spelling == b"target" || spelling == b"__target__")
+            && this.st().at(TokenKind::OP_LPAREN, 0)?
+            && this.st().tok(1)?.is_literal()
+            && (this.st().tok(1)?.flags & kStringLiteral) != 0
+        {
+            attribute.update_tagged_head(|a| &a.head, |h| h.kind = AttributeKind::Target);
+            *kept = true;
+            this.st().next();
+            let expression = G::parse_primary_expression(this.rb())?;
+            attribute.set_child(|a| &a.expression, expression);
+            return Ok(expression.is_some() && this.st().expect(TokenKind::OP_RPAREN)?);
+        }
         let binding = wasm_function_attribute(spelling, spelling.len());
         let alias = spelling == b"alias" || spelling == b"__alias__";
         if alias || binding != WasmFunctionAttribute::None {

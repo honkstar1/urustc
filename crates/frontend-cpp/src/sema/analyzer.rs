@@ -718,6 +718,7 @@ pub struct Analyzer<'a> {
             super::analyzer_keys_h::ClosureContextHash,
         >,
     >,
+    pub(super) closure_order_: Slot<u32>,
     pub(super) local_numbers_: Slot<FlatMap<LocalNumberKey, u32, LocalNumberHash>>,
     pub(super) gotos_: Slot<Vec<PendingGoto<'a>>>,
     pub(super) labels_: Slot<Vec<PendingLabel<'a>>>,
@@ -915,8 +916,9 @@ pub struct Analyzer<'a> {
     // The instantiation depth whose names are not access-checked: the
     // declaration of an explicit specialization (17.8p6).
     pub(super) access_unchecked_: Slot<Option<u32>>,
-    // `L__FUNCTION__`, in Microsoft's mode only.
+    // `L__FUNCTION__` and `L__FUNCSIG__`, in Microsoft's mode only.
     pub(super) wide_function_name_: Slot<Option<&'a Identifier>>,
+    pub(super) wide_function_signature_: Slot<Option<&'a Identifier>>,
     pub(super) func_: Slot<Option<&'a Identifier>>,
     pub(super) nullptr_t_: Slot<Option<&'a Identifier>>,
     pub(super) conversion_key_: Slot<Option<&'a Identifier>>,
@@ -946,6 +948,8 @@ pub struct Analyzer<'a> {
     pub(super) c_explicit_extension_: Slot<bool>,
     pub(super) c_ms_anonymous_structs_: Slot<bool>,
     pub(super) microsoft_: Slot<bool>,
+    /// `PreprocessorOptions::vector_level`.
+    pub(super) vector_level_: Slot<u8>,
     pub(super) externc_nounwind_: Slot<bool>,
     pub(super) c_pedantic_: Slot<bool>,
     pub(super) c23_: Slot<bool>,

@@ -25,7 +25,7 @@ use super::gnu_builtins_h::{
     kGnuVectorLaneOperations,
 };
 use super::identifier_table_h::Identifier;
-use super::instruction_table_h::instruction_sequence;
+use super::instruction_table_h::{builtin_signature_letters, immediate_arguments};
 use super::integral_arithmetic_h::{
     ConvertIntegral, IntegralKind, IntegralKindOf, IsIntegralType, IsSignedConstant,
 };
@@ -386,7 +386,7 @@ impl<'a> Analyzer<'a> {
         } else {
             Some(spelling)
                 .filter(|name| name.starts_with(b"__builtin_ia32_"))
-                .and_then(|name| instruction_sequence(name, self.types_.target()))
+                .and_then(|name| builtin_signature_letters(name, self.types_.target()))
         };
         self.builtin_names_.set_at(
             name.id() as usize,
@@ -397,10 +397,8 @@ impl<'a> Analyzer<'a> {
         }
         let vector_shapes = entry.builtin == GnuBuiltin::VectorLanewise
             || entry.builtin == GnuBuiltin::VectorImmediate;
-        let ty = if let Some(row) = instruction {
-            Some(crate::compat::cpp_try!(
-                self.instruction_signature(row.signature)
-            ))
+        let ty = if let Some(letters) = instruction {
+            Some(crate::compat::cpp_try!(self.instruction_signature(letters)))
         } else if let Some(signature) = entry.signature.filter(|_| !vector_shapes) {
             crate::compat::cpp_try!(
                 self.builtin_signature(signature.as_c_str().to_bytes(), entry.floating)
@@ -461,16 +459,12 @@ impl<'a> Analyzer<'a> {
         function: &FunctionEntity,
         scope: ArenaNode<'a, Scope>,
     ) -> Result<(), AnalyzerFailure> {
-        let Some(inputs) = function
-            .label
-            .as_cstr()
-            .and_then(|label| instruction_sequence(label.to_bytes(), self.types_.target()))
-            .map(|row| row.inputs)
-        else {
+        let Some(label) = function.label.as_cstr() else {
             return Ok(());
         };
-        for (i, &letter) in inputs.as_bytes().iter().enumerate() {
-            if letter != b'i' || i >= expr.get().arguments.len() as usize {
+        let immediates = immediate_arguments(label.to_bytes(), self.types_.target());
+        for i in 0..expr.get().arguments.len() as usize {
+            if i >= 32 || immediates & (1 << i) == 0 {
                 continue;
             }
             let argument = expr.get().arguments.as_slice()[i].get().must();
@@ -500,7 +494,9 @@ impl<'a> Analyzer<'a> {
                 b'b' => (F::UnsignedChar, 0),
                 b's' => (F::ShortInt, 0),
                 b'w' => (F::UnsignedShortInt, 0),
-                b'i' => (F::Int, 0),
+                b'i' | b'n' | b'r' => (F::Int, 0),
+                b'f' => (F::Float, 0),
+                b'd' => (F::Double, 0),
                 b'u' => (F::UnsignedInt, 0),
                 b'q' => (F::UnsignedLongLongInt, 0),
                 b'l' => (F::LongLongInt, 0),
@@ -517,6 +513,16 @@ impl<'a> Analyzer<'a> {
                 b'F' => (F::Float, 16),
                 b'G' => (F::Float, 32),
                 b'D' => (F::Double, 16),
+                b'K' => (F::Char, 64),
+                b'L' => (F::ShortInt, 64),
+                b'M' => (F::Int, 64),
+                b'N' => (F::LongLongInt, 64),
+                b'O' => (F::Float, 64),
+                b'Q' => (F::Double, 64),
+                b'T' => (F::UnsignedChar, 64),
+                b'U' => (F::UnsignedShortInt, 64),
+                b'V' => (F::UnsignedChar, 16),
+                b'Y' => (F::UnsignedShortInt, 16),
                 _ => (F::Double, 32),
             };
             let mut ty = self.types_.fundamental_ref(element).must();
@@ -623,9 +629,9 @@ impl<'a> Analyzer<'a> {
 /// The lane size of a vector letter of `Sequence::signature`.
 fn lane_bytes(letter: u8) -> u64 {
     match letter {
-        b'A'..=b'C' => 1,
-        b'H'..=b'J' => 2,
-        b'W' | b'X' | b'F' | b'G' => 4,
+        b'A'..=b'C' | b'K' | b'T' | b'V' => 1,
+        b'H'..=b'J' | b'L' | b'U' | b'Y' => 2,
+        b'W' | b'X' | b'F' | b'G' | b'M' | b'O' => 4,
         _ => 8,
     }
 }
@@ -1089,17 +1095,19 @@ impl<'a> Analyzer<'a> {
                 Message::new(c"a source location builtin takes no arguments"),
             ));
         }
-        // `__builtin_FUNCSIG` is the function's name too: its spelling with the
-        // signature exists for `__PRETTY_FUNCTION__` only.
-        let variant = if variant == kGnuFunctionSignature {
-            Intrinsic::SourceFunction.0 - Intrinsic::SourceFile.0
+        let kind = if variant != kGnuFunctionSignature {
+            Intrinsic(Intrinsic::SourceFile.0.wrapping_add(variant))
+        } else if self.types_.microsoft_abi() {
+            Intrinsic::SourceSignature
         } else {
-            variant
+            Intrinsic::SourceFunction
         };
-        let kind = Intrinsic(Intrinsic::SourceFile.0.wrapping_add(variant));
         let ty = if kind == Intrinsic::SourceLocationRecord {
             crate::compat::cpp_try!(self.source_location_record(expr.base_.location))
-        } else if kind == Intrinsic::SourceFile || kind == Intrinsic::SourceFunction {
+        } else if matches!(
+            kind,
+            Intrinsic::SourceFile | Intrinsic::SourceFunction | Intrinsic::SourceSignature
+        ) {
             let character = self.types_.fundamental_ref(FundamentalType::Char).must();
             let qualified = crate::compat::cpp_try!(self.types_.qualified(character, kConst));
             Some(crate::compat::cpp_try!(self.types_.pointer(qualified)))
@@ -1265,7 +1273,7 @@ impl<'a> Analyzer<'a> {
         let name = crate::compat::cpp_try!(string_address(&if let Some(function) = function {
             crate::compat::cpp_try!(super::pretty_function_h::PrettyFunctionName(
                 function,
-                self.graph_,
+                self,
                 true,
                 self.types_.microsoft_abi(),
             ))
@@ -1299,6 +1307,19 @@ impl<'a> Analyzer<'a> {
         place.root = RootKind::Temporary;
         place.set_entity(ConstEntityRef::Temp(record.as_ref()));
         Ok(PointerTo(&place, Some(pointer)))
+    }
+
+    /// The text of `__builtin_FUNCTION` and `__builtin_FUNCSIG` in a function.
+    pub fn source_function_name(
+        &self,
+        kind: Intrinsic,
+        function: &'a FunctionEntity,
+    ) -> Result<ByteString, AnalyzerFailure> {
+        Ok(if kind == Intrinsic::SourceSignature {
+            super::pretty_function_h::FunctionSignature(function, self)?
+        } else {
+            super::pretty_function_h::PredefinedFunctionName(function)?
+        })
     }
 
     pub(super) fn source_line(&self, location: u32) -> Result<u64, AnalyzerFailure> {

@@ -1750,6 +1750,44 @@ impl<'a> Analyzer<'a> {
         }
         Ok(value.bits)
     }
+
+    /// The bound of a local array in a template that no template parameter can
+    /// change, such as `sizeof(f(x))`: later names may need the whole type.
+    /// 0 if it is not known before the instantiation.
+    pub(super) fn fixed_array_bound(
+        &self,
+        bound: Node<'a, Expr>,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<u64, AnalyzerFailure> {
+        if !self.semantic()
+            || scope.kind != ScopeKind::Block
+            || !self.body_field(|body| &body.pattern).unwrap_or(false)
+            || crate::compat::cpp_try!(self.instantiation_dependent(
+                Some(bound),
+                scope.as_ref(),
+                false
+            ))
+            || self.uses_unseen_base(Some(bound), scope)?
+        {
+            return Ok(0);
+        }
+        let depth = self.template_depth_.get();
+        self.template_depth_.set(0);
+        let mut value = Constant::zero();
+        let target = self.types_.unsigned_word_ref();
+        crate::compat::cpp_try!(self.integral_constant_operand(bound, scope, target));
+        let known = crate::compat::cpp_try!(self.integer_constant_expression(
+            bound,
+            Some(scope),
+            &mut value,
+            false,
+            None,
+            false,
+        ));
+        self.template_depth_.set(depth);
+        let negative = IsSignedConstant(&value) && (value.bits as i64) < 0;
+        Ok(if known && !negative { value.bits } else { 0 })
+    }
 }
 
 fn EvaluatesTypeofOperand(mut step: Option<&RuntimeTypeEvaluation>) -> bool {

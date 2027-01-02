@@ -6,6 +6,7 @@ use super::ast_expressions_h::{
     FunctionalCastExpr, MemberExpr, NewExpr, SubscriptExpr, UnaryExpr,
 };
 use super::ast_types_h::InitializerKind;
+use super::entity_records_h::ClassEntity;
 use super::expression_facts_h::{ValueCategory, kFolded, kOperatorCall, kUserConverted};
 use super::function_lowering_cpp::EmissionFailure;
 use super::function_lowering_h::{
@@ -20,6 +21,25 @@ use crate::ast_expressions_h::WithoutParentheses;
 use crate::compat::cpp_try;
 use crate::compat::node::{Must as _, Node};
 use std::ptr;
+
+/// Whether a constructor makes another object from the value of `e`. A prvalue
+/// of the object's own class is the object.
+fn constructs_from(e: Node<'_, Expr>) -> bool {
+    let Some(facts) = e.get().facts.get() else {
+        return false;
+    };
+    let constructor = facts
+        .conversion
+        .borrow()
+        .and_then(|conversion| conversion.constructor.borrow());
+    constructor.is_some_and(|constructor| {
+        let made = constructor.base.owner.get();
+        let made = made.and_then(|scope| scope.entity.get_as::<ClassEntity>());
+        let class = facts.r#type.get().and_then(|ty| ty.unqualified_type().class_entity());
+        facts.category() != ValueCategory::PRValue
+            || !made.zip(class).is_some_and(|(made, class)| ptr::eq(made, class))
+    })
+}
 
 fn BuiltinLogical(e: Node<'_, Expr>) -> bool {
     if e.kind != ExprKind::Binary {
@@ -164,6 +184,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
         if facts.flags() & kFolded != 0 {
             return Ok(false);
         }
+        let converted = constructs_from(e);
         match e.kind {
             ExprKind::Conditional => {
                 let choice = e.cast::<ConditionalExpr>();
@@ -201,7 +222,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                         depth.wrapping_add(1),
                     )));
                 }
-                let guarded = !prvalue || object.is_some() || !root;
+                // A constructor the value converts through reads it after the
+                // branches have joined.
+                let guarded = !prvalue || object.is_some() || !root || converted;
                 if guarded
                     && (cpp_try!(self.operand_temporaries(choice.get().then_expr.get(), object))
                         || cpp_try!(self.operand_temporaries(choice.get().else_expr.get(), object)))
@@ -226,7 +249,7 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 let binary = e.cast::<BinaryExpr>();
                 let mut value = false;
                 if BuiltinLogical(e)
-                    && !root
+                    && (!root || converted)
                     && !cpp_try!(self.literal_truth(binary.get().left.get().must(), &mut value))
                     && cpp_try!(self.creates_temporaries(
                         binary.get().right.get(),
@@ -404,9 +427,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     }
 
     #[inline(always)]
+    /// Makes an expression the one whose branches end their own temporaries,
+    /// as nothing reads its value after the branches join. A constructor that
+    /// takes the value does.
     pub fn full_root(&self, expr: Option<Node<'u, Expr>>) -> Option<Node<'u, Expr>> {
         let saved = self.choice_root_.get();
-        self.choice_root_.set(expr.map(WithoutParentheses));
+        self.choice_root_.set(
+            expr.map(WithoutParentheses)
+                .filter(|expr| !constructs_from(*expr)),
+        );
         saved
     }
 

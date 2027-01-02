@@ -10,7 +10,9 @@ use super::fundamental_type_h::FundamentalType;
 use super::identifier_table_h::Identifier;
 use super::lookup_h::{LookupFilter, LookupResult};
 use super::preprocessor_h::SourcePositions;
-use super::pretty_function_cpp::{FunctionSignature, PredefinedFunctionName, PrettyFunctionName};
+use super::pretty_function_cpp::{
+    FunctionSignature, PredefinedFunctionName, PrettyFunctionName, ScopedFunctionName,
+};
 use super::semantic_graph_h::{BindingKind, Scope, ScopeKind};
 use super::semantic_types_h::kConst;
 use super::target_model_h::short_wide_character;
@@ -33,6 +35,8 @@ fn concatenated_name(
     let Some(rest) = spelling.strip_prefix(b"\x01") else {
         return Ok(name);
     };
+    // The kind is the caller's.
+    let rest = &rest[1..];
     let colon = rest.iter().position(|&b| b == b':').unwrap_or(0);
     let (length, literals) = rest.split_at(colon);
     let literals = &literals[1..];
@@ -52,6 +56,14 @@ fn concatenated_name(
         DecodeStringLiteral(literal, Some(&mut units), cxx20)?;
         if units.last() == Some(&0) {
             units.pop();
+        }
+        if literal.starts_with(b"L") {
+            for unit in units {
+                let c = u32::try_from(unit).ok().and_then(char::from_u32);
+                let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+                text.append(c.encode_utf8(&mut [0; 4]).as_bytes())?;
+            }
+            continue;
         }
         for unit in units {
             text.push_back(unit as u8)?;
@@ -201,29 +213,46 @@ impl<'a> Analyzer<'a> {
         let Some(owner) = function.as_ref().entity.get_as::<FunctionEntity>() else {
             return Ok(result);
         };
-        let wide = self.wide_function_name_.get().map(ptr::NonNull::from) == name_nn;
+        let is = |known: Option<&Identifier>| known.map(ptr::NonNull::from) == name_nn;
+        // A concatenation with literals states its kind.
+        let concatenated = name.spelling_bytes().strip_prefix(b"\x01");
+        let kind = concatenated.map_or(0, |kind| kind[0]);
+        let wide = is(self.wide_function_name_.get())
+            || is(self.wide_function_signature_.get())
+            || kind.is_ascii_uppercase();
         let is_pretty = self.pretty_function_.get().map(ptr::NonNull::from) == name_nn;
         // Microsoft's `__FUNCSIG__`; the other targets spell it as
         // `__PRETTY_FUNCTION__`.
-        let is_signature = self.function_signature_.get().map(ptr::NonNull::from) == name_nn;
+        let is_signature = is(self.function_signature_.get())
+            || is(self.wide_function_signature_.get())
+            || kind.eq_ignore_ascii_case(&b's');
         let is_pretty = is_pretty || (is_signature && !self.types_.microsoft_abi());
         let is_signature = is_signature && !is_pretty;
-        let pending = (is_pretty || is_signature) && self.template_depth_.get() != 0;
+        // Microsoft's `__FUNCTION__` names the scopes too, as Clang spells
+        // it: neither the wide form nor one joined with literals does.
+        let scoped =
+            self.microsoft_.get() && !self.c_source() && is(self.function_name_.get());
+        let pending = (is_pretty || is_signature || scoped) && self.template_depth_.get() != 0;
         let text = if pending {
             ByteString::new()
         } else if is_pretty {
             crate::compat::cpp_try!(PrettyFunctionName(
                 owner,
-                self.graph_,
+                self,
                 false,
                 self.types_.microsoft_abi(),
             ))
-        } else if is_signature {
-            crate::compat::cpp_try!(FunctionSignature(owner, self.graph_))
         } else {
+            let text = if is_signature {
+                FunctionSignature(owner, self)?
+            } else if scoped {
+                ScopedFunctionName(owner, self)?
+            } else {
+                PredefinedFunctionName(owner)?
+            };
             crate::compat::cpp_try!(concatenated_name(
                 name.spelling_bytes(),
-                PredefinedFunctionName(owner)?,
+                text,
                 self.cxx20_.get(),
             ))
         };

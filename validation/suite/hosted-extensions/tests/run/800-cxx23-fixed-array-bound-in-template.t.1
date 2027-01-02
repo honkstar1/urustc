@@ -1,0 +1,29 @@
+// The size of a local array in a template is part of its type at once when no
+// template parameter can change it, also if a call in sizeof gives it.
+template <class T, unsigned long long N>
+char (&length(const T (&)[N]))[N + 1];
+
+template <unsigned long long N>
+struct Size {
+    static constexpr unsigned long long value = N;
+};
+
+struct Item {
+    int value = 2;
+};
+
+template <class T>
+int sum(T scale) {
+    constexpr double signs[2] = {1, -1};
+    Item items[(sizeof(length(signs)) - 1) * (sizeof(length(signs)) - 1)];
+    Size<sizeof(length(items)) - 1> size;
+    int doubled[sizeof(length(items)) - 1] = {};
+    Size<sizeof(length(doubled)) - 1> again;
+    static_assert(size.value == 4 && again.value == 4);
+    int total = 0;
+    for (const Item& item : items) total += item.value * scale;
+    for (int& slot : doubled) total += slot + 1;
+    return total;
+}
+
+int main() { return sum(3) == 28 && sum('\1') == 12 ? 0 : 1; }

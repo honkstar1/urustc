@@ -1,5 +1,6 @@
 use super::arena_h::{CoHandle, CoPool, CoRecord};
 use super::identifier_table_h::Identifier;
+use super::include_folders::IncludeStart;
 use super::preprocess_error_h::PreprocessError;
 use super::source_buffer_h::{
     ReadSourceFailure, ReadSourceFailureKind, SourceBuffer, SourceFailure, SourceTranslation,
@@ -135,6 +136,8 @@ pub type IncludeSearch = (Vec<u8>, SearchStart, Option<u32>);
 pub struct LookupRecord {
     /// Each path that was tried, and whether a file was there.
     pub paths: Vec<(ByteString, bool)>,
+    /// The paths of `paths` that only say how no name in a folder starts.
+    pub(super) starts: HashSet<Vec<u8>, FixedState>,
     /// The searches of the include folders.
     pub searches: HashSet<IncludeSearch, FixedState>,
     /// `__has_embed` or `#embed` looked for a resource, which is not recorded.
@@ -203,6 +206,28 @@ impl<'a> SourceFiles<'a> {
         from: usize,
     ) -> Option<usize> {
         self.folders_.borrow().next_holder(folders, name, from)
+    }
+
+    /// The start of an included name, for `may_start_at`.
+    pub fn include_start(&self, name: &ByteString) -> IncludeStart {
+        IncludeStart::of(name.as_bytes())
+    }
+
+    /// False only if nothing in `folder` has the name of the start of a path.
+    pub fn may_start_at(
+        &self,
+        folder: &[u8],
+        start: &IncludeStart,
+    ) -> Result<bool, SourceFilesFailure> {
+        let may = self.folders_.borrow().may_start_at(folder, start);
+        if !may && let Some(record) = self.record_.borrow_mut().as_mut() {
+            let path = [folder, &start.0].concat();
+            if !record.starts.contains(&path) {
+                record.paths.push((ByteString::from_bytes(&path)?, false));
+                record.starts.insert(path);
+            }
+        }
+        Ok(may)
     }
 
     pub fn file_count(&self) -> u32 {

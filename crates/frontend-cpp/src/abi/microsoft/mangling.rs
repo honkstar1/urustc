@@ -244,6 +244,26 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         Ok(ByteString::from_bytes(&name)?)
     }
 
+    /// `??_D` or `??_F`: a member `void()` with the access of `function`, the
+    /// destructor or constructor it serves.
+    pub fn ms_member_helper(
+        &self,
+        w: &mut MsWriter,
+        prefix: &[u8],
+        function: &'u FunctionEntity,
+    ) -> Result<(), SymbolFailure> {
+        w.put(prefix);
+        let class = crate::vftables_cpp::owner_class(function);
+        self.ms_qualified_class(w, class)?;
+        w.byte(match self.ms_function_access(function) {
+            Access::Private => b'A',
+            Access::Protected => b'I',
+            _ => b'Q',
+        });
+        w.put(b"EAAXXZ");
+        Ok(())
+    }
+
     /// A function's whole decorated name, also where it stands in another one.
     pub fn ms_function_symbol(
         &self,

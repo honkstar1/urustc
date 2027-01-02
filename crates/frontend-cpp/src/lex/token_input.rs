@@ -299,7 +299,7 @@ pub trait ParserCursor<'a, E> {
     /// Go on after an end of file that only ended a unit's prefix.
     fn resume_unit(&mut self, unit: &UnitSetup<'_>) -> Result<(), E>;
     /// What such a prefix looked at.
-    fn take_prefix_record(&mut self) -> Option<PrefixRecord>;
+    fn end_prefix(&mut self) -> Option<PrefixRecord>;
     fn source_tokens(&self) -> crate::telemetry_h::Counter;
 }
 
@@ -319,8 +319,8 @@ impl<'a, 'tu: 'a> ParserCursor<'a, ExpansionFailure>
         preprocessor_h::PreprocessorCursor::resume_unit(self, unit)
     }
 
-    fn take_prefix_record(&mut self) -> Option<PrefixRecord> {
-        preprocessor_h::PreprocessorCursor::take_prefix_record(self)
+    fn end_prefix(&mut self) -> Option<PrefixRecord> {
+        preprocessor_h::PreprocessorCursor::end_prefix(self)
     }
 }
 
@@ -658,8 +658,8 @@ impl<'a, E: PostTokenThrown> post_tokenizer_h::ParserPostTokenizer<'a, E> {
         self.input_.cursor.resume_unit(unit)
     }
 
-    pub fn take_prefix_record(&mut self) -> Option<PrefixRecord> {
-        self.input_.cursor.take_prefix_record()
+    pub fn end_prefix(&mut self) -> Option<PrefixRecord> {
+        self.input_.cursor.end_prefix()
     }
 
     pub fn for_parser(

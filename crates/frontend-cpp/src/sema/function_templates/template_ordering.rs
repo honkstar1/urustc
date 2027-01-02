@@ -790,8 +790,9 @@ impl<'a> Analyzer<'a> {
             a = a.unqualified_type();
         }
         let p_unqual = p.unqualified_type();
-        if p_unqual.kind == TypeKind::Pointer
-            && a.kind == TypeKind::Pointer
+        // [temp.deduct.call]/4.2: a function pointer conversion can follow.
+        if matches!(p_unqual.kind, TypeKind::Pointer | TypeKind::MemberPointer)
+            && a.kind == p_unqual.kind
             && let Some(p_elem) = p_unqual.element_type()
             && p_elem.kind == TypeKind::Function
             && p_elem.owner.is_null()
@@ -805,7 +806,12 @@ impl<'a> Analyzer<'a> {
                 function.function_form(),
                 function.r#ref,
             ));
-            a = crate::compat::cpp_try!(self.types_.pointer(ty));
+            a = match a.owner.borrow() {
+                Some(owner) if a.kind == TypeKind::MemberPointer => {
+                    crate::compat::cpp_try!(self.types_.member_pointer(owner, ty))
+                }
+                _ => crate::compat::cpp_try!(self.types_.pointer(ty)),
+            };
         }
         Ok(
             crate::compat::cpp_try!(self.deduce_type(p_unqual, a, depth, arguments, true))

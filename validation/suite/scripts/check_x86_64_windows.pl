@@ -30,7 +30,7 @@ my $expect = backend_expectation($test, $target);
 for my $key (keys %$expect)
 {
 	die "$test: unknown expectation '$key'\n"
-		unless $key =~ /\A(?:language|flags|peer_flags|refuse|run|exit|caller|lacks|precompiled|steps|host)\z/;
+		unless $key =~ /\A(?:language|flags|peer_flags|refuse|run|exit|cpu|caller|lacks|precompiled|steps|host)\z/;
 }
 my $c = ($expect->{language} // 'c++') eq 'c';
 my @language = $c ? ('-x', 'c') : ('-x', 'c++', '-std=c++20');
@@ -84,6 +84,9 @@ sub steps
 	chdir($directory) or die "chdir $directory: $!\n";
 	# Git Bash would rewrite options that start with "/" as if they were paths.
 	local $ENV{MSYS2_ARG_CONV_EXCL} = '*';
+	# The full path of the folder, as the compiler knows it: $here in a written file.
+	my $root = $^O =~ /\A(?:msys|cygwin)\z/ ? `cygpath -am .` : getcwd();
+	chomp($root);
 	my $number = 0;
 	for my $step (@{$expect->{steps}})
 	{
@@ -107,7 +110,8 @@ sub steps
 		}
 		elsif (defined($step->{write}))
 		{
-			write_bytes('>', $step->{write}, $step->{text});
+			(my $text = $step->{text}) =~ s/\$here\b/$root/g;
+			write_bytes('>', $step->{write}, $text);
 		}
 		elsif (defined($step->{append}))
 		{
@@ -304,6 +308,7 @@ if (!$update)
 {
 	($output = read_bytes($reference)) =~ s/\r\n/\n/g;
 }
+my $skipped;
 my $start = getcwd();
 chdir($directory) or die "chdir $directory: $!\n";
 for my $pair (@pairs)
@@ -319,6 +324,12 @@ for my $pair (@pairs)
 	next if !$runnable;
 	my ($stdout) = run($expect->{exit} // 0, @runner, "./$program");
 	$stdout =~ s/\r\n/\n/g;
+	# A program for more than the baseline CPU says so and does nothing else.
+	if (defined($expect->{cpu}) && $stdout eq "no $expect->{cpu}\n")
+	{
+		$skipped = "the CPU lacks $expect->{cpu}";
+		next;
+	}
 	if (!defined($output))
 	{
 		open(my $file, '>:raw', $reference) or die "write $reference: $!\n";
@@ -330,4 +341,5 @@ for my $pair (@pairs)
 		if $stdout ne $output;
 }
 chdir($start) or die "chdir $start: $!\n";
-print 'x86_64-windows control passed (', ($runnable ? 'ran' : 'linked'), ")\n";
+print 'x86_64-windows control passed (',
+	($skipped ? "linked, not run: $skipped" : $runnable ? 'ran' : 'linked'), ")\n";

@@ -199,6 +199,7 @@ impl VectorLanewiseOp {
     pub const TestMixed: Self = Self(78);
     pub const Store: Self = Self(79);
     pub const StoreValue: Self = Self(80);
+    pub const FusedMultiplyAdd: Self = Self(200);
     pub const Load: Self = Self(81);
     pub const LoadHigh: Self = Self(82);
     pub const LoadLow: Self = Self(83);

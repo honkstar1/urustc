@@ -716,6 +716,9 @@ pub struct EnumFields {
     // values of the enumeration then include negative ones (7.2p7).
     pub negative: Cell<bool>,
     pub definition_active: Cell<bool>,
+    // A scoped member enumeration of a specialization: an enumerator of it
+    // was named, so its definition is instantiated as Clang sees it.
+    pub enumerator_named: Cell<bool>,
     pub label: CStrLink,
     pub underlying: Link<Type>,
     // The enumerators' lookup scope (scoped enumerations); unscoped
@@ -738,6 +741,7 @@ fn zeroed_enum() -> EnumFields {
         defined: Cell::new(false),
         negative: Cell::new(false),
         definition_active: Cell::new(false),
+        enumerator_named: Cell::new(false),
         label: CStrLink::null(),
         underlying: Link::null(),
         scope: SameArenaLink::null(),

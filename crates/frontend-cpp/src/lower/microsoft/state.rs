@@ -24,6 +24,10 @@ pub struct MicrosoftProgramState {
     pub(super) ms_numbers_: super::microsoft_local_numbers_cpp::MsNumberState,
     /// The marker function that holds an `__except` filter.
     pub(super) seh_filter_: Cell<Option<SymbolId>>,
+    /// Each initializer has its own function, for Live Coding.
+    pub(super) patchable_: Cell<bool>,
+    /// The names that literals of a patched object have.
+    pub(super) literal_names_: RefCell<HashSet<Vec<u8>>>,
 }
 
 impl Default for MicrosoftProgramState {
@@ -38,6 +42,8 @@ impl Default for MicrosoftProgramState {
             guid_objects_: Default::default(),
             ms_numbers_: Default::default(),
             seh_filter_: Default::default(),
+            patchable_: Default::default(),
+            literal_names_: Default::default(),
         }
     }
 }
@@ -68,6 +74,8 @@ pub struct MicrosoftUnitState<'u> {
     /// Those whose deleting destructor so far is the one that does not, with
     /// the symbols of both.
     pub(super) scalar_destructors_: RefCell<Vec<(&'u FunctionEntity, SymbolId, SymbolId)>>,
+    /// `??_F` closures still to define, with their constructors.
+    pub(super) closure_queue_: RefCell<Vec<(&'u FunctionEntity, SymbolId)>>,
     // Vbtables and vbase destructors.
     pub(super) vbtable_symbols_: RefCell<HashMap<(usize, u64), SymbolId>>,
     pub(super) vbase_destructors_: RefCell<HashMap<usize, SymbolId>>,

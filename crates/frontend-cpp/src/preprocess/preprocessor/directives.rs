@@ -164,10 +164,10 @@ fn PredefinedText(
     crate::compat::cpp_try!(text.append(b"\n"));
     if options.language != SourceLanguage::C {
         text.append(LanguageFeatureMacros(modes)?.as_bytes())?;
-        if options.hosted && modes.exceptions {
+        if options.hosted && modes.exceptions && !modes.microsoft {
             text.append(b"#define __EXCEPTIONS 1\n")?;
         }
-        if options.hosted && modes.rtti {
+        if options.hosted && modes.rtti && !modes.microsoft {
             text.append(b"#define __GXX_RTTI 1\n")?;
         }
     }
@@ -287,7 +287,8 @@ impl<'env, 'tu> PreprocessorShared<'env, 'tu> {
             saved_macros_: RefCell::new(FlatMap::new()),
             pack_stack_: RefCell::new(Vec::new()),
             vtordisp_stack_: RefCell::new(Vec::new()),
-            pack_: Cell::new(0),
+            pack_: Cell::new(u32::from(options.default_pack)),
+            default_pack_: u32::from(options.default_pack),
             finished_: Cell::new(false),
             guarded_skips_: Cell::new(zero),
             includes_: Cell::new(zero),
@@ -306,7 +307,9 @@ impl<'env, 'tu> PreprocessorShared<'env, 'tu> {
             system_paths_: Cell::new(0),
             angle_paths_: Cell::new(0),
             angle_headers_: RefCell::new(UnorderedMap::new()),
+            quoted_headers_: RefCell::new(UnorderedMap::new()),
             embed_dependencies_: RefCell::new(Vec::new()),
+            prefix_inclusions_: Cell::new(0),
             embed_paths_: RefCell::new(Vec::new()),
             include_paths_: RefCell::new(Vec::new()),
             builtin_end_: Cell::new(0),
@@ -900,15 +903,29 @@ impl<'env, 'tu> PreprocessorCore<'env, 'tu> {
         Ok(())
     }
 
+    /// The user's files that the unit includes itself, without those of its
+    /// precompiled header.
+    pub(crate) fn unit_files(&self) -> Result<Vec<ByteString>, ExpansionFailure> {
+        self.headers_from(self.shared_.prefix_inclusions_.get(), false)
+    }
+
     pub(crate) fn dependency_headers(
         &self,
+        include_system: bool,
+    ) -> Result<Vec<ByteString>, ExpansionFailure> {
+        self.headers_from(0, include_system)
+    }
+
+    fn headers_from(
+        &self,
+        first: u32,
         include_system: bool,
     ) -> Result<Vec<ByteString>, ExpansionFailure> {
         let mut headers = Vec::new();
         let mut seen = UnorderedMap::<PathKey, ()>::new();
         let files = self.shared_.files_;
         // Set nodes own copied keys and header strings have their own storage.
-        for i in 0..files.inclusion_count() {
+        for i in first..files.inclusion_count() {
             let inclusion = files.inclusion(i);
             if inclusion.parent == kNoInclusion
                 || (!include_system && inclusion.is_system(inclusion.base))
@@ -1490,9 +1507,13 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
     }
 
     /// What the prefix looked at, for a precompiled header's manifest.
-    pub(crate) fn take_prefix_record(&mut self) -> Option<PrefixRecord> {
+    pub(crate) fn end_prefix(&mut self) -> Option<PrefixRecord> {
         let shared = self.core_.shared_;
-        let mut lookups = shared.files_.take_record()?;
+        let record = shared.files_.take_record();
+        shared.files_.end_prefix();
+        *shared.angle_headers_.borrow_mut() = UnorderedMap::new();
+        *shared.quoted_headers_.borrow_mut() = UnorderedMap::new();
+        let mut lookups = record?;
         lookups.embeds |= !shared.embed_dependencies_.borrow().is_empty();
         Some(PrefixRecord {
             lookups,
@@ -1515,8 +1536,9 @@ impl<'env, 'tu> PreprocessorCursor<'env, 'tu> {
             .into());
         }
         let shared = self.core_.shared_;
-        shared.files_.resume_prefix();
-        shared.angle_headers_.borrow_mut().clear();
+        shared
+            .prefix_inclusions_
+            .set(shared.files_.inclusion_count());
         shared.include_paths_.borrow_mut().clear();
         shared.install_search_paths(unit.options)?;
         if let Some(header) = unit.header

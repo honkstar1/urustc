@@ -37,6 +37,7 @@ impl Image {
             data_fixups_: Vec::new(),
             rodata_pc32_fixups_: Vec::new(),
             constants_: UnorderedMap::new(),
+            constant_list_: Vec::new(),
             text_address_: 0,
             rodata_address_: 0,
             data_address_: 0,
@@ -179,6 +180,7 @@ impl Image {
         // construction has the same failure boundaries as operator[](key).
         // The source's default u32 then assignment cannot throw or be observed.
         crate::compat::cpp_try!(self.constants_.emplace(key.as_bytes(), symbol));
+        self.constant_list_.push((symbol, size));
         Ok(symbol)
     }
 

@@ -527,6 +527,8 @@ impl<'a> Analyzer<'a> {
                     return Ok(false);
                 }
                 cpp_try!(self.decltype_words_.push_p0(Some(ty.canonical_type())));
+                self.keyed_dependent_
+                    .set(self.keyed_dependent_.get() || self.dependent_type(ty));
             }
         }
         cpp_try!(
@@ -550,6 +552,9 @@ impl<'a> Analyzer<'a> {
                     return Ok(false);
                 }
                 cpp_try!(self.decltype_words_.push_p0(Some(ty.canonical_type())));
+                // The type alone can make the whole expression dependent.
+                self.keyed_dependent_
+                    .set(self.keyed_dependent_.get() || self.dependent_type(ty));
             } else if !cpp_try!(self.decltype_words_plain(requirement.expression.get(), scope)) {
                 return Ok(false);
             }

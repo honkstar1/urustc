@@ -1,5 +1,8 @@
 //! Graph identities are arena-owned over monotonic lifetime `'g`.
 //! All storage is safe and bounded; no raw slot pointers escape.
+#[path = "lookup/tables.rs"]
+mod tables;
+use tables::{NameRef, NameTable, OverloadTable};
 #[path = "lookup/resolution.rs"]
 pub mod lookup_cpp;
 
@@ -12,9 +15,7 @@ use super::telemetry_h::Counter;
 use crate::compat::arena_h::{ArenaGrowBuf, ArenaNode, ExtendedRecord, MonotonicArena};
 use crate::compat::reentrant::{self, ScopedChain};
 use crate::compat::storage_slot::Keyed;
-use crate::compat::zeroed_slots::{
-    EntryRef, HashedEntries, PairSlot, PowerOfTwoZeroedSlots, QuadSlot,
-};
+use crate::compat::zeroed_slots::{PairSlot, PowerOfTwoZeroedSlots, QuadSlot};
 use crate::compat::{CppDefault, bit_vector::BitVector};
 use std::{cell::Cell, mem::MaybeUninit, ptr};
 
@@ -65,45 +66,11 @@ impl<'g> LookupResult<'g> {
     }
 }
 
-/// A scope's declarations of one name, under [`NameLookup::key_of_id`].
-#[derive(Clone, Copy)]
-pub(super) struct NamedEntry<'g> {
-    pub(super) key: u64,
-    pub(super) entry: NameEntry<'g>,
-}
-/// The current declaration of one non-template function signature of a name.
-#[derive(Clone, Copy)]
-pub(super) struct OverloadEntry<'g> {
-    pub(super) key: u64,
-    pub(super) signature: *const Type,
-    pub(super) node: Option<ArenaNode<'g, FunctionList>>,
-}
-/// A [`NameEntry`] of the name table, read and written in place.
-#[derive(Clone, Copy)]
-pub(super) struct NameRef<'a, 'g>(EntryRef<'a, NamedEntry<'g>>);
-impl<'g> NameRef<'_, 'g> {
-    #[inline(always)]
-    pub(super) fn index(self) -> u32 {
-        self.0.index()
-    }
-    #[inline(always)]
-    pub(super) fn get(self) -> NameEntry<'g> {
-        self.0.get().entry
-    }
-    #[inline(always)]
-    pub(super) fn set(self, entry: NameEntry<'g>) {
-        let mut named = self.0.get();
-        named.entry = entry;
-        self.0.set(named);
-    }
-}
 pub(super) type LookupResultRow<'g> =
     QuadSlot<Option<ArenaNode<'g, Binding>>, Option<ArenaNode<'g, FunctionList>>, [bool; 4], u32>;
 pub(super) type MemberRow<'g> =
     QuadSlot<Option<&'g Scope>, u32, PairSlot<u8, u32>, LookupResultRow<'g>>;
 const _: () = {
-    assert!(std::mem::size_of::<NamedEntry<'static>>() == urc_memory::host_layout(24, 40));
-    assert!(std::mem::size_of::<OverloadEntry<'static>>() == urc_memory::host_layout(16, 24));
     assert!(std::mem::size_of::<LookupResultRow<'static>>() == urc_memory::host_layout(16, 24));
     assert!(std::mem::size_of::<MemberRow<'static>>() == urc_memory::host_layout(32, 48));
 };
@@ -154,7 +121,7 @@ pub struct NameLookup<'g> {
     template_overloads_: reentrant::Slot<
         FlatMap<TemplateOverloadKey<'g>, ArenaNode<'g, FunctionList>, TemplateOverloadHash>,
     >,
-    overloads_: HashedEntries<OverloadEntry<'g>>,
+    overloads_: OverloadTable<'g>,
     next_level_: reentrant::Slot<Vec<&'g Scope>>,
     level_: reentrant::Slot<Vec<&'g Scope>>,
     frontier_: reentrant::Slot<Vec<&'g Scope>>,
@@ -164,7 +131,7 @@ pub struct NameLookup<'g> {
     checkpoints_: reentrant::Slot<FlatMap<u32, Checkpoints<'g>, KeyHash>>,
     default_parameter_roots_: reentrant::Slot<Vec<ArenaNode<'g, Scope>>>,
     default_parameter_root_index_: reentrant::Slot<super::pointer_map_h::PointerMap>,
-    table_: HashedEntries<NamedEntry<'g>>,
+    table_: NameTable<'g>,
 }
 
 #[derive(Clone, Copy)]

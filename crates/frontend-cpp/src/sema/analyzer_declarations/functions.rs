@@ -563,6 +563,13 @@ impl<'a> Analyzer<'a> {
                         use super::super::function_records_h::FunctionFields as F;
                         function.add_hint(F::UNWIND_FREE | F::NOTHROW);
                     }
+                    AttributeKind::Target if self.types_.windows() => {
+                        use super::super::ast_expressions_h::LiteralExpr;
+                        if let Some(literal) = attribute.expression.get() {
+                            function
+                                .add_target(literal.cast::<LiteralExpr>().get().spelling.bytes());
+                        }
+                    }
                     AttributeKind::Naked => {
                         function.naked().set(true);
                         function.no_inline.set(true);

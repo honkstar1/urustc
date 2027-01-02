@@ -1917,10 +1917,12 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
                 let nothrow = crate::compat::cpp_try!(
                     self.lowering_.callee_nothrow(expr.get().callee.node())
                 );
-                signature = crate::compat::cpp_try!(
-                    self.lowering_
-                        .member_call_signature(member_pointer, nothrow)
-                );
+                let level = self.ms_caller_vector_level();
+                signature = crate::compat::cpp_try!(self.lowering_.member_call_signature(
+                    member_pointer,
+                    nothrow,
+                    level
+                ));
             }
         } else if WithoutParentheses(expr.get().callee.node().must())
             .get()
@@ -1982,7 +1984,9 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             result = crate::compat::cpp_try!(self.result_type_signature(returned, false));
             let nothrow =
                 crate::compat::cpp_try!(self.lowering_.callee_nothrow(expr.get().callee.node()));
-            signature = crate::compat::cpp_try!(self.lowering_.call_signature(function, nothrow));
+            let level = self.ms_caller_vector_level();
+            signature =
+                crate::compat::cpp_try!(self.lowering_.call_signature_at(function, nothrow, level));
             callee = selected;
         }
         self.finish_expression_call(

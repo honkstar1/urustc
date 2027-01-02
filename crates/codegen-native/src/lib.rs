@@ -146,6 +146,8 @@ pub mod call_abi_cpp;
 pub mod call_abi_h;
 #[path = "native/x86/code_location.rs"]
 pub mod code_location_h;
+#[path = "native/object/codeview_build.rs"]
+pub mod codeview_build_cpp;
 #[path = "native/object/coff_object_writer.rs"]
 pub mod coff_object_writer_cpp;
 #[path = "native/select/constant_stores.rs"]

@@ -24,8 +24,14 @@ urc-cl /c /std:c++20 /O2 /I include /DNAME=1 /Foout/a.obj a.cpp
 
 `/c` or `/Zs` is required. Options that change nothing in the object are
 accepted and ignored. An option that would change its meaning and is not
-implemented is an error, such as `/Zp` and `/clr`. `/Z7` is accepted, but no
-debug information is written.
+implemented is an error, such as `/clr` and `/vmg`. `/sourceDependencies file`
+writes the headers of a compile as `cl` does, in JSON.
+
+No debug information is written. `-fms-build-info` makes the object say how it
+was built: the compiler, the command line, the folder, the source and the files
+it includes, without system headers and those of a precompiled header. Tools that
+compile a source again to patch a running program need this, and functions that
+can be patched (`/hotpatch`). `/Z7` does the same.
 
 ## Precompiled headers
 
@@ -39,7 +45,11 @@ urc --target=x86_64-pc-windows-msvc -std=c++20 -include-pch all.h.pch -c a.cpp -
 
 In the clang-cl mode, `/Yc`, `/Yu` and `/Fp` do the same, and a first `/FI x.h`
 uses `x.h.pch` beside it if that exists, as clang-cl does. The object is the
-same, byte for byte, as with the header read as text.
+same, byte for byte, as with the header read as text. As in clang-cl, `/Yc`
+instantiates the templates that the header uses, so that the units need not do
+it again. A name in such a template that only a unit declares is then an error;
+`/clang:-fno-pch-instantiate-templates` leaves the templates to the units.
+Without `/Yc`, `-fpch-instantiate-templates` asks for it.
 
 The file is an image of the compiler's memory. It is mapped copy-on-write at
 the address it was written from, so compiles that run side by side share its
@@ -68,6 +78,8 @@ Windows does not matter, and Wine will do.
   operands.
 * `_Complex`, 32-byte vectors passed by value, `va_arg` of vectors and of member
   pointers. `__vectorcall` is ignored.
+* `/arch:` is ignored: the code is for the base x86-64 processor, and macros such
+  as `__AVX2__` are not defined. A function can still use the intrinsics.
 * Pointers to data members of a class with virtual bases, variadic constructors
   of such a class, and covariant results through a virtual base.
 * `#pragma code_seg`, and the flags of `#pragma section`, are ignored.

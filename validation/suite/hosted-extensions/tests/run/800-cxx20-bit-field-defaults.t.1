@@ -1,0 +1,110 @@
+// A bit-field that an initializer list leaves out takes its default member initializer.
+struct Flags {
+  int n;
+  bool a : 1 = true;
+  bool b : 1 = true;
+  bool c : 1 = false;
+  unsigned d : 3 = 5;
+  bool e : 1 = true;
+};
+int bits(const Flags &f) { return f.a | f.b << 1 | f.c << 2 | f.d << 3 | f.e << 6; }
+
+struct Numbers {
+  int n = 7;
+  unsigned a : 4 = 9;
+  int b : 5 = -3;
+};
+struct Nested {
+  Numbers numbers;
+  int k = 4;
+  bool z : 1 = true;
+};
+struct Base {
+  bool first : 1 = true;
+};
+struct Derived : Base {
+  int n = 2;
+  bool second : 1 = true;
+};
+enum class Mode : unsigned char { Off, On };
+struct Modes {
+  Mode whole = Mode::On;
+  Mode part : 1 = Mode::On;
+  bool : 3;
+  bool braced : 1 {true};
+  bool none : 1 {};
+};
+struct Constructed {
+  Constructed() {}
+  int n;
+  bool a : 1 = true;
+  unsigned b : 5 = 21;
+};
+struct Dependent {
+  int n;
+  unsigned same : 8 = n + 1;
+  unsigned twice : 8 = same * 2;
+};
+template <class T, unsigned Value> struct Generic {
+  T n;
+  unsigned value : 6 = Value;
+  bool set : 1 = sizeof(T) == 4;
+};
+union Either {
+  unsigned bits : 4 = 11;
+  unsigned char all;
+};
+
+static Flags global{5};
+static Flags dynamic{.n = bits(global)};
+
+int main() {
+  Flags rest{1};
+  Flags named{.n = 1, .c = true};
+  Flags empty{};
+  Flags mixed = {.n = 2, .a = false, .d = 2};
+  Flags all{1, false, false, true, 2, false};
+  if (bits(rest) != 0x6b || bits(named) != 0x6f || bits(empty) != 0x6b) return 1;
+  if (bits(mixed) != 0x52 || bits(all) != 0x14) return 2;
+
+  Flags *heap = new Flags{3};
+  Flags array[2] = {{1}, {2, false}};
+  Flags *heaps = new Flags[2]{{1}, {2, false}};
+  if (bits(*heap) != 0x6b || heap->n != 3) return 3;
+  if (bits(array[0]) != 0x6b || bits(array[1]) != 0x6a) return 4;
+  if (bits(heaps[0]) != 0x6b || bits(heaps[1]) != 0x6a) return 5;
+  delete heap;
+  delete[] heaps;
+
+  static Flags local{5};
+  constexpr Flags constant{5};
+  static_assert(constant.a && constant.d == 5 && constant.e);
+  if (bits(global) != 0x6b || bits(dynamic) != 0x6b || dynamic.n != 0x6b) return 6;
+  if (bits(local) != 0x6b || bits(constant) != 0x6b || bits(Flags{1}) != 0x6b) return 7;
+  Flags parens(4);
+  if (bits(parens) != 0x6b) return 8;
+
+  Numbers declared;
+  Numbers listed{};
+  Nested nested{};
+  Nested inner{.k = 1};
+  if (declared.a != 9 || declared.b != -3 || listed.a != 9 || listed.b != -3) return 9;
+  if (nested.numbers.a != 9 || nested.numbers.b != -3 || !nested.z) return 10;
+  if (inner.numbers.a != 9 || inner.numbers.b != -3 || !inner.z || inner.k != 1) return 11;
+
+  Derived derived{};
+  Derived partly{{}, 3};
+  if (!derived.first || !derived.second || !partly.first || !partly.second) return 12;
+  Modes modes{};
+  if (modes.part != Mode::On || !modes.braced || modes.none) return 13;
+  Constructed constructed;
+  if (!constructed.a || constructed.b != 21) return 14;
+  Dependent dependent{4};
+  if (dependent.same != 5 || dependent.twice != 10) return 15;
+  Generic<int, 33> generic{1};
+  Generic<char, 34> other{1};
+  if (generic.value != 33 || !generic.set || other.value != 34 || other.set) return 16;
+  Either either{};
+  if (either.bits != 11) return 17;
+  return 0;
+}

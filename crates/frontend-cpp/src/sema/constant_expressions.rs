@@ -40,7 +40,7 @@ use crate::expression_facts_h::{
     kBaseCast, kCommuted, kDerivedCast, kDynamicType, kFolded, kImmediateValue, kImplicitThis,
     kInitializerList, kIntrinsic, kOperatorCall, kOverflowPredicate, kOverflowResultWidthShift,
     kReferenceCast, kRewrittenComparison, kRuntimeSize, kRuntimeTypeEvaluation, kStaticConstant,
-    kUserConverted, kUserLiteral, kWideFolded,
+    kUserConverted, kUserLiteral, kValueDependentUse, kWideFolded,
 };
 use crate::function_records_h::{FunctionEntity, Intrinsic};
 use crate::fundamental_type_h::{FloatingRepresentationForTarget, FundamentalType};
@@ -50,7 +50,6 @@ use crate::integral_arithmetic_h::{
     IntegralShift, IsBooleanEnumeration, IsWideIntegral, WideCompare, WideOperation, WideShift,
 };
 use crate::number_literal_h::ScanFloatingValueForTarget;
-use crate::pretty_function_h::PredefinedFunctionName;
 use crate::semantic_graph_h::ScopeKind;
 use crate::semantic_types_h::{Type, TypeKind};
 use crate::small_list_h::SmallList;
@@ -947,6 +946,17 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         }
         match e.kind {
             ExprKind::Concept | ExprKind::Requires => {
+                // Not evaluated yet: its arguments still name a template parameter.
+                if f.flags() & kValueDependentUse != 0 {
+                    return Ok(self.fail(
+                        e.location,
+                        Message::new(if e.kind == ExprKind::Concept {
+                            c"a value-dependent concept-id"
+                        } else {
+                            c"a value-dependent requires-expression"
+                        }),
+                    ));
+                }
                 *out = IntegerValue(Some(f_type.unqualified_type()), f.value());
                 Ok(true)
             }
