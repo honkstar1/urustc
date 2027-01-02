@@ -169,6 +169,11 @@ struct LoopVectorizer<'a, 'ctx> {
     lane_bytes: u32,
     lanes: u32,
     paired_product: bool,
+    /// Whether a round is at a copy behind the first one.
+    later_copy: bool,
+    /// The addresses of this round that have a second form, which loads a whole
+    /// register.
+    rows: Vec<(Value, Value)>,
     block: BlockId,
     vector_pre: BlockId,
     tail: InstId,
@@ -221,6 +226,8 @@ impl<'a, 'ctx> LoopVectorizer<'a, 'ctx> {
             lane_bytes: 0,
             lanes: 0,
             paired_product: false,
+            later_copy: false,
+            rows: Vec::new(),
             block: kNoId,
             vector_pre: kNoId,
             tail: kNoId,

@@ -1,0 +1,34 @@
+// Compares each loop with one that reads volatile numbers, for up to 70 numbers.
+extern "C" {
+long long sum(const int*, long);
+void add(int* __restrict, const int*, const int*, long);
+double largest(const double*, long);
+}
+int main() {
+  static int p[72], q[72], to[72];
+  static double d[72];
+  unsigned x = 12345;
+  for (int i = 0; i < 72; ++i) {
+    p[i] = (int)((x = x * 1664525u + 1013904223u) ^ x >> 15);
+    q[i] = (int)(x >> 9);
+    d[i] = (double)p[i] / 3;
+  }
+  for (long n = 0; n <= 70; ++n) {
+    long long s = 5;
+    double most = 0;
+    for (long i = 0; i < n; ++i) {
+      s += (const volatile int&)p[i];
+      double v = (const volatile double&)d[i];
+      if (v > most) most = v;
+      to[i] = 0;
+    }
+    to[n] = 77;
+    if (sum(p, n) != s) return 1;
+    if (largest(d, n) != most) return 2;
+    add(to, p, q, n);
+    for (long i = 0; i < n; ++i)
+      if ((volatile int&)to[i] != (int)((unsigned)(volatile int&)p[i] + (unsigned)(volatile int&)q[i])) return 3;
+    if ((volatile int&)to[n] != 77) return 4;
+  }
+  return 37;
+}

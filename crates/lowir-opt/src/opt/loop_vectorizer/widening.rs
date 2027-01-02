@@ -723,7 +723,9 @@ impl LoopVectorizer<'_, '_> {
                 by_byte.ops[0] = index.ops[0];
                 let scale = self.literal(bytes as i64)?;
                 by_byte.ops[1] = self.binary(BinaryOp::Mul, i64, index.ops[1], scale, i64)?;
-                return self.emit(by_byte, self.body().pointer_type());
+                let row = self.emit(by_byte, self.body().pointer_type())?;
+                vector::push(&mut self.rows, (address, row))?;
+                return Ok(row);
             }
         }
         let mut low = make_instruction(Opcode::Index, Type::scalar(TypeKind::I8));
@@ -814,6 +816,7 @@ impl LoopVectorizer<'_, '_> {
     ) -> Result<Vec<Value>, BadAlloc> {
         // What each register of the reduction holds after the round.
         let mut kept = Vec::new();
+        self.rows.clear();
         let lanes = self.lanes as i64;
         for copy in 0..self.copies {
             let group = |this: &Self, k: usize, cells: &[Vec<Value>]| {
@@ -830,7 +833,9 @@ impl LoopVectorizer<'_, '_> {
             for k in 0..self.lane_cells.len() {
                 self.wides[self.lane_cells[k].value as usize] = cells[k][group(self, k, cells)];
             }
+            self.later_copy = copy != 0;
             self.clone_scalars(true)?;
+            self.later_copy = false;
             for k in 0..self.lane_cells.len() {
                 let g = group(self, k, cells);
                 cells[k][g] = self.wides[self.lane_cells[k].next as usize];
@@ -981,6 +986,26 @@ impl LoopVectorizer<'_, '_> {
         }
         Ok(())
     }
+    /// The address that `index` made in the copy before this one, and how many
+    /// bytes this copy is behind it. Arm64 loads two registers in a row at once,
+    /// and a register at an address plus a constant, but not plus an index too.
+    fn address_before(&self, index: &Instruction) -> Option<(Value, i64)> {
+        let before = self.scalars[index.result as usize];
+        if !self.later_copy
+            || index.op != Opcode::Index
+            || !is_aarch64(self.c.program().target)
+            || !before.is(ValueKind::Temp)
+        {
+            return None;
+        }
+        let row = self.rows.iter().find(|row| row.0 == before);
+        let before = row.map_or(before, |row| row.1);
+        let mut at = Linear::default();
+        let (mut base, mut object) = (Value::none(), Value::none());
+        let made = Value::temp(index.result);
+        self.address(made, &mut at, &mut base, &mut object)
+            .then(|| (before, at.scale * self.lanes as i64))
+    }
     pub(super) fn clone_scalars(&mut self, also_widen: bool) -> Result<(), BadAlloc> {
         {
             for k in 0..self.code.len() {
@@ -990,6 +1015,13 @@ impl LoopVectorizer<'_, '_> {
                     let mut copy = inst;
                     for v in &mut copy.ops {
                         *v = self.scalar(*v);
+                    }
+                    if let Some((before, by)) =
+                        also_widen.then(|| self.address_before(&inst)).flatten()
+                    {
+                        copy.ops[0] = before;
+                        copy.ops[1] = self.literal(by)?;
+                        copy.r#type = Type::scalar(TypeKind::I8);
                     }
                     copy.next = kNoId;
                     let r#type = r!(self.body(), temps, inst.result).r#type;
