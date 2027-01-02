@@ -45,6 +45,7 @@ const HIDDEN: u16 = 1;
 /// Another such type marks what stays in a program that does not use it.
 const RETAINED: u16 = 2;
 
+const SELECT_NO_DUPLICATES: u8 = 1;
 /// Any one of the sections with this symbol serves.
 const SELECT_ANY: u8 = 2;
 const SELECT_ASSOCIATIVE: u8 = 5;
@@ -75,6 +76,8 @@ struct CoffSection {
     relocations: Vec<(u32, Target, u16)>,
     /// The object's symbol whose section any object may give.
     leader: Option<u32>,
+    /// Whether no other object may give it.
+    sole: bool,
 }
 
 /// What a relocation names.
@@ -276,16 +279,19 @@ impl<'o> Writer<'o> {
                 bytes,
                 relocations: Vec::new(),
                 leader: None,
+                sole: false,
             });
         }
         // GNU's linker takes one of each name's sections, and does not know
         // of sections that share another one's fate.
-        for group in self.object.groups.iter().filter(|group| !group.plain) {
+        let sole = self.linker == CoffLinker::Microsoft;
+        for group in self.object.groups.iter().filter(|g| sole || !g.plain) {
             let name = self.string(self.object.symbols[group.signature as usize].name);
             for &section in &group.sections {
                 let own = &mut self.sections[Self::place(section)];
                 own.flags |= COMDAT;
                 own.leader = Some(group.signature);
+                own.sole = group.plain;
                 if !self.object.sections[section as usize].named {
                     let kind = own.name.split(|&byte| byte == b'$').next().unwrap();
                     own.name = if self.linker == CoffLinker::Gnu {
@@ -318,6 +324,7 @@ impl<'o> Writer<'o> {
                 bytes,
                 relocations: Vec::new(),
                 leader: None,
+                sole: false,
             });
         }
     }
@@ -335,6 +342,7 @@ impl<'o> Writer<'o> {
                 bytes: vec![0; 8],
                 relocations: vec![(0, Target::Symbol(symbol), 1)],
                 leader: None,
+                sole: false,
             });
         }
         at
@@ -415,7 +423,11 @@ impl<'o> Writer<'o> {
             let count = u16::try_from(section.relocations.len()).unwrap_or(u16::MAX);
             more[4..6].copy_from_slice(&count.to_le_bytes());
             if section.flags & COMDAT != 0 {
-                more[14] = SELECT_ANY;
+                more[14] = if section.sole {
+                    SELECT_NO_DUPLICATES
+                } else {
+                    SELECT_ANY
+                };
             }
             // The sections of the cells have no counterpart in the object.
             let given = self.object.sections.get(at + 1);

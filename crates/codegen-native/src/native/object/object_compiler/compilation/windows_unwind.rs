@@ -32,8 +32,9 @@ impl ObjectCompiler<'_> {
                 )?
                 .into());
             }
-            let comdat =
-                range.symbol < self.program_symbols_ && self.comdat_definition(p, range.symbol);
+            let comdat = range.symbol < self.program_symbols_
+                && (self.comdat_definition(p, range.symbol)
+                    || self.sole_definition(p, range.symbol));
             let (functions, frames) = match shared.filter(|_| !comdat) {
                 Some(sections) => sections,
                 None => {

@@ -27,7 +27,7 @@ impl ObjectCompiler<'_> {
             let symbol = (&self.grouped_)[i];
             let mut group = object::Group {
                 signature: crate::compat::cpp_try!(self.object_symbol(p, out, symbol)),
-                plain: false,
+                plain: !self.comdat_definition(p, symbol),
                 sections: Vec::new(),
             };
             let section = (&self.placement_)[self.slot(symbol) as usize].section;
@@ -58,12 +58,10 @@ impl ObjectCompiler<'_> {
             (&mut out.sections)[section as usize].group = out.groups.len() as u32;
             crate::compat::cpp_try!(vector::push(&mut out.groups, group));
         }
-        let mut g = 0;
         for member in &self.group_members_ {
-            while g < self.grouped_.len() && (&self.grouped_)[g] != member.0 {
-                g += 1;
-            }
-            if g == self.grouped_.len() {
+            let section = (&self.placement_)[self.slot(member.0) as usize].section;
+            let g = out.sections[section as usize].group as usize;
+            if g >= self.grouped_.len() {
                 return Err(crate::compat::cpp_try!(InternalError::from_cstr(
                     c"an LSDA of a function without its group",
                     InternalError::kNoLocation,

@@ -411,6 +411,15 @@ impl<'a> ObjectCompiler<'a> {
             && s.metadata.facts.binding == SBM_WEAK
             && (s.metadata.facts.flags & SF_REPLACEABLE.0) == 0
     }
+    /// Whether the function has a section that Microsoft's linkers can drop
+    /// or fold by itself, which they only do with a COMDAT, though no other
+    /// object may define it.
+    fn sole_definition(&self, p: &Program, symbol: u32) -> bool {
+        self.function_sections_
+            && target_model_h::is_msvc(self.image_.target)
+            && p.symbols[symbol as usize].metadata.section == 0
+            && !self.comdat_definition(p, symbol)
+    }
     fn shared_section(
         &self,
         out: &mut ObjectFile,
@@ -1206,7 +1215,9 @@ impl<'a> ObjectCompiler<'a> {
         ));
         for r in self.text_order(p)? {
             let symbol = (&self.ranges_)[r].symbol;
-            let comdat = (symbol as usize) < p.symbols.len() && self.comdat_definition(p, symbol);
+            let known = (symbol as usize) < p.symbols.len();
+            let comdat = known && self.comdat_definition(p, symbol);
+            let grouped = comdat || known && self.sole_definition(p, symbol);
             let program = p;
             let explicit_section = if (symbol as usize) < program.symbols.len() {
                 program.symbols[symbol as usize].metadata.section
@@ -1246,7 +1257,7 @@ impl<'a> ObjectCompiler<'a> {
                 } else {
                     &mut self.section_names_[SectionKind::Text as usize]
                 };
-                if comdat {
+                if grouped {
                     crate::compat::cpp_try!(Self::own_section(
                         &mut self.grouped_,
                         out,
