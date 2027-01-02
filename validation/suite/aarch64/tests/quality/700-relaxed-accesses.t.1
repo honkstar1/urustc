@@ -1,0 +1,28 @@
+extern "C" {
+typedef unsigned long word;
+struct Queue {
+    word head, tail;
+    unsigned size;
+    word slots[16];
+};
+extern word pending;
+void advance(Queue*, word);
+word slot(const Queue*, word);
+bool idle();
+word length(const Queue*);
+word watched(const Queue*, const Queue*);
+}
+
+int main() {
+    static Queue a = {3, 4, 0, {}}, b = {1, 2, 0, {}};
+    for (word i = 0; i < 16; ++i) a.slots[i] = i * i;
+    if (slot(&a, 5) != 25 || slot(&a, 31) != 225) return 1;
+    advance(&a, 9);
+    if (a.head != 3 || a.tail != 9 || a.size != 7 || a.slots[0] != 0) return 2;
+    if (length(&a) != 6 || length(&b) != 1) return 3;
+    if (watched(&a, &b) != 329 || watched(&a, &a) != 399) return 4;
+    if (!idle()) return 5;
+    pending = 1;
+    if (idle()) return 6;
+    return 37;
+}

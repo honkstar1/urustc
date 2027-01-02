@@ -1,4 +1,5 @@
 use super::aarch64_abi_h::memory_value;
+use super::aarch64_addressing_cpp::plain_access;
 use super::aarch64_cleanup_cpp::clean_up;
 use super::aarch64_error_h::AArch64Error;
 use super::aarch64_mir_h::Op;
@@ -309,6 +310,11 @@ impl Selector<'_> {
             }
             Opcode::Unary => return self.integer_unary(inst),
             Opcode::Switch => return self.switch_edges(inst, block),
+            Opcode::AtomicLoad | Opcode::AtomicStore
+                if self.level_ != 0 && plain_access(inst).is_some() =>
+            {
+                return self.scalar_access(inst, None);
+            }
             Opcode::AtomicLoad
             | Opcode::AtomicStore
             | Opcode::AtomicAddFetch
@@ -399,7 +405,7 @@ use super::aarch64_mir_h::{
     fold_bit_tests, merge_tail_suffixes, orient_branches, pack_tables, relax_branches,
     return_directly, share_edge_moves, simplify_branches,
 };
-use super::aarch64_pairs_cpp::{SpillHomes, orders_memory, pair_accesses};
+use super::aarch64_pairs_cpp::{Order, SpillHomes, orders_memory, pair_accesses};
 use super::aarch64_reloads_cpp::forward_reloads;
 use super::aarch64_selector_h::EntryGuard;
 use super::aarch64_shrink_wrap_h::shrink_wrap;
@@ -678,11 +684,15 @@ impl Selector<'_> {
         self.plan()?;
         self.find_loose_values()?;
         self.find_chosen_increments()?;
-        self.pairs_later_ = self.level_ != 0
+        self.order_ = if self.level_ != 0
             && !self.named_.darwin
             && self.body_.code_labels.is_empty()
             && self.assembly_unavailable_ == 0
-            && !orders_memory(self.body_);
+        {
+            orders_memory(self.body_)
+        } else {
+            Order::All
+        };
         let slow_entry = if self.minimize_size_ || self.assembly_unavailable_ != 0 {
             kNoId
         } else {
@@ -864,7 +874,7 @@ impl Selector<'_> {
                 self.out_,
                 self.frame_code_.prologue_end,
                 &mut self.bit_tests_,
-                !self.pairs_later_,
+                self.order_,
                 &homes,
             )?;
         }

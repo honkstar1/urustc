@@ -1893,15 +1893,31 @@ fn split_pairs(
     Ok(())
 }
 
-/// Whether accesses of `body` may have to keep an order that no instruction
-/// shows: assembly, volatile accesses, and a fence for signal handlers alone.
-/// Atomic operations with an order have instructions of their own, which stop
-/// each search. The others may move, and a pair reads each word as a whole.
-pub fn orders_memory(body: &FunctionBody) -> bool {
-    body.instructions.iter().any(|inst| {
-        matches!(inst.op, Opcode::Asm | Opcode::AtomicSignalFence)
+/// Which accesses of a function have to keep an order that no instruction shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Free,
+    /// Two loads that may read the same place.
+    Loads,
+    All,
+}
+
+/// The order that `body` asks for. All accesses keep it beside assembly,
+/// volatile accesses, and a fence for signal handlers alone. Atomic operations
+/// with an order have instructions of their own, which stop each search. The
+/// others may move, and a pair reads each word as a whole, but of two relaxed
+/// loads of one place the later must not see the older value.
+pub fn orders_memory(body: &FunctionBody) -> Order {
+    let mut loads = 0;
+    for inst in &body.instructions {
+        if matches!(inst.op, Opcode::Asm | Opcode::AtomicSignalFence)
             || inst.flags & IF_VOLATILE.0 != 0
-    })
+        {
+            return Order::All;
+        }
+        loads += u32::from(inst.op == Opcode::AtomicLoad);
+    }
+    if loads > 1 { Order::Loads } else { Order::Free }
 }
 
 /// Marks a place where the unwinder is told what the instruction before did to
@@ -1926,8 +1942,8 @@ impl SpillHomes<'_> {
 
 /// Whether an access that will be joined with the neighbour below `x`, or with
 /// the one above it, must not pass `ins`, which touches memory as `e` tells.
-fn blocks(x: &Access, private: bool, ins: &Instruction, e: &Effects) -> [bool; 2] {
-    if !e.writes && (x.load || !e.reads) {
+fn blocks(x: &Access, private: bool, order: Order, ins: &Instruction, e: &Effects) -> [bool; 2] {
+    if !e.writes && (!e.reads || x.load && order == Order::Free) {
         return [false; 2];
     }
     let (from, bytes) = match (single_access(ins), pair_halves(ins)) {
@@ -1977,11 +1993,11 @@ pub fn pair_accesses(
     f: &mut Function,
     first: u32,
     tests: &mut [BitTest],
-    ordered: bool,
+    order: Order,
     homes: &SpillHomes<'_>,
 ) -> Result<(), BadAlloc> {
     let mut flights = Flights::new();
-    if !ordered {
+    if order != Order::All {
         split_pairs(f, first, tests, &mut flights)?;
     }
     let n_usize = f.code.len();
@@ -2022,7 +2038,7 @@ pub fn pair_accesses(
             let bnd0 = pcs.slice(bnd0_raw);
             let bnd1 = pcs.slice(bnd1_raw);
             share_pages(pcs, &mut code_d, first, bnd0, &mut gone_d, &mut removed)?;
-            if !ordered {
+            if order != Order::All {
                 let start = first.min(pcs.len_u32());
                 let mut iter = pcs.range(start, pcs.len_u32());
                 while let Some(a) = iter.next() {
@@ -2074,7 +2090,7 @@ pub fn pair_accesses(
                         for (closed, now) in partners
                             .closed
                             .iter_mut()
-                            .zip(blocks(&x, private, &code_d[b], &e))
+                            .zip(blocks(&x, private, order, &code_d[b], &e))
                         {
                             *closed |= now;
                         }

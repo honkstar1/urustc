@@ -1,6 +1,7 @@
 use super::aarch64_abi_h::memory_value;
 use super::aarch64_integer_cpp::shift_add_factor;
 use super::aarch64_mir_h::{Fixup, Function, Op};
+use super::aarch64_pairs_cpp::Order;
 use super::aarch64_selector_h::Selector;
 use super::allocation_cpp::Error;
 use super::ir_symbol_model_h::{GSM_THREAD_LOCAL, LLM_C, SBM_INTERNAL, SBM_WEAK};
@@ -9,8 +10,8 @@ use super::lowir_instruction_h::{
 };
 use super::lowir_program_h::{FunctionBody, SymbolKind};
 use super::lowir_types_h::{
-    BinaryOp, ConvertOp, IF_VOLATILE, Opcode, Type, TypeKind, ValueKind, data_alignment,
-    integer_bits, is_unsigned, storage_bytes,
+    BinaryOp, ConvertOp, IF_VOLATILE, MemoryOrder, Opcode, Type, TypeKind, ValueKind,
+    data_alignment, integer_bits, is_unsigned, storage_bytes,
 };
 use super::machine_global_data_h::global_size;
 use crate::compat::BadAlloc;
@@ -177,6 +178,22 @@ fn page_access(out: &mut Function, symbol: SymbolId, displacement: i64, bytes: u
     access.addend = displacement as i32;
 }
 
+/// Whether `inst` stores (`true`) or loads with one of the instructions that
+/// take an offset. A relaxed atomic access of up to eight bytes does, too: its
+/// address is aligned, and an aligned access is one access.
+pub(super) fn plain_access(inst: &Instruction) -> Option<bool> {
+    match inst.op {
+        Opcode::Load => Some(false),
+        Opcode::Store => Some(true),
+        Opcode::AtomicLoad | Opcode::AtomicStore
+            if inst.order == MemoryOrder::Relaxed && storage_bytes(inst.r#type) <= 8 =>
+        {
+            Some(inst.op == Opcode::AtomicStore)
+        }
+        _ => None,
+    }
+}
+
 struct IndexedOffset {
     offset: Value,
     r#type: Type,
@@ -276,8 +293,9 @@ impl Selector<'_> {
             at = index.next;
         }
         let memory = &body.instructions[at as usize];
-        let store = memory.op == Opcode::Store;
-        if (!store && memory.op != Opcode::Load)
+        let access = plain_access(memory);
+        let store = access == Some(true);
+        if access.is_none()
             || memory.ops[usize::from(store)] != pointer
             || (!self.word_accesses_.is_empty() && self.word_accesses_[at as usize] != 0)
         {
@@ -425,7 +443,7 @@ impl Selector<'_> {
         inst: &Instruction,
         extension: Option<&Instruction>,
     ) -> Result<(), Error> {
-        let store = inst.op == Opcode::Store;
+        let store = plain_access(inst) == Some(true);
         let pointer = inst.ops[usize::from(store)];
         let value = inst.ops[0];
         let bytes = storage_bytes(inst.r#type) as u32;
@@ -500,7 +518,7 @@ impl Selector<'_> {
         let store = low.op == Opcode::Store;
         let bytes = storage_bytes(low.r#type);
         let floating = low.r#type.is_float();
-        if self.pairs_later_
+        if self.order_ != Order::All
             || high.op != low.op
             || high.r#type != low.r#type
             || (low.flags | high.flags) & IF_VOLATILE.0 != 0
@@ -1012,9 +1030,10 @@ impl Selector<'_> {
     ) -> Result<Option<InstId>, Error> {
         let body = self.body_;
         let memory = &body.instructions[next as usize];
-        let store = memory.op == Opcode::Store;
+        let access = plain_access(memory);
+        let store = access == Some(true);
         let pointer = memory.ops[usize::from(store)];
-        let consumes = (store || memory.op == Opcode::Load)
+        let consumes = access.is_some()
             && pointer.is(ValueKind::Temp)
             && (if self.aliases_.is_empty() {
                 pointer.index

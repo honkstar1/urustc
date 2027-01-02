@@ -437,6 +437,11 @@ sequence and register assignments to meet those budgets.
   arrive in registers next to each other: store them from there
   (`700-arguments-that-wait`). An atomic operation elsewhere in the function forbids
   a pair only if it orders the accesses (`700-pairs-beside-atomics`).
+- A relaxed load or store of up to eight bytes is a plain `LDR` or `STR`, so give it
+  the offset of a field, an index or the low bits of a page like any other access
+  (`700-relaxed-accesses`). Two fields can still be a pair (`length`). But if two
+  relaxed loads may read the same place, the later one must not see an older value
+  than the earlier one: do not move it ahead (`watched`).
 - `LDP` and `STP` of two vector registers move 32 bytes. Copies up to 256 bytes need no
   loop, and a loop should move more than one pair each round (`700-larger-copies`).
 - A copy of 24 bytes is a vector and a word. Two vectors that overlap take as many
