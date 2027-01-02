@@ -1076,6 +1076,7 @@ impl<'a, E: ParserThrown, G: NameDeps<'a, E>> Staged<'a, E, G> {
             if this.st().at(TokenKind::OP_COLON2, 0)?
                 && (this.st().at_identifier(1)?
                     || this.st().at(TokenKind::KW_TEMPLATE, 1)?
+                    || this.st().at(TokenKind::KW_OPERATOR, 1)?
                     || this.st().at(TokenKind::OP_COMPL, 1)?)
             {
                 this.st().next();

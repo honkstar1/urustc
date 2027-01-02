@@ -1,0 +1,32 @@
+struct Scale {
+    int factor;
+    int operator()(int value) const { return factor * value; }
+    bool operator<(int value) const { return factor < value; }
+    operator long() const { return factor + 1L; }
+};
+
+template <class Call>
+int apply(const Call& call, int value) {
+    auto member = &decltype(call + 0, Call(call))::operator();
+    return (call.*member)(value);
+}
+
+template <class Object>
+auto through(Object object) {
+    return object.decltype(object)::operator()(5);
+}
+
+int operator+(const Scale&, int);
+
+int main() {
+    Scale scale{3};
+    auto twice = [](int value) { return 2 * value; };
+    auto member = &decltype(twice)::operator();
+    if ((twice.*member)(4) != 8) return 1;
+    if ((scale.*(&decltype(scale)::operator()))(5) != 15) return 2;
+    if (!(scale.*(&decltype(scale)::operator<))(4)) return 3;
+    if ((scale.*(&decltype(scale)::operator long))() != 4) return 4;
+    if (apply(scale, 2) != 6) return 5;
+    if (through(scale) != 15) return 6;
+    return 0;
+}

@@ -905,6 +905,39 @@ impl<'a> Analyzer<'a> {
         self.name_prefix(name.global, name.components.as_slice(), scope, declared)
     }
 
+    /// What a decltype at the start of a nested-name-specifier names; nothing
+    /// after an error.
+    #[inline(never)]
+    pub(super) fn decltype_prefix(
+        &self,
+        component: &'a NameComponent,
+        scope: ArenaNode<'a, Scope>,
+    ) -> Result<NamePrefix<'a>, AnalyzerFailure> {
+        let Some(ty) = self.decltype_type(component.decltype_operand(), Some(scope))? else {
+            return Ok(NamePrefix::empty());
+        };
+        let ty = ty.unqualified_type();
+        if self.template_depth_.get() != 0 && self.dependent_type(ty) {
+            return Ok(NamePrefix {
+                scope: None,
+                entity: None,
+                dependent: Some(ty),
+            });
+        }
+        if ty.kind != TypeKind::Class && ty.kind != TypeKind::Enum {
+            Self::substitution_error(
+                self,
+                component.location,
+                Message::new(
+                    c"decltype in a nested-name-specifier must name a class or enumeration",
+                ),
+                false,
+            )?;
+            return Ok(NamePrefix::empty());
+        }
+        self.scope_of_type(ty, component.location)
+    }
+
     #[inline(never)]
     pub(super) fn name_prefix(
         &self,
@@ -927,33 +960,8 @@ impl<'a> Analyzer<'a> {
         let prefix_len = components.len().saturating_sub(1);
         for component in &components[..prefix_len] {
             if component.kind == NameComponentKind::Decltype {
-                let Some(ty) = crate::compat::cpp_try!(
-                    self.decltype_type(component.decltype_operand(), Some(scope))
-                ) else {
-                    return Ok(empty);
-                };
-                let ty = ty.unqualified_type();
-                if self.template_depth_.get() != 0 && self.dependent_type(ty) {
-                    prefix = NamePrefix {
-                        scope: None,
-                        entity: None,
-                        dependent: Some(ty),
-                    };
-                    continue;
-                }
-                if ty.kind != TypeKind::Class && ty.kind != TypeKind::Enum {
-                    crate::compat::cpp_try!(Self::substitution_error(
-                        self,
-                        component.location,
-                        Message::new(
-                            c"decltype in a nested-name-specifier must name a class or enumeration",
-                        ),
-                        false,
-                    ));
-                    return Ok(empty);
-                }
-                prefix = crate::compat::cpp_try!(self.scope_of_type(ty, component.location));
-                if self.failed() {
+                prefix = self.decltype_prefix(component, scope)?;
+                if self.failed() || prefix.entity.is_none() && prefix.dependent.is_none() {
                     return Ok(prefix);
                 }
                 continue;

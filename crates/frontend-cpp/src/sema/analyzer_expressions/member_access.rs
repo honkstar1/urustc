@@ -1442,6 +1442,16 @@ impl<'a> Analyzer<'a> {
         let mut i = 0usize;
         while i + 1 < components.len() {
             let component = &components[i];
+            if component.kind == NameComponentKind::Decltype {
+                named = self.decltype_prefix(component, scope)?;
+                if self.failed() {
+                    return Ok(None);
+                }
+                if named.entity.is_some() {
+                    i += 1;
+                    continue;
+                }
+            }
             if component.kind != NameComponentKind::Identifier {
                 return Err(Self::error(
                     self,
