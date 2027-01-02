@@ -284,20 +284,19 @@ pub(super) fn save(
         })
     };
     header[(WORDS - 1) * 8..WORDS * 8].copy_from_slice(&sum.to_le_bytes());
-    let mut name = path.as_os_str().to_owned();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = Path::new(&name);
-    let written = write(temporary, &header, &parts, &unused, length)
-        .and_then(|()| std::fs::rename(temporary, path));
+    let written = write(path, &header, &parts, &unused, length);
     region_heap::unsave(committed, dirty);
     drop(library);
     written.map_err(|_| {
-        let _ = std::fs::remove_file(temporary);
+        let _ = std::fs::remove_file(path);
         Unusable("the file cannot be written")
     })?;
     Ok(Saved { file_bytes: length })
 }
 
+/// Writes the file under its own name, as a build system that keeps outputs
+/// in memory knows it. The header is last: a file that was not finished has
+/// none and is refused.
 fn write(
     path: &Path,
     header: &[u8],
@@ -311,11 +310,11 @@ fn write(
         .truncate(true)
         .open(path)?;
     file.set_len(length)?;
-    file.write_all(header)?;
     for part in parts {
         write_part(&mut file, part, unused)?;
     }
-    Ok(())
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(header)
 }
 
 /// A mapped image, ready to be resumed.

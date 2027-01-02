@@ -130,8 +130,9 @@ fn a_computation_continues_in_another_process() {
             let pairs = first.chunks(8).zip(second.chunks(8)).enumerate();
             let differing: Vec<_> = pairs.filter(|(_, (a, b))| a != b).take(20).collect();
             assert!(differing.is_empty(), "two files differ: {differing:x?}");
-            // A file cut off, one whose end never reached the disk, and ones
-            // whose header points elsewhere are refused before they are used.
+            // A file cut off, one whose end never reached the disk, one not
+            // finished, which has no header yet, and ones whose header points
+            // elsewhere are refused before they are used.
             let refused = |bytes: &[u8]| {
                 std::fs::write(&file, bytes).unwrap();
                 Snapshot::open(&file).is_err() || child("unusable", &file) == 0
@@ -140,6 +141,9 @@ fn a_computation_continues_in_another_process() {
             let mut blank = first.clone();
             blank[first.len() / 2..].fill(0);
             assert!(refused(&blank));
+            let mut unfinished = first.clone();
+            unfinished[..1 << 16].fill(0);
+            assert!(refused(&unfinished));
             for word in 5..15 {
                 let mut moved = first.clone();
                 moved[word * 8 + 1] ^= 0x10;
