@@ -1474,7 +1474,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             }
         }
         if self.program_.abi().is_microsoft() {
-            let template = super::super::linker_directives::function_template(function);
+            let template = super::super::linker_directives::storage_template(function);
             self.microsoft_storage(
                 &function.base,
                 template.map(|template| &template.base),

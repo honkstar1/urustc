@@ -49,6 +49,25 @@ pub(super) fn function_template(function: &FunctionEntity) -> Option<&FunctionEn
     })
 }
 
+/// The template or member that `function` takes `dllimport` and `dllexport`
+/// from. An explicit specialization of a function template has only its own.
+pub(super) fn storage_template(function: &FunctionEntity) -> Option<&FunctionEntity> {
+    if function.primary.get().is_some() && function.explicit_specialization.get() {
+        return None;
+    }
+    function_template(function)
+}
+
+/// The class template or member class that `class` takes them from. An explicit
+/// specialization has only its own.
+fn storage_pattern(class: &ClassEntity) -> Option<&ClassEntity> {
+    let facts = class.templ.get()?;
+    if facts.explicit_specialization.get() {
+        return None;
+    }
+    facts.pattern.get()
+}
+
 impl<'a> ProgramLowering<'a> {
     /// Sets where the segment pragmas of the unit lowered next change sections.
     pub fn set_segment_changes(&self, changes: Vec<SegmentChange>) {
@@ -112,12 +131,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .symbol_attributes_copy(std::ptr::from_ref(&class.base))
                 .is_some_and(|attributes| attributes.dll == DLL_EXPORT)
         };
-        exported(cls)
-            || cls
-                .templ
-                .get()
-                .and_then(|facts| facts.pattern.get())
-                .is_some_and(exported)
+        exported(cls) || storage_pattern(cls).is_some_and(exported)
     }
 
     /// Whether the variable `symbol` is `dllimport`.
@@ -166,14 +180,15 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             .or_else(|| template.and_then(dll_of))
             .or_else(|| class.and_then(|class| dll_of(&class.base)))
             .or_else(|| {
-                let pattern = class?.templ.get()?.pattern.get()?;
-                dll_of(&pattern.base)
+                class
+                    .and_then(storage_pattern)
+                    .and_then(|p| dll_of(&p.base))
             })
             .unwrap_or(0)
     }
 
     fn member_storage(&self, function: &'u FunctionEntity) -> u8 {
-        let template = function_template(function);
+        let template = storage_template(function);
         self.dll_storage(
             &function.base,
             template.map(|template| &template.base),
