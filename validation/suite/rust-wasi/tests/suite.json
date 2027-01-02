@@ -175,6 +175,9 @@
       "pa35/thread-local-statics",
       "pa43/thread-local-across-await"
     ],
+    "a program that starts itself": [
+      "pa28/traps-that-stay"
+    ],
     "words of 64 bits": [
       "pa25/constants-without-memory",
       "pa26/branch-records",

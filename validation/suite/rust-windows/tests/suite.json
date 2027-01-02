@@ -25,6 +25,7 @@
     "a part of the program that only Unix has": [
       "pa16/attributed-field-values",
       "pa26/const-parameter-alias",
+      "pa28/traps-that-stay",
       "pa3/compact-targets",
       "pa35/stack-overflow",
       "pa40/calls-without-cleanup",

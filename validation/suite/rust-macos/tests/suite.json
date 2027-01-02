@@ -44,6 +44,7 @@
       "pa45/foreign-statics"
     ],
     "a program that starts itself, which an emulator does not run": [
+      "pa28/traps-that-stay",
       "pa35/stack-overflow"
     ],
     "options of GNU ld": [

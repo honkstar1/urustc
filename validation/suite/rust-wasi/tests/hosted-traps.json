@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "target": "wasm32-wasip1",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "expected_abort": true,
+  "also_test_installed_o3": true,
+  "source": "spec/traps/main.rs",
+  "source_sha256": "41cba671dcf8463d832ea2a29aae478c415e38831a1ea191feb597867cb5baeb",
+  "stdout": "80000000\n"
+}

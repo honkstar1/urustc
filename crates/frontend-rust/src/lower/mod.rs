@@ -252,6 +252,7 @@ struct Demand {
     rem32: bool,
     rem64: bool,
     abort: bool,
+    trap: bool,
     unwind_resume: bool,
     /// Per glue recipe, whether it was demanded.
     glue: Vec<bool>,
@@ -995,6 +996,7 @@ impl Lower<'_> {
         match sym {
             SYM_ABORT => self.declare_abort(),
             crate::lowered::SYM_UNWIND_RESUME => self.declare_unwind_resume(),
+            crate::lowered::SYM_TRAP => self.declare_trap(),
             SYM_REM_F32 => self.remainder(Ty::F32),
             SYM_REM_F64 => self.remainder(Ty::F64),
             glue if crate::lowered::is_glue(glue) => self.glue(glue - crate::lowered::SYM_DROP)?,
@@ -1193,6 +1195,7 @@ impl Lower<'_> {
         let seen = match sym {
             SYM_ABORT => &mut self.demand.abort,
             crate::lowered::SYM_UNWIND_RESUME => &mut self.demand.unwind_resume,
+            crate::lowered::SYM_TRAP => &mut self.demand.trap,
             SYM_REM_F32 => &mut self.demand.rem32,
             _ => &mut self.demand.rem64,
         };
@@ -1237,9 +1240,24 @@ impl Lower<'_> {
     }
 
     fn declare_abort(&mut self) {
+        self.declare_ending(SYM_ABORT);
+        self.state_c_style();
+    }
+
+    /// `declare function @rg.trap() -> void [unwind=no] [return=noreturn]
+    /// [object="cppgm_builtin_trap"]`.
+    fn declare_trap(&mut self) {
+        let sym = crate::lowered::SYM_TRAP;
+        self.declare_ending(sym);
+        let bits = crate::lowered::BOUNDARY_NO_UNWIND;
+        self.p.boundaries.insert(sym, bits);
+    }
+
+    /// Declares function `sym`, which takes nothing and does not return.
+    fn declare_ending(&mut self, sym: Sym) {
         let at = self.p.types.len() as u32;
         self.p.functions.push(Function {
-            sym: SYM_ABORT,
+            sym,
             params: at,
             param_count: 0,
             slots: at,
@@ -1254,7 +1272,6 @@ impl Lower<'_> {
             abi: u32::MAX,
             weak: false,
         });
-        self.state_c_style();
     }
 
     /// States that the last function, whose parameters are scalars, is called

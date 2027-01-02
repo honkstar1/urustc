@@ -1842,6 +1842,7 @@
     "pa27/tests/hosted-unsafe-code.json",
     "pa28/tests/hosted-pointer-masks.json",
     "pa28/tests/hosted-return-address.json",
+    "pa28/tests/hosted-traps-that-stay.json",
     "pa29/tests/hosted-entry-of-another-crate.json",
     "pa29/tests/hosted-function-pointers-in-hidden-types.json",
     "pa29/tests/hosted-functions-that-cannot-be-called.json",

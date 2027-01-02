@@ -401,7 +401,11 @@ impl Lower<'_> {
                 (Some(Operand::Temp(dst)), NONE)
             }
             // The diverging call's block ends unreachable.
-            ("abort" | "abort_immediate" | "unreachable", &[], 0) => (None, NONE),
+            ("unreachable", &[], 0) => (None, NONE),
+            ("abort" | "abort_immediate", &[], 0) => {
+                self.call_trap();
+                (None, NONE)
+            }
             _ => return Err(unsupported(self)),
         };
         Ok(Some(lowered))

@@ -108,10 +108,7 @@ impl Names<'_, '_> {
     /// The linker name `f` states as its `object=`, if its own name
     /// needs one.
     pub fn function_object(&self, f: &Function) -> Option<&str> {
-        let name = self.0.p.symbols.named.get(&f.sym)?;
-        (self.0.objects.functions)
-            .contains_key(&**name)
-            .then_some(name.as_str())
+        function_object(self.0.p, self.0.objects, f)
     }
 
     /// The linker name global `id` states as its `object=`.
@@ -127,6 +124,18 @@ impl Names<'_, '_> {
     pub fn binds_internally(&self, sym: Sym) -> bool {
         self.0.internal_instance(sym) || crate::lowered::is_intrinsic(sym)
     }
+}
+
+/// The linker name `f` states as its `object=`, if its own name needs one or
+/// it is the trap.
+fn function_object<'p>(p: &'p Program, objects: &Objects, f: &Function) -> Option<&'p str> {
+    if f.sym == crate::lowered::SYM_TRAP {
+        return Some(crate::lowered::TRAP_OBJECT);
+    }
+    let name = p.symbols.named.get(&f.sym)?;
+    (objects.functions)
+        .contains_key(&**name)
+        .then_some(name.as_str())
 }
 
 /// The text buffer and its output. The buffer is written out once it holds
@@ -283,6 +292,10 @@ impl<W: Write> Writer<'_, '_, W> {
         match sym {
             SYM_ABORT => self.push("@abort"),
             crate::lowered::SYM_UNWIND_RESUME => self.push("@_Unwind_Resume"),
+            crate::lowered::SYM_TRAP => {
+                self.internal();
+                self.push("trap");
+            }
             SYM_MAIN => {
                 self.push("@");
                 self.push(self.p.platform.entry());
@@ -634,9 +647,7 @@ impl<W: Write> Writer<'_, '_, W> {
         if p.bounded(f.sym, crate::lowered::BOUNDARY_COLD) {
             self.push(" [cold=yes]");
         }
-        if let Some(name) = p.symbols.named.get(&f.sym)
-            && self.objects.functions.contains_key(&**name)
-        {
+        if let Some(name) = function_object(p, self.objects, f) {
             self.object_name(name);
         }
         if f.declare {

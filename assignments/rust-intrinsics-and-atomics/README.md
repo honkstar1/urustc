@@ -192,6 +192,13 @@ or an element at a constant index. State it for each such address, also for
 `&raw const (*pointer).field`. A WebAssembly load has an offset of its own that
 cannot wrap, so only with this fact can it take over the field's offset.
 
+`abort` and its alias `abort_immediate` are
+[a trap that has to stay](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-traps-that-stay/main.rs).
+Call `cppgm_builtin_trap`, as C++ does for `__builtin_trap`, and then end the block.
+A block with nothing but `unreachable` promises the optimizer that no execution
+gets there, and it removes the check in front. `Arc` and `Rc` depend on that check
+before their counts could overflow.
+
 `return_address!` is [where its function will return to](../../validation/suite/rust-intrinsics-and-atomics/tests/spec/hosted-return-address/main.rs).
 `frame_address` in LowIR is the frame pointer, which it makes the function keep. The
 caller's frame pointer is stored there, and the return address in the next word. On

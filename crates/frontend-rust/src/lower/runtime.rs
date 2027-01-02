@@ -214,6 +214,20 @@ impl Lower<'_> {
         });
     }
 
+    /// The trap that `core::intrinsics::abort` is. It is a call, because the
+    /// optimizer may take an `unreachable` that nothing precedes to mean that
+    /// no execution gets there.
+    pub(super) fn call_trap(&mut self) {
+        let sym = crate::lowered::SYM_TRAP;
+        self.demand_special(sym);
+        let call = self.call_site(Operand::Sym(sym), 0, u32::MAX, true);
+        self.emit(Inst::Call {
+            dst: 0,
+            ret: Ty::Void,
+            call,
+        });
+    }
+
     /// The C runtime's `abort`.
     pub(super) fn call_abort(&mut self) {
         self.demand_special(SYM_ABORT);
