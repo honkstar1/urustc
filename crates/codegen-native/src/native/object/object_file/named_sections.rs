@@ -87,11 +87,28 @@ impl NamedSections {
             .index_
             .emplace_copy_entry(&key, || Ok::<_, BadAlloc>((key, 0)))?;
         if inserted {
-            *index = out.add_section_name(name, kind, 1)?;
-            let section = &mut out.sections[*index as usize];
-            section.elf_note = name.to_bytes().starts_with(b".note");
-            section.named = true;
+            *index = Self::add(out, name, kind)?;
         }
         Ok(*index)
+    }
+
+    /// Like `place`, but a section that nothing else shares, such as one that
+    /// linkers keep or drop with its symbol.
+    pub fn separate(
+        out: &mut ObjectFile,
+        name: &CStr,
+        kind: SectionKind,
+        zero: bool,
+    ) -> Result<u32, Error> {
+        let kind = kind_by_name(name, kind, zero)?;
+        Ok(Self::add(out, name, kind)?)
+    }
+
+    fn add(out: &mut ObjectFile, name: &CStr, kind: SectionKind) -> Result<u32, BadAlloc> {
+        let index = out.add_section_name(name, kind, 1)?;
+        let section = &mut out.sections[index as usize];
+        section.elf_note = name.to_bytes().starts_with(b".note");
+        section.named = true;
+        Ok(index)
     }
 }

@@ -1507,10 +1507,17 @@ impl<'a> ObjectCompiler<'a> {
                 vector::push(&mut self.associated_, (symbol.metadata.tls_for, index))?;
             } else if symbol.metadata.section != 0 {
                 let name = symbol.metadata.section;
+                let spelling = p.spelling_cstr(name);
                 let zero = global_is_zero(p, global)?;
-                index =
+                // Microsoft's linkers take one of several definitions only if
+                // each has a section of its own.
+                index = if target_model_h::is_msvc(p.target) && self.comdat_definition(p, s) {
+                    vector::push(&mut self.grouped_, s)?;
+                    NamedSections::separate(out, spelling, kind, zero)?
+                } else {
                     self.named_sections_
-                        .place(out, (name, p.spelling_cstr(name)), kind, zero)?;
+                        .place(out, (name, spelling), kind, zero)?
+                };
                 kind = (&out.sections)[index as usize].kind;
             } else {
                 let comdat = self.comdat_definition(p, s);
