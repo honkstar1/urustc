@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-one-part-left/main.rs",
+  "source_sha256": "f4ec18d07eaea497d9013f2a339e31adabea6abadd9077725974840627dcd24a",
+  "stdout": "later: true [5]\nplain: 7 [2]\nchoice: true [2]\nwaiting: true [2]\ntaken: () [2]\nnot taken: () [2]\nwithout last: () [2]\nplain: 8 [1, 2]\nchoice: false [1, 2]\nwaiting: false [1, 2]\ntaken: () [1, 2]\nnot taken: () [1, 2]\nwithout last: () [2, 1]\nneither: false []\n"
+}

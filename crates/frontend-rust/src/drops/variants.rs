@@ -355,7 +355,8 @@ impl Planner<'_, '_> {
                 return Ok(Some(Op::Whole { recipe, flag }));
             }
             let offset = self.typed.layouts.offset(ty, index);
-            left = Some((variant, Part { offset, op }));
+            let field = index;
+            left = Some((variant, Part { offset, field, op }));
         }
         let Some((variant, part)) = left else {
             return Ok(None);
@@ -365,7 +366,7 @@ impl Planner<'_, '_> {
             return Ok(Some(op));
         }
         let offset = u64::from(variant);
-        let Op::Fields { first, end } = self.push_part(Part { offset, op }) else {
+        let Op::Fields { first, end } = self.push_part(Part::at(offset, op)) else {
             unreachable!("a part's fields");
         };
         self.check_storage()?;

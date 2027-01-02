@@ -94,6 +94,11 @@ A unit needs the frame of every future it holds, also of one that it never
 polls. When it calls a function that a library has already compiled, it still
 plans the frame of the future that the call returns
 ([test](../../validation/suite/rust-async-lowering/tests/spec/hosted-shared-future-frames/)).
+The frame of a future moves every field that is behind it in a struct. Destructions
+that you planned before need the new offsets. Such a plan can have
+[fewer parts than the value has fields](../../validation/suite/rust-async-lowering/tests/spec/hosted-one-part-left/main.rs),
+since a test like `if let None = value.first` leaves nothing to destroy there.
+So let each part say which field it is, and do not go by its place in the plan.
 
 The [hosted async fixture](../../validation/suite/rust-async-lowering/tests/hosted-async.json) checks captured values
 across two suspensions over original std. Its generic functions return and

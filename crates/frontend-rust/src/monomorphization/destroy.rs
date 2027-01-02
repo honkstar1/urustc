@@ -165,10 +165,7 @@ impl Walk<'_> {
                 Partial::Shell => {
                     let recipe = self.recipe_of(subject)?;
                     let first = self.plan.parts.len() as u32;
-                    self.plan.parts.push(Part {
-                        offset: 0,
-                        op: Op::Nothing,
-                    });
+                    self.plan.parts.push(Part::at(0, Op::Nothing));
                     Op::Box {
                         first,
                         recipe,
@@ -208,18 +205,14 @@ impl Walk<'_> {
                 let recipe = self.recipe_of(ty)?;
                 parts.push(Part {
                     offset: self.typed.layouts.offset(subject, ordinal),
+                    field: ordinal,
                     op: Op::Whole { recipe, flag: NONE },
                 });
             }
             let first = self.plan.parts.len() as u32;
             self.plan.parts.extend(parts);
-            variants.push(Part {
-                offset: u64::from(variant),
-                op: Op::Fields {
-                    first,
-                    end: self.plan.parts.len() as u32,
-                },
-            });
+            let end = self.plan.parts.len() as u32;
+            variants.push(Part::at(u64::from(variant), Op::Fields { first, end }));
         }
         let first = self.plan.parts.len() as u32;
         self.plan.parts.extend(variants);
