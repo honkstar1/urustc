@@ -120,10 +120,15 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 .is_some_and(exported)
     }
 
+    /// Whether the variable `symbol` is `dllimport`.
+    pub(super) fn imported_data(&self, symbol: SymbolId) -> bool {
+        self.ms_program_.imported_data_.borrow().contains(&symbol)
+    }
+
     /// Whether the address of `symbol` is another image's, which C++ takes at
     /// run time. C takes a function's from the import library's thunk.
     pub(super) fn imported_address(&self, symbol: SymbolId) -> bool {
-        let imported = self.ms_program_.imported_data_.borrow().contains(&symbol)
+        let imported = self.imported_data(symbol)
             || (!self.analyzer().c_source()
                 && self.program_.symbol(symbol as usize).metadata.facts.dll == DLL_IMPORT);
         if imported {

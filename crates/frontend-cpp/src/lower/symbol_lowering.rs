@@ -972,6 +972,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 &mut metadata,
             );
             if metadata.facts.dll == super::ir_symbol_model_h::DLL_IMPORT {
+                metadata.facts.binding = SBM_STRONG;
                 self.ms_program_.imported_data_.borrow_mut().insert(symbol);
             }
         }
@@ -2307,7 +2308,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             crate::compat::cpp_try!(self.set_pending(symbol, &pending, None));
         }
         let facts = variable.templ.get();
-        if variable.is_template_parameter_object()
+        if self.imported_data(symbol) {
+            // Another image defines it, also if it is inline.
+        } else if variable.is_template_parameter_object()
             && self.program_.symbol(symbol as usize).kind == SymbolKind::Unresolved
         {
             crate::compat::cpp_try!(self.define_global(symbol, variable, None, 0));
