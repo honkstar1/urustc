@@ -139,9 +139,16 @@ pub struct Function {
     pub stack_size: u32,
     pub scratch_bytes: u32,
     pub scratch_offset: i32,
-    /// Where a function called by Windows' convention keeps its caller's
-    /// `xmm6` to `xmm15`, or 0.
+    /// A caller of Windows' convention relies on `rdi`, `rsi` and `xmm6` to
+    /// `xmm15`.
+    pub windows_caller: bool,
+    /// Those of its vector registers that the function saves, by number.
+    pub saved_vectors: u32,
+    /// Where it keeps them, the lowest register first, if there are any.
     pub vector_saves: i32,
+    /// The two vector registers that instructions may change without naming
+    /// them: `xmm14` and `xmm15`, or others that a caller needs no more.
+    pub scratch_vectors: [Reg; 2],
     /// Some call is not by Windows' convention: its callee may change `rdi`,
     /// `rsi` and `xmm6` to `xmm15`.
     pub calls_other_convention: bool,
@@ -203,7 +210,10 @@ impl Default for Function {
             stack_size: 0,
             scratch_bytes: 0,
             scratch_offset: 0,
+            windows_caller: false,
+            saved_vectors: 0,
             vector_saves: 0,
+            scratch_vectors: [XMM14, XMM15],
             calls_other_convention: false,
             frame_register: false,
             preserve_mask: 0,
@@ -244,7 +254,7 @@ impl Function {
     /// the passes that form frameless paths and rename registers do not allow
     /// for: a function that a caller of Windows' convention calls.
     pub fn restores_caller_registers(&self) -> bool {
-        self.preserve_mask & crate::registers_h::kCallerSavedGprs != 0 || self.vector_saves != 0
+        self.preserve_mask & crate::registers_h::kCallerSavedGprs != 0 || self.windows_caller
     }
 
     pub fn clear(&mut self) {
@@ -256,7 +266,10 @@ impl Function {
         self.scratch_bytes = 0;
         self.stack_size = self.scratch_bytes;
         self.scratch_offset = 0;
+        self.windows_caller = false;
+        self.saved_vectors = 0;
         self.vector_saves = 0;
+        self.scratch_vectors = [XMM14, XMM15];
         self.calls_other_convention = false;
         self.frame_register = false;
         self.preserve_mask = 0;
@@ -350,6 +363,14 @@ pub fn pack_narrow_arguments(gprs: u32) -> u8 {
         }
     }
     bits
+}
+/// The general registers that a call leaves with other values.
+pub fn call_clobbers(call: &Inst) -> u32 {
+    use crate::registers_h::{kCallerSavedGprs, kWin64KeptGprs};
+    match call.flags & crate::mir_model_h::MF_WIN64.0 {
+        0 => kCallerSavedGprs,
+        _ => kCallerSavedGprs & !kWin64KeptGprs,
+    }
 }
 pub fn narrow_arguments(call: &Inst) -> u32 {
     let mut gprs = if call.sub & 0x40 != 0 { 1u32 << RAX } else { 0 };

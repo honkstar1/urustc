@@ -194,7 +194,8 @@ const kLoopSlack: u64 = 4096;
 const kWebTrials: usize = 32;
 const kHomeGroup: u32 = 32;
 const kGlobalCallerOrder: [Reg; 7] = [RAX, RCX, RDX, RSI, RDI, R8, R9];
-const kGlobalCalleeOrder: [Reg; 6] = [RBX, R14, R15, R13, R12, RBP];
+/// `rsi` and `rdi` count here where the convention preserves them.
+const kGlobalCalleeOrder: [Reg; 8] = [RBX, RSI, RDI, R14, R15, R13, R12, RBP];
 fn read_slot(base: i32, pos: i32) -> i32 {
     base + 2 + 2 * pos
 }
@@ -1207,13 +1208,14 @@ impl<'q> Selecting<'q> {
                 r += 1;
             }
         }
+        let own = allowed & !self.kept_for_windows();
         for caller_register in kGlobalCallerOrder.iter() {
-            if allowed & !held & (1u32 << *caller_register) != 0 {
+            if own & !held & (1u32 << *caller_register) != 0 {
                 return *caller_register;
             }
         }
         for caller_register in kGlobalCallerOrder.iter() {
-            if allowed & (1u32 << *caller_register) != 0 {
+            if own & (1u32 << *caller_register) != 0 {
                 return *caller_register;
             }
         }
@@ -1228,6 +1230,15 @@ impl<'q> Selecting<'q> {
             }
         }
         kNoReg
+    }
+
+    /// The registers that the function preserves because Windows' convention
+    /// does, which others leave to the caller.
+    pub fn kept_for_windows(&self) -> u32 {
+        match self.state_.entry_layout_.win64 {
+            true => kWin64KeptGprs,
+            false => 0,
+        }
     }
 
     pub fn forms_address(&self, inst: &Instruction) -> bool {

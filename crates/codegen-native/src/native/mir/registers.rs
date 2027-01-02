@@ -96,6 +96,8 @@ pub const kCallerSavedGprs: u32 = (1 << RAX)
     | (1 << R9)
     | (1 << R10)
     | (1 << R11);
+/// Those that Windows' convention preserves and the other does not.
+pub const kWin64KeptGprs: u32 = (1 << RDI) | (1 << RSI);
 pub const kCalleeSavedGprs: u32 = (1 << RBX) | (1 << R12) | (1 << R13) | (1 << R14) | (1 << R15);
 pub const kAllXmms: u32 = 0xffff0000;
 

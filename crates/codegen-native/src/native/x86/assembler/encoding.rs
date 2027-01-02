@@ -1351,8 +1351,10 @@ impl<S: CodeSink> AssemblerCore<S> {
     pub fn call_rm(&mut self, target: &RM) -> Result<(), Error> {
         self.op(0, false, (0xff, 1), 2, target, (false, 0))
     }
-    pub fn jmp_rm(&mut self, target: &RM) -> Result<(), Error> {
-        self.op(0, false, (0xff, 1), 4, target, (false, 0))
+    /// `wide` adds the prefix by which Windows knows the jump for the end of
+    /// an epilogue.
+    pub fn jmp_rm(&mut self, target: &RM, wide: bool) -> Result<(), Error> {
+        self.op(0, wide, (0xff, 1), 4, target, (false, 0))
     }
     pub fn label_offset32(&mut self, label: u32, base: u32) -> Result<(), BadAlloc> {
         let r = LabelRef {

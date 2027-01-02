@@ -467,6 +467,13 @@ impl<'q> Selecting<'q> {
             self.state_.level_ >= 3 && !self.output().cold && !self.state_.code16gcc_;
         let signature = self.signature();
         crate::compat::cpp_try!(self.classify_signature(signature));
+        if !self.state_.i386_ {
+            let win64 = self.state_.entry_layout_.win64;
+            let kept = if win64 { kWin64KeptGprs } else { 0 };
+            self.state_.caller_saved_gprs_ = kCallerSavedGprs & !kept;
+            self.state_.callee_saved_gprs_ = kCalleeSavedGprs | kept;
+            self.out().windows_caller = win64;
+        }
         self.state_.excluded_ = 0;
         crate::compat::cpp_try!(self.build_cfg());
         if self.state_.eh_model_ == EhModel::Host {
@@ -584,6 +591,7 @@ impl<'q> Selecting<'q> {
         if self.state_.level_ >= 1 {
             crate::compat::cpp_try!(super::upper_halves_cpp::narrow_unread_halves(self.out()));
         }
+        super::emitter_cpp::name_scratch_vectors(self.out());
         #[cfg(not(feature = "telemetry-off"))]
         {
             self.stats().functions = self.stats().functions.wrapping_add(1);

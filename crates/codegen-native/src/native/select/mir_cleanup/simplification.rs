@@ -1165,64 +1165,6 @@ pub fn drop_redundant_tests(function: &mut Function, signed_zero: bool) -> u32 {
     }
     removed
 }
-pub fn fold_call_targets(function: &mut Function) -> u32 {
-    let insts = &mut function.insts;
-    let mut removed = 0u32;
-    for block in &function.blocks {
-        for i in block.first..block.first + block.count {
-            let call = insts[i as usize];
-            if opcode(&call) != Op::Call || !plain_gpr(&call.ops[0]) {
-                continue;
-            }
-            let target = call.ops[0].reg;
-            if kCallerSavedGprs & (1u32 << target) == 0 || call.aux & (1u32 << target) != 0 {
-                continue;
-            }
-            let mut written = 0u32;
-            let mut j = i;
-            let mut reach = 0;
-            while j > block.first && reach < 6 {
-                j -= 1;
-                let prior = insts[j as usize];
-                reach += 1;
-                if opcode(&prior) == Op::Nop {
-                    continue;
-                }
-                if opcode(&prior) == Op::Load
-                    && wide_kind(prior.r#type)
-                    && plain_gpr(&prior.ops[0])
-                    && prior.ops[0].reg == target
-                {
-                    let from = prior.ops[1];
-                    let mut clear =
-                        from.kind == OperandKind::Mem && from.reg < 16 && from.reg != RSP;
-                    for r in 0..16 {
-                        clear = clear && !(written & (1u32 << r) != 0 && from.uses_reg(r));
-                    }
-                    if clear {
-                        insts[i as usize].ops[0] = from;
-                        let prior = &mut insts[j as usize];
-                        prior.op = Op::Nop;
-                        prior.nops = 0;
-                        prior.ops[0] = Operand::default();
-                        prior.ops[1] = Operand::default();
-                        removed = removed.wrapping_add(1);
-                    }
-                    break;
-                }
-                let mov = (opcode(&prior) == Op::Mov || opcode(&prior) == Op::Lea)
-                    && prior.nops == 2
-                    && plain_gpr(&prior.ops[0])
-                    && (opcode(&prior) == Op::Lea || prior.ops[1].kind != OperandKind::Mem);
-                if !mov || reads_or_writes(&prior, target) {
-                    break;
-                }
-                written |= 1u32 << prior.ops[0].reg;
-            }
-        }
-    }
-    removed
-}
 pub fn drop_redundant_copies(function: &mut Function) -> Result<u32, BadAlloc> {
     let insts = &mut function.insts;
     let mut removed = 0u32;
@@ -1552,7 +1494,7 @@ fn fold_load_address(
                     break;
                 }
                 if nop == Op::Call
-                    && kCallerSavedGprs & addr_bit != 0
+                    && call_clobbers(next) & addr_bit != 0
                     && (next.aux & addr_bit) == 0
                     && !next.ops[0].uses_reg(address)
                 {
@@ -2308,6 +2250,9 @@ pub fn hoist_zeroes(function: &mut Function) -> u32 {
     moved
 }
 
+#[path = "simplification/call_targets.rs"]
+mod call_targets;
+pub use call_targets::fold_call_targets;
 #[path = "simplification/counting_steps.rs"]
 mod counting_steps;
 pub use counting_steps::move_steps_to_tests;

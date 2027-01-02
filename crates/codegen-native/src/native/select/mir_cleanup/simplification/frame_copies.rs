@@ -71,9 +71,9 @@ impl<'a> HomeForwarding<'a> {
         }
     }
     #[inline(always)]
-    pub(super) fn drop_caller_saved(holds: &mut [i64; 16]) {
+    pub(super) fn drop_clobbered(clobbers: u32, holds: &mut [i64; 16]) {
         for (r, h) in holds.iter_mut().enumerate() {
-            if kCallerSavedGprs & (1u32 << r) != 0 {
+            if clobbers & (1u32 << r) != 0 {
                 *h = kHoldsNothing;
             }
         }
@@ -253,7 +253,7 @@ impl<'a> HomeForwarding<'a> {
                 continue;
             }
             if op == Op::Call {
-                Self::drop_caller_saved(holds);
+                Self::drop_clobbered(call_clobbers(inst), holds);
                 Self::drop_slots(&self.homes_, holds);
                 continue;
             }
@@ -269,7 +269,7 @@ impl<'a> HomeForwarding<'a> {
                         holds[R10 as usize] = kHoldsNothing;
                         holds[R11 as usize] = kHoldsNothing;
                     } else {
-                        Self::drop_caller_saved(holds);
+                        Self::drop_clobbered(kCallerSavedGprs, holds);
                     }
                 }
                 if inst.ops[0].kind == OperandKind::Mem && inst.ops[0].reg == kFrame {
@@ -420,7 +420,7 @@ impl<'a> HomeForwarding<'a> {
                         continue;
                     }
                     if op == Op::Call {
-                        Self::drop_caller_saved(holds);
+                        Self::drop_clobbered(call_clobbers(inst), holds);
                         Self::drop_slots(homes, holds);
                         continue;
                     }
@@ -613,7 +613,7 @@ impl<'a> HomeForwarding<'a> {
                 holds[R10 as usize] = kHoldsNothing;
                 holds[R11 as usize] = kHoldsNothing;
             } else {
-                Self::drop_caller_saved(holds);
+                Self::drop_clobbered(kCallerSavedGprs, holds);
             }
         }
         if inst.ops[0].kind == OperandKind::Mem && inst.ops[0].reg == kFrame {

@@ -7,9 +7,8 @@ use crate::lowir_model_h::{
     TypeKind, VectorOp, VectorShape, kVectorOpCount, shape_of, vector_commutes,
 };
 use crate::mir_h::{Inst, Operand, OperandKind, kFusedAccumulates};
-use crate::registers_h::{Reg, XMM0, kNoReg};
+use crate::registers_h::{Reg, kNoReg};
 
-const kX15: Reg = XMM0 + 15;
 struct VectorEncoding {
     prefix: u8,
     opcode: u32,
@@ -1179,11 +1178,18 @@ impl<'q> Emitting<'q> {
         } else {
             (0, 0x28)
         };
-        crate::compat::cpp_try!(self.asm_.sse(prefix, opcode, kX15, &RM::r(src), false));
+        crate::compat::cpp_try!(self.asm_.sse(
+            prefix,
+            opcode,
+            self.scratch15(),
+            &RM::r(src),
+            false
+        ));
         crate::compat::cpp_try!(self.vector_move(d, a, int_domain));
-        Ok(kX15)
+        Ok(self.scratch15())
     }
     pub(crate) fn vector_special(&mut self, inst: &Inst) -> Result<(), Error> {
+        let x15 = self.scratch15();
         let d = inst.ops[0].reg;
         let a = if inst.nops > 1 {
             inst.ops[1].reg
@@ -1196,9 +1202,9 @@ impl<'q> Emitting<'q> {
             }
             VectorOp::Fromf32 => {
                 if a == d {
-                    crate::compat::cpp_try!(self.asm_.sse(0x66, 0xef, kX15, &RM::r(kX15), false,));
-                    crate::compat::cpp_try!(self.asm_.sse(0xf3, 0x10, kX15, &RM::r(a), false,));
-                    crate::compat::cpp_try!(self.asm_.sse(0, 0x28, d, &RM::r(kX15), false,));
+                    crate::compat::cpp_try!(self.asm_.sse(0x66, 0xef, x15, &RM::r(x15), false,));
+                    crate::compat::cpp_try!(self.asm_.sse(0xf3, 0x10, x15, &RM::r(a), false,));
+                    crate::compat::cpp_try!(self.asm_.sse(0, 0x28, d, &RM::r(x15), false,));
                     return Ok(());
                 }
                 crate::compat::cpp_try!(self.asm_.sse(0x66, 0xef, d, &RM::r(d), false));
@@ -1277,7 +1283,11 @@ impl<'q> Emitting<'q> {
         let second = self.rm(&inst.ops[2])?;
         let mut a = first.reg;
         if !held {
-            a = if inst.ops[2].reg == d { kX15 } else { d };
+            a = if inst.ops[2].reg == d {
+                self.scratch15()
+            } else {
+                d
+            };
             match op {
                 VectorOp::Pair => self.asm_.sse(0, 0x10, a, &from, false)?,
                 _ => (self.asm_).with_wide(|asm| asm.sse(0, 0x10, a, &from, false))?,
@@ -1311,7 +1321,7 @@ impl<'q> Emitting<'q> {
             }
             if a.kind == OperandKind::Mem {
                 let to = match b.reg == d {
-                    true => kX15,
+                    true => self.scratch15(),
                     false => d,
                 };
                 let from = self.rm(a)?;

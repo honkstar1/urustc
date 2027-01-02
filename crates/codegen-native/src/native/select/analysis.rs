@@ -8,8 +8,8 @@ use super::lowir_instruction_h::convert_source_type;
 use super::lowir_instruction_h::{Instruction, Literal, Value, kNoId};
 use super::lowir_program_h::{FunctionBody, Program, Signature, SymbolKind};
 use super::lowir_types_h::{
-    BinaryOp, ComparePredicate, ConvertOp, Opcode, Type, TypeKind, UnaryOp, ValueKind, VectorOp,
-    VectorShape, integer_bits, shape_of,
+    BinaryOp, CCV_WIN64, ComparePredicate, ConvertOp, Opcode, Type, TypeKind, UnaryOp, ValueKind,
+    VectorOp, VectorShape, integer_bits, shape_of,
 };
 use super::mir_h::*;
 use super::operand_roles_h::OperandRole;
@@ -1868,6 +1868,9 @@ impl<'q> Selecting<'q> {
                     return Ok((clobber, early));
                 }
                 clobber = self.state_.caller_saved_gprs_ | kAllXmms;
+                if sig.is_none_or(|sig| sig.boundary.convention != CCV_WIN64) {
+                    clobber |= self.kept_for_windows();
+                }
                 if let Some(sig) = sig {
                     let n = inst.extra_count.min(sig.parameter_count) as usize;
                     if n != 0 {
@@ -1920,6 +1923,7 @@ impl<'q> Selecting<'q> {
                         || op == BinaryOp::UMod
                     {
                         clobber = self.state_.caller_saved_gprs_ | kAllXmms;
+                        clobber |= self.kept_for_windows();
                     } else if (op == BinaryOp::Shl || op == BinaryOp::Shr || op == BinaryOp::UShr)
                         && resolve_dense(temps, alias_d, inst.ops[1]).kind != ValueKind::Integer
                     {
@@ -1969,6 +1973,7 @@ impl<'q> Selecting<'q> {
                         && convert_source_type(inst).kind() == TypeKind::I128)
                 {
                     clobber = self.state_.caller_saved_gprs_ | kAllXmms;
+                    clobber |= self.kept_for_windows();
                 }
             }
             Opcode::CopyObject => {
@@ -2023,9 +2028,11 @@ impl<'q> Selecting<'q> {
             }
             Opcode::Throw | Opcode::Resume => {
                 clobber = self.state_.caller_saved_gprs_ | kAllXmms;
+                clobber |= self.kept_for_windows();
             }
             Opcode::EhCatch | Opcode::EhCatchAll if self.state_.eh_model_ == EhModel::Course => {
                 clobber = self.state_.caller_saved_gprs_ | kAllXmms;
+                clobber |= self.kept_for_windows();
             }
             _ => {}
         }

@@ -1080,7 +1080,8 @@ impl<'q> Selecting<'q> {
         {
             target.access = SymbolAccess::Got;
         }
-        if !self.state_.call_layouts_.at_mut(layout_index).win64 {
+        let win64 = self.state_.call_layouts_.at_mut(layout_index).win64;
+        if !win64 {
             self.out().calls_other_convention = true;
         }
         let call_index = self.output().insts.len();
@@ -1093,6 +1094,9 @@ impl<'q> Selecting<'q> {
         call.sub = pack_narrow_arguments(narrow_mask);
         call.aux2 = raw_stack_bytes;
         call.flags |= boundary_flags(sig) | cold_call_flags(program, &callee, cell);
+        if win64 {
+            call.flags |= MF_WIN64.0;
+        }
         let not_noreturn = call.flags & MF_NORETURN.0 == 0;
         if host_eh {
             call.eh = eh_site;

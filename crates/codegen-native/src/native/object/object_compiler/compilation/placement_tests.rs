@@ -80,6 +80,98 @@ function @{late}() -> void [binding=internal] {{
     assert_eq!(placed, wanted);
 }
 
+/// The code of each function named in `wanted`, compiled for Windows.
+fn windows_code<const N: usize>(source: &str, wanted: [&str; N]) -> [Vec<u8>; N] {
+    let mut program = frame_pair_program(source);
+    program.target = Target::WindowsMsvc;
+    let (mut out, mut error) = (ObjectFile::new().unwrap(), ByteString::new());
+    let ok = compile_object(
+        &mut program,
+        &mut out,
+        &mut error,
+        None,
+        (EhModel::Host, 2, false),
+        (Target::WindowsMsvc, false, false),
+        Default::default(),
+    );
+    assert!(ok.unwrap(), "{}", String::from_utf8_lossy(error.as_bytes()));
+    wanted.map(|wanted| {
+        let symbol = (out.symbols.iter())
+            .find(|symbol| {
+                let name = CStr::from_bytes_until_nul(&out.strings[symbol.name as usize..]);
+                name.unwrap().to_bytes() == wanted.as_bytes()
+            })
+            .unwrap();
+        let at = symbol.value as usize;
+        out.sections[symbol.section as usize].bytes[at..at + symbol.size as usize].to_vec()
+    })
+}
+
+/// A caller of Windows' convention relies on `xmm14` and `xmm15`, with which
+/// the emitter works elsewhere. Where others are free it saves neither, and a
+/// function takes no room for what it does not save.
+#[test]
+fn windows_functions_save_no_vector_register_for_the_emitter() {
+    let source = r#"
+declare function @other(%arg0 : f64) -> f64 [convention=win64]
+function @wide(%x : f32) -> i64 [convention=win64] {
+  block ^entry:
+    %r = convert fptoui i64 f32 %x
+    return i64 %r
+}
+function @twice(%a : f64, %b : f64) -> f64 [convention=win64] {
+  block ^entry:
+    %d = binary sub f64 %a, %b
+    %r = call f64 @other(%d)
+    %s = binary sub f64 %r, 1
+    return f64 %s
+}
+"#;
+    let [wide, twice] = windows_code(source, ["wide", "twice"]);
+    // cvttss2si reads the argument in place, so nothing touches the stack.
+    assert!(!(wide.windows(3)).any(|at| at == [0x48, 0x83, 0xec] || at == [0x48, 0x81, 0xec]));
+    // sub rsp, 40: the callee's 32 bytes, and 8 that align the stack.
+    assert_eq!(twice[..4], [0x48, 0x83, 0xec, 0x28]);
+}
+
+/// Windows' convention preserves `rdi` and `rsi`, so a value stays in one over
+/// a call, and a function whose last act is a call needs no frame.
+#[test]
+fn windows_functions_keep_values_and_end_in_a_jump() {
+    let source = r#"
+declare function @other(%arg0 : i32) -> i32 [convention=win64]
+function @both(%a : i32, %b : i32) -> i32 [convention=win64] {
+  block ^entry:
+    %x = call i32 @other(%a)
+    %y = call i32 @other(%b)
+    %s = binary add i32 %x, %y
+    return i32 %s
+}
+declare function @elsewhere(%arg0 : i32) -> i32
+function @mixed(%a : i32, %b : i32) -> i32 [convention=win64] {
+  block ^entry:
+    %x = call i32 @elsewhere(%a)
+    %y = binary add i32 %x, %b
+    %r = call i32 @elsewhere(%y)
+    return i32 %r
+}
+function @last(%a : i32) -> i32 [convention=win64] {
+  block ^entry:
+    %r = call i32 @other(%a)
+    return i32 %r
+}
+"#;
+    let [both, last, mixed] = windows_code(source, ["both", "last", "mixed"]);
+    // push rsi; push rbx; sub rsp, 40
+    assert_eq!(both[..6], [0x56, 0x53, 0x48, 0x83, 0xec, 0x28]);
+    // jmp other
+    assert_eq!((last.len(), last[0]), (5, 0xe9));
+    // push rdi; push rsi; push rbx: a call of the other convention changes
+    // `rdi` and `rsi`, and returns here for their sake.
+    assert_eq!(mixed[..3], [0x57, 0x56, 0x53]);
+    assert!(!mixed.contains(&0xe9));
+}
+
 /// A section of a COFF file, as a linker reads it.
 struct CoffPart {
     name: String,

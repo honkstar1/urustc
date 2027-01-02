@@ -7,7 +7,7 @@ use super::mir_h::*;
 use super::selector_facts_h::*;
 use crate::compat::{BadAlloc, sort, vector};
 
-const kCalleeOrder: [Reg; 5] = [RBX, R12, R13, R14, R15];
+const kCalleeOrder: [Reg; 7] = [RBX, RSI, RDI, R12, R13, R14, R15];
 const kCallerOrder: [Reg; 7] = [R8, R9, RDI, RSI, RDX, RCX, RAX];
 const kMaxGlobalGprs: u32 = 7;
 const kMaxDisplacedParameters: u32 = 4;
@@ -490,23 +490,25 @@ impl<'q> Selecting<'q> {
             }
             let crosses_call =
                 forbid & self.state_.caller_saved_gprs_ & self.state_.allocatable_gprs_ != 0;
+            let windows = self.kept_for_windows();
+            let preserved = allowed & (kCalleeSavedGprs | windows);
             let mut k = 0;
-            while k < 5 && chosen == kNoReg && crosses_call {
-                if allowed & (1u32 << kCalleeOrder[k]) != 0 {
+            while k < 7 && chosen == kNoReg && crosses_call {
+                if preserved & (1u32 << kCalleeOrder[k]) != 0 {
                     chosen = kCalleeOrder[k];
                 }
                 k += 1;
             }
             let mut k = 0;
             while k < 7 && chosen == kNoReg {
-                if allowed & (1u32 << kCallerOrder[k]) != 0 {
+                if allowed & !windows & (1u32 << kCallerOrder[k]) != 0 {
                     chosen = kCallerOrder[k];
                 }
                 k += 1;
             }
             let mut k = 0;
-            while k < 5 && chosen == kNoReg {
-                if allowed & (1u32 << kCalleeOrder[k]) != 0 {
+            while k < 7 && chosen == kNoReg {
+                if preserved & (1u32 << kCalleeOrder[k]) != 0 {
                     chosen = kCalleeOrder[k];
                 }
                 k += 1;

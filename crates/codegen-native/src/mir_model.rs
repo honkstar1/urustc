@@ -280,6 +280,8 @@ pub const MF_COLD: InstFlag = InstFlag(128);
 pub const MF_SIGNALING_COMPARE: InstFlag = InstFlag(256);
 /// A call that resumes an exception at a landing pad of its own function.
 pub const MF_RESUMES_HERE: InstFlag = InstFlag(512);
+/// A call of Windows' convention, which preserves `rdi` and `rsi`.
+pub const MF_WIN64: InstFlag = InstFlag(1024);
 
 pub fn call_fact_spelling(flag: InstFlag) -> Option<&'static CStr> {
     match flag {

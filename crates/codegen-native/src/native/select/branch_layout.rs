@@ -712,8 +712,47 @@ fn closes_range(f: &Function, block: &Block, index: u32, kept: u32, addressed: b
     a < kept && b <= index && (a < b || a > index)
 }
 
+const HOME_AREA: i64 = super::call_abi_cpp::kWin64HomeBytes as i64;
+
+/// Finds the call that ends before `at`. A call of Windows' convention has a
+/// home area around it, whose opening and closing instructions come with it.
+fn call_before(f: &Function, first: u32, at: u32) -> Option<(u32, Option<[u32; 2]>)> {
+    let prior = |from: u32| {
+        (first..from)
+            .rev()
+            .find(|&i| opcode(&f.insts[i as usize]) != Op::Nop)
+    };
+    if !f.windows_caller {
+        let call = at.checked_sub(1).filter(|&call| call >= first)?;
+        return (opcode(&f.insts[call as usize]) == Op::Call).then_some((call, None));
+    }
+    let moves = |i: u32, op: Op| {
+        let inst = &f.insts[i as usize];
+        let sized = inst.ops[1].kind == OperandKind::Imm && inst.ops[1].imm == HOME_AREA;
+        opcode(inst) == op
+            && inst.ops[0].kind == OperandKind::Reg
+            && inst.ops[0].reg == RSP
+            && sized
+    };
+    let close = prior(at).filter(|&i| moves(i, Op::Add))?;
+    let call = prior(close)?;
+    let inst = &f.insts[call as usize];
+    if opcode(inst) != Op::Call || inst.flags & MF_WIN64.0 == 0 || inst.aux2 > HOME_AREA as u32 {
+        return None;
+    }
+    let to_stack = |i: u32| {
+        let inst = &f.insts[i as usize];
+        (inst.ops[..usize::from(inst.nops).min(3)].iter())
+            .any(|op| matches!(op.kind, OperandKind::Reg | OperandKind::Mem) && op.reg == RSP)
+    };
+    let open = (first..call).rev().find(|&i| to_stack(i))?;
+    moves(open, Op::Sub).then_some((call, Some([open, close])))
+}
+
+/// Jumps to the last function that `f` calls where its frame holds nothing
+/// that the function needs. That one's home area is then the one of `f`.
 fn form_tail_jumps(f: &mut Function) -> u32 {
-    if f.variadic || f.eh_records_pushed || f.restores_caller_registers() {
+    if f.variadic || f.eh_records_pushed || f.restores_caller_registers() && !f.windows_caller {
         return 0;
     }
     // A function whose frame holds over-aligned objects keeps their base in
@@ -751,44 +790,36 @@ fn form_tail_jumps(f: &mut Function) -> u32 {
     let mut formed = 0u32;
     let mut b = 0u32;
     while (b as usize) < f.blocks.len() {
-        let block = &mut f.blocks[b as usize];
+        let block = f.blocks[b as usize];
         if block.count == 0 {
             b += 1;
             continue;
         }
         let last = block.first.wrapping_add(block.count).wrapping_sub(1);
-        let (mut call, mut ret) = (kNoId, kNoId);
-        if block.count >= 2
-            && opcode(&f.insts[last as usize]) == Op::Ret
-            && opcode(&f.insts[(last - 1) as usize]) == Op::Call
-        {
-            call = last - 1;
-            ret = last;
-        } else if block.count >= 2
-            && opcode(&f.insts[last as usize]) == Op::Jmp
-            && f.insts[last as usize].ops[0].kind == OperandKind::Label
-            && opcode(&f.insts[(last - 1) as usize]) == Op::Call
-        {
-            let dest = f.insts[last as usize].ops[0].symbol as usize;
-            if dest < f.blocks.len()
-                && f.blocks[dest].count != 0
-                && opcode(&f.insts[f.blocks[dest].first as usize]) == Op::Ret
-            {
-                call = last - 1;
-                ret = f.blocks[dest].first;
+        // The block that returns after the call, and where the call ends.
+        let (ret, end) = match opcode(&f.insts[last as usize]) {
+            Op::Ret => (Some(last), last),
+            Op::Jmp if f.insts[last as usize].ops[0].kind == OperandKind::Label => {
+                let dest = f.blocks.get(f.insts[last as usize].ops[0].symbol as usize);
+                (
+                    dest.filter(|dest| dest.count != 0).map(|dest| dest.first),
+                    last,
+                )
             }
-        } else if opcode(&f.insts[last as usize]) == Op::Call
-            && ((b + 1) as usize) < f.blocks.len()
-            && f.blocks[(b + 1) as usize].count != 0
-            && opcode(&f.insts[f.blocks[(b + 1) as usize].first as usize]) == Op::Ret
-        {
-            call = last;
-            ret = f.blocks[(b + 1) as usize].first;
-        }
-        if call == kNoId {
+            _ => {
+                let next = f.blocks.get(b as usize + 1);
+                (
+                    next.filter(|next| next.count != 0).map(|next| next.first),
+                    last + 1,
+                )
+            }
+        };
+        let found = (ret.filter(|&ret| opcode(&f.insts[ret as usize]) == Op::Ret))
+            .and_then(|ret| Some((ret, call_before(f, block.first, end)?)));
+        let Some((ret, (call, area))) = found else {
             b += 1;
             continue;
-        }
+        };
         let r = f.insts[ret as usize];
         let c = &mut f.insts[call as usize];
         if r.flags & MF_FRAMELESS.0 != 0
@@ -797,16 +828,22 @@ fn form_tail_jumps(f: &mut Function) -> u32 {
                     && r.ops[0].kind == OperandKind::Reg
                     && (r.ops[0].reg == RAX || r.ops[0].reg == XMM0)))
             || c.eh != 0
-            || c.aux2 != 0
+            || area.is_none() && c.aux2 != 0
             || c.flags & (MF_STRLEN_PREFIX.0 | MF_NORETURN.0) != 0
         {
             b += 1;
             continue;
         }
         c.op = Op::TailJump;
-        if call + 1 == last {
-            f.blocks[b as usize].count -= 1;
+        c.aux2 = 0;
+        for part in area.into_iter().flatten() {
+            let inst = &mut f.insts[part as usize];
+            inst.op = Op::Nop;
+            inst.nops = 0;
+            inst.ops = Default::default();
         }
+        // The jump ends the block.
+        f.blocks[b as usize].count = call + 1 - block.first;
         formed = formed.wrapping_add(1);
         b += 1;
     }
@@ -940,7 +977,8 @@ impl<'q> Selecting<'q> {
             let block = f.blocks[0];
             if host
                 && block.count > 1
-                && opcode(&f.insts[(block.first + block.count - 2) as usize]) == Op::Call
+                && (f.windows_caller
+                    || opcode(&f.insts[(block.first + block.count - 2) as usize]) == Op::Call)
             {
                 form_tail_jumps(f);
             }

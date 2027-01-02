@@ -2,7 +2,7 @@ use super::analysis_cpp::{resolve_temp, visit_resolved_operands};
 use super::backend_error_h::BackendError;
 use super::call_abi_cpp::{value_align, value_bytes};
 use super::call_abi_h::arg_gpr_slot;
-use super::emitter_cpp::calls_other_convention;
+use super::emitter_cpp::{calls_other_convention, keep_caller_vectors};
 use super::frame_layout_h::FrameObject;
 use super::frame_sharing::share_frame_slots;
 use super::function_selector_h::Selecting;
@@ -39,9 +39,13 @@ const kCompactGprOrder: [Reg; 13] = [
 const kCompactCalleeFirstOrder: [Reg; 13] = [
     RBX, R14, R15, R13, R12, RBP, R8, R9, RDI, RSI, RDX, RCX, RAX,
 ];
+const kWin64GprOrder: [Reg; 13] = [
+    RAX, RCX, RDX, R8, R9, RBX, RSI, RDI, R14, R15, R13, R12, RBP,
+];
+const kWin64CalleeFirstOrder: [Reg; 13] = [
+    RBX, RSI, RDI, R14, R15, R13, R12, RBP, R8, R9, RDX, RCX, RAX,
+];
 const kScratchAreaBytes: u32 = 48;
-/// `xmm6` to `xmm15`.
-const kWin64VectorSaves: u64 = 160;
 const kMaxFrameBytes: u64 = 0x7fff0000;
 const kAreaFrameAccessCap: u32 = 64;
 
@@ -692,7 +696,13 @@ impl<'q> Selecting<'q> {
         }
         let callee_first = t.forbid & self.state_.caller_saved_gprs_
             == self.state_.caller_saved_gprs_ & self.state_.allocatable_gprs_;
-        let order = if self.state_.level_ >= 1 {
+        let order = if self.state_.entry_layout_.win64 {
+            if callee_first {
+                &kWin64CalleeFirstOrder
+            } else {
+                &kWin64GprOrder
+            }
+        } else if self.state_.level_ >= 1 {
             if callee_first {
                 &kCompactCalleeFirstOrder
             } else {
@@ -967,7 +977,12 @@ impl<'q> Selecting<'q> {
             if self.state_.entry_layout_.win64 {
                 // (A caller of Windows' convention relies on these too.)
                 self.state_.used_callee_saved_ |= self.win64_frame_saves();
-                self.out().vector_saves = self.frame_alloc(kWin64VectorSaves, 16)?;
+                let target = self.program().target;
+                keep_caller_vectors(self.out(), target);
+                let saved = self.output().saved_vectors.count_ones();
+                if saved != 0 {
+                    self.out().vector_saves = self.frame_alloc(16 * u64::from(saved), 16)?;
+                }
             }
             // Microsoft's convention for a frame whose size varies: `rbp`
             // holds the fixed part of it.

@@ -792,19 +792,18 @@ impl<'q> Emitting<'q> {
     /// Saves the vector registers of a caller of Windows' convention, or
     /// gives them back.
     fn move_preserved_vectors(&mut self, function: &Function, save: bool) -> Result<(), Error> {
-        for at in 0..10 {
-            let reg = XMM6 + at;
-            if self.vector_saves_ & (1u32 << reg) != 0 {
-                let place = self.frame_rm(function.vector_saves + 16 * i32::from(at));
-                let opcode = if save { 0x11 } else { 0x10 };
-                self.asm_.sse(0, opcode, reg, &place, false)?;
-                if save && self.windows_ {
-                    let end = self.asm_.size().wrapping_sub(self.base_ as u32);
-                    let offset = self.rsp_disp(function.vector_saves + 16 * i32::from(at));
-                    let save = unwind_facts::Save { end, reg, offset };
-                    vector::push(&mut self.unwind_.vectors, save)?;
-                }
+        let mut at = function.vector_saves;
+        for reg in (XMM6..=XMM15).filter(|reg| function.saved_vectors & 1 << reg != 0) {
+            let place = self.frame_rm(at);
+            let opcode = if save { 0x11 } else { 0x10 };
+            self.asm_.sse(0, opcode, reg, &place, false)?;
+            if save && self.windows_ {
+                let end = self.asm_.size().wrapping_sub(self.base_ as u32);
+                let offset = self.rsp_disp(at);
+                let save = unwind_facts::Save { end, reg, offset };
+                vector::push(&mut self.unwind_.vectors, save)?;
             }
+            at += 16;
         }
         Ok(())
     }
@@ -1141,7 +1140,7 @@ impl<'q> Emitting<'q> {
             if call {
                 self.asm_.call_rm(target)?;
             } else {
-                self.asm_.jmp_rm(target)?;
+                self.asm_.jmp_rm(target, self.windows_)?;
             }
             return Ok(0);
         }
@@ -1173,7 +1172,7 @@ impl<'q> Emitting<'q> {
         } else if call {
             self.asm_.call_rm(&RM::r(reg))?;
         } else {
-            self.asm_.jmp_rm(&RM::r(reg))?;
+            self.asm_.jmp_rm(&RM::r(reg), self.windows_)?;
         }
         Ok(0)
     }

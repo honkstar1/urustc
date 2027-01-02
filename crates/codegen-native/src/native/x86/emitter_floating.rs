@@ -17,8 +17,7 @@ pub(crate) fn sse_prefix(kind: TypeKind) -> u8 {
         0xf2
     }
 }
-const kX14: Reg = XMM0 + 14;
-const kX15: Reg = XMM0 + 15;
+
 pub(crate) fn is_xmm_reg(op: &Operand) -> bool {
     op.kind == OperandKind::Reg && is_xmm(op.reg)
 }
@@ -193,6 +192,7 @@ impl<'q> Emitting<'q> {
     }
     pub(crate) fn float_arith(&mut self, inst: &Inst) -> Result<(), Error> {
         {
+            let x15 = self.scratch15();
             let kind = inst.r#type;
             let d = &inst.ops[0];
             let a = &inst.ops[1];
@@ -301,13 +301,13 @@ impl<'q> Emitting<'q> {
                     return Ok(());
                 }
                 if is_xmm_reg(a) {
-                    crate::compat::cpp_try!(self.asm_.sse(0, 0x28, kX15, &RM::r(a.reg), false,));
+                    crate::compat::cpp_try!(self.asm_.sse(0, 0x28, x15, &RM::r(a.reg), false,));
                 } else {
                     let src = crate::compat::cpp_try!(source(self, a));
-                    crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, kX15, &src, false));
+                    crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, x15, &src, false));
                 }
-                crate::compat::cpp_try!(self.asm_.sse(prefix, opcode, kX15, &RM::r(b.reg), false,));
-                crate::compat::cpp_try!(self.asm_.sse(0, 0x28, d.reg, &RM::r(kX15), false,));
+                crate::compat::cpp_try!(self.asm_.sse(prefix, opcode, x15, &RM::r(b.reg), false,));
+                crate::compat::cpp_try!(self.asm_.sse(0, 0x28, d.reg, &RM::r(x15), false,));
                 return Ok(());
             }
             if is_xmm_reg(a) {
@@ -329,6 +329,7 @@ impl<'q> Emitting<'q> {
         signaling: bool,
     ) -> Result<(), Error> {
         {
+            let x15 = self.scratch15();
             if kind == TypeKind::F80 {
                 crate::compat::cpp_try!(self.x87_load(b, kind));
                 crate::compat::cpp_try!(self.x87_load(a, kind));
@@ -339,18 +340,18 @@ impl<'q> Emitting<'q> {
                 return Ok(());
             }
             let prefix = sse_prefix(kind);
-            let mut left = kX15;
+            let mut left = x15;
             if is_xmm_reg(a) {
                 left = a.reg;
             } else if a.kind == OperandKind::FImm && a.imm == 0 {
-                crate::compat::cpp_try!(self.asm_.sse(0, 0x57, kX15, &RM::r(kX15), false));
+                crate::compat::cpp_try!(self.asm_.sse(0, 0x57, x15, &RM::r(x15), false));
             } else {
                 let src = if a.kind == OperandKind::FImm {
                     crate::compat::cpp_try!(self.constant_rm(a))
                 } else {
                     crate::compat::cpp_try!(self.rm(a))
                 };
-                crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, kX15, &src, false));
+                crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, x15, &src, false));
             }
             let right = if b.kind == OperandKind::FImm {
                 crate::compat::cpp_try!(self.constant_rm(b))
@@ -500,6 +501,7 @@ impl<'q> Emitting<'q> {
     }
     pub(crate) fn convert(&mut self, inst: &Inst) -> Result<(), Error> {
         {
+            let (x14, x15) = (self.scratch14(), self.scratch15());
             let kind = ConvKind(inst.sub);
             let from = inst.r#type;
             let to = inst.type2;
@@ -601,12 +603,12 @@ impl<'q> Emitting<'q> {
                         return Ok(());
                     }
                     let prefix = sse_prefix(from);
-                    let mut x = kX15;
+                    let mut x = x15;
                     if is_xmm_reg(s) {
                         x = s.reg;
                     } else {
                         let src = crate::compat::cpp_try!(source(self, s));
-                        crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, kX15, &src, false));
+                        crate::compat::cpp_try!(self.asm_.sse(prefix, 0x10, x15, &src, false));
                     }
                     let mut limit_bytes = [0u8; 8];
                     if from == TypeKind::F32 {
@@ -622,7 +624,7 @@ impl<'q> Emitting<'q> {
                     crate::compat::cpp_try!(self.asm_.sse(
                         prefix,
                         0x10,
-                        kX14,
+                        x14,
                         &RM::rip(symbol, 0),
                         false,
                     ));
@@ -630,19 +632,15 @@ impl<'q> Emitting<'q> {
                         if from == TypeKind::F32 { 0 } else { 0x66 },
                         0x2e,
                         x,
-                        &RM::r(kX14),
+                        &RM::r(x14),
                         false,
                     ));
                     crate::compat::cpp_try!(self.asm_.jcc_short(CC_B, small));
-                    if x != kX15 {
-                        crate::compat::cpp_try!(self.asm_.sse(0, 0x28, kX15, &RM::r(x), false,));
+                    if x != x15 {
+                        crate::compat::cpp_try!(self.asm_.sse(0, 0x28, x15, &RM::r(x), false,));
                     }
-                    crate::compat::cpp_try!(
-                        self.asm_.sse(prefix, 0x5c, kX15, &RM::r(kX14), false,)
-                    );
-                    crate::compat::cpp_try!(
-                        self.asm_.sse(prefix, 0x2c, d.reg, &RM::r(kX15), true,)
-                    );
+                    crate::compat::cpp_try!(self.asm_.sse(prefix, 0x5c, x15, &RM::r(x14), false,));
+                    crate::compat::cpp_try!(self.asm_.sse(prefix, 0x2c, d.reg, &RM::r(x15), true,));
                     crate::compat::cpp_try!(self.asm_.op(
                         0,
                         true,

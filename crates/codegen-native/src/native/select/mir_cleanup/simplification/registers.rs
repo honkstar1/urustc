@@ -178,7 +178,7 @@ fn gpr_live_before(
                     live |= live_entry(live_in, landing.select);
                 }
             }
-            (live & !kCallerSavedGprs) | (inst.aux & kAllGprs) | inst_gprs_from(inst, 0)
+            (live & !call_clobbers(inst)) | (inst.aux & kAllGprs) | inst_gprs_from(inst, 0)
         }
         _ => kAllGprs,
     }
@@ -321,7 +321,7 @@ fn inst_gpr_transfer(inst: &Inst) -> Option<(u16, u16)> {
             let mask = if op == Op::TailJump || inst.flags & MF_NORETURN.0 != 0 {
                 0
             } else {
-                kAllGprs & !kCallerSavedGprs
+                kAllGprs & !call_clobbers(inst)
             };
             (mask, (inst.aux & kAllGprs) | inst_gprs_from(inst, 0))
         }
@@ -1239,7 +1239,7 @@ pub(super) fn forward_register_copy(
                 }
                 Op::Call => {
                     if next.eh == 0
-                        && kCallerSavedGprs & gpr_bit(d) != 0
+                        && call_clobbers(next) & gpr_bit(d) != 0
                         && (next.aux & gpr_bit(d)) == 0
                         && !next.ops[0].uses_reg(d)
                     {

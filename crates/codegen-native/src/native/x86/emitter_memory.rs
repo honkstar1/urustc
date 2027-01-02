@@ -14,7 +14,6 @@ use crate::mir_h::{EhModel, Inst, MF_COPY_DYNAMIC, MF_VOLATILE, Op, Operand, Ope
 use crate::registers_h::*;
 use crate::type_kinds_h::signed_integer;
 
-const kX15: Reg = XMM0 + 15;
 fn rm_extra(rm: &RM) -> u32 {
     if rm.is_reg {
         return 0;
@@ -174,17 +173,18 @@ impl<'q> Emitting<'q> {
         if self.bulk_ != kNoReg {
             return self.bulk_;
         }
-        self.bulk_ = kX15;
+        self.bulk_ = self.scratch15();
         {
             if !self.function().assembly.is_null() {
                 return self.bulk_;
             }
             // (A caller of Windows' convention keeps the registers that the
             // prologue doesn't save.)
-            let mut named = if self.function().vector_saves == 0 {
-                0u32
+            let mut named = if self.function().windows_caller {
+                let [fourteen, fifteen] = self.function().scratch_vectors;
+                kWin64PreservedVectors & !self.vector_saves_ | 1 << fourteen | 1 << fifteen
             } else {
-                kWin64PreservedVectors & !self.vector_saves_
+                0u32
             };
             for inst in &self.function().insts {
                 if inst.opcode() == Op::Call || inst.opcode() == Op::TailJump {
@@ -1116,7 +1116,7 @@ impl<'q> Emitting<'q> {
         }
         let to_memory = inst.ops[0].kind != OperandKind::Reg;
         let d = if to_memory {
-            XMM0 + 15
+            self.scratch15()
         } else {
             inst.ops[0].reg
         };
@@ -1258,7 +1258,7 @@ impl<'q> Emitting<'q> {
             crate::compat::cpp_try!(self.asm_.pop(RAX));
             return Ok(());
         }
-        let x = XMM0 + 15;
+        let x = self.scratch15();
         let mut done = 0;
         while bytes - done >= 16 {
             crate::compat::cpp_try!(self.asm_.sse(

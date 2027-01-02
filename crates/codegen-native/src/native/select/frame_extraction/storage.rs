@@ -113,7 +113,7 @@ pub fn frame_storage_elision_allowed(function: &Function) -> bool {
     function.preserve_mask == 0
         && function.stack_size != 0
         && function.scratch_bytes == 0
-        && function.vector_saves == 0
+        && function.saved_vectors == 0
         && !function.variadic
         && !function.eh_records_pushed
         && function.eh.landings.is_empty()

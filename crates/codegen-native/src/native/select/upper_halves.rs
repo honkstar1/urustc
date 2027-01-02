@@ -178,7 +178,7 @@ impl HalfStep<'_> {
             wanted = 0;
         }
         wanted |= self.landing(inst);
-        (wanted & !kCallerSavedGprs)
+        (wanted & !call_clobbers(inst))
             | ((inst.aux & kEvery) & !narrow_arguments(inst))
             | named_regs(inst)
     }
