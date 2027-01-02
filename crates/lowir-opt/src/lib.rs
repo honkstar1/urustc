@@ -152,6 +152,8 @@ pub mod reader_counts_cpp;
 pub mod reader_counts_h;
 #[path = "opt/return_tables.rs"]
 pub mod return_tables_cpp;
+#[path = "opt/returned_addresses.rs"]
+mod returned_addresses;
 #[path = "opt/scalar_fold/arithmetic.rs"]
 pub mod scalar_fold_cpp;
 #[path = "opt/scalar_fold.rs"]

@@ -96,12 +96,14 @@ pub(crate) fn name_scratch_vectors(function: &mut Function) {
 
 /// Whether `inst` is emitted without the emitter's two vector registers, besides
 /// those that use none at all.
-fn leaves_scratch_vectors(inst: &Inst) -> bool {
+pub(super) fn leaves_scratch_vectors(inst: &Inst) -> bool {
     match inst.opcode() {
         // `float_move` and `wide_move` go straight or through a general register.
         Op::FMov => true,
         // `float_arith` needs no third one for these two.
         Op::FAdd | Op::FMul => matches!(inst.r#type, TypeKind::F32 | TypeKind::F64),
+        // The value goes straight to `xmm0`.
+        Op::FRet => matches!(inst.r#type, TypeKind::F32 | TypeKind::F64),
         // Pads and their choice use general ones.
         Op::Landing | Op::EhSelect => true,
         _ => general_instruction(inst),
@@ -144,6 +146,7 @@ fn general_instruction(inst: &Inst) -> bool {
             | Op::LockCmpxchg
             | Op::Mfence
             | Op::Trap
+            | Op::Bare
             | Op::Asm
             | Op::Shl
             | Op::Shr

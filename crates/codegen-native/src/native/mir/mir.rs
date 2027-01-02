@@ -21,6 +21,12 @@ pub struct Inst {
     pub sub: u8,
     pub flags: u16,
     pub nops: u8,
+    /// Of a call by Windows' convention, the argument registers of which the
+    /// callee reads one byte, packed by [`pack_narrow_arguments`]. Otherwise the
+    /// vector registers that the emitter takes for this instruction, where they
+    /// aren't the function's: the second and, in the low half, the first, each
+    /// counted from `xmm0` and one more.
+    pub detail: u8,
     pub aux: u32,
     pub aux2: u32,
     pub location: u32,
@@ -50,6 +56,7 @@ impl Default for Inst {
             sub: 0,
             flags: 0,
             nops: 0,
+            detail: 0,
             aux: 0,
             aux2: 0,
             location: 0,
@@ -373,9 +380,16 @@ pub fn call_clobbers(call: &Inst) -> u32 {
     }
 }
 pub fn narrow_arguments(call: &Inst) -> u32 {
-    let mut gprs = if call.sub & 0x40 != 0 { 1u32 << RAX } else { 0 };
+    unpack_arguments(call.sub)
+}
+/// The argument registers of `call` of which its callee reads one byte.
+pub fn byte_arguments(call: &Inst) -> u32 {
+    unpack_arguments(call.detail)
+}
+fn unpack_arguments(packed: u8) -> u32 {
+    let mut gprs = if packed & 0x40 != 0 { 1u32 << RAX } else { 0 };
     for (k, arg_register) in kArgGprs.iter().enumerate() {
-        if call.sub & (1u8 << k) != 0 {
+        if packed & (1u8 << k) != 0 {
             gprs |= 1u32 << *arg_register;
         }
     }

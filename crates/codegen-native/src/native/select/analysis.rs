@@ -2229,6 +2229,11 @@ impl<'q> Selecting<'q> {
                         let Some(id) = asm_id else {
                             break;
                         };
+                        if self.bare_assembly(id.raw()).is_some() {
+                            clobber_d[id] = 0;
+                            early_d[id] = 0;
+                            continue;
+                        }
                         self.state_.frame_addressed_ = frame_addressed;
                         let (writes, has_unwind) = {
                             let plan = crate::compat::cpp_try!(self.assembly_plan(id.raw()))

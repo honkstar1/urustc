@@ -620,12 +620,15 @@ impl<'q> Emitting<'q> {
             self.unwind_.reserve = if leaf || saved % 2 == 1 { 0 } else { 8 };
         }
         self.unwind_.reserve += self.outgoing_;
-        if self.red_zone_
-            && leaf
-            && saved == 0
-            && function.assembly.is_null()
-            && function.stack_size <= 120
-        {
+        let unframed = leaf && saved == 0 && function.assembly.is_null();
+        if self.windows_ {
+            // Nothing below the stack pointer is the function's own here, but
+            // the home area that its caller left above the return address is.
+            if unframed && !function.variadic && function.stack_size <= kWin64HomeBytes {
+                self.unwind_.reserve = 0;
+                self.save_shift_ = -(function.stack_size as i32 + 16);
+            }
+        } else if self.red_zone_ && unframed && function.stack_size <= 120 {
             self.unwind_.reserve = 0;
         }
         self.frame_top_ = 8u32
@@ -813,8 +816,9 @@ impl<'q> Emitting<'q> {
     }
     /// Windows' unwinder takes a frame for left if what follows a call takes
     /// it down, and then runs no landing pad of it: separates the two.
-    fn leave_call(&mut self) -> Result<(), Error> {
-        if self.windows_ && self.call_end_ == self.asm_.size() {
+    fn leave_call(&mut self, function: &Function) -> Result<(), Error> {
+        let pads = function.eh.cxx || !function.eh.landings.is_empty();
+        if self.windows_ && pads && self.call_end_ == self.asm_.size() {
             self.asm_.byte(0x90)?;
         }
         Ok(())
@@ -835,7 +839,7 @@ impl<'q> Emitting<'q> {
         } else {
             &order[..6]
         };
-        self.leave_call()?;
+        self.leave_call(function)?;
         self.move_preserved_vectors(function, false)?;
         if function.preserve_mask != 0 && self.dynamic_stack_ && !self.frame_reg_ {
             let pad = self.i386_call_padding() as i32;
@@ -1386,6 +1390,9 @@ impl<'q> Emitting<'q> {
                     crate::compat::cpp_try!(self.emit_inline_assembly(function, inst, a, b));
                 }
                 Op::Mov => {
+                    if b.kind == OperandKind::Imm && self.byte_read_after(function, inst, index) {
+                        return self.asm_.mov_byte_immediate(a.reg, b.imm as u8);
+                    }
                     // Only a zero has a form that sets the flags.
                     let zero = b.kind == OperandKind::Imm && b.imm == 0;
                     let keep_flags = zero && self.flags_read_after(function, index);
@@ -1660,6 +1667,15 @@ impl<'q> Emitting<'q> {
                 | Op::Landing
                 | Op::EhSelect
                 | Op::CatchAll => crate::compat::cpp_try!(self.eh(inst)),
+                Op::Bare => {
+                    for byte in inst.aux.to_le_bytes() {
+                        if byte != 0 {
+                            self.asm_.byte(byte)?;
+                        }
+                    }
+                }
+                // (Nothing gets here, and a stop takes a byte less.)
+                Op::Trap if self.windows_ && inst.aux != 0 => self.asm_.byte(0xcc)?,
                 Op::Trap => {
                     crate::compat::cpp_try!(self.asm_.byte(0x0f));
                     crate::compat::cpp_try!(self.asm_.byte(0x0b));

@@ -1,7 +1,9 @@
 use super::analysis_cpp::{resolve_temp, visit_resolved_operands};
 use super::backend_error_h::BackendError;
+use super::bulk_policy_h::{always_direct_zero, direct_copy};
 use super::call_abi_cpp::{value_align, value_bytes};
 use super::call_abi_h::arg_gpr_slot;
+use super::constant_stores_cpp::merge_constant_stores;
 use super::emitter_cpp::{calls_other_convention, keep_caller_vectors};
 use super::frame_layout_h::FrameObject;
 use super::frame_sharing::share_frame_slots;
@@ -958,8 +960,12 @@ impl<'q> Selecting<'q> {
                     used |= 1u32 << op.reg;
                 }
             }
+            let (bytes, align) = (u64::from(inst.aux), u64::from(inst.aux2));
+            let fixed = inst.flags & MF_COPY_DYNAMIC.0 == 0;
             match inst.opcode() {
+                Op::CopyBytes if fixed && direct_copy(bytes, align, out.wide_bulk) => {}
                 Op::CopyBytes => used |= both,
+                Op::ZeroBytes if fixed && always_direct_zero(bytes, out.wide_bulk) => {}
                 Op::ZeroBytes => used |= 1 << RDI,
                 Op::Asm => used |= inst.aux2,
                 _ => {}
@@ -975,6 +981,10 @@ impl<'q> Selecting<'q> {
             }
             self.state_.used_callee_saved_ |= reserved_gprs(self.output());
             if self.state_.entry_layout_.win64 {
+                // (This makes writes that take a vector register or `rdi`.)
+                if self.state_.level_ >= 1 {
+                    merge_constant_stores(self.out());
+                }
                 // (A caller of Windows' convention relies on these too.)
                 self.state_.used_callee_saved_ |= self.win64_frame_saves();
                 let target = self.program().target;

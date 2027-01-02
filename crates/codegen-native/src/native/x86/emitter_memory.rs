@@ -170,6 +170,9 @@ impl<'q> Emitting<'q> {
         recent
     }
     pub(crate) fn bulk_register(&mut self) -> Reg {
+        if self.own_vectors() != 0 {
+            return self.scratch15();
+        }
         if self.bulk_ != kNoReg {
             return self.bulk_;
         }
@@ -360,7 +363,9 @@ impl<'q> Emitting<'q> {
         for index in (start..self.inst_index_).rev() {
             let prior = &self.function().insts[index as usize];
             match prior.opcode() {
-                Op::ZeroBytes => return (16..=256).contains(&prior.aux),
+                Op::ZeroBytes => {
+                    return (16..=256).contains(&prior.aux) && prior.detail == self.own_vectors();
+                }
                 Op::Store | Op::Nop => {}
                 Op::Mov
                 | Op::Load

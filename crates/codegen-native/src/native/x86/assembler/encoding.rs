@@ -637,6 +637,17 @@ impl<S: CodeSink> AssemblerCore<S> {
         }
         Ok(())
     }
+    /// Sets the low byte of `dst` and leaves the others.
+    pub fn mov_byte_immediate(&mut self, dst: Reg, value: u8) -> Result<(), Error> {
+        let low = dst & 7;
+        // (Without a prefix, 4 to 7 would name the second bytes of others.)
+        if dst >= 4 {
+            self.byte(if dst >= 8 { 0x41 } else { 0x40 })?;
+        }
+        self.byte(0xb0 | low)?;
+        self.byte(value)?;
+        Ok(())
+    }
     pub fn mov_ri(&mut self, dst: Reg, value: i64) -> Result<(), Error> {
         if value == 0 {
             crate::compat::cpp_try!(self.op(

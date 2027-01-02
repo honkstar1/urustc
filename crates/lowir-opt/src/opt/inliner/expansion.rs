@@ -358,6 +358,11 @@ fn linked(instructions: &[Instruction], i: InstId) -> Option<&Instruction> {
     debug_assert!(inst.is_some() || i == kNoId, "invalid instruction link");
     inst
 }
+/// The limit that the options set, or else `default`.
+fn given(limit: u32, default: u32) -> u32 {
+    if limit != 0 { limit } else { default }
+}
+
 const kBulkCost: u32 = 6;
 const kEhRegionCost: u32 = 6;
 const kAtomicCost: u32 = 4;
@@ -1595,7 +1600,7 @@ impl<'a> InlineWaveRunner<'a> {
                 } else if forwards_reference {
                     kReferenceHintAllowance
                 } else {
-                    kHintAllowance
+                    given(self.options_.limits.hint_allowance, kHintAllowance)
                 };
             // The allowance does not shrink with the caller's size: a call
             // costs its site the same in a function of any length.
@@ -1604,7 +1609,7 @@ impl<'a> InlineWaveRunner<'a> {
             } else if hint {
                 hinted
             } else {
-                kAllowance
+                given(self.options_.limits.allowance, kAllowance)
             })
             .wrapping_mul(if self.options_.level >= 3 { 5 } else { 4 })
                 / 4;
@@ -1818,9 +1823,9 @@ impl<'a> InlineWaveRunner<'a> {
             (if self.calls_left(g, Left::AtMostTwo) {
                 kPartialFewCap
             } else if hint {
-                kPartialHintCap
+                given(self.options_.limits.partial_hint_cap, kPartialHintCap)
             } else {
-                kPartialCap
+                given(self.options_.limits.partial_cap, kPartialCap)
             })
             .wrapping_mul(if loop_site { kLoopSiteScale } else { 1 })
         };

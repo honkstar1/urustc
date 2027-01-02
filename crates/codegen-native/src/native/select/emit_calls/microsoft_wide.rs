@@ -45,7 +45,7 @@ impl<'q> Selecting<'q> {
         ty: Type,
         arg: ArgLayout,
         parts: &[ArgPart],
-        masks: (&mut u32, &mut u32),
+        masks: [&mut u32; 3],
     ) -> Result<bool, EmitError> {
         let wide = ty.kind() == TypeKind::I128 || ty.is_object() && ty.bytes() == 16;
         if !wide || parts[arg.first_part as usize].size != 8 || !self.wide_by_address() {

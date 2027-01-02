@@ -25,7 +25,7 @@ use crate::lowir_model_h::{EB_SSE, OC_MEMORY, eightbyte_class, storage_bytes};
 use crate::lowir_types_h::TypeKind;
 use crate::mir_h::{
     BindingKind, EhModel, Function, Inst, MF_FRAMELESS, MF_RESUMES_HERE, MF_STRLEN_PREFIX,
-    MF_UNWIND_NO, Op, Operand, OperandKind, SymbolAccess, WideOp,
+    MF_UNWIND_NO, Op, Operand, OperandKind, SymbolAccess, WideOp, byte_arguments,
 };
 use crate::native_asm_encoding_h::encode_assembly;
 use crate::native_asm_inline_module_h::InlineModuleLocation;
@@ -305,10 +305,24 @@ impl<'q> Emitting<'q> {
     /// The first and the second of the vector registers that an instruction may
     /// change without naming them.
     pub(crate) fn scratch15(&self) -> Reg {
-        self.function_.scratch_vectors[1]
+        match self.own_vectors() & 15 {
+            0 => self.function_.scratch_vectors[1],
+            own => XMM0 + Reg::from(own) - 1,
+        }
     }
     pub(crate) fn scratch14(&self) -> Reg {
-        self.function_.scratch_vectors[0]
+        match self.own_vectors() >> 4 {
+            0 => self.function_.scratch_vectors[0],
+            own => XMM0 + Reg::from(own) - 1,
+        }
+    }
+    /// The ones that the current instruction has for itself ([`Inst::detail`]).
+    pub(crate) fn own_vectors(&self) -> u8 {
+        let inst = self.function_.insts.get(self.inst_index_ as usize);
+        match inst {
+            Some(inst) if !matches!(inst.opcode(), Op::Call | Op::TailJump) => inst.detail,
+            _ => 0,
+        }
     }
 
     /// The runtime symbols.
@@ -1145,6 +1159,42 @@ impl ScratchFate {
 }
 
 impl Emitting<'_> {
+    /// Whether all that is read of the register that `inst`, the one at `index`,
+    /// sets to a constant is its low byte: an argument or the result of that
+    /// size, whose other bytes Windows' convention leaves open.
+    pub(crate) fn byte_read_after(&self, function: &Function, inst: &Inst, index: u32) -> bool {
+        let (reg, value) = (inst.ops[0].reg, inst.ops[1].imm);
+        if !self.windows_ || inst.ops[0].kind != OperandKind::Reg || reg >= 16 {
+            return false;
+        }
+        // A zero is as short whole.
+        if value == 0 || !(-128..256).contains(&value) {
+            return false;
+        }
+        let bit = 1u32 << reg;
+        let rest = function.insts.get(index as usize + 1..).unwrap_or_default();
+        for next in rest.iter().take(kByteWindow) {
+            match next.opcode() {
+                Op::Nop => continue,
+                Op::Call | Op::TailJump => {
+                    let named = next.ops[0].uses_reg(reg);
+                    return byte_arguments(next) & next.aux & bit != 0 && !named;
+                }
+                Op::Ret => {
+                    let byte = matches!(next.r#type, TypeKind::I1 | TypeKind::I8 | TypeKind::U8);
+                    return byte && reg == RAX && next.nops != 0;
+                }
+                Op::Mov | Op::Load | Op::Store | Op::Lea | Op::Movzx | Op::FMov => {}
+                _ => return false,
+            }
+            let named = |op: &Operand| op.uses_reg(reg);
+            if next.ops[..usize::from(next.nops).min(3)].iter().any(named) {
+                return false;
+            }
+        }
+        false
+    }
+
     /// Whether an instruction behind `index` reads the flags before one sets
     /// them. The instructions of a function ask in turn, so a long run that
     /// leaves the flags alone is looked through once.
@@ -1166,6 +1216,9 @@ impl Emitting<'_> {
         read
     }
 }
+
+/// How far [`Emitting::byte_read_after`] looks.
+const kByteWindow: usize = 12;
 
 /// Whether `inst` reads the flags, or `None` where it leaves them alone.
 fn flags_decided(inst: &Inst) -> Option<bool> {
@@ -2120,11 +2173,14 @@ impl<'a> BackendFunctionEmitter<'a> {
 
 #[path = "emission/caller_vectors.rs"]
 mod caller_vectors;
+#[path = "emission/free_vectors.rs"]
+mod free_vectors;
 #[path = "emission/instructions.rs"]
 mod instructions;
 pub(crate) use caller_vectors::{
     calls_other_convention, kWin64PreservedVectors, keep_caller_vectors, name_scratch_vectors,
 };
+pub(crate) use free_vectors::use_free_vectors;
 
 #[cfg(test)]
 mod carry_tests {

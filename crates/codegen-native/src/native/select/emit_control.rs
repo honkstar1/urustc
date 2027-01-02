@@ -643,7 +643,9 @@ impl<'q> Selecting<'q> {
             return Ok(());
         }
         if self.state_.level_ >= 1 && self.body().code_labels.is_empty() {
-            merge_constant_stores(self.out());
+            if !self.state_.entry_layout_.win64 {
+                merge_constant_stores(self.out());
+            }
             crate::compat::cpp_try!(forward_return_slots(self.out()));
             crate::compat::cpp_try!(forward_home_reloads(self.out()));
             let o2_plus = self.state_.level_ >= 2;
@@ -675,6 +677,9 @@ impl<'q> Selecting<'q> {
             } else if self.state_.level_ >= 3 && !self.state_.i386_ {
                 drop_dead_gpr_writes(self.out());
             }
+            let target = self.program().target;
+            let (out, state) = self.out_state();
+            super::emitter_cpp::use_free_vectors(out, target, &mut state.frame_objects_);
             if !self.state_.i386_ {
                 drop_unused_frame(self.out());
             }
@@ -713,7 +718,9 @@ impl<'q> Selecting<'q> {
             }
         }
         if self.state_.level_ >= 1 && !self.body().code_labels.is_empty() {
-            merge_constant_stores(self.out());
+            if !self.state_.entry_layout_.win64 {
+                merge_constant_stores(self.out());
+            }
             let o2_plus = self.state_.level_ >= 2;
             fuse_copies_into_lea(self.out(), o2_plus);
             crate::compat::cpp_try!(forward_home_reloads(self.out()));
@@ -1376,7 +1383,7 @@ impl<'q> Selecting<'q> {
                 }
                 Opcode::Return => crate::compat::cpp_try!(self.emit_return(inst)),
                 Opcode::Unreachable => {
-                    crate::compat::cpp_try!(self.emit(Op::Trap, TypeKind::Void));
+                    crate::compat::cpp_try!(self.emit(Op::Trap, TypeKind::Void)).aux = 1;
                 }
                 Opcode::Throw => {
                     if self.state_.eh_model_ == EhModel::Host {

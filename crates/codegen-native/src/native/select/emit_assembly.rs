@@ -2,7 +2,7 @@ use super::{
     allocation_cpp::Error,
     asm_model_h::{
         AL_IMMEDIATE, AL_LABEL, AL_MEMORY, AL_SYMBOL, AO_EXIT_TAG, AO_FLAG, AO_VOLATILE,
-        AP_RED_ZONE, AP_STACK, AS_CONDITION_FLAGS,
+        AP_RED_ZONE, AP_STACK, AS_CONDITION_FLAGS, PieceKind,
     },
     assembly_transfers_cpp::wide_assembly,
     backend_error_h::BackendError,
@@ -12,7 +12,7 @@ use super::{
     lowir_instruction_h::{Instruction, Value, kNoId},
     lowir_model_h::data_alignment,
     lowir_program_h::{FunctionBody, Program},
-    lowir_types_h::{Type, TypeKind, ValueKind},
+    lowir_types_h::{Opcode, Type, TypeKind, ValueKind},
     mir_h::*,
     native_asm_binding_h::{
         AssemblyPlan, AssemblySites, assembly_transfer_required, bind_assembly,
@@ -490,7 +490,44 @@ impl<'q> Selecting<'q> {
         }
     }
 
+    /// The code of the instruction `index`, the lowest byte first, if it is
+    /// assembly that names no register: a stop for a debugger, a hint for the
+    /// processor, or a mere barrier for the compiler. It needs no plan, and a
+    /// function that has one isn't taken for one with assembly in it.
+    pub(super) fn bare_assembly(&self, index: u32) -> Option<u32> {
+        let (body, program) = (self.body(), self.program());
+        let inst = &body.instructions[index as usize];
+        if inst.op != Opcode::Asm || inst.extra_count != 0 || self.state_.i386_ {
+            return None;
+        }
+        let module = program.assembly.get()?;
+        let definition = &module.templates[inst.immediate as usize].base_;
+        if definition.operand_count != 0 || definition.clobber_count != 0 {
+            return None;
+        }
+        let first = definition.first_piece as usize;
+        let text = match &module.pieces[first..first + definition.piece_count as usize] {
+            [] => &[][..],
+            [piece] if piece.kind == PieceKind::Text => {
+                let text = piece.first as usize..(piece.first + piece.count) as usize;
+                module.text.as_bytes()[text].trim_ascii()
+            }
+            _ => return None,
+        };
+        match text {
+            b"" => Some(0),
+            b"int3" => Some(0xcc),
+            b"nop" => Some(0x90),
+            b"pause" => Some(0x90f3),
+            _ => None,
+        }
+    }
+
     pub(super) fn emit_assembly(&mut self, index: u32) -> Result<(), Error> {
+        if let Some(code) = self.bare_assembly(index) {
+            self.emit(Op::Bare, TypeKind::Void)?.aux = code;
+            return Ok(());
+        }
         // Emission can change the selector but never asks its cache for
         // another plan. Hold the same map nodes apart, without a new lookup,
         // allocation or Shared clone, then restore the map even on error.

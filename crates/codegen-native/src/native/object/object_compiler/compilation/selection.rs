@@ -125,6 +125,9 @@ impl ObjectCompiler<'_> {
                 u64::MAX,
             ));
         }
+        if target_model_h::is_msvc(self.image_.target) {
+            name_returned_addresses(program, symbol);
+        }
         Ok(())
     }
 

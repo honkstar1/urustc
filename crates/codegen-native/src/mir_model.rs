@@ -98,9 +98,12 @@ impl Op {
     pub const Prologue: Self = Self(88);
     pub const IndirectJump: Self = Self(89);
     pub const Nop: Self = Self(90);
+    /// An instruction that names no register: the bytes of `aux`, the lowest
+    /// first, as far as they aren't zero.
+    pub const Bare: Self = Self(91);
 }
 
-pub const kOpCount: u32 = Op::Nop.0 as u32 + 1;
+pub const kOpCount: u32 = Op::Bare.0 as u32 + 1;
 
 pub fn spelling_Op(op: Op) -> &'static CStr {
     static kOps: [&CStr; kOpCount as usize] = [
@@ -195,6 +198,7 @@ pub fn spelling_Op(op: Op) -> &'static CStr {
         c"prologue",
         c"indirect_jump",
         c"",
+        c"bare",
     ];
     kOps[op.0 as usize]
 }

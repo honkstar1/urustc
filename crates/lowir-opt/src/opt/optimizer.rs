@@ -1,4 +1,6 @@
-use super::target_model_h::{Target, has_gnu_sincos, is_i386, splits_integer_reductions};
+use super::target_model_h::{
+    Target, has_gnu_sincos, is_i386, is_windows, splits_integer_reductions,
+};
 use super::telemetry_h::{Counter, Milliseconds};
 use crate::compat::byte_string::ByteString;
 use crate::compat::threads::Threads;
@@ -9,6 +11,12 @@ pub struct InlineLimits {
     pub once_cap: u32,
     pub once_caller_budget: u32,
     pub hint_late_cap: u32,
+    /// What a callee may cost its site beyond the call it replaces, one that
+    /// the program asks to have inline, and a partial copy of either.
+    pub allowance: u32,
+    pub hint_allowance: u32,
+    pub partial_cap: u32,
+    pub partial_hint_cap: u32,
 }
 
 pub struct OptimizerOptions {
@@ -37,6 +45,18 @@ impl OptimizerOptions {
         self.split_integer_reductions = splits_integer_reductions(target);
         // The i386 backend cannot select v128 instructions.
         self.vectorize &= !is_i386(target);
+        // Calls are kept more often for Windows, where a program is large and
+        // the size of its image is limited.
+        if is_windows(target) {
+            for (limit, value) in [
+                (&mut self.limits.allowance, 30),
+                (&mut self.limits.hint_allowance, 45),
+            ] {
+                if *limit == 0 {
+                    *limit = value;
+                }
+            }
+        }
     }
     /// Apply the final optimization level only after processing any overrides.
     pub fn configure_function_merging(&mut self, explicit: Option<bool>) {
@@ -161,6 +181,6 @@ impl Default for OptimizerStats {
 
 // Rust reexports supply the separate source declarations without duplicating bodies.
 pub use super::optimizer_cpp::{
-    call_library_for_long_copies, describe_stats, legalize_i386_word_pairs, optimize_program,
-    parse_inline_limit, promote_wide_slots,
+    call_library_for_long_copies, describe_stats, legalize_i386_word_pairs,
+    name_returned_addresses, optimize_program, parse_inline_limit, promote_wide_slots,
 };

@@ -1178,7 +1178,8 @@ fn order_frame_at_width<const WORD_BYTES: u32>(
     }
     let find = |disp| find_frame_object(&order, disp);
     let mut frequency = Vec::new();
-    if f.code_labels.is_empty() {
+    // (On Windows each access counts alike, which makes for shorter code.)
+    if f.code_labels.is_empty() && !f.windows_caller {
         block_frequencies_scoped(f, &mut frequency, None, None)?;
     }
     let mut weight = Vec::new();
@@ -1226,6 +1227,19 @@ fn order_frame_at_width<const WORD_BYTES: u32>(
             }
         }
     }
+    // (These have no access of their own, and the others aren't needed.)
+    let named = (f.bindings.iter().map(|binding| binding.offset))
+        .chain(f.debug_slots.iter().map(|binding| binding.offset))
+        .chain((f.scratch_bytes != 0).then_some(f.scratch_offset))
+        .chain((f.saved_vectors != 0).then_some(f.vector_saves))
+        .chain([f.eh.slot])
+        .chain(f.eh.cxx_slots.iter().copied());
+    for offset in named.filter(|&offset| offset < 0) {
+        let o = find(offset);
+        if o != kNoId {
+            weight[o as usize] = weight[o as usize].max(1);
+        }
+    }
     #[derive(Clone, Copy)]
     struct Unit {
         low: u32,
@@ -1271,6 +1285,10 @@ fn order_frame_at_width<const WORD_BYTES: u32>(
     let mut size = 0u32;
     let mut changed = false;
     for unit in &units {
+        if unit.weight == 0 {
+            changed = true;
+            continue;
+        }
         let base = objects[by_offset[unit.low as usize] as usize].offset;
         let phase = (-(base as i64)) as u32 & unit.align.wrapping_sub(1);
         size = size.wrapping_add(unit.bytes);

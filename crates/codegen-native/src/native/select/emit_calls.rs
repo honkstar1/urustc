@@ -433,7 +433,11 @@ impl<'q> Selecting<'q> {
         params: &[Parameter],
         layout_index: u32,
         arg_mask: &mut u32,
-        (late, late_mask, narrow_mask): (&mut Vec<(Reg, u32)>, &mut u32, &mut u32),
+        (late, late_mask, [narrow_mask, byte_mask]): (
+            &mut Vec<(Reg, u32)>,
+            &mut u32,
+            &mut [u32; 2],
+        ),
     ) -> Result<(), EmitError> {
         let (sret, win64, xmms, layout_args_buf, layout_parts_buf) = {
             let layout = self.state_.call_layouts_.at_mut(layout_index);
@@ -465,7 +469,7 @@ impl<'q> Selecting<'q> {
                 .enumerate()
             {
                 let v = self.resolve(raw_arg);
-                let masks = (&mut *arg_mask, &mut *narrow_mask);
+                let masks = [&mut *arg_mask, &mut *narrow_mask, &mut *byte_mask];
                 if win64 && crate::compat::cpp_try!(self.stage_wide(v, ty, arg, parts_slice, masks))
                 {
                     continue;
@@ -576,7 +580,7 @@ impl<'q> Selecting<'q> {
                     },
                     memory_value,
                     halved,
-                    (arg_mask, narrow_mask)
+                    [&mut *arg_mask, &mut *narrow_mask, &mut *byte_mask]
                 ));
             }
             crate::compat::algorithm::stable_partition(&mut self.state_.moves_, |m| {
@@ -684,7 +688,7 @@ impl<'q> Selecting<'q> {
         }: ArgumentSource,
         memory_value: bool,
         halved: u32,
-        (arg_mask, narrow_mask): (&mut u32, &mut u32),
+        [arg_mask, narrow_mask, byte_mask]: [&mut u32; 3],
     ) -> Result<(), EmitError> {
         if arg.part_count != 0 {
             let s = &mut *self.state_;
@@ -769,6 +773,9 @@ impl<'q> Selecting<'q> {
                 *arg_mask |= 1u32 << part.reg;
                 if narrow && part.reg < 16 {
                     *narrow_mask |= 1u32 << part.reg;
+                    if register_bytes(ty.kind()) == 1 {
+                        *byte_mask |= 1u32 << part.reg;
+                    }
                 }
                 crate::compat::cpp_try!(vector::push(&mut s.moves_, m));
             }
@@ -983,14 +990,14 @@ impl<'q> Selecting<'q> {
         let mut arg_mask = 0u32;
         let mut late = Vec::new();
         let mut late_mask = 0u32;
-        let mut narrow_mask = 0u32;
+        let mut narrow_masks = [0u32; 2];
         crate::compat::cpp_try!(self.stage_call_arguments(
             inst,
             sig,
             param_slice,
             layout_index,
             &mut arg_mask,
-            (&mut late, &mut late_mask, &mut narrow_mask),
+            (&mut late, &mut late_mask, &mut narrow_masks),
         ));
         let variadic = sig.boundary.arity == CAM_VARIADIC;
         let callee = self.resolve(inst.ops[0]);
@@ -1091,11 +1098,12 @@ impl<'q> Selecting<'q> {
             target,
         ));
         call.aux = arg_mask;
-        call.sub = pack_narrow_arguments(narrow_mask);
+        call.sub = pack_narrow_arguments(narrow_masks[0]);
         call.aux2 = raw_stack_bytes;
         call.flags |= boundary_flags(sig) | cold_call_flags(program, &callee, cell);
         if win64 {
             call.flags |= MF_WIN64.0;
+            call.detail = pack_narrow_arguments(narrow_masks[1]);
         }
         let not_noreturn = call.flags & MF_NORETURN.0 == 0;
         if host_eh {
@@ -1384,7 +1392,7 @@ impl<'q> Selecting<'q> {
         let ty = inst.r#type;
         let kind = ty.kind();
         if ty.is_void() {
-            return self.emit_void_return();
+            return self.emit_void_return(inst);
         }
         let v = self.resolve(inst.ops[0]);
         let body = self.body();
@@ -1581,6 +1589,8 @@ impl<'q> Selecting<'q> {
             && src.kind == OperandKind::Reg
             && v.kind == ValueKind::Temp
             && narrow_integer(kind)
+            // (Windows' convention leaves the other bits of a result open.)
+            && (kind == TypeKind::I1 || !is_windows(self.program().target))
             && (from < register_bytes(kind)
                 || (kind == TypeKind::I1 && from != register_bytes(kind)))
             && (v.index as usize >= self.state_.fits_.len()
@@ -2171,13 +2181,20 @@ impl<'q> Selecting<'q> {
     }
 
     /// Returns without a value, or with the address of the object that the
-    /// caller gave room for where the convention asks for it.
-    fn emit_void_return(&mut self) -> Result<(), EmitError> {
+    /// caller gave room for where the convention asks for it. Without an
+    /// operand, the call just before has left that address in place.
+    fn emit_void_return(&mut self, inst: &Instruction) -> Result<(), EmitError> {
         if self.state_.entry_layout_.result_param.is_some() {
-            let home = Operand::make_frame(self.state_.sret_home_);
-            let rax = Operand::make_reg(RAX);
-            crate::compat::cpp_try!(self.emit2(Op::Load, TypeKind::Ptr, rax, home));
-            crate::compat::cpp_try!(self.emit1(Op::Ret, TypeKind::Ptr, rax));
+            let value = self.resolve(inst.ops[0]);
+            if value.kind != ValueKind::None {
+                let address = self.rm_operand(
+                    value,
+                    self.body().pointer_type(),
+                    self.state_.select_scratch_,
+                )?;
+                self.load_into(RAX, address, TypeKind::Ptr)?;
+            }
+            self.emit1(Op::Ret, TypeKind::Ptr, Operand::make_reg(RAX))?;
         } else {
             crate::compat::cpp_try!(self.emit(Op::Ret, TypeKind::Void));
         }

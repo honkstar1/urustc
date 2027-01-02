@@ -281,6 +281,13 @@ pub fn call_library_for_long_copies(
     })
 }
 
+/// Has one body return the address of its result where its convention does.
+pub fn name_returned_addresses(program: &mut Program, symbol: SymbolId) {
+    super::passes_h::with_function_body(program, symbol, |program, body| {
+        super::returned_addresses::name_returned_addresses(program, symbol, body);
+    });
+}
+
 /// Expand the word carriers of an already selected aggregate body.
 pub(super) fn expand_aggregate_wide_result(
     program: &mut Program,
@@ -2309,6 +2316,14 @@ pub fn parse_inline_limit(
         limits.once_caller_budget = n;
     } else if name.as_bytes() == b"hint-late-cap" {
         limits.hint_late_cap = n;
+    } else if name.as_bytes() == b"allowance" {
+        limits.allowance = n;
+    } else if name.as_bytes() == b"hint-allowance" {
+        limits.hint_allowance = n;
+    } else if name.as_bytes() == b"partial-cap" {
+        limits.partial_cap = n;
+    } else if name.as_bytes() == b"partial-hint-cap" {
+        limits.partial_hint_cap = n;
     } else {
         return Ok(false);
     }

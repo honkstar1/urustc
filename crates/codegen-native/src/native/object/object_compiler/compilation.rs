@@ -33,7 +33,9 @@ use super::object_compiler_h::{ObjectBuilder, ObjectStats};
 use super::object_file_h::{self as object, Binding, ObjectFile, SectionKind, SymbolType};
 use super::object_file_named_sections::NamedSections;
 use super::operand_h::SymbolAccess;
-use super::optimizer_h::{call_library_for_long_copies, legalize_i386_word_pairs};
+use super::optimizer_h::{
+    call_library_for_long_copies, legalize_i386_word_pairs, name_returned_addresses,
+};
 use super::registers_h::*;
 use super::runtime_h::*;
 use super::selector_h::Selector;
