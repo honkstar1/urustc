@@ -1641,28 +1641,29 @@ impl<'q> Selecting<'q> {
             let atomic = |inst: &Instruction| {
                 inst.op == Opcode::AtomicCompareExchange || inst.op == Opcode::AtomicAddFetch
             };
-            let emit_flag_jump =
-                |this: &mut Self, operation: &Instruction, set: bool| -> Result<(), Error> {
-                    let nonzero = if operation.op == Opcode::AtomicCompareExchange {
-                        CC_E
-                    } else {
-                        CC_NE
-                    };
-                    crate::compat::cpp_try!(this.emit1(
-                        Op::Jcc,
-                        TypeKind::Void,
-                        Operand::make_label(on_true)
-                    ))
-                    .sub = if set { nonzero.0 } else { invert(nonzero).0 };
-                    crate::compat::cpp_try!(this.emit1(
-                        Op::Jmp,
-                        TypeKind::Void,
-                        Operand::make_label(on_false)
-                    ));
-                    Ok(())
-                };
+            let nonzero = |operation: &Instruction| {
+                if operation.op == Opcode::AtomicCompareExchange {
+                    CC_E
+                } else {
+                    CC_NE
+                }
+            };
+            let emit_flag_jump = |this: &mut Self, holds: Cond, set: bool| -> Result<(), Error> {
+                crate::compat::cpp_try!(this.emit1(
+                    Op::Jcc,
+                    TypeKind::Void,
+                    Operand::make_label(on_true)
+                ))
+                .sub = if set { holds.0 } else { invert(holds).0 };
+                crate::compat::cpp_try!(this.emit1(
+                    Op::Jmp,
+                    TypeKind::Void,
+                    Operand::make_label(on_false)
+                ));
+                Ok(())
+            };
             if atomic(compare) {
-                return emit_flag_jump(self, compare, true);
+                return emit_flag_jump(self, nonzero(compare), true);
             }
             if compare.op == Opcode::Binary {
                 return emit_test_jump(self, compare, true);
@@ -1678,8 +1679,14 @@ impl<'q> Selecting<'q> {
                 let body = self.body();
                 let operation = &body.instructions[body.temps[tested.index as usize].def as usize];
                 if atomic(operation) {
-                    return emit_flag_jump(self, operation, compare.sub == ComparePredicate::Ne.0);
+                    let set = compare.sub == ComparePredicate::Ne.0;
+                    return emit_flag_jump(self, nonzero(operation), set);
                 }
+            }
+            if self.before_addition(tested) {
+                // It is negative if the sum is not above zero, or would not be
+                // if it had room: the overflow flag makes up for that.
+                return emit_flag_jump(self, CC_LE, compare.sub == ComparePredicate::Lt.0);
             }
             if tested.kind == ValueKind::Temp
                 && self.state_.temps_[tested.index as usize].flags & TF_TESTED != 0

@@ -386,6 +386,14 @@ reads it (`far`, `loaded`), so make the test at the branch and keep the number
 until then. A 32-bit `and` clears the upper half of its register: its zero flag
 also answers a test of the whole word (`other_block`), but its sign flag does not.
 
+A locked addition sets the flags like any other. An atomic operation returns the
+number it found, and a counter that must not overflow asks for the sign of that
+number. In `400-the-number-before-an-atomic-increment` (`tests/regression/o1`), no
+register is needed for it: the number was negative exactly if the sum, had it room,
+is at most zero (`share`, `fresh`). That is the condition `le`, which reads the
+overflow flag as well, so the greatest number, whose sum wraps, gets the right
+answer. This holds for an addition of one only (`pair`).
+
 Large objects are copied with vectors. In `546-a-large-object-in-the-frame`
 (`tests/o3`), start every object of 256 bytes or more at a multiple of sixteen,
 even if its type only asks for eight. This takes at most eight bytes of the

@@ -1,0 +1,346 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+function @share
+  abi
+    param %count -> rdi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    lock_add.i64 [rdi], 1
+    jg ^fine
+
+  block ^over
+    mov rax, 1
+    ret rax
+
+  block ^fine
+    mov rax, 0
+    ret rax
+
+function @fresh
+  abi
+    param %count -> rdi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    lock_add.i32 [rdi], 1
+    jle ^over
+
+  block ^fine
+    mov rax, 0
+    ret rax
+
+  block ^over
+    mov rax, 1
+    ret rax
+
+function @sum
+  abi
+    param %count -> rdi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 1
+    lock_xadd.i64 [rdi], rax
+    add rax, 1
+    js ^over
+
+  block ^fine
+    mov rax, 0
+    ret rax
+
+  block ^over
+    mov rax, 1
+    ret rax
+
+function @pair
+  abi
+    param %count -> rdi : ptr
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 2
+    lock_xadd.i64 [rdi], rax
+    add rax, 2
+    sub rax, 2
+    js ^over
+
+  block ^fine
+    mov rax, 0
+    ret rax
+
+  block ^over
+    mov rax, 1
+    ret rax
+
+function @kept
+  abi
+    param %count -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 1
+    lock_xadd.i64 [rdi], rax
+    add rax, 1
+    sub rax, 1
+    js ^over
+    ret rax
+
+  block ^fine
+    ret rax
+
+  block ^over
+    mov rax, 7
+    ret rax
+
+function @main
+  abi
+    return i32 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve <gpr0> <gpr1> <gpr2> <gpr3> <gpr4>
+    slot $w -> [rbp-<off0>] : i64
+    slot $h -> [rbp-<off1>] : i32
+    temp %o5 -> [rbp-<off2>] : i64
+    temp %o6 -> [rbp-<off3>] : i64
+    temp %o7 -> [rbp-<off4>] : i64
+    temp %o8 -> [rbp-<off5>] : i64
+    temp %o9 -> [rbp-<off6>] : i64
+    temp %o10 -> [rbp-<off7>] : i64
+    temp %o11 -> [rbp-<off8>] : i64
+    temp %o12 -> [rbp-<off9>] : i64
+    temp %o13 -> [rbp-<off10>] : i64
+    temp %o14 -> [rbp-<off11>] : i64
+    temp %o15 -> [rbp-<off12>] : i64
+    temp %o16 -> [rbp-<off13>] : i64
+    temp %o17 -> [rbp-<off14>] : i64
+    temp %o18 -> [rbp-<off15>] : i64
+    temp %o19 -> [rbp-<off16>] : i64
+    temp %o20 -> [rbp-<off17>] : i64
+
+  block ^entry
+    store.i64 [rbp-<off0>], -1
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr0>
+    movzx <gpr0>, <gpr0>
+    store.i64 [rbp-<off0>], 0
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr3>
+    movzx <gpr3>, <gpr3>
+    store.i64 [rbp-<off0>], 9223372036854775807
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr4>
+    movzx <gpr4>, <gpr4>
+    store.i64 [rbp-<off0>], -9223372036854775808
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr2>
+    movzx <gpr2>, <gpr2>
+    store.i64 [rbp-<off0>], -2
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr1>
+    movzx <gpr1>, <gpr1>
+    store.i64 [rbp-<off0>], 5
+    lea rdi, [rbp-<off0>]
+    call @share [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off2>], <gpr5>
+    store.i32 [rbp-<off1>], -1
+    lea rdi, [rbp-<off1>]
+    call @fresh [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off3>], <gpr5>
+    store.i32 [rbp-<off1>], 0
+    lea rdi, [rbp-<off1>]
+    call @fresh [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off4>], <gpr5>
+    store.i32 [rbp-<off1>], 2147483647
+    lea rdi, [rbp-<off1>]
+    call @fresh [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off5>], <gpr5>
+    store.i32 [rbp-<off1>], -2147483648
+    lea rdi, [rbp-<off1>]
+    call @fresh [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off6>], <gpr5>
+    store.i64 [rbp-<off0>], -1
+    lea rdi, [rbp-<off0>]
+    call @sum [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off7>], <gpr5>
+    store.i64 [rbp-<off0>], 0
+    lea rdi, [rbp-<off0>]
+    call @sum [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off8>], <gpr5>
+    store.i64 [rbp-<off0>], 9223372036854775807
+    lea rdi, [rbp-<off0>]
+    call @sum [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off9>], <gpr5>
+    store.i64 [rbp-<off0>], -2
+    lea rdi, [rbp-<off0>]
+    call @sum [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off10>], <gpr5>
+    store.i64 [rbp-<off0>], -1
+    lea rdi, [rbp-<off0>]
+    call @pair [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off11>], <gpr5>
+    store.i64 [rbp-<off0>], -2
+    lea rdi, [rbp-<off0>]
+    call @pair [args=(rdi)]
+    cmp.i32 rax, 1
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off12>], <gpr5>
+    store.i64 [rbp-<off0>], 0
+    lea rdi, [rbp-<off0>]
+    call @pair [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off13>], <gpr5>
+    store.i64 [rbp-<off0>], 9223372036854775806
+    lea rdi, [rbp-<off0>]
+    call @pair [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off14>], <gpr5>
+    store.i64 [rbp-<off0>], 9223372036854775807
+    lea rdi, [rbp-<off0>]
+    call @pair [args=(rdi)]
+    cmp.i32 rax, 0
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off15>], <gpr5>
+    store.i64 [rbp-<off0>], -1
+    lea rdi, [rbp-<off0>]
+    call @kept [args=(rdi)]
+    cmp.i64 rax, 7
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off16>], <gpr5>
+    store.i64 [rbp-<off0>], 41
+    lea rdi, [rbp-<off0>]
+    call @kept [args=(rdi)]
+    cmp.i64 rax, 41
+    sete <gpr5>
+    movzx <gpr5>, <gpr5>
+    store.i64 [rbp-<off17>], <gpr5>
+    store.i64 [rbp-<off0>], 9223372036854775807
+    lea rdi, [rbp-<off0>]
+    call @kept [args=(rdi)]
+    cmp.i64 rax, 9223372036854775807
+    sete rax
+    movzx rax, rax
+    cmp.i64 [rbp-<off0>], -9223372036854775808
+    sete rcx
+    movzx rcx, rcx
+    and.i32 <gpr0>, <gpr3>
+    and.i32 <gpr0>, <gpr4>
+    and.i32 <gpr0>, <gpr2>
+    and.i32 <gpr0>, <gpr1>
+    load.u32 <gpr6>, [rbp-<off2>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off3>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off4>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off5>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off6>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off7>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off8>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off9>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off10>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off11>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off12>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off13>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off14>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off15>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off16>]
+    and.i32 <gpr0>, <gpr6>
+    load.u32 <gpr6>, [rbp-<off17>]
+    and.i32 <gpr0>, <gpr6>
+    and.i32 <gpr0>, rax
+    and.i32 <gpr0>, rcx
+    mov rax, 1
+    sub.i32 rax, <gpr0>
+    ret rax

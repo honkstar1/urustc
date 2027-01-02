@@ -489,6 +489,23 @@ impl<'q> Selecting<'q> {
 }
 
 impl<'q> Selecting<'q> {
+    /// Whether `v` is the number that an atomic addition of one found, whose
+    /// flags the branch on its sign reads.
+    pub fn before_addition(&self, v: Value) -> bool {
+        let body = self.body();
+        let made = |v: Value, flag| {
+            let known = v.kind == ValueKind::Temp
+                && self.state_.temps_[v.index as usize].flags & flag != 0
+                && body.temps[v.index as usize].def != kNoId;
+            known.then(|| &body.instructions[body.temps[v.index as usize].def as usize])
+        };
+        made(v, TF_FUSED).is_some_and(|difference| {
+            difference.op == Opcode::Binary
+                && made(self.resolve(difference.ops[0]), TF_TESTED)
+                    .is_some_and(|sum| sum.op == Opcode::AtomicAddFetch)
+        })
+    }
+
     pub fn flag_result(&self, inst: &Instruction) -> bool {
         let t = &self.state_.temps_[inst.result as usize];
         t.flags & (TF_FUSED | TF_TESTED) != 0

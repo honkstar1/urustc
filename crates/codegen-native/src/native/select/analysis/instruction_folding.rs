@@ -418,20 +418,31 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
         if reader.raw() != t.user {
             return;
         }
-        let user = &self.body_insts[reader];
-        let own = Value::temp(res.raw());
+        let mut user = &self.body_insts[reader];
+        let mut own = Value::temp(res.raw());
         if user.op == Opcode::Branch {
             if self.resolve(user.ops[0]) == own {
                 temp_info[res].flags |= TF_FUSED;
             }
             return;
         }
+        // The sign of the number that one was added to: the flags tell whether
+        // the sum, had it room, is above zero.
+        let before = self.count_before(temp_info, inst, user);
+        if let Some((difference, compare)) = before {
+            own = Value::temp(difference.raw());
+            user = &self.body_insts[compare];
+        }
         let pred = ComparePredicate(user.sub);
+        let asked = match before {
+            Some(_) => [ComparePredicate::Lt, ComparePredicate::Ge],
+            None => [ComparePredicate::Eq, ComparePredicate::Ne],
+        };
         let Some(user_res) = self.temps.next_link(user.result) else {
             return;
         };
         if user.op != Opcode::Compare
-            || (pred != ComparePredicate::Eq && pred != ComparePredicate::Ne)
+            || !asked.contains(&pred)
             || self.resolve(user.ops[0]) != own
             || (inst.op == Opcode::AtomicAddFetch && user.r#type != inst.r#type)
         {
@@ -458,7 +469,41 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
         }
         temp_info[res].flags |= TF_TESTED;
         temp_info[user_res].flags |= TF_FUSED;
+        if let Some((difference, _)) = before {
+            temp_info[difference].flags |= TF_FUSED;
+        }
     }
+
+    /// What `user` makes of the result of `inst`, an atomic addition of one,
+    /// and its reader, if that is the number before the addition and only the
+    /// next instruction reads it.
+    fn count_before(
+        &self,
+        temp_info: &DenseSliceMut<'t, '_, TempInfo>,
+        inst: &Instruction,
+        user: &Instruction,
+    ) -> Option<(ValidIdx<'t>, ValidIdx<'i>)> {
+        let one = |v: Value| {
+            let v = self.resolve(v);
+            v.kind == ValueKind::Integer && self.literal(v).low == 1 && self.literal(v).high == 0
+        };
+        if inst.op != Opcode::AtomicAddFetch
+            || user.op != Opcode::Binary
+            || BinaryOp(user.sub) != BinaryOp::Sub
+            || user.r#type != inst.r#type
+            || self.resolve(user.ops[0]) != Value::temp(inst.result)
+            || !one(inst.ops[1])
+            || !one(user.ops[1])
+        {
+            return None;
+        }
+        let difference = self.temps.next_link(user.result)?;
+        let d = temp_info[difference];
+        let reader = self.next_work_until(temp_info, user.next, None)?;
+        (d.flags & (TF_ALIAS | TF_GLOBAL) == 0 && d.uses == 1 && d.user == reader.raw())
+            .then_some((difference, reader))
+    }
+
     fn absorb_count(
         &self,
         temp_info: &mut DenseSliceMut<'t, '_, TempInfo>,
