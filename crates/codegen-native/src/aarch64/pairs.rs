@@ -82,6 +82,7 @@ fn integer_effects(ins: &Instruction, e: &mut Effects) -> bool {
         | Op::UDivW
         | Op::Adc
         | Op::Sbc
+        | Op::Sbcs
         | Op::Csel
         | Op::CselW
         | Op::Csinc

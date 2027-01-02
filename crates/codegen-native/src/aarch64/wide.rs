@@ -1,13 +1,17 @@
 use super::aarch64_error_h::AArch64Error;
+use super::aarch64_integer_cpp::integer_condition;
 use super::aarch64_mir_h::Op;
 use super::aarch64_selector_h::Selector;
 use super::aarch64_words::{Word, WordPair};
 use super::allocation_cpp::Error;
-use super::lowir_instruction_h::{InstId, Instruction, TempId, Value, convert_source_type, kNoId};
+use super::lowir_instruction_h::{Instruction, TempId, Value, convert_source_type, kNoId};
 use super::lowir_types_h::{
-    BinaryOp, ConvertOp, Opcode, Type, TypeKind, UnaryOp, ValueKind, integer_bits,
+    BinaryOp, ComparePredicate, ConvertOp, Opcode, Type, TypeKind, UnaryOp, ValueKind, integer_bits,
 };
 use crate::compat::{BadAlloc, byte_string::ByteString};
+
+/// The fields of the shift that fills a word with its sign.
+const kSignWord: u32 = (63 << 16) | (63 << 10);
 
 impl Selector<'_> {
     fn word(&mut self, reg: u32, word: Word) -> Result<(), Error> {
@@ -149,167 +153,214 @@ impl Selector<'_> {
         Ok(())
     }
 
+    /// The registers that hold the words of `src`. A word without one goes to
+    /// `scratch`.
+    fn pair_registers(&mut self, src: Value, scratch: [u32; 2]) -> Result<[u32; 2], Error> {
+        let words = if src.is(ValueKind::Integer) {
+            let bits = self.body_.literals[src.index as usize];
+            [bits.low, bits.high].map(Word::Constant)
+        } else if let Some(words) = self.words_.of(src) {
+            words
+        } else if let Some(word) = self.words_.sign_extended(src) {
+            let low = self.operand_register(word, Type::scalar(TypeKind::I64), scratch[0])?;
+            self.out_.emit(Op::Sbfm, scratch[1], low, 0, kSignWord)?;
+            return Ok([low, scratch[1]]);
+        } else {
+            self.pair(src, scratch[0], scratch[1])?;
+            return Ok(scratch);
+        };
+        let mut regs = scratch;
+        for (reg, word) in regs.iter_mut().zip(words) {
+            if word == Word::Constant(0) {
+                *reg = 31;
+            } else if let Some(held) = self.word_register(word) {
+                *reg = held;
+            } else {
+                self.word(*reg, word)?;
+            }
+        }
+        Ok(regs)
+    }
+
+    /// For each half of `result` its own register, if it has one.
+    fn result_registers(&self, result: TempId) -> [Option<u32>; 2] {
+        self.words_.received(result).map_or([None; 2], |words| {
+            words
+                .map(|word| (word != kNoId).then(|| self.registers_[word as usize]))
+                .map(|reg| reg.filter(|&reg| reg != kNoId))
+        })
+    }
+
+    /// Puts the words in `regs` where the halves of `result` live. A register
+    /// of `regs` is a scratch register or the one that its half lives in.
+    fn save_words(&mut self, result: TempId, regs: [u32; 2]) -> Result<(), Error> {
+        let Some(words) = self.words_.received(result) else {
+            return self.save_pair(result, regs[0], regs[1]);
+        };
+        for (word, reg) in words.into_iter().zip(regs) {
+            if word != kNoId && self.uses_[word as usize] != 0 {
+                self.save(reg, word, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Computes a pair from two pairs. The second instruction may need the
+    /// flags of the first.
+    fn wide_words(
+        &mut self,
+        inst: &Instruction,
+        [a, b]: [Value; 2],
+        ops: [Op; 2],
+    ) -> Result<(), Error> {
+        let left = match a.kind {
+            ValueKind::None => [31; 2],
+            _ => self.pair_registers(a, [9, 10])?,
+        };
+        let right = self.pair_registers(b, [11, 15])?;
+        let own = self.result_registers(inst.result);
+        // The high words are still to be read when the low word is written.
+        let low = own[0].filter(|&reg| reg != left[1] && reg != right[1]);
+        let regs = [low.unwrap_or(9), own[1].unwrap_or(10)];
+        for half in 0..2 {
+            self.out_
+                .emit(ops[half], regs[half], left[half], right[half], 0)?;
+        }
+        self.save_words(inst.result, regs)
+    }
+
+    /// Compares two pairs and returns the condition that holds if `inst` does.
+    pub(super) fn wide_compare(&mut self, inst: &Instruction) -> Result<u32, Error> {
+        let predicate = ComparePredicate(inst.sub);
+        let (mut a, mut b) = (inst.ops[0], inst.ops[1]);
+        // A borrow out of both words says which is less, not which is greater.
+        let condition = match predicate {
+            ComparePredicate::Gt => integer_condition(ComparePredicate::Lt.0),
+            ComparePredicate::Le => integer_condition(ComparePredicate::Ge.0),
+            ComparePredicate::Ugt => integer_condition(ComparePredicate::Ult.0),
+            ComparePredicate::Ule => integer_condition(ComparePredicate::Uge.0),
+            _ => kNoId,
+        };
+        if condition != kNoId {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let left = self.pair_registers(a, [9, 10])?;
+        let right = self.pair_registers(b, [11, 15])?;
+        self.out_.emit(Op::Subs, 31, left[0], right[0], 0)?;
+        if predicate == ComparePredicate::Eq || predicate == ComparePredicate::Ne {
+            // Without equal low words the flags say "not equal" as they are.
+            self.out_.emit(Op::Ccmp, 0, left[1], right[1], 0)?;
+        } else {
+            self.out_.emit(Op::Sbcs, 31, left[1], right[1], 0)?;
+        }
+        Ok(if condition == kNoId {
+            integer_condition(inst.sub)
+        } else {
+            condition
+        })
+    }
+
+    /// Whether `value` is a word that is extended with its sign.
+    fn signed_factor(&self, value: Value) -> bool {
+        if value.is(ValueKind::Integer) {
+            let bits = self.body_.literals[value.index as usize];
+            return bits.high == (bits.low as i64 >> 63) as u64;
+        }
+        self.words_.sign_extended(value).is_some()
+    }
+
+    /// The low word of a product comes from the low words of its factors. The
+    /// high word is that of the same product, plus the products of each high
+    /// word and the other low word. Widened words have nothing to add: their
+    /// high words are zero, or `smulh` knows them.
+    fn wide_product(&mut self, inst: &Instruction) -> Result<(), Error> {
+        let [a, b] = [inst.ops[0], inst.ops[1]];
+        let signed = self.signed_factor(a) && self.signed_factor(b);
+        let mut factor = |value: Value, scratch: [u32; 2]| {
+            if !signed {
+                return self.pair_registers(value, scratch);
+            }
+            let word = self.words_.sign_extended(value).unwrap_or(value);
+            let low = self.operand_register(word, Type::scalar(TypeKind::I64), scratch[0])?;
+            Ok([low, 31])
+        };
+        let (left, right) = (factor(a, [9, 10])?, factor(b, [11, 15])?);
+        let used = |reg: u32| left.contains(&reg) || right.contains(&reg);
+        let read = match self.words_.received(inst.result) {
+            Some(words) => words.map(|word| word != kNoId && self.uses_[word as usize] != 0),
+            None => [true; 2],
+        };
+        let own = self.result_registers(inst.result);
+        let free = own.map(|reg| reg.filter(|&reg| !used(reg)));
+        let whole = left[1] == 31 && right[1] == 31;
+        // What is written first must leave the factors alone.
+        let low_first = read[0] && free[1].is_none() && free[0].is_some();
+        let high = match (own[1], free[1]) {
+            (_, Some(reg)) => reg,
+            (Some(reg), None) if whole && (low_first || !read[0]) => reg,
+            _ => 16,
+        };
+        let low = own[0].unwrap_or(9);
+        if low_first {
+            self.out_.emit(Op::Mul, low, left[0], right[0], 0)?;
+        }
+        if read[1] {
+            let product = if signed { Op::Smulh } else { Op::Umulh };
+            self.out_.emit(product, high, left[0], right[0], 0)?;
+            for (word, other) in [(right[1], left[0]), (left[1], right[0])] {
+                if word != 31 {
+                    self.out_.emit(Op::Madd, high, other, word, high << 10)?;
+                }
+            }
+        }
+        if read[0] && !low_first {
+            self.out_.emit(Op::Mul, low, left[0], right[0], 0)?;
+        }
+        self.save_words(inst.result, [low, high])
+    }
+
     fn wide_binary(&mut self, inst: &Instruction) -> Result<(), Error> {
         let op = BinaryOp(inst.sub);
-        self.pair(inst.ops[0], 9, 10)?;
-        if (op == BinaryOp::Shl || op == BinaryOp::Shr || op == BinaryOp::UShr)
-            && inst.ops[1].is(ValueKind::Integer)
-            && let bits = self.body_.literals[inst.ops[1].index as usize]
-            && (bits.high, bits.low / 128) == (0, 0)
-        {
-            self.wide_shift_by(op, bits.low as u32)?;
-            return self.save_pair(inst.result, 9, 10);
+        let words = match op {
+            BinaryOp::Add => Some([Op::Adds, Op::Adc]),
+            BinaryOp::Sub => Some([Op::Subs, Op::Sbc]),
+            BinaryOp::And => Some([Op::And; 2]),
+            BinaryOp::Or => Some([Op::Orr; 2]),
+            BinaryOp::Xor => Some([Op::Eor; 2]),
+            BinaryOp::Mul => return self.wide_product(inst),
+            _ => None,
+        };
+        if let Some(ops) = words {
+            return self.wide_words(inst, [inst.ops[0], inst.ops[1]], ops);
         }
-        self.pair(inst.ops[1], 11, 15)?;
-        if op == BinaryOp::Add || op == BinaryOp::Sub {
-            self.out_.emit(
-                if op == BinaryOp::Add {
-                    Op::Adds
-                } else {
-                    Op::Subs
-                },
-                9,
-                9,
-                11,
-                0,
-            )?;
-            self.out_.emit(
-                if op == BinaryOp::Add {
-                    Op::Adc
-                } else {
-                    Op::Sbc
-                },
-                10,
-                10,
-                15,
-                0,
-            )?;
-        } else if op == BinaryOp::And || op == BinaryOp::Or || op == BinaryOp::Xor {
-            let logical = if op == BinaryOp::And {
-                Op::And
-            } else if op == BinaryOp::Or {
-                Op::Orr
-            } else {
-                Op::Eor
-            };
-            self.out_.emit(logical, 9, 9, 11, 0)?;
-            self.out_.emit(logical, 10, 10, 15, 0)?;
-        } else if op == BinaryOp::Mul {
-            self.out_.emit(Op::Umulh, 16, 9, 11, 0)?;
-            self.out_.emit(Op::Mul, 10, 10, 11, 0)?;
-            self.out_.emit(Op::Add, 10, 10, 16, 0)?;
-            self.out_.emit(Op::Mul, 16, 9, 15, 0)?;
-            self.out_.emit(Op::Add, 10, 10, 16, 0)?;
-            self.out_.emit(Op::Mul, 9, 9, 11, 0)?;
-        } else if op == BinaryOp::Shl || op == BinaryOp::Shr || op == BinaryOp::UShr {
-            self.wide_shift(op)?;
-        } else {
+        if op != BinaryOp::Shl && op != BinaryOp::Shr && op != BinaryOp::UShr {
             return Err(AArch64Error::new(&ByteString::from_bytes(
                 b"unsupported AArch64 i128 division",
             )?)?
             .into());
         }
-        self.save_pair(inst.result, 9, 10)
-    }
-
-    pub(super) fn wide_high_product(&mut self, first: &Instruction) -> Result<InstId, Error> {
-        let body = self.body_;
-        let following = |inst: &Instruction| {
-            (inst.next != kNoId).then(|| &body.instructions[inst.next as usize])
-        };
-        let widened = |inst: &Instruction| {
-            inst.op == Opcode::Convert
-                && inst.r#type.kind() == TypeKind::I128
-                && inst.sub == ConvertOp::ZExt.0
-                && self.uses_[inst.result as usize] == 1
-                && integer_bits(convert_source_type(inst).kind()) == 64
-                && inst.ops[0].is(ValueKind::Temp)
-        };
-        let operation = |inst: &Instruction, op: BinaryOp, bits| {
-            inst.op == Opcode::Binary
-                && inst.sub == op.0
-                && integer_bits(inst.r#type.kind()) == bits
-        };
-        let number = |value: Value| {
-            (value.is(ValueKind::Integer)).then(|| &body.literals[value.index as usize])
-        };
-        let same = |a: Value, b: Value| match (number(a), number(b)) {
-            (Some(a), Some(b)) => a.low == b.low,
-            _ => a == b,
-        };
-        let same_pair = |inst: &Instruction, a, b| {
-            (same(inst.ops[0], a) && same(inst.ops[1], b))
-                || (same(inst.ops[1], a) && same(inst.ops[0], b))
-        };
-        if !widened(first) {
-            return Ok(kNoId);
-        }
-        // The other factor is widened as well, or a constant that fits.
-        let second = following(first).filter(|inst| widened(inst));
-        let Some(product) =
-            following(second.unwrap_or(first)).filter(|inst| operation(inst, BinaryOp::Mul, 128))
-        else {
-            return Ok(kNoId);
-        };
-        let factor = second.map_or(product.ops[1], |inst| Value::temp(inst.result));
-        if self.uses_[product.result as usize] != 1
-            || second.is_none() && number(factor).is_none_or(|bits| bits.high != 0)
-            || !same_pair(product, Value::temp(first.result), factor)
+        self.pair(inst.ops[0], 9, 10)?;
+        if inst.ops[1].is(ValueKind::Integer)
+            && let bits = self.body_.literals[inst.ops[1].index as usize]
+            && (bits.high, bits.low / 128) == (0, 0)
         {
-            return Ok(kNoId);
+            self.wide_shift_by(op, bits.low as u32)?;
+        } else {
+            self.pair(inst.ops[1], 11, 15)?;
+            self.wide_shift(op)?;
         }
-        let (left, right) = (first.ops[0], second.map_or(factor, |inst| inst.ops[0]));
-        let mut shift = following(product);
-        let low =
-            shift.filter(|inst| operation(inst, BinaryOp::Mul, 64) && same_pair(inst, left, right));
-        if let Some(low) = low {
-            shift = following(low);
-        }
-        let Some(shift) = shift.filter(|inst| operation(inst, BinaryOp::UShr, 128)) else {
-            return Ok(kNoId);
-        };
-        if self.uses_[shift.result as usize] != 1
-            || shift.ops[0] != Value::temp(product.result)
-            || !shift.ops[1].is(ValueKind::Integer)
-            || body.literals[shift.ops[1].index as usize].low != 64
-            || body.literals[shift.ops[1].index as usize].high != 0
-        {
-            return Ok(kNoId);
-        }
-        let Some(high) = following(shift) else {
-            return Ok(kNoId);
-        };
-        if high.op != Opcode::Convert
-            || high.sub != ConvertOp::Trunc.0
-            || integer_bits(high.r#type.kind()) != 64
-            || high.ops[0] != Value::temp(shift.result)
-            || convert_source_type(high).kind() != TypeKind::I128
-        {
-            return Ok(kNoId);
-        }
-        let a = self.operand_register(left, convert_source_type(first), 10)?;
-        let b = self.operand_register(right, convert_source_type(first), 11)?;
-        self.out_.emit(Op::Umulh, 15, a, b, 0)?;
-        if let Some(low) = low {
-            let dest = self.registers_[low.result as usize];
-            let dest = if dest == kNoId { 9 } else { dest };
-            self.out_.emit(Op::Mul, dest, a, b, 0)?;
-            self.save(dest, low.result, true)?;
-        }
-        self.save(15, high.result, true)?;
-        Ok(shift.next)
+        self.save_words(inst.result, [9, 10])
     }
 
     pub(super) fn wide(&mut self, inst: &Instruction) -> Result<bool, Error> {
         match inst.op {
             Opcode::Binary => self.wide_binary(inst)?,
+            Opcode::Unary if inst.sub == UnaryOp::Neg.0 => {
+                self.wide_words(inst, [Value::none(), inst.ops[0]], [Op::Subs, Op::Sbc])?;
+            }
             Opcode::Unary => {
                 self.pair(inst.ops[0], 9, 10)?;
                 match UnaryOp(inst.sub) {
-                    UnaryOp::Neg => {
-                        self.out_.emit(Op::Subs, 9, 31, 9, 0)?;
-                        self.out_.emit(Op::Sbc, 10, 31, 10, 0)?;
-                    }
                     UnaryOp::BitNot => {
                         self.out_.emit(Op::Orn, 9, 31, 9, 0)?;
                         self.out_.emit(Op::Orn, 10, 31, 10, 0)?;
@@ -330,18 +381,8 @@ impl Selector<'_> {
                 self.save_pair(inst.result, 9, 10)?;
             }
             Opcode::Compare => {
-                self.pair(inst.ops[0], 9, 10)?;
-                self.pair(inst.ops[1], 11, 15)?;
-                let low = [0, 1, 3, 9, 8, 2, 3, 9, 8, 2];
-                let high = [0, 1, 11, 13, 12, 10, 3, 9, 8, 2];
-                self.out_.emit(Op::Subs, 31, 9, 11, 0)?;
-                self.out_
-                    .emit(Op::Csinc, 9, 31, 31, (low[inst.sub as usize] ^ 1) << 12)?;
-                self.out_.emit(Op::Subs, 31, 10, 15, 0)?;
-                self.out_
-                    .emit(Op::Csinc, 10, 31, 31, (high[inst.sub as usize] ^ 1) << 12)?;
-                self.out_.emit(Op::Csel, 9, 9, 10, 0)?;
-                self.save(9, inst.result, false)?;
+                let condition = self.wide_compare(inst)?;
+                self.set_condition(inst.result, condition)?;
             }
             Opcode::Convert | Opcode::FenvConvert => {
                 let op = ConvertOp(inst.sub);

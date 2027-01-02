@@ -5,6 +5,7 @@
 //! leave its halves there if each of them has a temporary. A function that
 //! reads only one half and passes the whole on, or just passes it on, names
 //! less than that. Without the other name the value would go through memory.
+//! The same holds for a sum or a product that only goes on as a whole.
 
 use super::function_ir_h::*;
 use super::lowir_builder_cpp::{integer_literal, make_instruction};
@@ -59,10 +60,27 @@ fn half_of(body: &FunctionBody, inst: &Instruction) -> Option<(Value, usize)> {
 
 /// Whether the code for `inst` can take an `i128` as two words.
 fn takes_words(inst: &Instruction) -> bool {
+    matches!(
+        inst.op,
+        Opcode::Binary
+            | Opcode::Unary
+            | Opcode::Compare
+            | Opcode::Copy
+            | Opcode::Store
+            | Opcode::Call
+            | Opcode::Return
+    )
+}
+
+/// Whether the code for `inst` leaves both words of an `i128` in registers.
+fn sets_words(inst: &Instruction) -> bool {
     match inst.op {
-        Opcode::Binary => inst.sub != BinaryOp::Mul.0,
-        Opcode::Unary | Opcode::Compare | Opcode::Copy => true,
-        Opcode::Store | Opcode::Call | Opcode::Return => true,
+        Opcode::Call => true,
+        Opcode::Unary => inst.sub == UnaryOp::Neg.0,
+        Opcode::Binary => matches!(
+            BinaryOp(inst.sub),
+            BinaryOp::Mul | BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Xor
+        ),
         _ => false,
     }
 }
@@ -159,7 +177,7 @@ fn name_halves(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
         while id != kNoId {
             let inst = body.instructions[id as usize];
             let value = Value::temp(inst.result);
-            if inst.op == Opcode::Call && inst.result != kNoId && is_pair(body, value) {
+            if sets_words(&inst) && inst.result != kNoId && is_pair(body, value) {
                 for half in (0..2).filter(|&half| missing(value)[half]) {
                     id = name(body, block, id, value, half)?;
                     changed = true;

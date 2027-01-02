@@ -2833,5 +2833,19 @@
     "before": "a5a797f831a0cd0dd95f9d35de9404042ccb477c",
     "after": "dc9d9f91672696b3db0fce4c0c952a45399e0656",
     "reason": "The report names the bound `[_; 2]: Array` that nothing meets, on the line of the `let`, as the first error of rustc does. RustGM named a field of the next line, whose type stays open because of it."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o2/600-wide-product-extensions.t",
+    "path": "lowir-optimization/tests/regression/o2/600-wide-product-extensions.ref",
+    "before": "c5f7e323db9183b879bdc1848d6dff7c871d78e4",
+    "after": "238f375b75ee2ba63f34792e4432192875bbb5d7",
+    "reason": "The splitting of 128-bit integers now leaves a multiplication of two words whole. Where one factor is signed and the other is not, it multiplies without signs and takes the other factor off the high half if the signed one is negative."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o2/600-wide-product-extensions.t",
+    "path": "lowir-optimization/tests/regression/o2/600-wide-product-extensions.t",
+    "before": "d8cfad4fe3778087cd747f383bf2ccf43eb88d53",
+    "after": "05bb50aa7cb253e93d9306b3897d43a39ebb5641",
+    "reason": "The splitting of 128-bit integers now leaves a multiplication of two words whole. Where one factor is signed and the other is not, it multiplies without signs and takes the other factor off the high half if the signed one is negative."
   }
 ]

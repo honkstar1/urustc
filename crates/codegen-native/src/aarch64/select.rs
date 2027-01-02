@@ -961,7 +961,8 @@ impl Selector<'_> {
             if self.level_ != 0
                 && ((inst.op == Opcode::Binary && inst.r#type.is_integer())
                     || inst.op == Opcode::Compare)
-                && (self.uses_.get(inst.result as usize).copied() == Some(0)
+                && ((self.uses_.get(inst.result as usize).copied() == Some(0)
+                    && self.words_.received(inst.result).is_none())
                     || self
                         .increments_
                         .get(inst.result as usize)
@@ -1021,8 +1022,6 @@ impl Selector<'_> {
             {
                 let mut last = if inst.op != Opcode::Convert {
                     self.address_sequence(id)?
-                } else if inst.r#type.kind() == TypeKind::I128 {
-                    self.wide_high_product(inst)?
                 } else {
                     self.truncated_operand(inst, block)?
                 };

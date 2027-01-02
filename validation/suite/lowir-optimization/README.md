@@ -887,6 +887,14 @@ an `i128` that no copy cuts can stay whole. When this comes only after inlining
 and the scalar rounds, a slot in a loop keeps the bytes of the round before
 beside a new tag, and the loop carries them (`sum`).
 
+A product of two `i128` consists of products of words as well
+(`855-a-product-of-two-pairs` in `tests/regression/o3`). Both halves of the
+product of the low words count, and for the high word of the result also the low
+halves of the two products of a low and a high word. Only the first one stays an
+`i128`, with two extended words, and back ends have an instruction for it.
+Extend with the sign if both factors were extended that way: then nothing has to
+be added. Where the high word of a factor is zero, a product falls away.
+
 A default value has the same effect. In `793-a-default-in-wide-pieces`
 (`tests/regression/o2`), one path copies an object out of an option and the
 other writes its default with stores of eight bytes, which begin between the

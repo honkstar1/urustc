@@ -341,6 +341,14 @@ sequence and register assignments to meet those budgets.
   string on names only one of the words, and one that just passes it on names
   none. Give the other word a name as well, or the value goes through memory
   (`700-one-half-and-the-whole`).
+- Arithmetic on two words leaves its result in two registers, too. `ADDS` and
+  `ADC` add 128-bit numbers, `CMP` and `SBCS` compare them: a borrow out of both
+  words says that the first number is less. For "greater", exchange the two.
+  `UMULH` or `SMULH` and `MUL` make the halves of a product of two widened words,
+  and `MADD` adds the products with the high words. An instruction that
+  writes the first half must leave alone what the second one reads. A constant
+  factor takes up to four instructions. Both products need it in a register, so
+  build it once and before a loop (`700-arithmetic-in-two-words`).
 - A shift of a 128-bit integer by a constant needs no test of the count.
   `EXTR` moves the bits that cross from one word to the other. From 64 on,
   one word of the operand decides both words of the result.

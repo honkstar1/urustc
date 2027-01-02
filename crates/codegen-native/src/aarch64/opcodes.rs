@@ -245,6 +245,7 @@ define_opcodes! {
     BicsW = 0x6a200000,
     Adc = 0x9a000000,
     Sbc = 0xda000000,
+    Sbcs = 0xfa000000,
     Umulh = 0x9bc07c00,
     VAdd = 0x4e208400,
     VSub = 0x6e208400,
