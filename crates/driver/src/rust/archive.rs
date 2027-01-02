@@ -165,6 +165,10 @@ fn gnu(entries: &[Entry<'_>]) -> Result<Vec<u8>, String> {
             }
         })
         .collect();
+    // `readelf` takes the next header to follow their bytes directly.
+    if long.len() % 2 == 1 {
+        long.push(b'\n');
+    }
     let symbols = || entries.iter().flat_map(|entry| &entry.defines);
     let text: usize = symbols().map(|name| name.len() + 1).sum();
     let count = symbols().count();
@@ -303,6 +307,24 @@ mod tests {
         assert_eq!(found.expect("two members"), ["a.o", "folder/b.o"]);
         assert!(thin_members(&bytes[..bytes.len() - 1]).is_some_and(|found| found.is_err()));
         assert!(thin_members(b"!<arch>\n").is_none());
+    }
+
+    #[test]
+    fn the_name_table_has_an_even_length() {
+        for (name, length) in [("seventeen-long.oo", "20"), ("sixteen--long.oo", "18")] {
+            let entry = Entry {
+                name: name.into(),
+                parts: vec![b"ab"[..].into()],
+                defines: vec![],
+            };
+            let bytes = gnu(&[entry]).expect("an archive");
+            // After the index, whose count is all it has.
+            let table = &bytes[8 + 60 + 4..];
+            assert_eq!(table[..16], *b"//              ");
+            assert_eq!(table[48..58].trim_ascii(), length.as_bytes());
+            let next = 60 + length.parse::<usize>().unwrap();
+            assert_eq!(table[next..next + 3], *b"/0 ");
+        }
     }
 
     #[test]
