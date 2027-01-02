@@ -1011,8 +1011,11 @@ The current fields are:
 
 In the current textual format, the source-file field must be a single unquoted
 LowIR token. Relative Unix-style source paths such as `main.cpp`,
-`src/main.cpp`, or `tests/input.t` are valid. The parser rejects zero or
-negative line/column values.
+`src/main.cpp`, or `tests/input.t` are valid. The parser rejects a zero line and
+negative values. Column zero says that the code belongs to its line but that no
+statement begins there. In a unit with [names](#unit-and-function-names) its row of
+the line table is then none that a debugger stops at. The Rust frontend writes it
+for the store of `let x = match ..`: the arm that made the value was the last stop.
 
 `cppgm --emit-lowir` emits these locations at every debug-information
 level except `-g0` (`-g`, `-g1` to `-g3`, `-gline-tables-only`), and none
@@ -1047,12 +1050,13 @@ object-file debug information may ignore it, but PA8 parsing, dumping, and
 
 The compiler's hosted debug view additionally carries optional source-type
 facts requested by `-g` (not `-gline-tables-only` or `-g1`). They do not affect
-LowIR execution. Each record is a separate top-level item:
+LowIR execution. Each record is a separate top-level item. Brackets stand around
+what may be left out:
 
 ```text
 debug_type <id> <kind> <encoding> <parent> <type> <flags> <bytes> <bit-offset> <count> <constant-bits> "<name>"
 debug_scope <id> @function <parent-scope-id>
-debug_local @function <slot-id> <type-id> [<scope-id>] "<name>" !dbg(file, line, column)
+debug_local @function <slot-id> <type-id> [<scope-id> [<parameter> [<path> <offset>]]] "<name>" !dbg(file, line, column)
 ```
 
 Type ids are consecutive from one, with zero meaning absent. References can
@@ -1066,24 +1070,77 @@ Kind numbers are: 0 unspecified, 1 fundamental, 2 pointer, 3 lvalue reference,
 4 rvalue reference, 5 array, 6 const, 7 volatile, 8 structure, 9 union,
 10 enumeration, 11 enumerator, 12 member, 13 inheritance, 14 namespace,
 15 typedef, 16 subroutine type, 17 formal parameter type, 18 static constant,
-and 19 method declaration. The referenced type is the underlying, element,
+19 method declaration, 20 variant part, 21 variant, and 22 type argument. The referenced type is the underlying, element,
 member, base, or return type as appropriate. `bytes` describes a fundamental
 or object type, `bit-offset` a member or base, `count` an array's element count
 or bit-field width, and `constant-bits` an enumerator/static constant.
 
+A structure with variants has one variant part as a child. Its type is the
+member that tells the variants apart, a child of the variant part, or zero if
+there is only one variant. Each variant is a child of the variant part, has
+the members that only it has as children, and is selected by the value in
+`constant-bits`.
+
 Encoding numbers are 0 absent, 1 boolean, 2 signed integer, 3 signed character,
-4 unsigned integer, 5 unsigned character, 6 floating point, 7 complex, and
-8 address. Flag bits are 1 declaration, 2 bit-field, 4 polymorphic class,
-8 virtual base, 16 artificial member, 32 virtual method, and 64 scoped enum.
+4 unsigned integer, 5 unsigned character, 6 floating point, 7 complex,
+8 address, and 9 Unicode character. Flag bits are 1 declaration, 2 bit-field,
+4 polymorphic class, 8 virtual base, 16 artificial member, 32 virtual method,
+64 scoped enum, and 128 the variant that every other value selects. An array
+with flag 1 has a length that its type does not tell, such as the last field of a
+Rust structure without a size.
 The native writer consumes the supported layout facts directly, including
 bit offsets and ordinary base offsets. The current producer omits virtual-base
 entries whose location needs an additional dynamic layout expression.
+
+A local's `parameter` is its place among the function's parameters, from one,
+or zero for another variable. Without `path` and `offset` the local is its slot.
+With them, `path` says where its storage is:
+
+| `path` | Address of the local |
+| --- | --- |
+| 0 | `offset` bytes into the slot |
+| 1 | `offset` bytes past the address that the slot holds |
+| 2 | the one that is stored `offset` bytes into the slot |
+| 3 | the one that is stored `offset` bytes past the address that the slot holds |
 
 The reader, writer, and optimizer preserve these facts. The native backend
 maps remaining source slots to actual frame locations; optimized-away slots
 have no location. At `-O0`, and the conservative `-Og -g` debugging level,
 named source objects retain their slots and statement boundaries. `-Og`
 still publishes `__OPTIMIZE__` before command-line macro overrides.
+
+### Unit and function names
+
+A frontend may say what a debugger calls the unit and its functions. C++ needs
+none of this, since a debugger reads its symbols' names. The Rust frontend writes:
+
+```text
+debug_unit <language> "<source>" "<producer>" "<directory>" [@main]
+debug_space <id> <parent> "<name>"
+debug_function @function <space-id> "<name>" [<method-type-id>]
+```
+
+`language` is DWARF's number of the source language, such as 28 for Rust.
+`source` names the unit's first file, and relative file names start from
+`directory`. `@main` is the function that the program begins with for its
+author, where a debugger's `start` stops.
+
+Space ids are consecutive from one, and a parent comes before its child. Zero is
+no space. A space becomes a `DW_TAG_namespace`, and a function is an entry in its
+space under its own name. If the function is the code of a method, the last field
+is the id of its method declaration among the types, and the entry refers to that
+instead. `@main` and the functions that are named must be defined in the unit. If
+several units are read together, the first `debug_unit` counts.
+
+A unit with such names is from a compiler that decides by itself which variables
+keep their storage. So at `-O1` and above the optimizer and the backend treat it
+as a unit without debug information. They may remove a slot, merge blocks whose
+lines differ, or share one slot between two locals, which drops the records of
+both. The instructions are the same with and without the records. Only the
+placing of rarely used blocks in `.text.unlikely` at `-O3` still depends on them: a
+function with lines stays in one piece. Rust gives each function a section of its
+own, where nothing is split. A unit that
+has `debug_type` records and no names keeps its slots apart.
 
 ## Structural Well-Formedness
 

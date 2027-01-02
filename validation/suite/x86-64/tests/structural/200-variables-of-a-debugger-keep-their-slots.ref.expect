@@ -1,0 +1,5 @@
+# budget from 200-variables-of-a-debugger-keep-their-slots.ref.mir: the course solution's count, widened by 100% and rounded up, plus one, and at least three more than the count
+instructions <= 35
+blocks <= 5
+# The slot of %value, which is read twice, still gets it where @pair is declared.
+has(/^store\.u8 \[rbp-\d+\], \w+ !dbg\(pair\.rs, 1, 1\)/) in @pair

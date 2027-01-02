@@ -454,6 +454,8 @@ impl<'q> Selecting<'q> {
             }
         }
         let program = self.program();
+        let keeps_variables = self.state_.level_ == 0 || program.keeps_variables();
+        self.out().keeps_variables = keeps_variables;
         if let Some(debug) = program.debug.get()
             && let Some(func) = debug.functions.get(self.output().symbol as usize)
         {

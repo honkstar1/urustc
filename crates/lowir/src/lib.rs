@@ -93,6 +93,8 @@ pub mod lowir_text_parser_body_cpp;
 pub mod lowir_text_parser_cpp;
 #[path = "lowir/text_parser_debug.rs"]
 pub mod lowir_text_parser_debug_cpp;
+#[path = "lowir/text_parser_debug_names.rs"]
+pub mod lowir_text_parser_debug_names_cpp;
 #[path = "lowir/text_parser_debug_scopes.rs"]
 pub mod lowir_text_parser_debug_scopes_cpp;
 #[path = "lowir/text_parser.rs"]

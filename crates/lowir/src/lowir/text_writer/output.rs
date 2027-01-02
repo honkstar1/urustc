@@ -726,6 +726,7 @@ impl<'a> Writer<'a> {
         }
         self.assembly_functions()?;
         self.assembly_globals()?;
+        self.debug_names()?;
         crate::compat::cpp_try!(self.debug_info());
         for alias in &program.aliases {
             crate::compat::cpp_try!(self.word(spelling_Keyword(Keyword::Alias)));
@@ -794,6 +795,58 @@ impl<'a> Writer<'a> {
         }
         self.out_.push_back(b'"')
     }
+    fn debug_numbers(&mut self, values: &[u32]) -> Result<(), StringError> {
+        for &value in values {
+            self.number(u64::from(value))?;
+            self.out_.push_back(b' ')?;
+        }
+        Ok(())
+    }
+    fn debug_names(&mut self) -> Result<(), StringError> {
+        let program = self.program_;
+        let Some(names) = program.debug_names.get() else {
+            return Ok(());
+        };
+        if names.language != 0 {
+            self.word(spelling_Keyword(Keyword::DebugUnit))?;
+            self.debug_numbers(&[names.language])?;
+            self.debug_name(names.source)?;
+            self.out_.push_back(b' ')?;
+            self.debug_name(names.producer)?;
+            self.out_.push_back(b' ')?;
+            self.debug_name(names.directory)?;
+            if names.main != kNoId
+                && program.symbols[names.main as usize].kind == SymbolKind::FunctionDefinition
+            {
+                self.out_.push_back(b' ')?;
+                self.symbol(names.main)?;
+            }
+            self.out_.push_back(b'\n')?;
+        }
+        for (space, id) in names.spaces.iter().zip(0u32..).skip(1) {
+            self.word(spelling_Keyword(Keyword::DebugSpace))?;
+            self.debug_numbers(&[id, space.parent])?;
+            self.debug_name(space.name)?;
+            self.out_.push_back(b'\n')?;
+        }
+        for (function, id) in names.functions.iter().zip(0u32..) {
+            let defined = |id| program.symbols[id as usize].kind == SymbolKind::FunctionDefinition;
+            if function.name == 0 || !defined(id) {
+                continue;
+            }
+            self.word(spelling_Keyword(Keyword::DebugFunction))?;
+            self.symbol(id)?;
+            self.out_.push_back(b' ')?;
+            self.debug_numbers(&[function.space])?;
+            self.debug_name(function.name)?;
+            if function.method != 0 {
+                self.out_.push_back(b' ')?;
+                self.number(u64::from(function.method))?;
+            }
+            self.out_.push_back(b'\n')?;
+        }
+        Ok(())
+    }
     fn debug_info(&mut self) -> Result<(), StringError> {
         if self.program_.debug.is_null() {
             return Ok(());
@@ -852,6 +905,13 @@ impl<'a> Writer<'a> {
                 crate::compat::cpp_try!(self.out_.push_back(b' '));
                 crate::compat::cpp_try!(self.number(local.scope as u64));
                 crate::compat::cpp_try!(self.out_.push_back(b' '));
+                let inside = local.path.0 != 0 || local.offset != 0;
+                if local.parameter != 0 || inside {
+                    self.debug_numbers(&[local.parameter])?;
+                }
+                if inside {
+                    self.debug_numbers(&[local.path.0, local.offset])?;
+                }
                 crate::compat::cpp_try!(self.debug_name(local.name));
                 crate::compat::cpp_try!(self.location(&local.declaration));
                 crate::compat::cpp_try!(self.out_.push_back(b'\n'));

@@ -1196,7 +1196,7 @@ impl<'q> Selecting<'q> {
         if self.state_.i386_
             || self.state_.eh_model_ != EhModel::Host
             || self.program().target != super::target_h::Target::Linux
-            || !self.program().debug.is_null()
+            || self.program().keeps_variables()
             || inst.flags & IF_VOLATILE.0 != 0
             || !matches!(inst.op, Opcode::Load | Opcode::Store)
             || !self.small_pair_body()
@@ -1210,7 +1210,13 @@ impl<'q> Selecting<'q> {
         if self.state_.level_ == 0 && !self.split_o0_pair_ {
             // Only straight-line data transfers qualify. In particular, a
             // call can return twice and level zero skips that call analysis.
-            if self.state_.frame_pinned_
+            // A variable that a debugger knows keeps its slot, which the
+            // forwarding would not store to.
+            let known = (self.program().debug.get())
+                .and_then(|debug| debug.functions.get(self.state_.symbol_ as usize))
+                .is_some_and(|function| !function.locals.is_empty());
+            if known
+                || self.state_.frame_pinned_
                 || self.output().variadic
                 || !self.body().instructions.iter().all(|other| {
                     other.flags & IF_VOLATILE.0 == 0

@@ -16,7 +16,7 @@ fn hosted_move(c: &FunctionContext) -> Option<SymbolId> {
     if !crate::target_model_h::is_linux64(p.target)
         || c.body.pointer_bytes != 8
         || p.symbols[c.symbol as usize].metadata.facts.no_builtin
-        || !p.debug.is_null()
+        || p.keeps_variables()
         || !c.body.code_labels.is_empty()
     {
         return None;

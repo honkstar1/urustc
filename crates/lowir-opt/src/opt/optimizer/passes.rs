@@ -182,7 +182,7 @@ pub fn inline_source_required(program: &mut Program) -> Result<(), BadAlloc> {
             |context| -> Result<(), BadAlloc> {
                 with_context_pool(|pool| {
                     let pooled = PooledContext::new(context, pool);
-                    if pooled.context.program().debug.is_null()
+                    if !pooled.context.program().keeps_variables()
                         && pooled.context.program().symbols[symbol as usize]
                             .metadata
                             .facts

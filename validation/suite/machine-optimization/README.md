@@ -577,7 +577,11 @@ the two tools agree on the LowIR boundary. The programs check language and
 lifetime behavior; they do not require diagnostic counters or a particular
 backend design.
 
-`make test-debuginfo` runs `tests/debuginfo/o1`, `o2` and `o3`. Both targets
+`make test-debuginfo` runs `tests/debuginfo/o1`, `o2` and `o3`. It also compiles every
+input with and without [names for debuggers](../lowir/lowir.md#unit-and-function-names), each
+function in a section of its own, and compares the object files without their debug
+sections. Variables of such a unit don't keep their storage. If you let two objects of the
+frame share their place or remove the frame, drop the variables that were there. Both targets
 must pass. Finish with `make test-report-through-pa34` from the repository root
 before continuing to PA35's self-host ladder. See
 [Testing and references](../TESTING_AND_REFERENCES.md) for test selection.

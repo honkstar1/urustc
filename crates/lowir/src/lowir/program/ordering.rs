@@ -171,6 +171,7 @@ impl Program {
             view: None,
             allocation_functions: Table::new(),
             debug: Default::default(),
+            debug_names: Default::default(),
             assembly: Default::default(),
             names,
             symbols: Table::new(),

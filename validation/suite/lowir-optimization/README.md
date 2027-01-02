@@ -2342,6 +2342,21 @@ survive the source-to-LowIR optimizer path: the locations of
 `../pa8/lowir.md` "Debug Locations", which each surviving, moved or copied
 instruction keeps.
 
+A unit that [states names for debuggers](../lowir/lowir.md#unit-and-function-names)
+must come out as it would without any record. [The check](../scripts/check_debug_names.py)
+takes every input of this lesson, gives each instruction a line, each slot a variable
+and each function a name, and compares the optimized text and the object file with those of
+the plain input. Three things are easy to get wrong:
+
+- A pass that merges equal instructions finds that their lines differ. Merge them and
+  keep one of the lines.
+- Two slots that are never used together can be one, even if both are variables. Drop
+  the records of both, since a debugger could not tell which one the slot holds. A unit
+  with variables and *without* names keeps its slots apart
+  ([both cases](tests/debuginfo/o3/)).
+- A [copy of a function](tests/debuginfo/o2/200-a-copy-has-the-name-of-its-function.t)
+  made for some of its callers has the name of the original.
+
 For each LowIR `.t` test, the harness records the tool exit status and compares the
 generated output against the oracle for that test directory. Failed reference
 cases are judged by exit status; successful reference cases are judged by the

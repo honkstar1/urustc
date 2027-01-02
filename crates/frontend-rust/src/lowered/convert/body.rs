@@ -231,6 +231,8 @@ impl Scratch {
             layout: std::mem::take(&mut self.layout),
             facts: std::mem::take(&mut self.facts),
             temps,
+            lines: Vec::new(),
+            locations: Vec::new(),
         }
     }
 }

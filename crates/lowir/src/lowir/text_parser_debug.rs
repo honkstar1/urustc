@@ -34,9 +34,9 @@ impl Parse<'_> {
         let kind = crate::compat::cpp_try!(self.parse_small_integer(b"debug type kind"));
         let encoding = crate::compat::cpp_try!(self.parse_small_integer(b"debug base encoding"));
         if kind < 0
-            || kind > DebugKind::Method.0 as i64
+            || kind > DebugKind::TypeArgument.0 as i64
             || encoding < 0
-            || encoding > DebugEncoding::Address.0 as i64
+            || encoding > DebugEncoding::Unicode.0 as i64
         {
             return self.fail(
                 crate::compat::cpp_try!(ByteString::from_bytes(
@@ -154,6 +154,22 @@ impl Parse<'_> {
                 0
             };
         }
+        let mut parameter = 0;
+        if !self.at(TokenKind::String) {
+            let value = self.parse_small_integer(b"debug parameter")?;
+            if !(0..=0xffff).contains(&value) {
+                return self.fail(b"debug parameter is out of range");
+            }
+            parameter = value as u32;
+        }
+        let (mut path, mut offset) = (0, 0);
+        if !self.at(TokenKind::String) {
+            path = self.parse_small_integer(b"debug local path")?;
+            offset = self.parse_small_integer(b"debug local offset")?;
+            if !(0..=3).contains(&path) || !(0..=0xffff_ffff).contains(&offset) {
+                return self.fail(b"debug local path is out of range");
+            }
+        }
         if !self.at(TokenKind::String) {
             return self.fail(
                 crate::compat::cpp_try!(ByteString::from_bytes(
@@ -193,6 +209,9 @@ impl Parse<'_> {
                 name,
                 declaration: location,
                 scope,
+                parameter,
+                path: DebugPath(path as u32),
+                offset: offset as u32,
             },
         ));
         Ok(())
@@ -201,6 +220,12 @@ impl Parse<'_> {
 
 impl Parser {
     pub(super) fn finish_debug(&mut self, program: &mut Program) -> ParseResult<()> {
+        if let Some(symbol) = Self::misnamed(program) {
+            return self.fail_at(
+                self.symbol_uses_[symbol as usize],
+                b"a debug name requires a defined function",
+            );
+        }
         if program.debug.is_null() {
             return Ok(());
         }

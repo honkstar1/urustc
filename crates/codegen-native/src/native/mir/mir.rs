@@ -146,6 +146,8 @@ pub struct Function {
     pub preserve_offset: i32,
     pub bindings: Vec<FrameBinding>,
     pub debug_slots: Vec<DebugSlot>,
+    /// Whether those stay apart from all other storage.
+    pub keeps_variables: bool,
     pub blocks: Vec<Block>,
     pub insts: Vec<Inst>,
     pub assembly: Shared<AssemblySites>,
@@ -202,6 +204,7 @@ impl Default for Function {
             preserve_offset: 0,
             bindings: Vec::new(),
             debug_slots: Vec::new(),
+            keeps_variables: false,
             blocks: Vec::new(),
             insts: Vec::new(),
             assembly: Shared::default(),
@@ -246,6 +249,7 @@ impl Function {
         self.preserve_offset = 0;
         self.bindings.clear();
         self.debug_slots.clear();
+        self.keeps_variables = false;
         self.blocks.clear();
         self.insts.clear();
         self.assembly.reset();

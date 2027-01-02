@@ -263,7 +263,6 @@ fn merge_tail_suffixes(f: &mut Function) -> Result<bool, BadAlloc> {
         || f.eh_records_pushed
         || !f.code_labels.is_empty()
         || !f.assembly.is_null()
-        || !f.locations.is_empty()
         || f.cold_split_block != kNoId
     {
         return Ok(false);

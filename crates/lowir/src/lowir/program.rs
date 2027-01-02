@@ -9,6 +9,7 @@ use super::lowir_types_h::{
 };
 use super::target_model_h as target_model;
 use crate::compat::nullable_owned::NullableOwned;
+use crate::compat::{BadAlloc, vector};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Mutex;
@@ -416,6 +417,7 @@ pub struct Program {
     // vectors in C++ reverse declaration order.
     pub assembly: Part<super::lowir_assembly_h::AssemblyModule>,
     pub debug: NullableOwned<super::lowir_debug_info_h::DebugInfo>,
+    pub debug_names: NullableOwned<super::lowir_debug_info_h::DebugNames>,
     pub allocation_functions: Table<u8>,
     pub unkept_parameters: Table<u64>,
     pub function_writes: Table<FunctionWrites>,
@@ -425,6 +427,29 @@ pub struct Program {
 }
 
 impl Program {
+    /// Whether optimizations leave each variable that a debugger is told of
+    /// where its record says. Where the program names what a debugger shows,
+    /// the code is the same as without records: those of variables that a
+    /// pass puts elsewhere go.
+    pub fn keeps_variables(&self) -> bool {
+        !self.debug.is_null() && self.debug_names.is_null()
+    }
+
+    /// A debugger calls function `copy` what it calls `function`, which it was
+    /// made from.
+    pub fn name_copy(&mut self, function: SymbolId, copy: SymbolId) -> Result<(), BadAlloc> {
+        let names = self.debug_names.get_mut().map(|names| &mut names.functions);
+        if let Some(names) = names
+            && let Some(&name) = names.get(function as usize)
+        {
+            if names.len() <= copy as usize {
+                vector::resize_default(names, copy as usize + 1)?;
+            }
+            names[copy as usize] = name;
+        }
+        Ok(())
+    }
+
     /// Keep the arena owned by the program, even when passes intern new names.
     #[inline]
     pub fn intern_name(&mut self, text: &[u8]) -> Result<NameId, crate::compat::BadAlloc> {

@@ -702,8 +702,7 @@ fn sink_lea_steps_across_jcc(function: &mut Function, live_in: &[u32], held: u32
             && !function.blocks[target].landing
             && target != 0
             && target > b + 1
-            && function.blocks[target].count > 0
-            && function.locations.is_empty();
+            && function.blocks[target].count > 0;
         prepends.clear();
         let mut prepend_written = 0u32;
         let mut prepend_read = 0u32;
@@ -2348,6 +2347,7 @@ pub fn drop_unused_frame(function: &mut Function) -> bool {
         return false;
     }
     function.stack_size = 0;
+    function.debug_slots.clear();
     true
 }
 pub(super) fn decided_condition(cond: Cond, test: bool, mut a: u64, mut b: u64, bytes: u32) -> i32 {

@@ -176,7 +176,7 @@ pub static SPLIT_GUARDED_RECORD: PassFunction = PassFunction {
 pub fn split_guarded_record(context: &mut FunctionContext) -> Result<bool, BadAlloc> {
     {
         let body = &*context.body;
-        if body.layout.len() != 4 || body.slots.is_empty() || !body.locations.is_empty() {
+        if body.layout.len() != 4 || body.slots.is_empty() {
             return Ok(false);
         }
         let entry = body.layout[0];

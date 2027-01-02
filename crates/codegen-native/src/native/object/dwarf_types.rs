@@ -10,6 +10,8 @@ pub struct DwarfTypes<'a> {
     pub(super) debug_: &'a DebugInfo,
     pub(super) strings_symbol_: u32,
     pub(super) specifications_: Vec<u64>,
+    /// The first abbreviation that is a type's.
+    pub(super) base_: u32,
     pub(super) codes_: Vec<u32>,
     pub(super) first_child_: Vec<u32>,
     pub(super) next_child_: Vec<u32>,

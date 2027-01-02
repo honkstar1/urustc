@@ -1,0 +1,40 @@
+declare function @malloc(%size : i64) -> ptr [linkage=c, binding=strong]
+declare function @free(%p : ptr) -> void [linkage=c, binding=strong]
+
+function @fill(%out : ptr) -> i64 [binding=internal, no_inline=yes] !dbg(copies.rs, 3, 1) {
+  block ^entry:
+    store u32 353240832, %out !dbg(copies.rs, 5, 9)
+    %t1 = index i8 %out, 4 !dbg(copies.rs, 5, 9)
+    store u32 824845084, %t1 !dbg(copies.rs, 5, 9)
+    return i64 13 !dbg(copies.rs, 8, 1)
+}
+function @unread(%n : i64) -> i64 [no_inline=yes] !dbg(copies.rs, 10, 1) {
+  block ^entry:
+    %sum = call i64 @__private_output0(%n) !dbg(copies.rs, 12, 13)
+    return i64 %sum !dbg(copies.rs, 14, 1)
+}
+function @main() -> i64 [role=entry] !dbg(copies.rs, 16, 1) {
+  block ^entry:
+    %p = call ptr @malloc(8) !dbg(copies.rs, 17, 13)
+    %a = call i64 @fill(%p) !dbg(copies.rs, 18, 13)
+    %x = load u8 %p !dbg(copies.rs, 19, 13)
+    %y = convert zext i64 u8 %x !dbg(copies.rs, 19, 13)
+    %b = call i64 @unread(%y) !dbg(copies.rs, 20, 13)
+    %c = binary sub i64 %a, %b !dbg(copies.rs, 21, 5)
+    %d = binary sub i64 %c, 1 !dbg(copies.rs, 21, 5)
+    return i64 %d !dbg(copies.rs, 22, 1)
+}
+function @__private_output0(%n : i64) -> i64 [binding=internal, no_inline=yes] !dbg(copies.rs, 3, 1) {
+  block ^entry:
+    %sum = binary add i64 %n, 5 !dbg(copies.rs, 7, 5)
+    return i64 %sum !dbg(copies.rs, 8, 1)
+}
+debug_unit 28 "copies.rs" "a compiler" "/build" @main
+debug_space 1 0 "copies"
+debug_function @main 1 "main"
+debug_function @fill 1 "fill"
+debug_function @unread 1 "unread"
+debug_function @__private_output0 1 "fill"
+debug_type 1 1 4 0 0 0 1 0 0 0 "u8"
+debug_type 2 2 0 0 1 0 8 0 0 0 "*mut u8"
+debug_type 3 1 4 0 0 0 8 0 0 0 "u64"

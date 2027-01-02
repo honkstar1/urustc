@@ -2156,7 +2156,7 @@ impl<'q> Selecting<'q> {
                 && !self.state_.i386_
                 && self.state_.eh_model_ == EhModel::Host
                 && self.program().target == super::target_h::Target::Linux
-                && self.program().debug.is_null()
+                && !self.program().keeps_variables()
                 && body.code_labels.is_empty();
             self.for_each_inst(|this, id, _| {
                 let inst = &body.instructions[id as usize];

@@ -322,6 +322,9 @@ impl Keyword {
     pub const Export: Self = Self(20);
     pub const Tail: Self = Self(21);
     pub const Unaligned: Self = Self(22);
+    pub const DebugUnit: Self = Self(23);
+    pub const DebugSpace: Self = Self(24);
+    pub const DebugFunction: Self = Self(25);
 }
 
 /// Fixed-underlying C++ byte enum; unnamed byte values remain representable.
@@ -374,7 +377,7 @@ pub const kValueKindCount: u32 = ValueKind::Float.0 as u32 + 1;
 
 pub const kNamedLiteralCount: u32 = NamedLiteral::SignalingNaN.0 as u32 + 1;
 
-pub const kKeywordCount: u32 = Keyword::Unaligned.0 as u32 + 1;
+pub const kKeywordCount: u32 = Keyword::DebugFunction.0 as u32 + 1;
 
 pub fn spelling_TypeKind(value: TypeKind) -> &'static CStr {
     static kTypeKinds: [&CStr; kTypeKindCount as usize] = [
@@ -520,6 +523,9 @@ pub fn spelling_Keyword(value: Keyword) -> &'static CStr {
         c"export",
         c"tail",
         c"unaligned",
+        c"debug_unit",
+        c"debug_space",
+        c"debug_function",
     ];
     kKeywords[value.0 as usize]
 }

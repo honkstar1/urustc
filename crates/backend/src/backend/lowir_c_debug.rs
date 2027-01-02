@@ -355,6 +355,9 @@ impl CppgmLowir {
             },
             declaration: where_,
             scope,
+            parameter: 0,
+            path: Default::default(),
+            offset: 0,
         };
         vector::push(
             &mut self.program.debug.get_mut().expect("debug owner").functions[function as usize]

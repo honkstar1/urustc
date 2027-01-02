@@ -433,7 +433,7 @@ pub fn this_adjusting_thunk(program: &Program, symbol: SymbolId) -> bool {
 }
 
 pub fn prune_private_constant_data(program: &mut Program) -> Result<bool, BadAlloc> {
-    if !program.debug.is_null()
+    if program.keeps_variables()
         || !program
             .order
             .iter()

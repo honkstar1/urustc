@@ -1,0 +1,3 @@
+# The unit has variables and states no names: each variable keeps its storage.
+count(/= addr \$/) == 3 in @either
+has(/!dbg\(/) in @either

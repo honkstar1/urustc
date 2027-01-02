@@ -844,7 +844,12 @@ impl<'a> ObjectCompiler<'a> {
         for label in &self.mir_.code_labels {
             crate::compat::cpp_try!(vector::push(&mut self.code_labels_, (label.symbol, symbol),));
         }
-        if !target_model_h::is_i386(self.image_.target) && !self.emitter_.locations().is_empty() {
+        let named = (p.debug_names.get())
+            .and_then(|names| names.functions.get(symbol as usize))
+            .is_some_and(|function| function.name != 0);
+        if !target_model_h::is_i386(self.image_.target)
+            && (named || !self.emitter_.locations().is_empty())
+        {
             if self.debug_.is_null() {
                 self.debug_
                     .reset(Some(crate::compat::cpp_try!(Owned::try_new_with(|| Ok::<
@@ -862,7 +867,7 @@ impl<'a> ObjectCompiler<'a> {
                 f.location,
                 self.emitter_.locations(),
                 &self.mir_,
-                self.emitter_.frame_base(),
+                (self.emitter_.frame_base(), named),
             ));
         }
         if symbol as usize >= self.emitted_.len() {

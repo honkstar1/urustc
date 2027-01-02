@@ -1,0 +1,10 @@
+dwarf-facts 1
+object native
+debug_info present
+debug_line present
+debug_loc absent
+compile_unit tests/debuginfo/object-o2/200-code-before-the-first-statement.t
+subprogram _Z5twicei line 4
+line 4
+line 5
+line 6

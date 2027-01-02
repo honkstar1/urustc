@@ -1,0 +1,4 @@
+# No path of @either uses two of its slots at once, so one is enough. The unit
+# states names, so its variables do not keep them apart.
+count(/= addr \$/) == 1 in @either
+has(/!dbg\(/) in @either

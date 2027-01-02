@@ -164,8 +164,7 @@ fn snapshot_plan(
     let f = &program.functions[program.symbols[symbol as usize].detail as usize];
     let body = f.body.get().expect("snapshot candidate has a body");
     let signature = &program.signatures[f.signature as usize];
-    if !body.locations.is_empty()
-        || body.layout.is_empty()
+    if body.layout.is_empty()
         || !body.code_labels.is_empty()
         || signature.boundary.arity != CAM_FIXED
         || signature.parameter_count > 6

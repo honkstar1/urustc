@@ -149,7 +149,9 @@ bottom. From `-O1`:
   (`shared_frame_objects`). An object is live from a write to its last
   read; two objects stay apart when one is written while the other is
   live. A function that calls `setjmp` or another routine that returns
-  twice shares none, and a local with debug information keeps its storage.
+  twice shares none, and a local with debug information keeps its storage,
+  unless the unit states names for debuggers (`keeps_variables`): then the local
+  loses its record if its storage is shared.
   The step runs where the order may change;
 - other frame space is not reclaimed after the cleanups, so a binding may
   name an object that no instruction touches any more;
