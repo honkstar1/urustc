@@ -57,7 +57,7 @@ Pass `--against PATH_TO_PREVIOUS_URUSTC` to diff objects and listings against an
 | Any | Unit tests, affected course lessons, `make quality` (formatting, Clippy, size, boundary, unsafe audits) |
 | Language, metadata, or lowering | Hosted programs over `rust-src`, `tools/rust_placement.py --hosted`, and `round_trip.py` |
 | Shared LowIR / backend / runtime | C++ compliance suite and `tools/compile_gate.py` instruction budget |
-| Release | Two-stage [self-hosting check](../assignments/rust-frontend-acceptance/README.md#reproducible-builds) (byte-identical compiler + full lesson re-run) |
+| Release | Two-stage [self-hosting check](../assignments/rust-frontend-acceptance/README.md#reproducible-builds) (byte-identical compiler + full lesson re-run), which CI makes on `main`: tag a commit after its run there has passed |
 
 ## Known limits
 
