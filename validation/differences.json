@@ -409,8 +409,8 @@
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/driver/o3/500-source-pair-sums.ref",
     "before": "ef034cff72bc745a22c963359e3784450f16d5ec",
-    "after": "0abe635867e5a038a5fb5832aaa74f73380e052b",
-    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone."
+    "after": "d618e2ca934dfe7f3766ba7b23326e47dc8feae5",
+    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. A loop with few operations in lanes, such as `energy`, does two wide rounds in a turn."
   },
   {
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",

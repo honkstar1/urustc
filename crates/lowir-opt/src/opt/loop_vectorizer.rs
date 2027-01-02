@@ -176,6 +176,7 @@ struct LoopVectorizer<'a, 'ctx> {
     fixed_lanes: Vec<u8>,
     broadcasts: Vec<((Value, TypeKind), Value)>,
     live_outs: Vec<TempId>,
+    copies_without_tests: Vec<checked_rounds::Copy>,
 }
 impl<'ctx> ContextBody<'ctx> for LoopVectorizer<'_, 'ctx> {
     #[inline(always)]
@@ -227,6 +228,7 @@ impl<'a, 'ctx> LoopVectorizer<'a, 'ctx> {
             fixed_lanes: Vec::new(),
             broadcasts: Vec::new(),
             live_outs: Vec::new(),
+            copies_without_tests: Vec::new(),
         }
     }
     fn literal(&mut self, value: i64) -> Result<Value, BadAlloc> {
@@ -873,6 +875,7 @@ impl LoopVectorizer<'_, '_> {
 }
 impl Drop for LoopVectorizer<'_, '_> {
     fn drop(&mut self) {
+        drop(std::mem::take(&mut self.copies_without_tests));
         drop(std::mem::take(&mut self.live_outs));
         drop(std::mem::take(&mut self.broadcasts));
         drop(std::mem::take(&mut self.fixed_lanes));
@@ -901,6 +904,8 @@ pub static VECTORIZE_LOOPS: PassFunction = PassFunction {
 
 #[path = "loop_vectorizer/byte_counts.rs"]
 mod byte_counts;
+#[path = "loop_vectorizer/checked_rounds.rs"]
+mod checked_rounds;
 pub(super) use byte_counts::byte_distance;
 #[path = "loop_vectorizer/reductions.rs"]
 mod reductions;

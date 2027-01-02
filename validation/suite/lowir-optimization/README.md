@@ -854,6 +854,21 @@ scalar epilogue of a wide loop in `epilogue_no_revect` and keep cheap
 extracts inside non-latch-dominating rare loop blocks in `rare_extract_licm`
 while still hoisting latch-dominating extracts in `hot_extract_licm`.
 
+A loop over arrays often tests each index, and a failed test ends it. In
+`857-tests-that-fail-late` (`tests/regression/o3`), `blend` has four ways out. Each
+test compares a number that goes up by one with a limit that stays, or asks the same
+in every round. So compute before the loop how many rounds pass each test: the limit
+less the first number, and none if the first round fails. The least of these counts
+is the number of rounds in which the loop needs no tests and can run in lanes. Let
+the loop itself go on from there, with its tests. It then fails in the same round and
+with the same index as before, after the same stores. It can go on after any round,
+so the rounds that are left over when the lanes are full need no loop of their own.
+
+Count whole rounds, from the header back to the header, and each exit is the same to
+you, whichever test ends the loop normally. The sum of an index and an offset can wrap
+(`moved` with an offset of -1): compare the first number without the sign, and count up
+from it. Make no copy of the loop if it cannot run in lanes (`running`).
+
 In `672-constant-and-versioned-fills`, collapse repeated-byte constant
 wide-fill loops together with their scalar tail into a guarded `memset`
 in `const_fill_collapse` and `const_fill_cloned_literals`, version runtime

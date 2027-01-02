@@ -168,67 +168,74 @@ function @energy(%a : ptr, %n : i32) -> u32 [binding=internal, object=_ZL6energy
     branch %t1, ^loop_preheader_1, ^for_end_7
 
   block ^loop_preheader_1:
-    %t2 = cmp uge i32 %n, 8
+    %t2 = cmp uge i32 %n, 16
     branch %t2, ^loop_preheader_2, ^loop_preheader_5
 
   block ^loop_preheader_2:
-    %t3 = binary add i32 %n, -8
+    %t3 = binary add i32 %n, -16
     %t4 = vector pzero
     jump ^wide_loop_3
 
   block ^wide_loop_3:
-    %t5 = phi v128 [^loop_preheader_2: %t4, ^wide_loop_3: %t11]
-    %t6 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t12]
-    %t7 = index inbounds i16 [projection=array_element] %a, %t6
-    %t8 = load v128 %t7
-    %t9 = vector pmaddwd %t8, %t8
-    %t10 = vector psrldi %t9, 4
-    %t11 = vector paddd %t5, %t10
-    %t12 = binary add nowrap i64 %t6, 8
-    %t13 = convert trunc exact i32 i64 %t12
-    %t14 = cmp le i32 %t13, %t3
-    branch %t14, ^wide_loop_3, ^loop_exit_4
+    %t5 = phi v128 [^loop_preheader_2: %t4, ^wide_loop_3: %t12]
+    %t6 = phi i64 [^loop_preheader_2: 0, ^wide_loop_3: %t18]
+    %t7 = phi v128 [^loop_preheader_2: %t4, ^wide_loop_3: %t17]
+    %t8 = index inbounds i16 [projection=array_element] %a, %t6
+    %t9 = load v128 %t8
+    %t10 = vector pmaddwd %t9, %t9
+    %t11 = vector psrldi %t10, 4
+    %t12 = vector paddd %t5, %t11
+    %t13 = index inbounds i16 [projection=array_element] %t8, 8
+    %t14 = load v128 %t13
+    %t15 = vector pmaddwd %t14, %t14
+    %t16 = vector psrldi %t15, 4
+    %t17 = vector paddd %t7, %t16
+    %t18 = binary add nowrap i64 %t6, 16
+    %t19 = convert trunc exact i32 i64 %t18
+    %t20 = cmp le i32 %t19, %t3
+    branch %t20, ^wide_loop_3, ^loop_exit_4
 
   block ^loop_exit_4:
-    %t15 = vector pshufd %t11, 78
-    %t16 = vector paddd %t11, %t15
-    %t17 = vector pshufd %t16, 177
-    %t18 = vector paddd %t16, %t17
-    %t19 = vector toi32 %t18
-    %t20 = copy u32 %t19
-    %t21 = cmp lt i32 %t13, %n
-    branch %t21, ^loop_preheader_5, ^for_end_7
+    %t21 = vector paddd %t12, %t17
+    %t22 = vector pshufd %t21, 78
+    %t23 = vector paddd %t21, %t22
+    %t24 = vector pshufd %t23, 177
+    %t25 = vector paddd %t23, %t24
+    %t26 = vector toi32 %t25
+    %t27 = copy u32 %t26
+    %t28 = cmp lt i32 %t19, %n
+    branch %t28, ^loop_preheader_5, ^for_end_7
 
   block ^loop_preheader_5:
-    %t22 = phi i32 [^loop_preheader_1: 0, ^loop_exit_4: %t19]
-    %t23 = phi i32 [^loop_preheader_1: 0, ^loop_exit_4: %t13]
-    %t24 = copy u32 %t22
-    %t25 = convert sext i64 i32 %t23
+    %t29 = phi i32 [^loop_preheader_1: 0, ^loop_exit_4: %t26]
+    %t30 = phi i32 [^loop_preheader_1: 0, ^loop_exit_4: %t19]
+    %t31 = copy u32 %t29
+    %t32 = convert sext i64 i32 %t30
     jump ^for_body_6
 
   block ^for_body_6:
-    %t26 = phi u32 [^for_body_6: %t39, ^loop_preheader_5: %t24]
-    %t27 = phi i64 [^for_body_6: %t40, ^loop_preheader_5: %t25]
-    %t28 = index inbounds i16 [projection=array_element] %a, %t27
-    %t29 = load typed i16 %t28
-    %t30 = convert sext i32 i16 %t29
-    %t31 = binary mul nowrap i32 %t30, %t30
-    %t32 = index i16 [projection=array_element] %t28, 1
-    %t33 = load typed i16 %t32
-    %t34 = convert sext i32 i16 %t33
-    %t35 = binary mul nowrap i32 %t34, %t34
-    %t36 = binary add nowrap i32 %t31, %t35
-    %t37 = copy u32 %t36
-    %t38 = binary ushr u32 %t37, 4
-    %t39 = binary add u32 %t38, %t26
-    %t40 = binary add nowrap i64 %t27, 2
-    %t41 = convert trunc exact i32 i64 %t40
-    %t42 = cmp lt i32 %t41, %n
-    branch %t42, ^for_body_6, ^for_end_7
+    %t33 = phi u32 [^for_body_6: %t46, ^loop_preheader_5: %t31]
+    %t34 = phi i64 [^for_body_6: %t47, ^loop_preheader_5: %t32]
+    %t35 = index inbounds i16 [projection=array_element] %a, %t34
+    %t36 = load typed i16 %t35
+    %t37 = convert sext i32 i16 %t36
+    %t38 = binary mul nowrap i32 %t37, %t37
+    %t39 = index i16 [projection=array_element] %t35, 1
+    %t40 = load typed i16 %t39
+    %t41 = convert sext i32 i16 %t40
+    %t42 = binary mul nowrap i32 %t41, %t41
+    %t43 = binary add nowrap i32 %t38, %t42
+    %t44 = copy u32 %t43
+    %t45 = binary ushr u32 %t44, 4
+    %t46 = binary add u32 %t45, %t33
+    %t47 = binary add nowrap i64 %t34, 2
+    %t48 = convert trunc exact i32 i64 %t47
+    %t49 = cmp lt i32 %t48, %n
+    branch %t49, ^for_body_6, ^for_end_7
 
   block ^for_end_7:
-    %t43 = phi u32 [^entry: 0, ^for_body_6: %t39, ^loop_exit_4: %t20]
-    return u32 %t43
+    %t50 = phi u32 [^entry: 0, ^for_body_6: %t46, ^loop_exit_4: %t27]
+    return u32 %t50
 }
 function @apart(%t : ptr, %w : ptr) -> u32 [binding=internal, object=_ZL5apartPKsS0_i, no_inline=yes] {
   block ^entry:

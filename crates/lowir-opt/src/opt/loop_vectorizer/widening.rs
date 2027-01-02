@@ -1302,6 +1302,17 @@ impl LoopVectorizer<'_, '_> {
         }
         Ok(self.live_outs.is_empty() || self.c.cfg.pred_count(after) == 1)
     }
+    /// How many instructions work in lanes. The others count and form
+    /// addresses, which a copy of them mostly shares.
+    fn lane_work(&self) -> usize {
+        let p = self.body();
+        let wide = |&&id: &&InstId| {
+            let inst = r!(p, instructions, id);
+            matches!(inst.op, Opcode::Load | Opcode::Store)
+                || self.in_wide[inst.result as usize] != 0
+        };
+        self.code.iter().filter(wide).count()
+    }
     pub(super) fn round_copies(&self) -> i64 {
         // A read-only query of the program target and the analyzed instructions.
         {
@@ -1316,7 +1327,7 @@ impl LoopVectorizer<'_, '_> {
             if if ordered {
                 !native || self.reductions.len() != 1 || self.code.len() > kPairedOrderedCode
             } else {
-                self.code.len() > kPairedCode
+                self.code.len() > kPairedCode && self.lane_work() > kPairedCode / 2
             } {
                 return self.copies;
             }
@@ -2267,7 +2278,7 @@ impl LoopVectorizer<'_, '_> {
                 return Ok(false);
             }
             crate::compat::cpp_try!(self.c.entry_block_of(Some(&VECTORIZE_LOOPS), true));
-            let mut changed = false;
+            let mut changed = self.run_rounds_without_tests()?;
             let mut touched = Vec::new();
             for _round in 0..32 {
                 crate::compat::cpp_try!(vector::resize(
@@ -2300,6 +2311,7 @@ impl LoopVectorizer<'_, '_> {
                     }
                     self.done[self.b as usize] = 1;
                     crate::compat::cpp_try!(self.vectorize(r#loop as u32));
+                    self.mark_vectorized(self.b);
                     one = true;
                 }
                 if !one {
@@ -2312,6 +2324,7 @@ impl LoopVectorizer<'_, '_> {
                 crate::compat::cpp_try!(map_instruction_blocks(&self.c.body, &mut self.c.block_of));
                 self.c.invalidate_block_of();
             }
+            self.finish_copies()?;
             Ok(changed)
         }
     }
