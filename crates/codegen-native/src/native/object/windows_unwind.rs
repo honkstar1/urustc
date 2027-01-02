@@ -11,6 +11,10 @@ const FRAME_REGISTER: u8 = 5;
 const SAVE_XMM128: u8 = 8;
 const SAVE_XMM128_FAR: u8 = 9;
 
+/// What [`encode_unwind_info`] says of a function that leaves the stack
+/// pointer and the registers of its caller alone, and so calls nothing.
+pub const NOTHING_MOVES: [u8; 4] = [1, 0, 0, 0];
+
 /// Appends what the prologue of `facts` does, its last step first, as the
 /// system's `UNWIND_INFO`. With `handler` the place of the personality
 /// function follows, and after that belongs its data.

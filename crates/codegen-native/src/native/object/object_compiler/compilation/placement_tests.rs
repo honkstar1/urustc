@@ -131,7 +131,8 @@ fn coff_parts(file: &[u8]) -> Vec<CoffPart> {
 }
 
 /// With a section per function, Microsoft's linkers drop and fold any
-/// function, so each is a COMDAT with its unwind tables beside it.
+/// function, so each is a COMDAT with its unwind tables beside it. One that
+/// moves nothing has none: the system takes it for a leaf.
 #[test]
 fn windows_linkers_can_drop_and_fold_each_function() {
     use crate::coff_object_writer_cpp::{CoffLinker, encode_coff_object};
@@ -148,6 +149,10 @@ function @local() -> i32 [binding=internal, no_inline=yes] {
     %r = call i32 @other()
     %s = binary add i32 %r, 2
     return i32 %s
+}
+function @leaf() -> i32 {
+  block ^entry:
+    return i32 3
 }
 function @user() -> i32 {
   block ^entry:
@@ -185,7 +190,7 @@ function @user() -> i32 {
         .into_iter()
         .filter(|&k| apart[k].comdat)
         .collect();
-    assert_eq!(functions.len(), 3);
+    assert_eq!(functions.len(), 4);
     for &k in &functions {
         assert_eq!(apart[k].selection, 1, "no second definition is allowed");
     }

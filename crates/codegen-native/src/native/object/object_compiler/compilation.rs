@@ -39,7 +39,7 @@ use super::runtime_h::*;
 use super::selector_h::Selector;
 use super::target_h::Target;
 use super::target_model_h::{self, is_msvc, is_windows};
-use super::windows_unwind_cpp::encode_unwind_info;
+use super::windows_unwind_cpp::{NOTHING_MOVES, encode_unwind_info};
 use crate::compat::{
     BadAlloc, byte_string::ByteString, host_metrics, nullable_owned::NullableOwned, owned::Owned,
     reentrant::Slot, vector,
@@ -1004,6 +1004,12 @@ impl<'a> ObjectCompiler<'a> {
                 encode_unwind_info(facts, true, &mut self.cfi_pool_)?;
             } else if windows {
                 encode_unwind_info(facts, lsda, &mut self.cfi_pool_)?;
+                // The list leaves out a leaf that moves nothing either.
+                let first = entry.cfi_first as usize;
+                if self.cfi_pool_[first..] == NOTHING_MOVES {
+                    self.cfi_pool_.truncate(first);
+                    return Ok(());
+                }
             } else {
                 encode_frame_instructions(facts, lsda, &mut self.cfi_pool_)?;
             }
