@@ -261,6 +261,8 @@ define_opcodes! {
     VUabd = 0x6e207400,
     VUaddlp = 0x6e202800,
     VUadalp = 0x6e206800,
+    VSaddlp = 0x4e202800,
+    VSadalp = 0x4e206800,
     VAnd = 0x4e201c00,
     VOrr = 0x4ea01c00,
     VFcvtl = 0x0e617800,

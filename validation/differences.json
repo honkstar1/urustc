@@ -661,8 +661,8 @@
     "test": "lowir-optimization/tests/o3/712-paired-running-sums.t",
     "path": "lowir-optimization/tests/regression/o3/500-vectorize-memory-sums.ref",
     "before": "ee125cb95ab57ecb7f8377178c4fb3f7a191b1bd",
-    "after": "9a9dd6ac943632a83b009da7538386c934dd93e5",
-    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Both sums kept at an invariant address start their second chain from zero and are stored once after the loop."
+    "after": "09f8048373dfd0ac207ad525919f0a4ba846276d",
+    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Both sums kept at an invariant address start their second chain from zero and are stored once after the loop. A sum of narrower numbers adds each two neighbors in a wider lane, so a round reads a whole register."
   },
   {
     "test": "lowir-optimization/tests/o3/712-paired-running-sums.t",
@@ -2663,8 +2663,8 @@
     "test": "lowir-optimization/tests/regression/o2/830-the-same-on-one-way.t",
     "path": "lowir-optimization/tests/regression/driver/o3/700-guarded-short-loop-groups.ref",
     "before": "1c0407195044b8bc92fc608daa9524ee27938002",
-    "after": "3ab34f564a624888490fc35321279b27627487cd",
-    "reason": "The loop ends when its counter equals the limit, so the test behind it reads the limit instead of the counter."
+    "after": "283618413ab4aa60b51a2a75c8e138c8b7104f72",
+    "reason": "The loop ends when its counter equals the limit, so the test behind it reads the limit instead of the counter. The loop that counts the marked bytes adds sixteen of them with one psadbw."
   },
   {
     "test": "lowir-optimization/tests/regression/o2/830-the-same-on-one-way.t",

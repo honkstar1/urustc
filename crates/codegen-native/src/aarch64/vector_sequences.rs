@@ -232,7 +232,7 @@ impl Selector<'_> {
         Ok(sum.next)
     }
 
-    fn is_zero_vector(&self, value: Value) -> bool {
+    pub(super) fn is_zero_vector(&self, value: Value) -> bool {
         let def = |temp: u32| self.body_.temps[temp as usize].def;
         value.is(ValueKind::Temp)
             && self

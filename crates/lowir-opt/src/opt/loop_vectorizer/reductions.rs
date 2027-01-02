@@ -1252,7 +1252,7 @@ impl LoopVectorizer<'_, '_> {
                     }
                     continue;
                 }
-                if inst.result == kNoId || self.mark_byte_count(self.code[at]) {
+                if inst.result == kNoId || self.mark_wide_sum(self.code[at]) {
                     continue;
                 }
                 let mut pairs = false;

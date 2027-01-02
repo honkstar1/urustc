@@ -279,6 +279,8 @@ fn floating_effects(ins: &Instruction, e: &mut Effects) -> bool {
         | Op::VUabd
         | Op::VUaddlp
         | Op::VUadalp
+        | Op::VSaddlp
+        | Op::VSadalp
         | Op::VMls
         | Op::VZip1
         | Op::VZip2

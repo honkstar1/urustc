@@ -36,16 +36,28 @@ impl Selector<'_> {
             VectorOp::Minps | VectorOp::Minpd | VectorOp::Maxps | VectorOp::Maxpd => {
                 self.lane_bound(inst)
             }
-            VectorOp::Punpcklbw | VectorOp::Punpcklwd => self.vector_extension(inst),
+            VectorOp::Punpcklbw => self.vector_extension(inst),
+            VectorOp::Punpcklwd | VectorOp::Punpckldq => {
+                let sum = self.add_neighbors(inst)?;
+                if sum == kNoId {
+                    self.vector_extension(inst)
+                } else {
+                    Ok(sum)
+                }
+            }
             VectorOp::Toi64 => self.vector_store(inst),
             VectorOp::Psadbw => self.byte_sum_accumulate(inst),
             VectorOp::Pand => self.choose_bits(inst),
             VectorOp::Paddw | VectorOp::Paddd => self.halving_add(inst),
-            VectorOp::Psrlwi
-            | VectorOp::Psrldi
-            | VectorOp::Psrlqi
-            | VectorOp::Psrawi
-            | VectorOp::Psradi => self.shift_accumulate(inst),
+            VectorOp::Psrawi | VectorOp::Psradi => {
+                let sum = self.add_neighbors(inst)?;
+                if sum == kNoId {
+                    self.shift_accumulate(inst)
+                } else {
+                    Ok(sum)
+                }
+            }
+            VectorOp::Psrlwi | VectorOp::Psrldi | VectorOp::Psrlqi => self.shift_accumulate(inst),
             VectorOp::Pshufd => {
                 let pair = self.horizontal_double_sum(inst)?;
                 if pair != kNoId {

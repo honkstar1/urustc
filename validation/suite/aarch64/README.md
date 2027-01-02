@@ -455,6 +455,10 @@ sequence and register assignments to meet those budgets.
   way. `uabd` gives the distance of unsigned bytes, whose sum is the same
   operation. After the loop, one `addp` adds both halves
   (`700-counts-of-bytes`).
+- `uadalp` and `sadalp` also add words in pairs to lanes of 32 bits, and those to
+  lanes of 64 bits. In LowIR such a step extends both halves of a register and adds
+  them. Recognize the whole chain, and check that nothing else reads the halves
+  (`700-neighbors-in-wider-lanes`).
 - LowIR puts the lanes of a register together as SSE does: a shuffle brings the other
   half down, one operation joins both, and so on until one lane is left. `ADDV`,
   `SMAXV`, `SMINV`, `UMAXV` and `UMINV` read all lanes at once

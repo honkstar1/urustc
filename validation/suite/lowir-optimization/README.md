@@ -1761,6 +1761,13 @@ marks in bytes, and add up those of each half with `psadbw` in every round, so
 that no byte can overflow. The two 64-bit sums are added after the loop and cut
 to the counter's width. `numbered` stores each count and stays as it is.
 
+In `862-neighbors-share-a-wider-lane`, other sums are wider than their numbers as
+well. Add each two neighbors in a lane of twice their width, so that every round
+reads whole registers. `psadbw` against zero adds bytes; turn over the highest bit
+of signed ones, and take off 128 for each. `pmaddwd` with ones adds signed words.
+For all others extend both halves and add them. A count of tests on wider numbers
+leaves a one in the lowest byte of a lane, and `psadbw` adds these as well.
+
 In `753-an-empty-block-in-a-loop`, the assembly block has no text and one
 pointer operand. It is there to be opaque: its memory effect holds, but it leaves
 all registers alone, unlike a call. So an address that is cheap to make again

@@ -86,7 +86,7 @@ impl LoopVectorizer<'_, '_> {
     }
 
     /// Turns the sign bits of all lanes over.
-    fn flipped(&mut self, v: Value, r#type: Type) -> Result<Value, BadAlloc> {
+    pub(super) fn flipped(&mut self, v: Value, r#type: Type) -> Result<Value, BadAlloc> {
         let sign = self.literal((1u64 << (lane_bytes(r#type) * 8 - 1)) as i64)?;
         let signs = self.broadcast(sign, r#type)?;
         self.vector(VectorOp::Pxor, v, signs, -1)

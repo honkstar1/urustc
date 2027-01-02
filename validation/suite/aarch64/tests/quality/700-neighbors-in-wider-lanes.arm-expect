@@ -1,0 +1,38 @@
+{
+  "source": true,
+  "units": [
+    "700-neighbors-in-wider-lanes.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      3
+    ],
+    "own_functions": {
+      "sum_u16": {
+        "instructions": 54
+      },
+      "sum_s16": {
+        "instructions": 55
+      },
+      "sum_s16_wide": {
+        "instructions": 58
+      },
+      "sum_u32": {
+        "instructions": 59
+      },
+      "sum_s32": {
+        "instructions": 58
+      },
+      "above": {
+        "instructions": 80
+      }
+    }
+  }
+}

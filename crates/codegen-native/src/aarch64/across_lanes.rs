@@ -2,7 +2,8 @@
 //!
 //! LowIR combines all lanes of a register with shuffles and shifts that bring
 //! the other half down, and chooses between two registers with an `and`, an
-//! `and` with the inverted mask and an `or`.
+//! `and` with the inverted mask and an `or`. It adds neighbors in lanes of
+//! twice the width by making two wider registers of one.
 
 use super::aarch64_mir_h::Op;
 use super::aarch64_selector_h::Selector;
@@ -108,6 +109,73 @@ impl<'a> Selector<'a> {
                 && next.ops[0] == Value::temp(word.result)
                 && storage_bytes(self.body_.temps[next.result as usize].r#type) <= bytes
         })
+    }
+
+    /// The two halves of a register, each with its lanes extended, add up to
+    /// the sums of neighbors. A register of sums so far can take them directly.
+    pub(super) fn add_neighbors(&mut self, first: &Instruction) -> Result<InstId, Error> {
+        let Some((at, source, signed, size)) = self.neighbor_sum(first) else {
+            return Ok(kNoId);
+        };
+        let sum = &self.body_.instructions[at as usize];
+        let lanes = self.vector_value(source, 16)?;
+        let added = Value::temp(sum.result);
+        if let Some(next) = self.sole_reader(sum, 1)
+            && next.sub == sum.sub
+            && let Some(so_far) = match next.ops {
+                [other, own, _] | [own, other, _] if own == added && other.is(ValueKind::Temp) => {
+                    Some(self.vectors_[other.index as usize])
+                }
+                _ => None,
+            }
+            && so_far != kNoId
+            && so_far == self.vectors_[next.result as usize]
+        {
+            let op = if signed { Op::VSadalp } else { Op::VUadalp };
+            self.out_.emit(op, so_far, lanes, 0, size << 22)?;
+            return Ok(sum.next);
+        }
+        let dest = match self.vectors_[sum.result as usize] {
+            kNoId => 16,
+            reg => reg,
+        };
+        let op = if signed { Op::VSaddlp } else { Op::VUaddlp };
+        self.out_.emit(op, dest, lanes, 0, size << 22)?;
+        self.save_vector(dest, sum.result)?;
+        Ok(at)
+    }
+
+    /// The sum that the sequence from `first` on makes, the register whose
+    /// neighbors it adds, whether they have signs, and the lanes' size.
+    fn neighbor_sum(&self, first: &Instruction) -> Option<(InstId, Value, bool, u32)> {
+        let signed = [VectorOp::Psrawi.0, VectorOp::Psradi.0].contains(&first.sub);
+        let low = match signed {
+            true => self.sole_reader(first, 2)?,
+            false => first,
+        };
+        let (size, shift, upper, add) = match VectorOp(low.sub) {
+            VectorOp::Punpcklwd => (1, VectorOp::Psrawi, VectorOp::Punpckhwd, VectorOp::Paddd),
+            VectorOp::Punpckldq => (2, VectorOp::Psradi, VectorOp::Punpckhdq, VectorOp::Paddq),
+            _ => return None,
+        };
+        let [source, signs, _] = low.ops;
+        let extends = match signed {
+            true => {
+                first.sub == shift.0
+                    && signs == Value::temp(first.result)
+                    && first.ops[0] == source
+                    && self.immediate_is(first, (8 << size) - 1)
+            }
+            false => self.is_zero_vector(signs),
+        };
+        let high = self.sole_reader(low, 1)?;
+        let sum = self.sole_reader(high, 1)?;
+        let pair = [low, high].map(|half| Value::temp(half.result));
+        (extends
+            && high.sub == upper.0
+            && high.ops[..2] == [source, signs]
+            && Self::joins(sum, add, pair[0], pair[1]))
+        .then_some((high.next, source, signed, size))
     }
 
     /// `(mask & a) | (!mask & b)` takes each bit from `a` or from `b`.

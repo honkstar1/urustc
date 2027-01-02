@@ -149,7 +149,7 @@ struct LoopVectorizer<'a, 'ctx> {
     lane_cells: Vec<LaneCell>,
     pair_sums: Vec<PairSum>,
     /// The reductions as counts of bytes, in the same order, or none.
-    counts: Vec<byte_counts::ByteCount>,
+    wide_sums: Vec<wide_sums::WideSum>,
     copies: i64,
     code: Vec<InstId>,
     accesses: Vec<Access>,
@@ -203,7 +203,7 @@ impl<'a, 'ctx> LoopVectorizer<'a, 'ctx> {
             reductions: Vec::new(),
             lane_cells: Vec::new(),
             pair_sums: Vec::new(),
-            counts: Vec::new(),
+            wide_sums: Vec::new(),
             copies: 1,
             code: Vec::new(),
             accesses: Vec::new(),
@@ -329,7 +329,7 @@ impl LoopVectorizer<'_, '_> {
                 let wide = inst.op == Opcode::Store
                     || inst.op == Opcode::Load
                     || (inst.result != kNoId && self.in_wide[inst.result as usize] != 0);
-                if !wide || self.counts_into(inst.result).is_some() {
+                if !wide || self.wide_sum_into(inst.result).is_some() {
                     continue;
                 }
                 let bytes = lane_bytes(inst.r#type);
@@ -347,7 +347,7 @@ impl LoopVectorizer<'_, '_> {
                     }
                 }
             }
-            for r in self.reductions.iter().skip(self.counts.len()) {
+            for r in self.reductions.iter().skip(self.wide_sums.len()) {
                 let bytes = lane_bytes(r.r#type);
                 self.lane_bytes = self.lane_bytes.max(bytes);
                 if bytes == 0 {
@@ -374,7 +374,7 @@ impl LoopVectorizer<'_, '_> {
             {
                 return false;
             }
-            if !self.counts.is_empty() && self.lane_bytes != 1 {
+            if !self.wide_sums_fit() {
                 return false;
             }
             self.paired_product = self.can_pair_products();
@@ -770,7 +770,7 @@ impl LoopVectorizer<'_, '_> {
         crate::compat::cpp_try!(self.read_cells());
         self.read_lane_cells()?;
         self.read_pair_sums()?;
-        self.read_byte_counts()?;
+        self.read_wide_sums()?;
         crate::compat::cpp_try!(self.mark_uses());
         if !crate::compat::cpp_try!(self.read_accesses())
             || !self.lane_cells_apart()?
@@ -904,13 +904,13 @@ pub static VECTORIZE_LOOPS: PassFunction = PassFunction {
     run: vectorize_loops,
 };
 
-#[path = "loop_vectorizer/byte_counts.rs"]
-mod byte_counts;
 #[path = "loop_vectorizer/checked_rounds.rs"]
 mod checked_rounds;
 #[path = "loop_vectorizer/extremes.rs"]
 mod extremes;
-pub(super) use byte_counts::byte_distance;
+#[path = "loop_vectorizer/wide_sums.rs"]
+mod wide_sums;
+pub(super) use wide_sums::byte_distance;
 #[path = "loop_vectorizer/reductions.rs"]
 mod reductions;
 #[path = "loop_vectorizer/widening.rs"]
