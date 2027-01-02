@@ -1,4 +1,9 @@
 use super::*;
+
+/// What a module shares with its host.
+#[path = "tests/hosts.rs"]
+mod hosts;
+
 use crate::lowir_text_reader_cpp::read_program_text;
 
 fn parse(source: &str) -> Program {
@@ -91,7 +96,7 @@ function @all.{k}(%from : ptr) -> i32 {{
 fn an_object_is_the_same_whatever_the_number_of_threads() {
     let text = program(96);
     for level in 0..4 {
-        let object = |count| compile(parse(&text), level, Threads::exactly(count)).unwrap();
+        let object = |count| compile(parse(&text), level, true, Threads::exactly(count)).unwrap();
         let one = object(1);
         for count in [2, 8] {
             assert!(object(count) == one, "level {level}, {count} threads");
@@ -111,7 +116,7 @@ function @length(%from : f64) -> i32 {
 }
 ",
     );
-    let failure = |count| compile(parse(&text), 0, Threads::exactly(count)).err();
+    let failure = |count| compile(parse(&text), 0, true, Threads::exactly(count)).err();
     let one = failure(1);
     assert!(
         one.as_ref().is_some_and(|text| text.contains("strlen")),
@@ -234,13 +239,16 @@ function @dispatch(%flag : i1, %x : i32) -> i32 {
     return i32 %d
 }
 "#;
-    let obj = compile(parse(with_indirect), 2, Threads::exactly(1)).unwrap();
+    let obj = compile(parse(with_indirect), 2, true, Threads::exactly(1)).unwrap();
     let mut module = Module::default();
     module.object("indirect.o", obj).unwrap();
     let linked = module
         .link(&Form {
             stack: 65536,
-            program: false,
+            target: Target::Wasi,
+            command: false,
+            shared: Shared::default(),
+            features: None,
             exports: &[String::from("dispatch")],
             kept: &[],
         })
@@ -285,13 +293,16 @@ function @entry(%x : i32) -> i32 {
     return i32 %r
 }
 "#;
-    let obj = compile(parse(direct_only), 2, Threads::exactly(1)).unwrap();
+    let obj = compile(parse(direct_only), 2, true, Threads::exactly(1)).unwrap();
     let mut module = Module::default();
     module.object("direct.o", obj).unwrap();
     let linked = module
         .link(&Form {
             stack: 65536,
-            program: false,
+            target: Target::Wasi,
+            command: false,
+            shared: Shared::default(),
+            features: None,
             exports: &[String::from("entry")],
             kept: &[],
         })
@@ -339,13 +350,16 @@ function @invoke(%idx : i32, %x : i32) -> i32 {
     return i32 %r
 }
 "#;
-    let obj = compile(parse(vtable_only), 2, Threads::exactly(1)).unwrap();
+    let obj = compile(parse(vtable_only), 2, true, Threads::exactly(1)).unwrap();
     let mut module = Module::default();
     module.object("vtable.o", obj).unwrap();
     let linked = module
         .link(&Form {
             stack: 65536,
-            program: false,
+            target: Target::Wasi,
+            command: false,
+            shared: Shared::default(),
+            features: None,
             exports: &[String::from("invoke")],
             kept: &[],
         })

@@ -48,6 +48,7 @@ pub(super) struct Linker<'a> {
     pub(super) typed_function_uses: Vec<Vec<u8>>,
     pub(super) active: BitVector,
     pub(super) groups: OrderedMap<ByteString, ()>,
+    pub(super) features: OrderedMap<ByteString, ()>,
     // Both indexes borrow names from the immutable objects. We only probe
     // them by name, so input order still decides ties and emission order.
     pub(super) archive_index: HashMap<&'a [u8], u32>,
@@ -64,6 +65,7 @@ impl<'a> Linker<'a> {
             definitions: HashMap::new(),
             archive_index: HashMap::new(),
             groups: OrderedMap::new(),
+            features: OrderedMap::new(),
             active: BitVector::new(),
             typed_function_uses: Vec::new(),
             pending_objects: Vec::new(),

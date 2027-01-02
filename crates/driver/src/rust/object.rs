@@ -13,9 +13,10 @@ use urc_codegen_native::native_program::{
 };
 use urc_codegen_wasm::command;
 use urc_common::compat::threads::Threads;
-use urc_common::target_model_h::Target;
+use urc_common::target_model_h::is_wasm;
 use urc_frontend_rust::compile::Object;
 use urc_frontend_rust::configuration::Platform;
+use urc_frontend_rust::isa::features::{Features, Table};
 use urc_frontend_rust::metadata::extent::{MACHO, MODULE, OBJECT, SECTION, write_number};
 use urc_lowir::lowir_program_h::Program;
 
@@ -29,8 +30,17 @@ pub struct Code {
     pub placement: Placement,
     /// Whether its independent parts are archive members of their own.
     pub members: bool,
+    /// Whether it may have vectors where its source has none.
+    pub vectors: bool,
     /// The threads that may work on it, which leave no trace in it.
     pub threads: Threads,
+}
+
+/// [`Code::vectors`] of a crate for `platform` that has `features`. Nothing is
+/// known of the host of a module without a system. It may refuse an instruction
+/// that the module doesn't say it needs.
+pub fn vectors(platform: Platform, features: Features) -> bool {
+    platform != Platform::Wasm32Unknown || Table::of(platform).has(features, "simd128")
 }
 
 /// Compiles `program` as `code` says. `Err` says why it cannot.
@@ -52,8 +62,8 @@ pub fn compile(program: Program, code: Code) -> Result<Object, String> {
     };
     super::inspect::write_program(&program)?;
     let mut members = Vec::new();
-    let bytes = if program.target == Target::Wasi {
-        module(program, code.level, code.threads)
+    let bytes = if is_wasm(program.target) {
+        module(program, code)
     } else {
         compile_placed_members(
             program,
@@ -70,9 +80,9 @@ pub fn compile(program: Program, code: Code) -> Result<Object, String> {
 }
 
 /// [`compile`] for WebAssembly, where every symbol is on its own.
-fn module(mut program: Program, level: u32, threads: Threads) -> Result<Vec<u8>, String> {
-    match validate(&mut program, threads) {
-        Ok(None) => command::compile(program, level, threads),
+fn module(mut program: Program, code: Code) -> Result<Vec<u8>, String> {
+    match validate(&mut program, code.threads) {
+        Ok(None) => command::compile(program, code.level, code.vectors, code.threads),
         Ok(Some(wrong)) => Err(String::from_utf8_lossy(wrong.as_bytes()).into_owned()),
         Err(error) => Err(format!("{:?}", error.into_kind())),
     }
@@ -136,7 +146,9 @@ pub fn around(platform: Platform, metadata: &[u8], kept: bool) -> (Vec<u8>, Vec<
     let machine: u16 = match platform {
         Platform::X86_64Linux => 62,
         Platform::AArch64Linux => 183,
-        Platform::Wasm32Wasi => return (module_before(metadata.len()), Vec::new()),
+        Platform::Wasm32Wasi | Platform::Wasm32Unknown => {
+            return (module_before(metadata.len()), Vec::new());
+        }
         Platform::X86_64MacOS | Platform::AArch64MacOS => {
             return macho::around(platform, metadata, kept);
         }

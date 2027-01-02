@@ -820,13 +820,13 @@
         "--print",
         "cfg",
         "--target",
-        "wasm32-unknown-unknown"
+        "riscv64gc-unknown-linux-gnu"
       ],
       "status": 0,
       "compare": "status",
       "difference": {
         "status": 1,
-        "names": "--target wasm32-unknown-unknown",
+        "names": "--target riscv64gc-unknown-linux-gnu",
         "class": "rejected: one target"
       }
     },

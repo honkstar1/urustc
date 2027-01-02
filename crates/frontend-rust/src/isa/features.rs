@@ -422,7 +422,7 @@ impl Table {
         match self.0 {
             Platform::X86_64Linux => X86_64,
             Platform::AArch64Linux => ARM64,
-            Platform::Wasm32Wasi => MODULE,
+            Platform::Wasm32Wasi | Platform::Wasm32Unknown => MODULE,
             Platform::X86_64MacOS => PENRYN,
             Platform::AArch64MacOS => APPLE_M1,
             Platform::X86_64Windows => WINDOWS,
@@ -433,7 +433,7 @@ impl Table {
     /// them. WebAssembly's belong to the whole module, which a host refuses if
     /// it does not have them.
     pub fn restrict_calls(self) -> bool {
-        self.0 != Platform::Wasm32Wasi
+        !self.0.is_wasm()
     }
 
     /// The index of feature `name`.

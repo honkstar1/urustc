@@ -442,6 +442,9 @@ pub enum Platform {
     X86_64MacOS,
     AArch64MacOS,
     X86_64Windows,
+    /// A WebAssembly module of which nothing is known but that a host loads
+    /// it.
+    Wasm32Unknown,
 }
 
 /// The processor family of a [`Platform`].
@@ -453,13 +456,14 @@ pub enum Processor {
 }
 
 impl Platform {
-    pub const ALL: [Platform; 6] = [
+    pub const ALL: [Platform; 7] = [
         Platform::X86_64Linux,
         Platform::AArch64Linux,
         Platform::Wasm32Wasi,
         Platform::X86_64MacOS,
         Platform::AArch64MacOS,
         Platform::X86_64Windows,
+        Platform::Wasm32Unknown,
     ];
 
     /// rustc's name of the target.
@@ -471,6 +475,7 @@ impl Platform {
             Platform::X86_64MacOS => "x86_64-apple-darwin",
             Platform::AArch64MacOS => "aarch64-apple-darwin",
             Platform::X86_64Windows => "x86_64-pc-windows-gnu",
+            Platform::Wasm32Unknown => "wasm32-unknown-unknown",
         }
     }
 
@@ -487,6 +492,7 @@ impl Platform {
             Platform::X86_64MacOS => 4,
             Platform::AArch64MacOS => 5,
             Platform::X86_64Windows => 6,
+            Platform::Wasm32Unknown => 7,
         }
     }
 
@@ -496,7 +502,7 @@ impl Platform {
                 Processor::X86_64
             }
             Platform::AArch64Linux | Platform::AArch64MacOS => Processor::AArch64,
-            Platform::Wasm32Wasi => Processor::Wasm32,
+            Platform::Wasm32Wasi | Platform::Wasm32Unknown => Processor::Wasm32,
         }
     }
 
@@ -506,6 +512,15 @@ impl Platform {
 
     pub fn is_arm(self) -> bool {
         self.processor() == Processor::AArch64
+    }
+
+    /// Whether programs are WebAssembly modules, for WASI or another host.
+    pub fn is_wasm(self) -> bool {
+        self.processor() == Processor::Wasm32
+    }
+
+    pub fn is_wasi(self) -> bool {
+        self == Platform::Wasm32Wasi
     }
 
     pub fn is_macos(self) -> bool {
@@ -525,7 +540,7 @@ impl Platform {
         match self {
             Platform::X86_64Linux | Platform::AArch64Linux => "so",
             Platform::X86_64MacOS | Platform::AArch64MacOS => "dylib",
-            Platform::Wasm32Wasi => "wasm",
+            Platform::Wasm32Wasi | Platform::Wasm32Unknown => "wasm",
             Platform::X86_64Windows => "dll",
         }
     }
@@ -543,12 +558,13 @@ impl Platform {
             Platform::X86_64MacOS => &X86_64_MACOS,
             Platform::AArch64MacOS => &AARCH64_MACOS,
             Platform::X86_64Windows => &X86_64_WINDOWS,
+            Platform::Wasm32Unknown => &WASM32_UNKNOWN,
         }
     }
 
     /// Whether a panic can unwind the stack, as it does unless told to abort.
     pub fn unwinds(self) -> bool {
-        self != Platform::Wasm32Wasi
+        !self.is_wasm()
     }
 
     /// Whether every processor has instructions that give a float's integral
@@ -558,7 +574,8 @@ impl Platform {
     }
 
     /// The function that the C startup code calls as a program's `main`.
-    /// WASI's has no parameters: a program asks for its arguments.
+    /// WASI's has no parameters: a program asks for its arguments. Without
+    /// startup code the host calls `main` itself.
     pub fn entry(self) -> &'static str {
         match self {
             Platform::Wasm32Wasi => "__main_void",
@@ -668,6 +685,14 @@ const WASM32_WASI: Target = Target {
     ],
     object_format: "wasm",
     ..X86_64_LINUX
+};
+
+/// `wasm32-unknown-unknown`. There is no C library.
+const WASM32_UNKNOWN: Target = Target {
+    os: "unknown",
+    env: "",
+    static_library: false,
+    ..WASM32_WASI
 };
 
 impl Target {

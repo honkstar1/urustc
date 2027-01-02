@@ -174,7 +174,7 @@ fn listed(text: &str, own: &Path) -> Option<Vec<PathBuf>> {
 
 /// Whether the compiler links for `platform` without a program.
 pub fn links_itself(platform: Platform) -> bool {
-    platform == Platform::Wasm32Wasi
+    platform.is_wasm()
 }
 
 /// Whether a library that the crates name is one for Windows that no file

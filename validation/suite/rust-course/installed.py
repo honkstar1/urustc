@@ -252,33 +252,71 @@ def run_program(program, spec, stdout, repeats=1, target=HOST):
             raise Failure(f'the program left {left}')
 
 
-def custom_sections(module):
-    """The contents of a module's custom sections by name, without those that tools add."""
-    data, at, sections = module.read_bytes(), 8, {}
+def module_sections(module):
+    """The kind, name and contents of each section of a module. Only a custom one has a name."""
+    data = Cursor(module.read_bytes()[8:])
+    while data.left():
+        kind = data.take(1)[0]
+        section = Cursor(data.take(data.number()))
+        yield kind, section.text() if kind == 0 else None, section
 
-    def number():
-        nonlocal at
+
+class Cursor:
+    """Reads the numbers and names of a module."""
+
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    def left(self):
+        return len(self.data) - self.at
+
+    def take(self, size):
+        self.at += size
+        return self.data[self.at - size:self.at]
+
+    def number(self):
         value = shift = 0
         while True:
-            byte = data[at]
-            at += 1
+            byte = self.take(1)[0]
             value |= (byte & 127) << shift
             shift += 7
             if byte < 128:
                 return value
 
-    while at < len(data):
-        kind = data[at]
-        at += 1
-        size = number()
-        end = at + size
-        if kind == 0:
-            size = number()
-            name = data[at:at + size].decode()
-            if name not in ('name', 'producers', 'target_features') and not name.startswith('.debug_'):
-                sections[name] = data[at + size:end].decode('latin-1')
-        at = end
-    return sections
+    def text(self):
+        return self.take(self.number()).decode()
+
+
+def custom_sections(module):
+    """The contents of a module's custom sections by name, without those that tools add."""
+    return {name: section.take(section.left()).decode('latin-1')
+            for kind, name, section in module_sections(module)
+            if kind == 0 and name not in ('name', 'producers', 'target_features')
+            and not name.startswith('.debug_')}
+
+
+def has_interface(module, expected):
+    """Compares what a module takes from its host and shows to it with the manifest."""
+    found = {'imports': [], 'exports': [], 'features': []}
+    for kind, name, section in module_sections(module):
+        if kind == 2:
+            for _ in range(section.number()):
+                found['imports'].append(f'{section.text()}.{section.text()}')
+                # A memory has limits, and a function the number of its type.
+                if section.take(1)[0] == 2 and section.number() & 1:
+                    section.number()
+                section.number()
+        elif kind == 7:
+            for _ in range(section.number()):
+                found['exports'].append(section.text())
+                section.take(1)
+                section.number()
+        elif name == 'target_features':
+            for _ in range(section.number()):
+                found['features'].append(section.take(1).decode() + section.text())
+    found = {key: sorted(names) for key, names in found.items() if key in expected}
+    if found != expected:
+        raise Failure(f"the module's interface differs: {found}")
 
 
 DEFINITION = re.compile(r'^(?:declare )?function (@[^\s(]+)\(')
@@ -377,6 +415,8 @@ def hosted(driver, path, folder, target=HOST, stdout=None):
             found = custom_sections(folder / 'main')
             if found != spec['custom_sections']:
                 raise Failure(f'the custom sections differ: {found}')
+        if 'interface' in spec:
+            has_interface(folder / 'main', spec['interface'])
         # They name the parameters that the calling convention of the declared target makes.
         if level and 'lowir_checks' in spec and spec['target'] == target.name:
             text = folder / 'main.ll'

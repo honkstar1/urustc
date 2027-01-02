@@ -4,10 +4,18 @@ use super::{
     wasm_linker_h::{Linker, ObjectRef, kAbsent},
     wasm_mir_h::{Error, WasmError},
     wasm_module_h::Signature,
+    wasm_object_code_cpp::has_vectors,
     wasm_object_h::ObjectCustom,
     wasm_object_writer_cpp::custom,
 };
 use crate::compat::{byte_string::ByteString, ordered_map::OrderedMap, vector};
+use std::collections::BTreeSet;
+
+/// The bytes of a page of memory, and how many pages 32 bits can address.
+const PAGE: u64 = 65536;
+const PAGES: u64 = 65536;
+/// The feature of a host that has vectors.
+const VECTORS: &[u8] = b"simd128";
 
 fn type_section(types: &[Signature], output: &mut Bytes) -> Result<(), Error> {
     let mut contents = Bytes::default();
@@ -86,71 +94,9 @@ impl Linker<'_> {
         false
     }
 
-    pub(super) fn emit(&mut self, output: &mut Bytes) -> Result<(), Error> {
-        let mut init_type = 0;
-        if self.ctor_index != kAbsent {
-            init_type = self.types.len() as u32;
-            vector::push(&mut self.types, Signature::default())?;
-        }
-        output.fixed(0x6d736100, 4)?;
-        output.fixed(1, 4)?;
-        type_section(&self.types, output)?;
-        if self.imported != 0 || self.imported_tags != 0 || !self.imported_globals.is_empty() {
-            let mut imports = Bytes::default();
-            imports.unsigned_leb(
-                u64::from(self.imported + self.imported_tags) + self.imported_globals.len() as u64,
-            )?;
-            for &reference in &self.ordered_functions[..self.imported as usize] {
-                let function = &self.objects[reference.0 as usize].functions[reference.1 as usize];
-                imports.string(function.module.as_bytes())?;
-                imports.string(function.name.as_bytes())?;
-                imports.byte(0)?;
-                imports.unsigned_leb(u64::from(
-                    self.type_indices[reference.0 as usize][function.r#type as usize],
-                ))?;
-            }
-            self.tag_imports(&mut imports)?;
-            self.global_imports(&mut imports)?;
-            output.section(2, &imports)?;
-        }
-        let mut functions = Bytes::default();
-        functions.unsigned_leb(
-            (self.ordered_functions.len() - self.imported as usize
-                + usize::from(self.ctor_index != kAbsent)) as u64,
-        )?;
-        for &reference in &self.ordered_functions[self.imported as usize..] {
-            let function = &self.objects[reference.0 as usize].functions[reference.1 as usize];
-            functions.unsigned_leb(u64::from(
-                self.type_indices[reference.0 as usize][function.r#type as usize],
-            ))?;
-        }
-        if self.ctor_index != kAbsent {
-            functions.unsigned_leb(u64::from(init_type))?;
-        }
-        output.section(3, &functions)?;
-        let table_size = (self.table_functions.len() + 1) as u64;
-        let mut table = Bytes::default();
-        table.unsigned_leb(1)?;
-        table.byte(0x70)?;
-        if self.table_exported() || self.growable_table {
-            table.byte(0)?;
-            table.unsigned_leb(table_size)?;
-        } else {
-            table.byte(1)?;
-            table.unsigned_leb(table_size)?;
-            table.unsigned_leb(table_size)?;
-        }
-        output.section(4, &table)?;
-        let mut memory = Bytes::default();
-        memory.unsigned_leb(1)?;
-        memory.byte(0)?;
-        // Round in the original u32 width before widening to a page count.
-        let rounded = self.heap_base + 65535;
-        memory.unsigned_leb(u64::from(rounded / 65536))?;
-        output.section(5, &memory)?;
-        self.tag_section(output)?;
-        self.global_section(output)?;
-
+    /// What the module exports besides its memory: the kind and the index of
+    /// each.
+    fn exports(&self) -> Result<OrderedMap<ByteString, (u8, u32)>, Error> {
         let mut exported = OrderedMap::<ByteString, (u8, u32)>::new();
         let add_export = |exported: &mut OrderedMap<ByteString, (u8, u32)>,
                           name: &[u8],
@@ -285,11 +231,235 @@ impl Linker<'_> {
                 self.ctor_index,
             )?;
         }
+        Ok(exported)
+    }
+
+    /// The functions that stand for the exported ones and call the
+    /// constructors first, as LLVM's linker makes them where nothing else
+    /// does: for each the type and the function that it then calls. `exported`
+    /// gets their indices.
+    fn wrap_exports(
+        &self,
+        exported: &mut OrderedMap<ByteString, (u8, u32)>,
+    ) -> Result<Vec<(u32, u32)>, Error> {
+        let mut wrappers = Vec::new();
+        let options = &self.options.wasm_link;
+        if !options.wrap_exports
+            || options.export_constructors
+            || self.needs_ctors
+            || self.ctor_index == kAbsent
+        {
+            return Ok(wrappers);
+        }
+        let names: Vec<(ByteString, u32)> = {
+            let mut names = Vec::new();
+            exported.try_for_each_entry(|name, &(kind, index)| {
+                if kind == 0 && index >= self.imported {
+                    names.push((ByteString::from_bytes(name.as_bytes())?, index));
+                }
+                Ok::<_, Error>(())
+            })?;
+            names
+        };
+        for (name, index) in names {
+            let reference = self.ordered_functions[index as usize];
+            let function = &self.objects[reference.0 as usize].functions[reference.1 as usize];
+            let ty = self.type_indices[reference.0 as usize][function.r#type as usize];
+            let wrapper = self.ctor_index + 1 + wrappers.len() as u32;
+            vector::push(&mut wrappers, (ty, index))?;
+            if let Some(entry) = exported.find_mut(&name) {
+                entry.1 = wrapper;
+            }
+        }
+        Ok(wrappers)
+    }
+
+    /// How many pages the memory has at the start.
+    pub(super) fn initial_pages(&self) -> u64 {
+        let needed = u64::from(self.heap_base).div_ceil(PAGE);
+        let asked = self.options.wasm_link.memory.initial;
+        asked.map_or(needed, |bytes| bytes / PAGE)
+    }
+
+    /// The limits of the memory, if they are possible.
+    fn memory_limits(&self) -> Result<Bytes, Error> {
+        let asked = &self.options.wasm_link.memory;
+        let limits = [
+            (asked.initial, &b"initial"[..], u64::from(self.heap_base)),
+            (asked.maximum, b"maximum", self.initial_pages() * PAGE),
+        ];
+        for (size, name, least) in limits {
+            let Some(size) = size else { continue };
+            let wrong = if !size.is_multiple_of(PAGE) {
+                "is no multiple of 65536 bytes".to_owned()
+            } else if size < least {
+                format!("is too small: {least} bytes are needed")
+            } else if size > PAGES * PAGE {
+                "is more than 32 bits can address".to_owned()
+            } else {
+                continue;
+            };
+            let mut message = ByteString::concat(b"the ", name)?;
+            message.append(b" Wasm memory ")?;
+            message.append(wrong.as_bytes())?;
+            return Err(WasmError::new(&message)?.into());
+        }
+        let mut limits = Bytes::default();
+        limits.byte(u8::from(asked.maximum.is_some()))?;
+        limits.unsigned_leb(self.initial_pages())?;
+        if let Some(most) = asked.maximum {
+            limits.unsigned_leb(most / PAGE)?;
+        }
+        Ok(limits)
+    }
+
+    /// The body of a function that makes those bytes of the data zero that no
+    /// segment has, if there are any. Only the module's own memory starts so.
+    fn clearing_body(&self, segments: &[(u32, Bytes)]) -> Result<Option<Bytes>, Error> {
+        let mut body = Bytes::default();
+        body.byte(0)?;
+        let start = body.data.len();
+        let mut at = self.data_base;
+        let ends = segments
+            .iter()
+            .map(|(from, bytes)| (*from, *from + bytes.data.len() as u32));
+        for (from, to) in ends.chain([(self.heap_base, self.heap_base)]) {
+            if from > at {
+                for value in [at, 0, from - at] {
+                    body.byte(0x41)?;
+                    body.signed_leb(i64::from(value as i32))?;
+                }
+                body.append(&Bytes {
+                    data: vec![0xfc, 0x0b, 0],
+                })?;
+            }
+            at = at.max(to);
+        }
+        let any = body.data.len() != start;
+        body.byte(0x0b)?;
+        Ok(any.then_some(body))
+    }
+
+    /// The body of a function that calls the constructors and then `callee`
+    /// with its own arguments, of type `ty`.
+    fn wrapping_body(&self, (ty, callee): (u32, u32)) -> Result<Bytes, Error> {
+        let mut body = Bytes::default();
+        body.byte(0)?;
+        body.byte(0x10)?;
+        body.unsigned_leb(u64::from(self.ctor_index))?;
+        for parameter in 0..self.types[ty as usize].parameters.len() {
+            body.byte(0x20)?;
+            body.unsigned_leb(parameter as u64)?;
+        }
+        body.byte(0x10)?;
+        body.unsigned_leb(u64::from(callee))?;
+        body.byte(0x0b)?;
+        Ok(body)
+    }
+
+    pub(super) fn emit(&mut self, output: &mut Bytes) -> Result<(), Error> {
+        let mut exported = self.exports()?;
+        let wrappers = self.wrap_exports(&mut exported)?;
+        // The functions after the constructors', with their types.
+        let mut added = Vec::new();
+        for &wrapper in &wrappers {
+            added.push((wrapper.0, self.wrapping_body(wrapper)?));
+        }
+        let segments = self.data_segments()?;
+        let memory = self.options.wasm_link.memory;
+        let clearing = match memory.imported {
+            true => self.clearing_body(&segments)?,
+            false => None,
+        };
+        let has_constructors = self.ctor_index != kAbsent;
+        let init_type = self.types.len() as u32;
+        if has_constructors || clearing.is_some() {
+            vector::push(&mut self.types, Signature::default())?;
+        }
+        let clears = clearing.is_some();
+        added.extend(clearing.map(|body| (init_type, body)));
+        output.fixed(0x6d736100, 4)?;
+        output.fixed(1, 4)?;
+        type_section(&self.types, output)?;
+        if self.imported != 0
+            || self.imported_tags != 0
+            || !self.imported_globals.is_empty()
+            || memory.imported
+        {
+            let mut imports = Bytes::default();
+            imports.unsigned_leb(
+                u64::from(self.imported + self.imported_tags)
+                    + self.imported_globals.len() as u64
+                    + u64::from(memory.imported),
+            )?;
+            if memory.imported {
+                imports.string(b"env")?;
+                imports.string(b"memory")?;
+                imports.byte(2)?;
+                imports.append(&self.memory_limits()?)?;
+            }
+            for &reference in &self.ordered_functions[..self.imported as usize] {
+                let function = &self.objects[reference.0 as usize].functions[reference.1 as usize];
+                imports.string(function.module.as_bytes())?;
+                imports.string(function.name.as_bytes())?;
+                imports.byte(0)?;
+                imports.unsigned_leb(u64::from(
+                    self.type_indices[reference.0 as usize][function.r#type as usize],
+                ))?;
+            }
+            self.tag_imports(&mut imports)?;
+            self.global_imports(&mut imports)?;
+            output.section(2, &imports)?;
+        }
+        let mut functions = Bytes::default();
+        functions.unsigned_leb(
+            (self.ordered_functions.len() - self.imported as usize
+                + usize::from(has_constructors)
+                + added.len()) as u64,
+        )?;
+        for &reference in &self.ordered_functions[self.imported as usize..] {
+            let function = &self.objects[reference.0 as usize].functions[reference.1 as usize];
+            functions.unsigned_leb(u64::from(
+                self.type_indices[reference.0 as usize][function.r#type as usize],
+            ))?;
+        }
+        if has_constructors {
+            functions.unsigned_leb(u64::from(init_type))?;
+        }
+        for (ty, _) in &added {
+            functions.unsigned_leb(u64::from(*ty))?;
+        }
+        output.section(3, &functions)?;
+        let table_size = (self.table_functions.len() + 1) as u64;
+        let mut table = Bytes::default();
+        table.unsigned_leb(1)?;
+        table.byte(0x70)?;
+        if self.table_exported() || self.growable_table || self.options.wasm_link.growable_table {
+            table.byte(0)?;
+            table.unsigned_leb(table_size)?;
+        } else {
+            table.byte(1)?;
+            table.unsigned_leb(table_size)?;
+            table.unsigned_leb(table_size)?;
+        }
+        output.section(4, &table)?;
+        if !memory.imported {
+            let mut own = Bytes::default();
+            own.unsigned_leb(1)?;
+            own.append(&self.memory_limits()?)?;
+            output.section(5, &own)?;
+        }
+        self.tag_section(output)?;
+        self.global_section(output)?;
+
         let mut exports = Bytes::default();
-        exports.unsigned_leb((exported.len() + 1) as u64)?;
-        exports.string(b"memory")?;
-        exports.byte(2)?;
-        exports.unsigned_leb(0)?;
+        let shows_memory = !memory.imported || memory.exported;
+        exports.unsigned_leb((exported.len() + usize::from(shows_memory)) as u64)?;
+        if shows_memory {
+            exports.string(b"memory")?;
+            exports.byte(2)?;
+            exports.unsigned_leb(0)?;
+        }
         exported.try_for_each_entry(|name, &(kind, index)| {
             exports.string(name.as_bytes())?;
             exports.byte(kind)?;
@@ -297,18 +467,28 @@ impl Linker<'_> {
             Ok::<_, Error>(())
         })?;
         output.section(7, &exports)?;
-        if self.ctor_index != kAbsent
+        let starts_constructors = has_constructors
             && self.options.target != Target::Wasi
             && !self.options.wasm_link.export_constructors
-        {
+            && !self.options.wasm_link.wrap_exports;
+        if starts_constructors || clears {
+            let first = self.ordered_functions.len() + usize::from(has_constructors);
             let mut start = Bytes::default();
-            start.unsigned_leb(u64::from(self.ctor_index))?;
+            start.unsigned_leb(match clears {
+                true => (first + added.len() - 1) as u64,
+                false => u64::from(self.ctor_index),
+            })?;
             output.section(8, &start)?;
         }
-        self.emit_elements_code_and_data(output)
+        self.emit_elements_code_and_data(&added, &segments, output)
     }
 
-    fn emit_elements_code_and_data(&mut self, output: &mut Bytes) -> Result<(), Error> {
+    fn emit_elements_code_and_data(
+        &mut self,
+        added: &[(u32, Bytes)],
+        data: &[(u32, Bytes)],
+        output: &mut Bytes,
+    ) -> Result<(), Error> {
         let mut extra_declared = Vec::new();
         for &index in &self.declared_functions {
             if self.table_slots.get(index as usize).copied().unwrap_or(0) == 0 {
@@ -343,7 +523,8 @@ impl Linker<'_> {
         let mut code = Bytes::default();
         code.unsigned_leb(
             (self.ordered_functions.len() - self.imported as usize
-                + usize::from(self.ctor_index != kAbsent)) as u64,
+                + usize::from(self.ctor_index != kAbsent)
+                + added.len()) as u64,
         )?;
         for i in self.imported as usize..self.ordered_functions.len() {
             let reference = self.ordered_functions[i];
@@ -377,9 +558,54 @@ impl Linker<'_> {
             code.unsigned_leb(body.data.len() as u64)?;
             code.append(&body)?;
         }
+        for (_, body) in added {
+            code.unsigned_leb(body.data.len() as u64)?;
+            code.append(body)?;
+        }
         output.section(10, &code)?;
-        self.data_section(output)?;
-        self.custom_sections(output)
+        data_section(data, output)?;
+        self.custom_sections(output)?;
+        if let Some(names) = &self.options.wasm_link.features {
+            self.feature_section(names, output)?;
+        }
+        Ok(())
+    }
+
+    /// The section by which other tools know what the module may use.
+    fn feature_section(&self, more: &[ByteString], output: &mut Bytes) -> Result<(), Error> {
+        let mut all: BTreeSet<_> = more.iter().map(|name| name.as_bytes().to_vec()).collect();
+        self.features.try_for_each_key(|feature| {
+            if feature.as_bytes() != VECTORS {
+                all.insert(feature.as_bytes().to_vec());
+            }
+            Ok::<_, Error>(())
+        })?;
+        if !all.contains(VECTORS) && self.has_vectors()? {
+            all.insert(VECTORS.to_vec());
+        }
+        let mut features = Bytes::default();
+        features.unsigned_leb(all.len() as u64)?;
+        for feature in all {
+            features.byte(b'+')?;
+            features.string(&feature)?;
+        }
+        custom(output, b"target_features", &features)
+    }
+
+    /// Whether a linked function needs vectors. The library has some that do.
+    fn has_vectors(&self) -> Result<bool, Error> {
+        for (at, object) in self.objects.iter().enumerate() {
+            let mut stated = object.features.iter().map(|(_, name)| name.as_bytes());
+            if self.active.get(at) && stated.any(|name| name == VECTORS) {
+                let linked = self.ordered_functions.iter();
+                let linked = linked.filter(|function| function.0 as usize == at);
+                let linked: Vec<u32> = linked.map(|function| function.1).collect();
+                if has_vectors(object, &linked)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The custom sections of the linked objects. Those of one name are one
@@ -403,7 +629,8 @@ impl Linker<'_> {
         Ok(())
     }
 
-    fn data_section(&self, output: &mut Bytes) -> Result<(), Error> {
+    /// The bytes of the data, by address, without most that are zero.
+    fn data_segments(&self) -> Result<Vec<(u32, Bytes)>, Error> {
         let mut segments = Vec::<(u32, Bytes)>::new();
         let mut previous_section = ByteString::new();
         for &reference in &self.ordered_data {
@@ -445,19 +672,23 @@ impl Linker<'_> {
             })?;
             previous_section.assign(section.as_bytes())?;
         }
-        if segments.is_empty() {
-            return Ok(());
-        }
-        let mut data = Bytes::default();
-        data.unsigned_leb(segments.len() as u64)?;
-        for (address, contents) in &segments {
-            data.byte(0)?;
-            data.byte(0x41)?;
-            data.signed_leb(i64::from(*address))?;
-            data.byte(0x0b)?;
-            data.unsigned_leb(contents.data.len() as u64)?;
-            data.append(contents)?;
-        }
-        output.section(11, &data)
+        Ok(segments)
     }
+}
+
+fn data_section(segments: &[(u32, Bytes)], output: &mut Bytes) -> Result<(), Error> {
+    if segments.is_empty() {
+        return Ok(());
+    }
+    let mut data = Bytes::default();
+    data.unsigned_leb(segments.len() as u64)?;
+    for (address, contents) in segments {
+        data.byte(0)?;
+        data.byte(0x41)?;
+        data.signed_leb(i64::from(*address))?;
+        data.byte(0x0b)?;
+        data.unsigned_leb(contents.data.len() as u64)?;
+        data.append(contents)?;
+    }
+    output.section(11, &data)
 }

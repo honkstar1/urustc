@@ -361,6 +361,33 @@ fn resolve_code_relocations(
     Ok(())
 }
 
+/// Whether one of `functions` of `object` needs vectors. An object as a whole
+/// says so if any of its functions does.
+pub fn has_vectors(object: &Object, functions: &[u32]) -> Result<bool, Error> {
+    let globals = global_indices(object)?;
+    for &index in functions {
+        let source = &object.functions[index as usize];
+        if source.imported {
+            continue;
+        }
+        let signature = &object.types[source.r#type as usize];
+        let mut function = Function::default();
+        decode_object_chunk(
+            &source.code,
+            signature,
+            object,
+            &globals,
+            &mut function,
+            false,
+            false,
+        )?;
+        if function.has_vectors() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn validate_object_code(object: &Object) -> Result<(), Error> {
     let globals = global_indices(object)?;
     let mut module = Module::new()?;

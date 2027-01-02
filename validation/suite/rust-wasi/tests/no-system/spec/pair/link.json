@@ -1,0 +1,40 @@
+{
+  "name": "pair",
+  "arguments": [],
+  "stdout": "[1, 2, 303] 1450 true\n",
+  "lib": {
+    "imports": [
+      "wasi_snapshot_preview1.sched_yield"
+    ],
+    "exports": [
+      "LIMIT",
+      "make room",
+      "memory",
+      "put",
+      "rests",
+      "starts",
+      "starts_twice",
+      "sum"
+    ]
+  },
+  "main": {
+    "imports": [
+      "pair.make room",
+      "pair.put",
+      "pair.rests",
+      "pair.starts",
+      "pair.starts_twice",
+      "pair.sum",
+      "wasi_snapshot_preview1.fd_write"
+    ],
+    "exports": [
+      "_start",
+      "main",
+      "memory"
+    ]
+  },
+  "refused": {
+    "--export=nowhere": "undefined Wasm export: nowhere",
+    "--shared-memory": "the linker argument `--shared-memory` is not supported"
+  }
+}

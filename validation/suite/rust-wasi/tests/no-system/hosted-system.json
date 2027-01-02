@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "target": "wasm32-unknown-unknown",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/system/main.rs",
+  "source_sha256": "3946fcd5f997f62691f83779ff3d70b193937e69812913894d55b983b60b8310",
+  "interface": {
+    "imports": [
+      "wasi_snapshot_preview1.fd_write"
+    ],
+    "exports": [
+      "_start",
+      "main",
+      "memory"
+    ],
+    "features": [
+      "+bulk-memory",
+      "+bulk-memory-opt",
+      "+call-indirect-overlong",
+      "+multivalue",
+      "+mutable-globals",
+      "+nontrapping-fptoint",
+      "+reference-types",
+      "+sign-ext"
+    ]
+  },
+  "stdout": "[true, true, true, false, false] \"\" \"wasm32\"\n\".wasm\" 32\nSome(8)\nSome(0)\n0 Err(NotPresent)\nErr(Unsupported)\nErr(Unsupported)\nErr(Unsupported)\nErr(Unsupported)\nErr(Unsupported)\nErr(NotFound)\nSome(\"10\") Some(\"12\") 2\n1309924 15728640 true\n1868280280 Greater true\n0.644217687237691 2.0137527074704766 0.4099634130016969\n-0.35667494393873245 0.22923193327699531 0.8879040017426006\n3.6021018 0.11394334 2.3853722\n2.1999999999999997 1.5\n340282364538961911690641225597 18446744073709551615\n"
+}

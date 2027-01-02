@@ -6,6 +6,6 @@ pub use super::wasm_object_constants_cpp::{
 pub use super::wasm_object_customs_cpp::read_object_customs;
 pub use super::wasm_object_elements_cpp::read_object_elements;
 pub use super::wasm_object_expression_validation_cpp::validate_constant_function;
-pub use super::wasm_object_features_cpp::validate_link_features;
+pub use super::wasm_object_features_cpp::link_features;
 pub use super::wasm_object_metadata_cpp::{read_linking, read_relocations};
 pub use super::wasm_object_reader_cpp::read_object_bytes;

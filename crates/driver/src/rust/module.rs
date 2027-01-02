@@ -1,14 +1,18 @@
-//! The link of a WebAssembly module, which the compiler does itself: with the
-//! startup code and the C library of WASI, that a WASI SDK has.
+//! The link of a WebAssembly module, which the compiler does itself: for WASI
+//! with its startup code and C library, that a WASI SDK has, and for another
+//! host with nothing but the crates.
 
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use urc_codegen_wasm::command::{Form, Module};
+use urc_codegen_wasm::command::{Form, Module, Shared, definitions};
+use urc_common::target_model_h::Target;
+use urc_frontend_rust::isa::features::Table;
 use urc_frontend_rust::metadata::extent::MEMBER;
 
 use super::link::Inputs;
-use super::options::{NativeLibrary, Options};
+use super::options::{NativeLibrary, Options, Strip};
 
 /// The variable that names a WASI SDK, as other tools read it.
 pub const SDK: &str = "WASI_SDK_PATH";
@@ -19,6 +23,8 @@ const SDK_LIBRARIES: &str = "share/wasi-sysroot/lib/wasm32-wasip1";
 const PROGRAM: &str = "crt1-command.o";
 const REACTOR: &str = "crt1-reactor.o";
 const INITIALIZE: &str = "_initialize";
+/// What a program without startup code has for its host to call.
+const MAIN: &str = "main";
 /// What an archive begins with.
 const ARCHIVE: &[u8] = b"!<arch>\n";
 
@@ -30,6 +36,9 @@ struct Asked {
     exports: Vec<String>,
     /// More objects and archives.
     files: Vec<PathBuf>,
+    shared: Shared,
+    /// Whether it says nothing of itself to tools.
+    bare: bool,
 }
 
 impl Asked {
@@ -39,6 +48,8 @@ impl Asked {
             stack: 1 << 20,
             exports: Vec::new(),
             files: Vec::new(),
+            shared: Shared::default(),
+            bare: false,
         };
         let mut words = args.iter().copied();
         while let Some(word) = words.next() {
@@ -61,13 +72,49 @@ impl Asked {
                 asked.exports.push(name.to_owned());
             } else if !word.starts_with('-') {
                 asked.files.push(word.into());
-            } else if !matches!(word, "--gc-sections" | "--stack-first" | "--no-demangle") {
+            } else if !asked.take(word)? && !WITHOUT_EFFECT.contains(&word) {
                 return Err(unknown(word));
             }
         }
         Ok(asked)
     }
+
+    /// Whether `word` is one about what the module shares with its host, or
+    /// says to tools.
+    fn take(&mut self, word: &str) -> Result<bool, String> {
+        let memory = &mut self.shared.memory;
+        if let Some((name, size)) = word.split_once('=') {
+            let place = match name {
+                "--initial-memory" => &mut memory.initial,
+                "--max-memory" => &mut memory.maximum,
+                _ => return Ok(false),
+            };
+            let size = size.parse().map_err(|_| unknown(word))?;
+            *place = Some(size);
+            return Ok(true);
+        }
+        *match word {
+            "--import-memory" => &mut memory.imported,
+            "--export-memory" => &mut memory.exported,
+            "--export-table" => &mut self.shared.table,
+            "--growable-table" => &mut self.shared.growable_table,
+            "--allow-undefined" | "--import-undefined" => &mut self.shared.undefined,
+            "--strip-all" | "-s" => &mut self.bare,
+            _ => return Ok(false),
+        } = true;
+        Ok(true)
+    }
 }
+
+/// The arguments of LLVM's linker that say what this one does anyway.
+const WITHOUT_EFFECT: [&str; 6] = [
+    "--gc-sections",
+    "--no-demangle",
+    "--no-entry",
+    "--stack-first",
+    "--strip-debug",
+    "-S",
+];
 
 fn unknown(arg: &str) -> String {
     format!("the linker argument `{arg}` is not supported: urustc links WebAssembly modules itself")
@@ -75,7 +122,12 @@ fn unknown(arg: &str) -> String {
 
 /// Links `inputs` as `options` say, and gives the files that it read.
 pub fn run(options: &Options, inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, String> {
-    if let Some(linker) = &options.codegen.linker {
+    // Some projects name the linker that rustc uses by itself.
+    let other = |linker: &&PathBuf| {
+        let name = linker.file_stem().and_then(OsStr::to_str);
+        !matches!(name, Some("rust-lld" | "lld" | "wasm-ld"))
+    };
+    if let Some(linker) = options.codegen.linker.as_ref().filter(other) {
         return Err(format!(
             "cannot use the linker `{}`: urustc links WebAssembly modules itself",
             linker.display()
@@ -96,8 +148,9 @@ pub fn run(options: &Options, inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Strin
         files.push(path);
         Ok::<_, String>((name, bytes))
     };
+    let wasi = options.platform.is_wasi();
     // Without it, `asked.files` has what the module starts with.
-    if options.codegen.self_contained != Some(false) {
+    if wasi && options.codegen.self_contained != Some(false) {
         let (name, bytes) =
             read(folders.startup(if inputs.shared() { REACTOR } else { PROGRAM })?)?;
         module.object(&name, bytes)?;
@@ -130,14 +183,25 @@ pub fn run(options: &Options, inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Strin
         }
     }
     let mut exports = asked.exports;
-    if inputs.shared() {
+    exports.extend(super::link::exports(options, inputs)?.iter().cloned());
+    if wasi && inputs.shared() {
         exports.push(INITIALIZE.into());
-        exports.extend(super::link::exports(options, inputs)?.iter().cloned());
+    } else if !wasi && !inputs.shared() {
+        // (A crate with `#![no_main]` has none.)
+        let own = definitions(inputs.object)?;
+        exports.extend((own.iter().any(|name| name == MAIN.as_bytes())).then(|| MAIN.into()));
     }
+    let table = Table::of(options.platform);
+    let features = options.features.places().map(|at| table.name(at));
+    let features: Vec<&str> = features.collect();
+    let bare = asked.bare || matches!(options.codegen.strip, Strip::Symbols);
     let form = Form {
+        target: if wasi { Target::Wasi } else { Target::Wasm32 },
         stack: asked.stack,
-        program: !inputs.shared(),
+        command: wasi && !inputs.shared(),
         exports: &exports,
+        shared: asked.shared,
+        features: (!bare).then_some(&features),
         kept: inputs.kept,
     };
     let linked = module
@@ -201,7 +265,8 @@ impl Folders {
 
 #[cfg(test)]
 mod tests {
-    use super::Asked;
+    use super::{Asked, Shared};
+    use urc_codegen_wasm::command::WasmMemory;
 
     #[test]
     fn link_arguments_are_those_of_llvms_linker() {
@@ -212,6 +277,8 @@ mod tests {
                 stack,
                 exports,
                 files: Vec::new(),
+                shared: Shared::default(),
+                bare: false,
             })
         };
         let files = of(&["a.o", "-z", "stack-size=16", "b/libc.a"]).map(|asked| asked.files);
@@ -227,8 +294,46 @@ mod tests {
             &["-z", "now"],
             &["--export"],
             &["--shared-memory"],
+            &["--initial-memory"],
+            &["--max-memory=much"],
+            &["--import-memory=env,memory"],
         ] {
             assert!(of(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn link_arguments_say_what_the_host_shares() {
+        let shared = |args: &[&str]| Asked::of(args).map(|asked| (asked.shared, asked.bare));
+        let memory = WasmMemory {
+            imported: true,
+            exported: false,
+            initial: Some(65536),
+            maximum: Some(131072),
+        };
+        let small = Shared {
+            memory,
+            ..Shared::default()
+        };
+        assert_eq!(
+            shared(&[
+                "--import-memory",
+                "--initial-memory=65536",
+                "--max-memory=131072",
+                "--no-entry"
+            ]),
+            Ok((small, false))
+        );
+        let table = Shared {
+            table: true,
+            growable_table: true,
+            undefined: true,
+            ..Shared::default()
+        };
+        assert_eq!(
+            shared(&["--export-table", "--growable-table", "--allow-undefined"]),
+            Ok((table, false))
+        );
+        assert_eq!(shared(&["-s"]), Ok((Shared::default(), true)));
     }
 }

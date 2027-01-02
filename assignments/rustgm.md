@@ -113,11 +113,11 @@ Each row names one test owner under `validation/suite/`. Rows marked `own` are `
 | PA42 | [rust-target-features](rust-target-features/README.md) | 1,111 | 78 | Target configuration, SIMD, assembly and ABI obligations |
 | PA43 | [rust-async-lowering](rust-async-lowering/README.md) | 259 | 22 | Suspension, liveness and future state machines |
 | PA44 | [rust-async-ownership](rust-async-ownership/README.md) | 330 | 12 | Pinning, cancellation and borrowing across suspension |
-| PA45 | [rust-cargo-builds](rust-cargo-builds/README.md) | 299 | — | Offline Cargo workspaces with the candidate as `RUSTC` |
+| PA45 | [rust-cargo-builds](rust-cargo-builds/README.md) | 306 | — | Offline Cargo workspaces with the candidate as `RUSTC` |
 | own | [rust-incremental-builds](rust-incremental-builds/README.md) | 22 | — | Interface-based incremental crate reuse |
 | own | [rust-aarch64](rust-aarch64/README.md) | 55 | — | Arm64 Linux calls, NEON, assembly and Cargo builds |
-| own | [rust-wasi](rust-wasi/README.md) | 50 | — | WASI 32-bit calls, imports, SIMD and Cargo builds |
+| own | [rust-wasi](rust-wasi/README.md) | 71 | — | WASI and `wasm32-unknown-unknown`: 32-bit calls, imports, SIMD and Cargo builds |
 | own | [rust-macos](rust-macos/README.md) | 21 | — | macOS Mach-O objects, sections, assembly and Cargo builds |
 | own | [rust-windows](rust-windows/README.md) | 25 | — | 64-bit Windows COFF objects, unwind tables, import libraries and assembly |
 | PA46 | [rust-frontend-acceptance](rust-frontend-acceptance/README.md) | 52 | 10 | Cross-feature programs, hosted execution and full self-hosting |
-| **Total** | **51 groups** | **83,590** | **15,818** | 38 case manifests and 14 suite descriptors (1 lesson has both) |
+| **Total** | **51 groups** | **83,618** | **15,818** | 38 case manifests and 14 suite descriptors (1 lesson has both) |

@@ -575,7 +575,9 @@ mod tests {
             let table = Table::of(platform);
             let usual = match platform {
                 Platform::X86_64Linux | Platform::X86_64Windows => "x86-64",
-                Platform::AArch64Linux | Platform::Wasm32Wasi => "generic",
+                Platform::AArch64Linux | Platform::Wasm32Wasi | Platform::Wasm32Unknown => {
+                    "generic"
+                }
                 Platform::X86_64MacOS => "penryn",
                 Platform::AArch64MacOS => "apple-m1",
             };

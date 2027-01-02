@@ -13,7 +13,7 @@ import tempfile
 
 from cargo_suite import Pinned, plain, same
 from installed import (HERE, HOST, WINDOWS, Failure, Target, clean_environment, compile_program, digest,
-                       execute, hosted, install_for, shown, work_folder)
+                       execute, has_interface, hosted, install_for, shown, work_folder)
 
 # Modules for WASI are linked by the compiler itself.
 LINKERS = {
@@ -29,13 +29,13 @@ LINKERS = {
 RUNNERS = {'aarch64-unknown-linux-gnu': (['qemu-aarch64', '-L', '/usr/aarch64-linux-gnu'],),
            'x86_64-unknown-linux-gnu': (['qemu-x86_64', '-L', '/usr/x86_64-linux-gnu'],),
            # The folder that a program starts in is the only one it may open.
-           'wasm32-wasip1': (['wasmtime', 'run', '--dir=.'],),
+           **dict.fromkeys(('wasm32-wasip1', 'wasm32-unknown-unknown'), (['wasmtime', 'run', '--dir=.'],)),
            'x86_64-pc-windows-gnu': (['wine'],)}
 # How a C program is compiled and linked for a target whose linker is no C compiler.
 COMPILERS = {'wasm32-wasip1': (['$WASI_SDK_PATH/bin/clang', '--target=wasm32-wasip1'],)}
 # Wasmtime's status for a module that a trap ended, and what Wine keeps of Windows' for a process
 # that ends itself at once, 0xc0000409.
-ABORTS = {'wasm32-wasip1': 134, 'x86_64-pc-windows-gnu': 9}
+ABORTS = {'wasm32-wasip1': 134, 'wasm32-unknown-unknown': 134, 'x86_64-pc-windows-gnu': 9}
 
 
 def tool(target, kind, usual):
@@ -154,6 +154,37 @@ def own_startup(driver, target, folder):
     result = execute([*target.runner, folder / 'main.wasm'], folder, clean_environment())
     same('the program', '1\n', result.stdout.decode())
     compile_program([driver, f'--target={target.name}', *arguments], folder, status=1, message='_start')
+
+
+def two_modules(driver, target, source, folder):
+    """A module imports the functions or the memory of another one, which the host starts first."""
+    linked = json.loads((source / 'link.json').read_bytes())
+    for level in '03':
+        command = [driver, f'--target={target.name}', '--edition=2024', f'-Copt-level={level}']
+        compile_program([*command, '--crate-type=cdylib', '-o', 'lib.wasm', source / 'lib.rs'], folder)
+        command += ['-Clinker-flavor=wasm-ld', *(f'-Clink-arg={argument}' for argument in linked['arguments'])]
+        compile_program([*command, '-o', 'main.wasm', source / 'main.rs'], folder)
+        result = execute([*target.runner, f"--preload={linked['name']}={folder}/lib.wasm", folder / 'main.wasm'],
+                         folder, clean_environment())
+        if result.returncode:
+            raise Failure(f'the modules exited {result.returncode}: {shown(result.stderr)}')
+        same(f'the modules at -O{level}', linked['stdout'], result.stdout.decode())
+        for name in ('lib', 'main'):
+            has_interface(folder / f'{name}.wasm', linked[name])
+        for argument, message in linked['refused'].items():
+            compile_program([*command, f'-Clink-arg={argument}', '-o', 'main.wasm', source / 'main.rs'], folder,
+                            status=1, message=message)
+
+
+def c_module(driver, target, source, folder):
+    """A module that a C compiler links with a static library, and with no other."""
+    clang = [os.path.expandvars('$WASI_SDK_PATH/bin/clang'), f'--target={target.name}', '-nostdlib', '-Wl,--no-entry']
+    for level in '03':
+        compile_program([driver, f'--target={target.name}', '--edition=2024', '--crate-type=staticlib',
+                         f'-Copt-level={level}', source / 'lib.rs'], folder)
+        compile_program([*clang, source / 'main.c', 'liblib.a', '-o', 'main.wasm'], folder)
+        result = execute([*target.runner, '--invoke', 'both', folder / 'main.wasm', '100'], folder, clean_environment())
+        same(f'the C module at -O{level}', '190400\n', result.stdout.decode())
 
 
 RECORDER = """#!{python}
@@ -331,6 +362,19 @@ def cross(lesson):
             yield label if len(names) == 1 else f"{name.split('-')[0]}: {label}", check
 
 
+def without_a_system(lesson, target):
+    """The checks for modules that no system and no C library serve."""
+    driver = install_for(lesson.compiler, target)
+    tests = lesson.group / 'tests/no-system'
+    for path in sorted(tests.glob('hosted-*.json')):
+        yield path.relative_to(lesson.group).as_posix(), lambda work, path=path: hosted(driver, path, work, target)
+    for name in ('pair', 'given-memory'):
+        yield (f'tests/no-system/spec/{name}',
+               lambda work, name=name: two_modules(driver, target, tests / 'spec' / name, work))
+    yield 'tests/no-system/spec/from-c', lambda work: c_module(driver, target, tests / 'spec/from-c', work)
+    yield 'tests/no-system/workspace', lambda work: workspace(driver, target, tests / 'workspace', work)
+
+
 def one_target(lesson, suite, target):
     driver = install_for(lesson.compiler, target)
     tests = lesson.group / 'tests'
@@ -340,6 +384,7 @@ def one_target(lesson, suite, target):
     yield 'tests/spec/from-c', lambda work: from_c(driver, target, tests / 'spec/from-c', work)
     if target.name == 'wasm32-wasip1':
         yield 'startup code of its own', lambda work: own_startup(driver, target, work)
+        yield from without_a_system(lesson, tools('wasm32-unknown-unknown'))
     if target.name.endswith('-apple-darwin'):
         yield 'arguments of the linker', lambda work: macos_link(driver, target, work)
         yield 'macros that end', lambda work: ending_macros(driver, target, work)

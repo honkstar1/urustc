@@ -1,0 +1,33 @@
+{
+  "name": "env",
+  "arguments": [
+    "--import-memory",
+    "--export-memory",
+    "--allow-undefined"
+  ],
+  "stdout": "[0, 5, 0] 21 true 255\n",
+  "lib": {
+    "imports": [],
+    "exports": [
+      "full",
+      "memory"
+    ]
+  },
+  "main": {
+    "imports": [
+      "env.full",
+      "env.memory",
+      "wasi_snapshot_preview1.fd_write"
+    ],
+    "exports": [
+      "_start",
+      "main",
+      "memory"
+    ]
+  },
+  "refused": {
+    "--initial-memory=65536": "the initial Wasm memory is too small",
+    "--initial-memory=2000000": "the initial Wasm memory is no multiple of 65536 bytes",
+    "--max-memory=1048576": "the maximum Wasm memory is too small"
+  }
+}

@@ -318,7 +318,7 @@ pub fn section(
     }
     let is_static = item_owner && linter.k.defs[def as usize].kind == DefKind::Static;
     // The functions of a WebAssembly module are all in one section.
-    let wasm = state.config.platform == Platform::Wasm32Wasi;
+    let wasm = state.config.platform.is_wasm();
     if item_owner && !linter.k.foreign.contains_key(&def) && (is_static || !wasm) {
         if wasm && linker_section(&name) {
             return error(CUSTOM_SECTION);
@@ -386,7 +386,7 @@ pub fn settle_section(
     let Some(name) = linter.linkage.sections.get(&def) else {
         return Ok(());
     };
-    let wasm = linter.expanded.state.config.platform == Platform::Wasm32Wasi;
+    let wasm = linter.expanded.state.config.platform.is_wasm();
     if is_naked(linter) {
         match directive_section(name) {
             Some(read) if read.len() == name.len() => {}
@@ -856,7 +856,7 @@ fn generic_function(linter: &Linter<'_>, def: u32, file: u32, item: &Item) -> bo
 /// ([`hostimport`]). Another platform ignores the argument.
 pub fn name_host_imports(linter: &mut Linter<'_>) -> LResult<()> {
     let k = linter.k;
-    if linter.expanded.state.config.platform != Platform::Wasm32Wasi {
+    if !linter.expanded.state.config.platform.is_wasm() {
         return Ok(());
     }
     let mut modules: FxMap<(u32, u32), String> = FxMap::default();

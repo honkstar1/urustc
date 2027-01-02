@@ -1,6 +1,6 @@
 # Rust frontend architecture and invariants
 
-[crates/frontend-rust](../crates/frontend-rust/) implements Rust 1.101.0 for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW), and WASI Preview 1, sharing `urustc`'s LowIR optimizer and native/Wasm backends. The [Rust course](../assignments/rustgm.md) and platform lessons ([rust-aarch64](../assignments/rust-aarch64/README.md), [rust-wasi](../assignments/rust-wasi/README.md), [rust-macos](../assignments/rust-macos/README.md), [rust-windows](../assignments/rust-windows/README.md)) define its compliance contract.
+[crates/frontend-rust](../crates/frontend-rust/) implements Rust 1.101.0 for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW), WASI Preview 1, and `wasm32-unknown-unknown`, sharing `urustc`'s LowIR optimizer and native/Wasm backends. The [Rust course](../assignments/rustgm.md) and platform lessons ([rust-aarch64](../assignments/rust-aarch64/README.md), [rust-wasi](../assignments/rust-wasi/README.md), [rust-macos](../assignments/rust-macos/README.md), [rust-windows](../assignments/rust-windows/README.md)) define its compliance contract.
 
 ## Crate layout
 
@@ -63,7 +63,8 @@ Pass `--against PATH_TO_PREVIOUS_URUSTC` to diff objects and listings against an
 
 - **Accepted no-op / unsupported flags:** `-C debuginfo` is accepted without emitting debug info (and `std` builds without `backtrace`); `-C codegen-units` and `-C lto` are accepted as no-ops; `--emit=asm`, coverage, and PGO are rejected because codegen emits objects directly.
 - **Language edge cases:** Type-level constants (such as array lengths) cannot write through raw pointers; the `unused_unsafe` lint is not emitted.
-- **WASI target:** Emitted modules may use `v128` SIMD instructions (requiring a SIMD128 host), panics always abort, `asm!` accepts empty templates only, and `-C link-arg` supports `-z stack-size=N` and `--export NAME`. See [wasm.md](wasm.md#compile-rust) for `urustc.wasm` host limits.
+- **WebAssembly targets:** Panics always abort, and `asm!` accepts empty templates only. Modules for WASI may use `v128` SIMD instructions (requiring a SIMD128 host). Those for `wasm32-unknown-unknown` use them only with `-C target-feature=+simd128` or in functions that enable it, and in `core::simd`. Other WebAssembly features of the default CPU, such as `bulk-memory` and `sign-ext`, can't be turned off. Modules have no `name` section. See [wasm.md](wasm.md#compile-rust) for `urustc.wasm` host limits.
+- **WebAssembly link arguments:** `-C link-arg` supports `-z stack-size=N`, `--export=NAME`, `--initial-memory=N`, `--max-memory=N`, `--import-memory`, `--export-memory`, `--export-table`, `--growable-table`, `--allow-undefined`, `--import-undefined` and `-s`. Shared memories and imported tables are refused.
 - **macOS host:** `f128` math falls back to `f64` precision; Cargo jobserver integration is unavailable (single-threaded inside Cargo builds); proc-macro file reads are not intercepted so crates using proc macros recompile on every Cargo invocation.
 - **Windows (MinGW) host & target:** Rust only (no C/C++); single-threaded inside Cargo builds; crates using proc macros always recompile; module assembly omits `.seh_*`; DLLs always relink; `cfg(target_has_reliable_f16)` is unset and MinGW `round`/`fma` are less exact than Linux glibc.
 

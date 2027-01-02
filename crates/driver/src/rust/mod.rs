@@ -455,9 +455,10 @@ fn link(
         .flat_map(|link| link.kept.iter().cloned())
         .collect();
     // A shared library for others shows what any of its crates exports by
-    // name, but for the sysroot's.
+    // name, but for the sysroot's. So does each WebAssembly module.
+    let shows = kind == CrateType::Cdylib || kind == CrateType::Bin && options.platform.is_wasm();
     let mut exports: Vec<String> = outcome.link.shown().cloned().collect();
-    if kind == CrateType::Cdylib {
+    if shows {
         let crates = plan.static_crates.iter().map(|&i| &plan.needed[i]);
         let crates = crates.filter(|krate| !krate.path.starts_with(&set.folder));
         let theirs: Vec<_> = crates
@@ -479,7 +480,7 @@ fn link(
     let inputs = link::Inputs {
         output: path,
         kind,
-        exports: (kind == CrateType::Cdylib).then_some(exports.as_slice()),
+        exports: shows.then_some(exports.as_slice()),
         object: &outcome.code,
         interface,
         archives: &plan.inputs,

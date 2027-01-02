@@ -24,12 +24,37 @@ impl Ord for ImportName {
     }
 }
 
+/// What a module's memory is beside what the module needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WasmMemory {
+    /// Whether the host gives it, as `env.memory`.
+    pub imported: bool,
+    /// Whether the host sees it as `memory` even then.
+    pub exported: bool,
+    /// Its bytes at the start, and at most.
+    pub initial: Option<u64>,
+    pub maximum: Option<u64>,
+}
+
 pub struct WasmLinkOptions {
     imports: OrderedMap<ImportName, ()>,
     /// Symbols that are linked though nothing refers to them.
     pub kept: Vec<ByteString>,
     pub export_table: bool,
+    /// Whether code of the host may add to the table.
+    pub growable_table: bool,
+    /// Whether the host has the functions that nothing defines.
+    pub import_undefined: bool,
+    pub memory: WasmMemory,
     pub export_constructors: bool,
+    /// Whether the exported functions call the constructors, unless the host
+    /// or a function can, and not the start of the module.
+    pub wrap_exports: bool,
+    /// Whether the module leaves out the types that no linked function needs.
+    pub used_types: bool,
+    /// The features that the section `target_features` has beside those of the
+    /// objects, if the module has this section.
+    pub features: Option<Vec<ByteString>>,
     pub fold_functions: bool,
     pub compact_relocations: bool,
 }
@@ -40,7 +65,13 @@ impl Default for WasmLinkOptions {
             imports: OrderedMap::new(),
             kept: Vec::new(),
             export_table: false,
+            growable_table: false,
+            import_undefined: false,
+            memory: WasmMemory::default(),
             export_constructors: false,
+            wrap_exports: false,
+            used_types: false,
+            features: None,
             fold_functions: false,
             compact_relocations: false,
         }
@@ -68,11 +99,25 @@ impl WasmLinkOptions {
         let kept = (self.kept.iter())
             .map(|name| ByteString::from_bytes(name.as_bytes()))
             .collect::<Result<_, _>>()?;
+        let features = match &self.features {
+            Some(names) => Some(
+                (names.iter())
+                    .map(|name| ByteString::from_bytes(name.as_bytes()))
+                    .collect::<Result<_, _>>()?,
+            ),
+            None => None,
+        };
         Ok(Self {
             imports,
             kept,
             export_table: self.export_table,
+            growable_table: self.growable_table,
+            import_undefined: self.import_undefined,
+            memory: self.memory,
             export_constructors: self.export_constructors,
+            wrap_exports: self.wrap_exports,
+            used_types: self.used_types,
+            features,
             fold_functions: self.fold_functions,
             compact_relocations: self.compact_relocations,
         })

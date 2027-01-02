@@ -1,4 +1,4 @@
-# Rust for WASI
+# Rust for WebAssembly
 
 [Course guide](../rustgm.md) · [Test inputs](../../validation/suite/rust-wasi/tests/) · [Runner](../../validation/suite/rust-course/cross.py)
 
@@ -11,6 +11,9 @@ a WebAssembly module that a host such as Wasmtime runs.
 This lesson extends [rust-aarch64](../rust-aarch64/README.md), where you gathered in one
 type what the target decides. It needs a backend and a linker for WebAssembly, such as
 CPPGM's. No other lesson needs it, so you can do it later or not at all.
+
+The last part is about `wasm32-unknown-unknown`, for modules that run in a web page or in
+another host of which [nothing is known](#without-a-system).
 
 ## Try it
 
@@ -207,9 +210,63 @@ module. Tools read those, as the ones that describe a component's interface do, 
 
 State the part in LowIR as a second global with `storage=metadata`.
 
+## Without a system
+
+The target `wasm32-unknown-unknown` has the same words, calls and panics, but no host that
+it knows and no C library. Crates see `target_os="unknown"`, an empty `target_env` and no
+`crt-static`:
+
+```sh
+rustgm --target wasm32-unknown-unknown --urustc-build-sysroot
+rustgm --target wasm32-unknown-unknown --crate-type=cdylib shapes.rs
+wasmtime run --invoke area shapes.wasm 2.5 3
+```
+
+- **Libraries.** The crate `dlmalloc` allocates. `compiler_builtins` with its feature `mem`
+  defines `memcpy` and the like, and has the mathematical functions. Files, threads and
+  sockets are `Unsupported`, and what a program prints is lost.
+  [`system`](../../validation/suite/rust-wasi/tests/no-system/spec/system/main.rs) tries all of these. It imports `fd_write` itself
+  to say what it finds.
+- **Programs.** There is no startup file. The module exports `main`, which a host may call,
+  and the `#[no_mangle]` functions of all crates. A program for WASI shows these functions
+  too.
+- **Imports.** Two crates may declare the same function of the host. Write one import for
+  an equal module, name and type: some tools replace each import once. A function that
+  nothing defines is [an error](../../validation/suite/rust-wasi/tests/no-system/spec/refusals/main.rs), not an import from `env`.
+- **Exports.** A host sees the address of a `#[no_mangle]` static as a constant global.
+  Names by which crates call the allocator and the panic handler stay hidden.
+- **Constructors.** No host knows that it has to call `_initialize`. So export a wrapper
+  for each function. It calls the functions of `.init_array` and then the real one, at each
+  call from outside and at none from inside. [`pair`](../../validation/suite/rust-wasi/tests/no-system/spec/pair/lib.rs) counts
+  them. Leave the wrappers out if code or `--export` names `__wasm_call_ctors`: then
+  somebody else calls it.
+- **Vectors.** A host that lacks them refuses a module with a single one, and some do. Without
+  `-C target-feature=+simd128`, use them only in functions that ask for them: vectorize no
+  loop, and copy no 16 bytes at once.
+- **Features.** The custom section `target_features` has the number of features and then
+  each name, with a `+` in front, in order. `wasm-opt` and others read it. State the ones
+  of the command line and those that the linked functions use. `-C strip=symbols` leaves the
+  section out.
+
+Many projects set arguments of LLVM's linker. These matter most:
+
+| Argument | Effect |
+| --- | --- |
+| `--import-memory` | The memory is `env.memory`. It is exported only with `--export-memory`. |
+| `--initial-memory=N`, `--max-memory=N` | Its size in bytes, a multiple of 65,536. Refuse one that is too small for the stack and the data. |
+| `--export-table`, `--growable-table` | The host sees the table as `__indirect_function_table`, and may add to it. |
+| `--allow-undefined` | A function that nothing defines is an import from `env`. |
+| `--export=__heap_base` | A constant global with the first address after the data |
+| `-s` | The same as `-C strip=symbols` |
+
+Your own memory starts with zeros, so a static that is zero needs no bytes in the module. An
+imported one may have been used before. Then clear these statics in a start function. In
+[`given-memory`](../../validation/suite/rust-wasi/tests/no-system/spec/given-memory/main.rs) another module lends a full one.
+
 ## Required implementation
 
-- **Option.** `--target wasm32-wasip1`, with `--print cfg` and `--print target-features` for it.
+- **Option.** `--target wasm32-wasip1` and `--target wasm32-unknown-unknown`, with `--print cfg`
+  and `--print target-features` for both.
 - **Libraries.** `--urustc-build-sysroot` makes them, for `panic=abort` only.
 - **Crate types.** Leave out a `dylib` or a macro crate with rustc's warning. Refuse one that
   has no other type.
@@ -246,6 +303,9 @@ It checks that
   macro runs and passes its tests under Cargo, and the host calls the functions of its module
   [`counter`](../../validation/suite/rust-wasi/tests/workspace/counter/src/lib.rs)
 - the programs over `std` of all earlier lessons do in a module what they do on x86-64
+- modules [without a system](../../validation/suite/rust-wasi/tests/no-system/) do what rustc's do, and have the same
+  imports, exports and features. Two modules work together, C uses a static library, and
+  Cargo builds a [workspace](../../validation/suite/rust-wasi/tests/no-system/workspace/)
 
 [`suite.json`](../../validation/suite/rust-wasi/tests/suite.json) lists the 168 programs that
 are left out: 111 use x86's own instructions, 33 unwind a panic, and the others need
@@ -259,6 +319,7 @@ threads, 64-bit words, `cfg(unix)`, ELF or functions that the C library lacks. T
 4. `memory`, `panics` and `refusals`.
 5. The programs of the earlier lessons.
 6. `simd`, and the workspace.
+7. The modules without a system.
 
 When a program traps, `wasmtime` prints the functions that were running. If an earlier
 lesson's program differs, compile it with `--emit=llvm-ir` for both targets and look for

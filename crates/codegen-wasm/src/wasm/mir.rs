@@ -118,6 +118,12 @@ impl Default for Function {
 }
 
 impl Function {
+    /// Whether only a host that has vectors can run it.
+    pub fn has_vectors(&self) -> bool {
+        self.locals.contains(&ValueType::V128)
+            || (self.instructions.iter()).any(|inst| (inst.op.0 >> 8) == 0xfd)
+    }
+
     pub fn emit(&mut self, op: Op, values: &[u64]) -> Result<(), BadAlloc> {
         let range = Range {
             first: self.operands.len() as u32,

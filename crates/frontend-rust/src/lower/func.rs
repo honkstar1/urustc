@@ -12,7 +12,6 @@ use super::aggr::Repr;
 use super::cabi::Abi;
 use super::{LResult, Lower, LowerError, Native, UNSUPPORTED, native};
 use crate::bodies::{BodyKind, Place, Role, Rvalue, StmtKind, Term as BodyTerm};
-use crate::configuration::Platform;
 use crate::drops::{Op, RecipeKind};
 use crate::literal::FloatTy;
 use crate::lowered::{CallSite, Classes, Inst, LitKind, Operand, Style, TailFact, Term, Ty};
@@ -1764,7 +1763,7 @@ impl Lower<'_> {
             }
             Repr::Scalar(ty) => {
                 // Elsewhere each argument has eight bytes, whatever its type.
-                if self.platform == Platform::Wasm32Wasi {
+                if self.platform.is_wasm() {
                     self.p
                         .tails
                         .push(((at - start) as u32, TailFact::Scalar(ty)));

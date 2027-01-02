@@ -252,7 +252,7 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS
           cat > notes.md <<'NOTES'
-          urustc is beta software and may contain bugs. This release compiles C, C++ and Rust 1.101.0. It compiles Rust for Linux and macOS on x86-64 and Arm64, for 64-bit Windows with MinGW-w64 and for WASI Preview 1, with the standard library built from its original sources. urustc compiled every download itself, those for macOS and Windows included.
+          urustc is beta software and may contain bugs. This release compiles C, C++ and Rust 1.101.0. It compiles Rust for Linux and macOS on x86-64 and Arm64, for 64-bit Windows with MinGW-w64, for WASI Preview 1 and for wasm32-unknown-unknown, with the standard library built from its original sources. urustc compiled every download itself, those for macOS and Windows included.
 
           Native downloads include urc, its cppgm alias, the urustc command for the Rust frontend, the eight stage tools, the runtime header installer, and static and shared LowIR libraries. Choose Linux x86-64 or AArch64, or macOS on Intel or Apple Silicon. The WASI download includes ten Preview 1 commands, among them the Rust compiler, which links WebAssembly modules but starts no procedural macros and no linker for Linux. The Windows download has the Rust compiler and its Cargo command, `cargo urc`, and no C or C++ compiler.
 

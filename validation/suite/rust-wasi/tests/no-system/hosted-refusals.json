@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "target": "wasm32-unknown-unknown",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/refusals/main.rs",
+  "source_sha256": "8424c72295d29ecb0137d69a0fb8711d707170ca6d0486b20e89cf4895ba2316",
+  "opponents": [
+    {
+      "cfg": "nowhere",
+      "oracle": "undefined Wasm symbol: nowhere"
+    },
+    {
+      "cfg": "c_library",
+      "oracle": "undefined Wasm symbol: malloc"
+    },
+    {
+      "cfg": "wasi",
+      "oracle": "unresolved import"
+    },
+    {
+      "cfg": "assembly",
+      "oracle": "inline assembly is not stable yet on this architecture"
+    }
+  ],
+  "interface": {
+    "imports": [],
+    "exports": [
+      "main",
+      "memory"
+    ]
+  },
+  "stdout": ""
+}

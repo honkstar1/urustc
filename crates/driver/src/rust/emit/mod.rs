@@ -119,6 +119,7 @@ fn run(invocation: Invocation, mut output: Output) -> Result<(), Failure> {
             ..Placement::default()
         },
         members: false,
+        vectors: true,
         threads: super::inspect::threads(),
     });
     let products = match compile::compile(source, request, &mut files, &mut output) {

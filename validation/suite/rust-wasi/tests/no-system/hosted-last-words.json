@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "target": "wasm32-unknown-unknown",
+  "edition": "2024",
+  "panic_strategy": "abort",
+  "also_test_installed_o3": true,
+  "source": "spec/last-words/main.rs",
+  "source_sha256": "0cfc1cb71a14bde5ec91684a3956a8c2033aff7f75355c56d077dedb8947e2b6",
+  "expected_abort": true,
+  "stdout": "index out of bounds: the len is 3 but the index is 5 in line 37\n"
+}

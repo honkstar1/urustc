@@ -1,6 +1,7 @@
 //! Objects and modules in memory: for a driver that has a program and the
 //! bytes of its other inputs, and that writes what comes out itself.
 
+pub use super::backend_options_h::WasmMemory;
 use super::{
     backend_options_h::Options,
     lowir_program_h::Program,
@@ -20,15 +21,22 @@ use crate::compat::{
 };
 use crate::wasm_archive_cpp::chosen_objects;
 
-/// The relocatable object of `program`, for WASI, optimized at `level` on as
-/// many of `threads` as there is work for: or why it has none.
-pub fn compile(mut program: Program, level: u32, threads: Threads) -> Result<Vec<u8>, String> {
+/// The relocatable object of `program`, for its target, optimized at `level` on as
+/// many of `threads` as there is work for: or why it has none. Only with `vectors`
+/// does it have vectors that the program lacks.
+pub fn compile(
+    mut program: Program,
+    level: u32,
+    vectors: bool,
+    threads: Threads,
+) -> Result<Vec<u8>, String> {
     let optimizer = OptimizerOptions {
         threads,
+        vectorize: vectors,
         ..OptimizerOptions::default()
     };
     let options = Options {
-        target: Target::Wasi,
+        target: program.target,
         optimization_level: level as i32,
         optimizer: Some(&optimizer),
         // Without threads an atomic access is a plain one.
@@ -59,21 +67,40 @@ pub fn compile(mut program: Program, level: u32, threads: Threads) -> Result<Vec
     written.map_err(explained)
 }
 
-/// The inputs of a WASI module, in the order that a linker reads them.
+/// The inputs of a module, in the order that a linker reads them.
 #[derive(Default)]
 pub struct Module(LinkInputs);
+
+/// What a module shares with its host beside functions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shared {
+    pub memory: WasmMemory,
+    /// Whether the host sees the table, and whether it may be larger.
+    pub table: bool,
+    pub growable_table: bool,
+    /// Whether the host has the functions that no input defines.
+    pub undefined: bool,
+}
 
 /// How a module is linked.
 pub struct Form<'f> {
     /// The bytes of its stack.
     pub stack: u32,
-    /// Whether it is a program, which starts at `_start`, or its exports are
-    /// for its host to call.
-    pub program: bool,
+    pub target: Target,
+    /// Whether it starts at WASI's `_start`, or its exports are for its host
+    /// to call.
+    pub command: bool,
+    /// What the host sees. If [`CONSTRUCTORS`] is one, the host calls it.
     pub exports: &'f [String],
+    pub shared: Shared,
+    /// What its host may need beside what the code has, if the module says so.
+    pub features: Option<&'f [&'f str]>,
     /// The symbols that stay though nothing refers to them.
     pub kept: &'f [String],
 }
+
+/// The function that calls the constructors.
+pub const CONSTRUCTORS: &str = "__wasm_call_ctors";
 
 impl Module {
     /// Adds the object `bytes`, which messages call `name`.
@@ -120,14 +147,31 @@ impl Module {
                 .collect::<Result<_, _>>()?)
         };
         let linked = || {
+            let own: Vec<String> = (form.exports.iter())
+                .filter(|&name| name != CONSTRUCTORS)
+                .cloned()
+                .collect();
             let mut options = Options {
-                target: Target::Wasi,
+                target: form.target,
                 wasm_stack_size: form.stack,
-                no_startfiles: !form.program,
-                exports: names(form.exports)?,
+                no_startfiles: !form.command,
+                exports: names(&own)?,
                 ..Options::default()
             };
             options.wasm_link.kept = names(form.kept)?;
+            options.wasm_link.export_constructors = own.len() != form.exports.len();
+            options.wasm_link.wrap_exports = true;
+            options.wasm_link.memory = form.shared.memory;
+            options.wasm_link.export_table = form.shared.table;
+            options.wasm_link.growable_table = form.shared.growable_table;
+            options.wasm_link.import_undefined = form.shared.undefined;
+            options.wasm_link.used_types = true;
+            if let Some(features) = form.features {
+                let names = features
+                    .iter()
+                    .map(|name| ByteString::from_bytes(name.as_bytes()));
+                options.wasm_link.features = Some(names.collect::<Result<_, _>>()?);
+            }
             for object in self
                 .0
                 .objects

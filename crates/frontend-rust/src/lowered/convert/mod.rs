@@ -70,6 +70,7 @@ pub fn state_with_threads(
             Platform::X86_64MacOS => Target::MacOS,
             Platform::AArch64MacOS => Target::AArch64MacOS,
             Platform::X86_64Windows => Target::Windows,
+            Platform::Wasm32Unknown => Target::Wasm32,
         };
         // A program without a profile is x86-64's.
         empty.explicit_target = program.platform != Platform::X86_64Linux;

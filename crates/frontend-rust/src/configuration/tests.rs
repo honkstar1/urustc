@@ -558,6 +558,22 @@ fn the_options_of_wasi() {
     assert_eq!(Platform::Wasm32Wasi.word(), 4);
 }
 
+/// The same for `wasm32-unknown-unknown`, which has neither a system nor a C
+/// library.
+#[test]
+fn the_options_without_a_system() {
+    let config = Config::of(Platform::Wasm32Unknown, &[]);
+    let wasi = WASI.iter().filter(|option| !option.contains("crt-static"));
+    let expected = wasi.map(|&option| match option {
+        r#"target_env="p1""# => r#"target_env="""#,
+        r#"target_os="wasi""# => r#"target_os="unknown""#,
+        option => option,
+    });
+    let list = config.list(false);
+    assert!(list.iter().map(String::as_str).eq(expected), "{list:?}");
+    assert_eq!(Platform::Wasm32Unknown.word(), 4);
+}
+
 const WASI: &[&str] = &[
     r#"panic="abort""#,
     r#"target_abi="""#,

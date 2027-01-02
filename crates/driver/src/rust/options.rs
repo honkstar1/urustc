@@ -387,6 +387,8 @@ impl Options {
         let asked = |word: &String| word == "+crt-static";
         match self.platform {
             Platform::Wasm32Wasi => true,
+            // There is none.
+            Platform::Wasm32Unknown => false,
             // The system's libraries are shared alone.
             platform if platform.is_macos() || platform.is_windows() => false,
             _ => self.codegen.feature_changes.iter().any(asked),
@@ -497,7 +499,7 @@ const LINKER_FLAVORS: &[&str] = &[
 /// The one relocation model that code for `platform` has, rustc's default.
 pub fn relocation_model(platform: Platform) -> &'static str {
     match platform {
-        Platform::Wasm32Wasi => "static",
+        platform if platform.is_wasm() => "static",
         _ => "pic",
     }
 }
@@ -889,7 +891,7 @@ impl Parser {
         if let Some(model) = model.find(|model| !own.contains(&model.as_str())) {
             return Err(unsupported(&format!("-C relocation-model={model}")));
         }
-        let own = match options.platform == Platform::Wasm32Wasi {
+        let own = match options.platform.is_wasm() {
             true => "wasm-ld",
             false => "gcc",
         };
