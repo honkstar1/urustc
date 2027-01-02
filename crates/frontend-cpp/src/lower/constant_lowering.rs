@@ -17,6 +17,7 @@ use super::lowir_types_h::{
     DataItemKind, Type as IrType, TypeKind as IrKind, ValueKind, float_rank, integer_bits,
 };
 use super::member_pointer_representation_cpp::AbiWordType;
+use super::microsoft_imported_slots_cpp::ImportedScope;
 use super::microsoft_member_pointers_cpp::{
     MemberPointerRepr, microsoft_null_data_items, null_data_member_of,
 };
@@ -961,7 +962,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 item.r#type = self.program_.pointer_type();
                 item.amount = value.address_offset();
                 // The loader gives another image's address at run time.
-                Ok(!self.imported_address(item.address))
+                Ok(!self.refused_address(item.address))
             }
             _ => Ok(false),
         }
@@ -1530,6 +1531,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             Ok(super::lowir_instruction_h::kNoId)
         };
         let ty = temporary.r#type().must();
+        let _imports = ImportedScope::new(&self.ms_program_, false);
         let mut global = zero_global();
         if ty.kind == TypeKind::Array || ty.unqualified_type().kind == TypeKind::Class {
             let mut data = StaticData::default();

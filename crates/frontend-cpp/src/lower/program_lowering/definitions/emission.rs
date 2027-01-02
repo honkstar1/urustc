@@ -224,6 +224,7 @@ impl<'a> ProgramLowering<'a> {
             return Err(SymbolFailure::from(LoweringError::new(0, message)?).into());
         }
         lowering.alias_scalar_destructors()?;
+        lowering.emit_imported_slots()?;
         crate::compat::cpp_try!(lowering.emit_guid_objects());
         crate::compat::cpp_try!(lowering.emit_linker_directives());
         crate::compat::cpp_try!(lowering.state_pending_signatures(first_pending));

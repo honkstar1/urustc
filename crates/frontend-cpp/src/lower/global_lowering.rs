@@ -27,6 +27,7 @@ use super::lowir_instruction_h::{Constant, Literal, SymbolId, kNoId};
 use super::lowir_literals_h::float_literal;
 use super::lowir_program_h::{DataItem, Global, SymbolKind};
 use super::lowir_types_h::{DataItemKind, GlobalInit, Type, TypeKind, ValueKind, data_alignment};
+use super::microsoft_imported_slots_cpp::ImportedScope;
 use super::number_literal_h::ScanFloatingValueForTarget;
 use super::pointer_map_h::PointerMap;
 use super::program_lowering_h::{
@@ -98,7 +99,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 item.address = value.symbol;
                 item.amount = value.offset;
                 // The loader gives another image's address at run time.
-                Ok(!self.imported_address(value.symbol))
+                Ok(!self.refused_address(value.symbol))
             }
             StaticValueKind::Null => {
                 item.kind = DataItemKind::Zero;
@@ -1317,7 +1318,10 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
     ) -> Result<StaticOutcome, SymbolFailure> {
         let declaration = variable;
         let ty = declaration.base.r#type.get().must();
-        self.ms_program_.imported_refused_.set(false);
+        let _imports = ImportedScope::new(
+            &self.ms_program_,
+            self.takes_imported_slots(variable, metadata.facts.binding),
+        );
         let mut global = zero_global();
         let mut dynamic = false;
         let mut table_only = false;
@@ -1381,6 +1385,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 dynamic,
                 table_only,
                 evaluated,
+                filled: _,
             } = crate::compat::cpp_try!(self.static_aggregate_global(
                 &mut global,
                 (variable, ty),
@@ -1499,7 +1504,9 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         if dynamic {
             crate::compat::cpp_try!(self.dynamic_initializer_allowed(declaration, location));
         }
+        let filled = self.take_imported_slots(symbol, &mut global);
         if !dynamic
+            && !filled
             && !declaration.is_thread_local().get()
             && crate::compat::cpp_try!(self.readonly_object(ty))
         {
@@ -1531,6 +1538,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         self.program_.set_symbol_metadata(symbol as usize, metadata);
         Ok(StaticOutcome {
             dynamic,
+            filled,
             table_only,
             evaluated,
         })
@@ -1542,7 +1550,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         declaration: &'u VariableEntity,
         location: u32,
     ) -> Result<(), SymbolFailure> {
-        let message = if self.ms_program_.imported_refused_.get()
+        let message = if self.ms_program_.imported_named_.get()
             && (declaration.is_constexpr.get() || declaration.is_constinit().get())
         {
             c"the address of a dllimport entity is no constant expression"
@@ -1620,7 +1628,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 None => true,
             };
         }
-        if global.init == GlobalInit::Address && self.imported_address(global.address) {
+        if global.init == GlobalInit::Address && self.refused_address(global.address) {
             // The loader gives another image's address at run time.
             dynamic = true;
             global.init = GlobalInit::Zero;
@@ -1753,6 +1761,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
 
         Ok(StaticOutcome {
             dynamic,
+            filled: false,
             table_only,
             evaluated,
         })

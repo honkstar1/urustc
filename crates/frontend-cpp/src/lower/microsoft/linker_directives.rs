@@ -139,6 +139,12 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
         self.ms_program_.imported_data_.borrow().contains(&symbol)
     }
 
+    /// Whether no data of the variable being lowered may hold the address of
+    /// `symbol`, as another image's.
+    pub(super) fn refused_address(&self, symbol: SymbolId) -> bool {
+        self.imported_address(symbol) && !self.ms_program_.imported_allowed_.get()
+    }
+
     /// Whether the address of `symbol` is another image's, which C++ takes at
     /// run time. C takes a function's from the import library's thunk.
     pub(super) fn imported_address(&self, symbol: SymbolId) -> bool {
@@ -146,7 +152,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             || (!self.analyzer().c_source()
                 && self.program_.symbol(symbol as usize).metadata.facts.dll == DLL_IMPORT);
         if imported {
-            self.ms_program_.imported_refused_.set(true);
+            self.ms_program_.imported_named_.set(true);
         }
         imported
     }

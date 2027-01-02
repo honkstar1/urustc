@@ -17,8 +17,12 @@ pub struct MicrosoftProgramState {
     pub(super) segment_changes_: RefCell<Vec<super::linker_pragma::SegmentChange>>,
     /// The `dllimport` variables, whose addresses no initializer can hold.
     pub(super) imported_data_: RefCell<BTreeSet<SymbolId>>,
-    /// An initializer of the variable being lowered named an imported address.
-    pub(super) imported_refused_: Cell<bool>,
+    /// An initializer of the variable being lowered named an imported address,
+    /// and whether its data may (see `ImportedScope`).
+    pub(super) imported_named_: Cell<bool>,
+    pub(super) imported_allowed_: Cell<bool>,
+    /// The places that are to hold one.
+    pub(super) imported_slots_: RefCell<Vec<super::microsoft_imported_slots_cpp::ImportedSlot>>,
     /// The `_GUID` objects `__uuidof` names, each with its bytes.
     pub(super) guid_objects_: RefCell<Vec<(SymbolId, NameId, [u8; 16])>>,
     pub(super) ms_numbers_: super::microsoft_local_numbers_cpp::MsNumberState,
@@ -28,7 +32,7 @@ pub struct MicrosoftProgramState {
     pub(super) patchable_: Cell<bool>,
     /// See `set_takes_imported_bodies`.
     pub(super) takes_bodies_: Cell<bool>,
-    /// The names that literals of a patched object have.
+    /// The names that the object's literals have.
     pub(super) literal_names_: RefCell<HashSet<Vec<u8>>>,
 }
 
@@ -40,7 +44,9 @@ impl Default for MicrosoftProgramState {
             linker_directives_: Default::default(),
             segment_changes_: Default::default(),
             imported_data_: Default::default(),
-            imported_refused_: Default::default(),
+            imported_named_: Default::default(),
+            imported_allowed_: Default::default(),
+            imported_slots_: Default::default(),
             guid_objects_: Default::default(),
             ms_numbers_: Default::default(),
             seh_filter_: Default::default(),

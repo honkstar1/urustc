@@ -366,6 +366,8 @@ mod microsoft_eh_outlining_cpp;
 mod microsoft_eh_program_cpp;
 #[path = "lower/microsoft/exceptions.rs"]
 mod microsoft_exceptions_cpp;
+#[path = "lower/microsoft/imported_slots.rs"]
+mod microsoft_imported_slots_cpp;
 #[path = "abi/microsoft/mangling/local_numbers.rs"]
 pub mod microsoft_local_numbers_cpp;
 #[path = "lower/microsoft/native_intrinsics.rs"]

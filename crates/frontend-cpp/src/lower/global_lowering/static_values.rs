@@ -343,7 +343,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
             item.address = target.symbol;
             item.amount = target.offset;
             // The loader gives another image's address at run time.
-            if self.imported_address(item.address) {
+            if self.refused_address(item.address) {
                 return Ok(false);
             }
             crate::compat::cpp_try!(ProgramLowering::append_item(&item, out));

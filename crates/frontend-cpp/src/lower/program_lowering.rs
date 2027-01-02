@@ -571,6 +571,8 @@ impl CppDefault for VirtualBasePlace {
 #[derive(Clone, Copy)]
 pub struct StaticOutcome {
     pub dynamic: bool,
+    /// The image of it changes at startup (see `take_imported_slots`).
+    pub filled: bool,
     pub table_only: bool,
     pub evaluated: bool,
 }
