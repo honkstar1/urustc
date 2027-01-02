@@ -14,7 +14,7 @@ use crate::compat::{
     BadAlloc, algorithm::stable_partition, byte_string::ByteString, sequence,
     stable_sort::stable_sort, vector,
 };
-use std::collections::hash_map::Entry;
+use std::collections::{HashMap, hash_map::Entry};
 
 impl<'a> Linker<'a> {
     pub(super) fn indexed_symbol(
@@ -508,13 +508,7 @@ impl<'a> Linker<'a> {
             self.objects[reference.0 as usize].functions[reference.1 as usize].imported
                 && self.weak_functions.find_ref(&reference).is_none()
         });
-        for (i, &reference) in self.ordered_functions.iter().enumerate() {
-            *self.functions.subscript_default(reference)? = i as u32;
-            self.imported += u32::from(
-                self.objects[reference.0 as usize].functions[reference.1 as usize].imported
-                    && self.weak_functions.find_ref(&reference).is_none(),
-            );
-        }
+        self.number_functions()?;
         stable_partition(&mut self.ordered_tags, |&reference| {
             self.objects[reference.0 as usize].tags[reference.1 as usize].imported
         });
@@ -561,6 +555,39 @@ impl<'a> Linker<'a> {
         {
             self.ctor_index = self.ordered_functions.len() as u32;
         }
+        Ok(())
+    }
+
+    /// Gives each of the ordered functions, the imported ones first, its
+    /// index. Objects that import the same function at one type share it, as
+    /// tools expect that look for an import by its name.
+    fn number_functions(&mut self) -> Result<(), Error> {
+        let objects = self.objects;
+        let function =
+            |reference: ObjectRef| &objects[reference.0 as usize].functions[reference.1 as usize];
+        let mut first = HashMap::<(&[u8], &[u8]), Vec<(&Signature, u32)>>::new();
+        let mut kept = 0;
+        for at in 0..self.ordered_functions.len() {
+            let reference = self.ordered_functions[at];
+            let source = function(reference);
+            if source.imported && self.weak_functions.find_ref(&reference).is_none() {
+                let ty = &objects[reference.0 as usize].types[source.r#type as usize];
+                first.try_reserve(1).map_err(|_| BadAlloc)?;
+                let same = first
+                    .entry((source.module.as_bytes(), source.name.as_bytes()))
+                    .or_default();
+                if let Some(&(_, index)) = same.iter().find(|(known, _)| *known == ty) {
+                    *self.functions.subscript_default(reference)? = index;
+                    continue;
+                }
+                vector::push(same, (ty, kept as u32))?;
+                self.imported += 1;
+            }
+            *self.functions.subscript_default(reference)? = kept as u32;
+            self.ordered_functions[kept] = reference;
+            kept += 1;
+        }
+        self.ordered_functions.truncate(kept);
         Ok(())
     }
 

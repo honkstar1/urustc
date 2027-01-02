@@ -1,0 +1,9 @@
+extern "C" {
+int second_add(int) __attribute__((import_module("host"), import_name("add")));
+int second_next(int) __attribute__((import_module("host"), import_name("next")));
+
+int other(int value) {
+    int (*volatile selected)(int) = second_add;
+    return selected(value) + second_next(0);
+}
+}
