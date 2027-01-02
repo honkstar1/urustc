@@ -1904,47 +1904,7 @@ impl LoopVectorizer<'_, '_> {
             }
             let wide_counter = crate::compat::cpp_try!(self.counter_lanes());
             let mut cells = self.load_lane_cells()?;
-            // Independent packed sums break the dependency between unrolled
-            // copies. Only the first one receives the initial value, but every
-            // register of an extreme does.
-            // A store of the phi update can use the combined result on exit.
-            // Leave reductions with a separate memory input alone.
-            let mut extra_phis = Vec::new();
-            let wide_extreme = self.keeps_wide_extreme();
-            if (self.c.split_integer_reductions || wide_extreme)
-                && (self.copies == 2 || wide_extreme)
-                && self.lane_cells.is_empty()
-                && let [r] = self.reductions.as_slice()
-                && (r.op == BinaryOp::Add || r.extreme.is_some())
-                && r.r#type.is_integer()
-                && !r.conditional
-                && r.load == kNoId
-                && matches!((self.lanes, lane_bytes(r.r#type)), (4, 4) | (2, 8))
-            {
-                let start = if r.extreme.is_some() {
-                    wide_start[0]
-                } else {
-                    self.at(self.vector_pre, self.pre_tail);
-                    let zero = self.vector(VectorOp::Pzero, Value::none(), Value::none(), -1)?;
-                    self.pre_tail = self.tail;
-                    zero
-                };
-                for _ in 1..self.copies {
-                    let mut phi = Value::none();
-                    self.make_phi(
-                        wide_loop,
-                        v128,
-                        &[
-                            Value::block(self.vector_pre),
-                            start,
-                            Value::block(wide_loop),
-                            Value::none(),
-                        ],
-                        &mut phi,
-                    )?;
-                    vector::push(&mut extra_phis, phi)?;
-                }
-            }
+            let extra_phis = self.phis_of_copies(wide_loop, &wide_start)?;
             self.at(wide_loop, kNoId);
             let mut counters = Vec::new();
             crate::compat::cpp_try!(vector::assign(
@@ -2008,6 +1968,57 @@ impl LoopVectorizer<'_, '_> {
                 &finals,
             )
         }
+    }
+
+    /// A phi in `wide_loop` for each further copy of a round of a single
+    /// reduction. Each reduction begins with its value of `starts`.
+    ///
+    /// Independent packed sums break the dependency between unrolled copies.
+    /// Only the first one receives the initial value, but every register of an
+    /// extreme does. A store of the phi update can use the combined result on
+    /// exit. Leave reductions with a separate memory input alone.
+    fn phis_of_copies(
+        &mut self,
+        wide_loop: BlockId,
+        starts: &[Value],
+    ) -> Result<Vec<Value>, BadAlloc> {
+        let mut phis = Vec::new();
+        let wide_extreme = self.keeps_wide_extreme();
+        if (self.c.split_integer_reductions || wide_extreme)
+            && (self.copies == 2 || wide_extreme)
+            && self.lane_cells.is_empty()
+            && let [r] = self.reductions.as_slice()
+            && (r.op == BinaryOp::Add || r.extreme.is_some())
+            && r.r#type.is_integer()
+            && !r.conditional
+            && r.load == kNoId
+            && matches!((self.lanes, lane_bytes(r.r#type)), (4, 4) | (2, 8))
+        {
+            let start = if r.extreme.is_some() {
+                starts[0]
+            } else {
+                self.at(self.vector_pre, self.pre_tail);
+                let zero = self.vector(VectorOp::Pzero, Value::none(), Value::none(), -1)?;
+                self.pre_tail = self.tail;
+                zero
+            };
+            for _ in 1..self.copies {
+                let mut phi = Value::none();
+                self.make_phi(
+                    wide_loop,
+                    Type::scalar(TypeKind::V128),
+                    &[
+                        Value::block(self.vector_pre),
+                        start,
+                        Value::block(wide_loop),
+                        Value::none(),
+                    ],
+                    &mut phi,
+                )?;
+                vector::push(&mut phis, phi)?;
+            }
+        }
+        Ok(phis)
     }
 
     fn connect_scalar_loop(
