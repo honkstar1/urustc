@@ -4,7 +4,8 @@ use super::super::analyzer_h::{Analyzer, AnalyzerFailure};
 use super::super::declaration_records_h::EmptyWalk;
 use super::super::entity_records_h::{
     BaseClass, ClassEntity, DataMember, kLayoutEmptyBases, kLayoutEndsEmpty, kLayoutLeadsEmpty,
-    kLayoutModelShift, kLayoutVfptr, kPackMask, kVtordispShift,
+    kLayoutModelMask, kLayoutModelShift, kLayoutTrivialAbi, kLayoutVfptr, kPackMask,
+    kVtordispShift,
 };
 use super::super::function_records_h::{CopyKind, FunctionEntity};
 use super::super::semantic_graph_h::BindingKind;
@@ -702,6 +703,67 @@ impl<'a> Analyzer<'a> {
         Ok(true)
     }
 
+    /// Whether 64-bit Windows passes an object of `entity`, if it is of a
+    /// register's size, in a register: its copy constructor is trivial, or
+    /// trivial for calls as its destructor then must be.
+    pub(crate) fn passed_by_value(&self, entity: &'a ClassEntity) -> Result<bool, AnalyzerFailure> {
+        Ok(self.trivial_copy_constructor(entity)? || self.trivial_for_calls(entity)?)
+    }
+
+    /// Whether the copy constructor and the destructor count as trivial when
+    /// the object is an argument: they are, or clang's `trivial_abi` says so
+    /// for the class, or for all they call when they are not user-provided.
+    fn trivial_for_calls(&self, entity: &'a ClassEntity) -> Result<bool, AnalyzerFailure> {
+        let stated = entity.ms_layout_flags.get() & kLayoutTrivialAbi != 0;
+        if entity.polymorphic.get() || HasVirtualBase(entity) {
+            return Ok(false);
+        }
+        let written = |function: &FunctionEntity| {
+            !function.trivial.get() && !function.implicit.get() && !function.defaulted.get()
+        };
+        if let Some(destructor) = entity.destructor.get()
+            && (destructor.deleted.get() || (!stated && written(destructor)))
+        {
+            return Ok(false);
+        }
+        let mut constructors = SmallList::<&'a FunctionEntity, 8>::new();
+        crate::compat::cpp_try!(self.copy_members(entity, false, &mut constructors));
+        if !constructors.as_slice().iter().any(|f| {
+            f.copy_kind.get() == CopyKind::CopyConstructor
+                && !f.deleted.get()
+                && (stated || !written(f))
+        }) {
+            return Ok(false);
+        }
+        // clang drops the attribute from a class that holds an object which
+        // has to stay in memory.
+        let part = |part: &'a ClassEntity| -> Result<bool, AnalyzerFailure> {
+            Ok(self.trivial_for_calls(part)?
+                || (stated && part.size.get() <= 8 && self.trivial_copy_constructor(part)?))
+        };
+        let mut next = entity.bases.get();
+        while let Some(base) = next {
+            next = base.next.get();
+            if !part(base.class())? {
+                return Ok(false);
+            }
+        }
+        let mut next = entity.members.get();
+        while let Some(member) = next {
+            next = member.next.get();
+            let mut ty = member.variable.get().must().r#type.get().must();
+            while ty.kind == TypeKind::Array {
+                ty = ty.element_type().must();
+            }
+            if let Some(class) = ty.unqualified_type().class_entity()
+                && !part(class)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     // The inheritance model of the member pointer type `r#type` (1 single, 2
     // multiple, 3 virtual, 4 unknown) and whether its class is polymorphic.
     pub fn microsoft_member_model(&self, r#type: &'a Type) -> Result<(u32, bool), AnalyzerFailure> {
@@ -711,7 +773,7 @@ impl<'a> Analyzer<'a> {
             .owner_type()
             .and_then(|owner| owner.unqualified_type().class_entity());
         Ok(cls.map_or((4, false), |cls| {
-            let model = cls.ms_layout_flags.get() >> kLayoutModelShift;
+            let model = (cls.ms_layout_flags.get() >> kLayoutModelShift) & kLayoutModelMask;
             (u32::from(model), cls.polymorphic.get())
         }))
     }
@@ -736,7 +798,7 @@ impl<'a> Analyzer<'a> {
             .and_then(|owner| owner.unqualified_type().class_entity());
         let mut model = kUnspecified;
         if let Some(cls) = cls {
-            model = cls.ms_layout_flags.get() >> kLayoutModelShift;
+            model = (cls.ms_layout_flags.get() >> kLayoutModelShift) & kLayoutModelMask;
             if model == 0 {
                 // A class being defined has its bases; an incomplete one not.
                 let defined = crate::compat::cpp_try!(self.require_complete(Some(cls)))

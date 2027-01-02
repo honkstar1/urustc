@@ -4,7 +4,9 @@
 use super::analyzer_h::{Analyzer, AnalyzerFailure, Message};
 use super::ast_types_h::{Attribute, AttributeKind, Declarator};
 use super::declaration_records_h::Specifiers;
-use super::entity_records_h::{ClassEntity, Entity, EntityKind, kLayoutEmptyBases};
+use super::entity_records_h::{
+    ClassEntity, Entity, EntityKind, kLayoutEmptyBases, kLayoutTrivialAbi,
+};
 use super::ir_symbol_model_h::{DLL_EXPORT, DLL_IMPORT};
 use super::semantic_graph_h::{Scope, ScopeKind};
 use crate::compat::arena_h::ArenaNode;
@@ -22,14 +24,18 @@ pub(crate) fn imports(
 }
 
 impl<'a> Analyzer<'a> {
-    fn has_empty_bases(mut list: Option<RefNode<'_, Attribute>>) -> bool {
+    /// The layout flags the attributes ask for.
+    fn layout_flags(mut list: Option<RefNode<'_, Attribute>>) -> u8 {
+        let mut flags = 0;
         while let Some(attr) = list {
-            if attr.kind == AttributeKind::EmptyBases {
-                return true;
-            }
+            flags |= match attr.kind {
+                AttributeKind::EmptyBases => kLayoutEmptyBases,
+                AttributeKind::TrivialAbi => kLayoutTrivialAbi,
+                _ => 0,
+            };
             list = attr.get().next.get();
         }
-        false
+        flags
     }
 
     fn class_dll(mut list: Option<RefNode<'_, Attribute>>) -> u8 {
@@ -142,9 +148,10 @@ impl<'a> Analyzer<'a> {
             }
         }
         self.note_uuid(entity.upcast().as_graph_ref(), list)?;
-        if Self::has_empty_bases(list) {
+        let asked = Self::layout_flags(list);
+        if asked != 0 {
             let flags = &entity.as_ref().ms_layout_flags;
-            flags.set(flags.get() | kLayoutEmptyBases);
+            flags.set(flags.get() | asked);
         }
         Ok(())
     }

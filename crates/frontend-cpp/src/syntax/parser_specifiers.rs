@@ -612,6 +612,11 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
             (b"packed", b"__packed__", AttributeKind::Packed),
             (b"weak", b"__weak__", AttributeKind::Weak),
             (b"may_alias", b"__may_alias__", AttributeKind::MayAlias),
+            (
+                b"trivial_abi",
+                b"__trivial_abi__",
+                AttributeKind::TrivialAbi,
+            ),
             (b"pure", b"__pure__", AttributeKind::Pure),
             (b"const", b"__const__", AttributeKind::Const),
             (
@@ -1514,6 +1519,16 @@ impl<'a, E: ParserThrown, G: SpecifierDeps<'a, E>> Staged<'a, E, G> {
                         }
                         attribute
                             .update_tagged_head(|a| &a.head, |h| h.kind = AttributeKind::NoReturn);
+                        Self::keep(&this, attribute, list)?;
+                    } else if space == Some(b"clang")
+                        && token.name.is_some_and(|name| {
+                            matches!(name.spelling_bytes(), b"trivial_abi" | b"__trivial_abi__")
+                        })
+                    {
+                        attribute.update_tagged_head(
+                            |a| &a.head,
+                            |h| h.kind = AttributeKind::TrivialAbi,
+                        );
                         Self::keep(&this, attribute, list)?;
                     } else {
                         skipped = true;

@@ -2319,6 +2319,9 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
         let target_attribute = |this: &mut Self, name: &[u8], length| {
             this.environment_.has_target_attribute(name, length)
         };
+        // Only the Microsoft ABI's parameters follow it so far.
+        let trivial_abi =
+            self.comma_elision_ && matches!(token.spelling(), b"trivial_abi" | b"__trivial_abi__");
         let spelling = token.spelling();
         let gnu_namespace = matches!(spelling, b"gnu" | b"__gnu__");
         let clang_namespace = spelling == b"clang";
@@ -2334,7 +2337,8 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
             }
         } else if IsReportedAttribute(spelling, token.len(), gnu)
             || (gnu
-                && (cleanup_supported(self, spelling)
+                && (trivial_abi
+                    || cleanup_supported(self, spelling)
                     || target_attribute(self, spelling, token.len())?))
         {
             let no_unique = matches!(spelling, b"no_unique_address" | b"__no_unique_address__");
@@ -2360,6 +2364,9 @@ impl<'env, 'a> MacroExpander<'env, 'a> {
                 && ((gnu_namespace
                     && (IsReportedAttribute(spelling, token.len(), true)
                         || cleanup_supported(self, spelling)))
+                    || (clang_namespace
+                        && self.comma_elision_
+                        && matches!(spelling, b"trivial_abi" | b"__trivial_abi__"))
                     || ((gnu_namespace || clang_namespace)
                         && target_attribute(self, spelling, token.len())?));
             answer = if reported {

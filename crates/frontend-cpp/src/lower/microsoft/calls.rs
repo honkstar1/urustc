@@ -52,17 +52,14 @@ pub(super) fn ms_result_classes(member: bool) -> u8 {
 }
 
 impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
-    /// Whether an object of the class goes in a register: the copy constructor
-    /// is trivial and the size that of an integer. Any other has an address.
+    /// Whether an object of the class goes in a register: the analyzer allows
+    /// it and the size is that of an integer. Any other has an address.
     pub(super) fn ms_passed_directly(
         &self,
         entity: &'u ClassEntity,
     ) -> Result<bool, SymbolFailure> {
-        if !self.analyzer().trivial_copy_constructor(entity)? {
-            return Ok(false);
-        }
         let size = crate::compat::cpp_try!(self.size_of(entity.base.r#type.get().must(), 0));
-        Ok(matches!(size, 1 | 2 | 4 | 8))
+        Ok(matches!(size, 1 | 2 | 4 | 8) && self.analyzer().passed_by_value(entity)?)
     }
 
     pub(super) fn ms_returned_directly(

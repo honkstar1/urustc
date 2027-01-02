@@ -459,12 +459,15 @@ pub enum CConstexprSubobjects {
 
 // ClassFields::ms_layout_flags: __declspec(empty_bases); the class starts or
 // ends with a zero-sized subobject; it has a vfptr a derived class extends;
-// from kLayoutModelShift, its member pointers' inheritance model once used.
+// from kLayoutModelShift, its member pointers' inheritance model once used;
+// clang's trivial_abi.
 pub const kLayoutEmptyBases: u8 = 1;
 pub const kLayoutLeadsEmpty: u8 = 2;
 pub const kLayoutEndsEmpty: u8 = 4;
 pub const kLayoutVfptr: u8 = 8;
 pub const kLayoutModelShift: u8 = 4;
+pub const kLayoutModelMask: u8 = 7;
+pub const kLayoutTrivialAbi: u8 = 128;
 
 /// Shared by reference under Entity's shared-reference invariant: its
 /// fields are `Cell`s and `Link`s and nothing creates a `&mut` to it.

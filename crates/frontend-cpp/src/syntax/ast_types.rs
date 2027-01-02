@@ -187,6 +187,8 @@ impl AttributeKind {
     pub const PropertyPut: Self = Self(46);
     // GNU `target("...")`: the string literal is the expression.
     pub const Target: Self = Self(47);
+    // clang's `trivial_abi`.
+    pub const TrivialAbi: Self = Self(48);
 }
 
 #[repr(C)]
