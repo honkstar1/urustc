@@ -5,8 +5,9 @@
 //! from the image heap of [`crate::region_heap`]: both lie in one range at a
 //! fixed address. [`Guest::checkpoint`] switches off that stack and writes the
 //! used part of the range to a file. [`Snapshot::resume`], in a process of the same
-//! executable, maps the file copy-on-write at the same addresses and switches
-//! onto the saved stack, where the checkpoint returns a second time.
+//! executable, maps the file at the same addresses, to be copied where it is
+//! written (`on_demand`), and switches onto the saved stack, where the
+//! checkpoint returns a second time.
 //!
 //! The file holds only what is in the range. Whoever checkpoints sees to it
 //! that no other thread runs, that no thread local or static holds state that
@@ -15,6 +16,7 @@
 //! A saved file is trusted: resuming it runs what it says.
 
 mod file;
+pub(crate) mod on_demand;
 mod scan;
 mod switch;
 

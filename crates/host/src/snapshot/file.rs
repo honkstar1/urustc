@@ -6,7 +6,7 @@
 //! the disk again for every mapping.
 
 use super::scan::{LibraryWords, Relocations};
-use super::{STACK_BOTTOM, STACK_TOP, Saved, Unusable, switch};
+use super::{STACK_BOTTOM, STACK_TOP, Saved, Unusable, on_demand, switch};
 use crate::region_heap::{self, IMAGE_BASE, SPAN};
 use std::cmp::Reverse;
 use std::ffi::c_void;
@@ -500,7 +500,21 @@ impl Header {
         if !self.relocations.within(&parts) {
             return Err(Unusable("the file is damaged"));
         }
-        let mut views = map(&self.file, header_len, &self.segments, heap_len, stack_low)?;
+        let map = |access| {
+            map(
+                &self.file,
+                access,
+                header_len,
+                &self.segments,
+                heap_len,
+                stack_low,
+            )
+        };
+        let mut views = map(FILE_MAP_READ)?;
+        if !on_demand::start(IMAGE_BASE + heap_len) {
+            drop(views);
+            views = map(FILE_MAP_COPY)?;
+        }
         let mut sampled: Vec<_> = self
             .segments
             .iter()
@@ -563,10 +577,11 @@ fn commit_guard(limit: usize) -> bool {
     .is_null()
 }
 
-/// Maps the heap's segments and the stack copy-on-write at their addresses
-/// and commits zero pages between the segments.
+/// Maps the heap's segments with `access` and the stack copy-on-write at
+/// their addresses and commits zero pages between the segments.
 fn map(
     file: &File,
+    access: u32,
     header_len: u64,
     segments: &[(usize, usize)],
     heap_len: usize,
@@ -595,17 +610,17 @@ fn map(
     let mut offset = header_len;
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for &(at, len) in segments {
-        parts.push((IMAGE_BASE + at, offset, len));
+        parts.push((IMAGE_BASE + at, offset, len, access));
         offset += len as u64;
     }
-    parts.push((stack_low, offset, STACK_TOP - stack_low));
+    parts.push((stack_low, offset, STACK_TOP - stack_low, FILE_MAP_COPY));
     let mut taken = false;
-    for &(address, offset, len) in &parts {
+    for &(address, offset, len, access) in &parts {
         // SAFETY: a view at a fixed address is only made where nothing is.
         let view = unsafe {
             MapViewOfFileEx(
                 mapping,
-                FILE_MAP_COPY,
+                access,
                 (offset >> 32) as u32,
                 offset as u32,
                 len,
@@ -641,7 +656,7 @@ fn map(
     }
     // Read the file in large requests rather than a page fault at a time,
     // which took longer than analyzing the prefix anew. It is only a hint.
-    let ranges: Vec<_> = parts.iter().map(|&(at, _, len)| [at, len]).collect();
+    let ranges: Vec<_> = parts.iter().map(|&(at, _, len, _)| [at, len]).collect();
     // SAFETY: the ranges are the views just mapped.
     unsafe { PrefetchVirtualMemory(GetCurrentProcess(), ranges.len(), ranges.as_ptr(), 0) };
     Ok(views)

@@ -12,6 +12,7 @@ use std::process::Command;
 
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    fn VirtualQuery(address: *const c_void, info: *mut [u64; 6], length: usize) -> usize;
 }
 
 const ROLE: &str = "URC_SNAPSHOT_ROLE";
@@ -46,6 +47,14 @@ fn library() -> usize {
     unsafe { GetModuleHandleW(name.as_ptr()) as usize }
 }
 
+/// Whether the page at `address` only can be read.
+fn only_readable(address: &u8) -> bool {
+    let mut info = [0_u64; 6];
+    // SAFETY: the system fills the record, whose protection is at byte 36.
+    unsafe { VirtualQuery(std::ptr::from_ref(address).cast(), &raw mut info, 48) };
+    info[4] >> 32 == 2
+}
+
 /// Builds state on the stack and the heap, saves it and checks it on both
 /// sides of the checkpoint.
 fn computation() -> i32 {
@@ -54,7 +63,9 @@ fn computation() -> i32 {
         let file = PathBuf::from(std::env::var_os(FILE).unwrap());
         let mut names = HashMap::<_, _, BuildHasherDefault<DefaultHasher>>::default();
         let boxes: Vec<Box<u64>> = (0..100_000).map(Box::new).collect();
-        let large = vec![7_u8; 20 << 20];
+        let mut large = vec![7_u8; 20 << 20];
+        let free = vec![8_u8; 20 << 20];
+        let behind = Box::new([9_u8; 4096]);
         for i in 0..10_000_u64 {
             names.insert(format!("name{i}"), i);
         }
@@ -64,6 +75,7 @@ fn computation() -> i32 {
         let recursion = deep(300);
         let output = std::hint::black_box(Box::new(Standard::Output.file() as usize));
         let left_over = std::hint::black_box(Box::new(library()));
+        drop(free);
         let resumed = guest.checkpoint(&file, b"the key");
         let intact = borrowed.iter().copied().sum::<u64>() == 99_999 * 100_000 / 2
             && names.len() == 10_000
@@ -88,7 +100,20 @@ fn computation() -> i32 {
             Resume::Restored(input) => {
                 let more: Vec<u64> = (0..50_000).collect();
                 let grown = deep(2000);
-                let fine = input == b"per unit"
+                // The loaded pages become writable where they are written,
+                // by the program or by the system on its behalf.
+                let middle = 10 << 20;
+                let shared = only_readable(&large[middle]);
+                large[middle] = 5;
+                let own = !only_readable(&large[middle]) && only_readable(&large[middle / 2]);
+                let read = std::fs::read(&file).unwrap();
+                let written = shared
+                    && own
+                    && large.iter().map(|&b| u64::from(b)).sum::<u64>() == (7 * (20 << 20)) - 2
+                    && read.starts_with(b"urcheap")
+                    && behind.iter().all(|&b| b == 9);
+                let fine = written
+                    && input == b"per unit"
                     && more.len() == 50_000
                     && grown == 2001 * 2000 / 2
                     && left_over == 0;

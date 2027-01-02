@@ -51,9 +51,10 @@ it again. A name in such a template that only a unit declares is then an error;
 `/clang:-fno-pch-instantiate-templates` leaves the templates to the units.
 Without `/Yc`, `-fpch-instantiate-templates` asks for it.
 
-The file is an image of the compiler's memory. It is mapped copy-on-write at
-the address it was written from, so compiles that run side by side share its
-pages. It is several times larger than Clang's. It serves only the executable
+The file is an image of the compiler's memory. It is mapped at the address it
+was written from, and only the parts that a compile writes become its own
+memory, so compiles that run side by side share the rest and commit nothing for
+it. It is several times larger than Clang's. It serves only the executable
 that wrote it. Before use, `urc` checks the options, the files that were read
 and the include searches that were made. If one of them differs, it prints a
 note with the reason and reads the header as text. Warning options may differ,

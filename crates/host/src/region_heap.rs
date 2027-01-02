@@ -17,6 +17,7 @@
 //! All of a heap's state lies inside its range, so an image heap mapped
 //! again works where it left off.
 
+use crate::snapshot::on_demand;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::arch::asm;
 use std::ffi::c_void;
@@ -599,7 +600,11 @@ unsafe fn take_from(heap: usize, size: usize) -> (*mut u8, bool) {
             }
         }
         // SAFETY: a seat is live for good and this thread is its only user.
-        return unsafe { (*seat).small(heap, class(size)) };
+        let block = unsafe { (*seat).small(heap, class(size)) };
+        if size > FINE && heap == IMAGE {
+            on_demand::prepare(block.0 as usize, size);
+        }
+        return block;
     }
     let base = BASES[heap].load(Ordering::Relaxed) as *mut Heap;
     if base.is_null() || size > ORDINARY_SPAN {
@@ -607,6 +612,9 @@ unsafe fn take_from(heap: usize, size: usize) -> (*mut u8, bool) {
     }
     // SAFETY: a made heap's header stays.
     let (start, clean) = unsafe { Locked::new(base) }.take(size.next_multiple_of(PAGE));
+    if heap == IMAGE {
+        on_demand::prepare(start, size);
+    }
     (start as *mut u8, clean)
 }
 
@@ -728,6 +736,9 @@ unsafe impl GlobalAlloc for Allocator {
                     return block;
                 }
                 if locked.extend(block as usize, old, new) {
+                    if heap == IMAGE {
+                        on_demand::prepare(block as usize + old, new - old);
+                    }
                     return block;
                 }
             }
