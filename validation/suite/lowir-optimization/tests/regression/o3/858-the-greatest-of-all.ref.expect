@@ -1,0 +1,8 @@
+# explicit-outcomes
+count(/vector pmaxub/) >= 1 in @bytes
+count(/vector pminsw/) >= 1 in @words
+count(/vector pmaxsw/) >= 1 in @unsigned_words
+count(/vector pcmpgtd/) >= 1 in @ints
+count(/vector pcmpgtd/) >= 2 in @ends
+none(/vector/) in @running
+none(/vector/) in @place

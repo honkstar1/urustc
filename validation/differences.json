@@ -2847,5 +2847,12 @@
     "before": "d8cfad4fe3778087cd747f383bf2ccf43eb88d53",
     "after": "05bb50aa7cb253e93d9306b3897d43a39ebb5641",
     "reason": "The splitting of 128-bit integers now leaves a multiplication of two words whole. Where one factor is signed and the other is not, it multiplies without signs and takes the other factor off the high half if the signed one is negative."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/858-the-greatest-of-all.t",
+    "path": "lowir-optimization/tests/regression/o3/500-vectorize-integers.ref",
+    "before": "f97f7175bf87fe344df7a400d2257b1e2d137353",
+    "after": "cc4553139c7608710c137ab9f9d44e07d4fe3f9a",
+    "reason": "A select that keeps the lesser or the greater of two signed numbers of 16 bits is one `pminsw` or `pmaxsw`. It was a comparison and three operations on its mask."
   }
 ]

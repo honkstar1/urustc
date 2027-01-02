@@ -57,6 +57,8 @@ struct Reduction {
     store: InstId,
     load: InstId,
     conditional: bool,
+    /// What it keeps of all values, if it does not add them up.
+    extreme: Option<extremes::Extreme>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -906,6 +908,8 @@ pub static VECTORIZE_LOOPS: PassFunction = PassFunction {
 mod byte_counts;
 #[path = "loop_vectorizer/checked_rounds.rs"]
 mod checked_rounds;
+#[path = "loop_vectorizer/extremes.rs"]
+mod extremes;
 pub(super) use byte_counts::byte_distance;
 #[path = "loop_vectorizer/reductions.rs"]
 mod reductions;

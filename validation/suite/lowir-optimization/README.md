@@ -869,6 +869,17 @@ you, whichever test ends the loop normally. The sum of an index and an offset ca
 (`moved` with an offset of -1): compare the first number without the sign, and count up
 from it. Make no copy of the loop if it cannot run in lanes (`running`).
 
+The greatest of many numbers is the greatest of the greatest in each lane, so a loop
+that keeps it can run in lanes (`858-the-greatest-of-all` in `tests/regression/o3`).
+Begin every lane with the number from before the loop. The x86-64 baseline has
+`pmaxub` and `pminub` for unsigned bytes, `pmaxsw` and `pminsw` for signed numbers of
+16 bits, and no others. Turn the highest bit of each lane over, and the order of
+unsigned numbers becomes that of signed ones and the other way around. A loop that
+keeps such a number can keep it turned over, and turn it back behind the loop. For 32
+bits `pcmpgtd` compares signed numbers, and its mask chooses each lane. The comparison
+must have no reader but the choice: `place` keeps the index of the greatest number with
+it, and `running` stores the greatest number of each round. Leave both alone.
+
 In `672-constant-and-versioned-fills`, collapse repeated-byte constant
 wide-fill loops together with their scalar tail into a guarded `memset`
 in `const_fill_collapse` and `const_fill_cloned_literals`, version runtime
