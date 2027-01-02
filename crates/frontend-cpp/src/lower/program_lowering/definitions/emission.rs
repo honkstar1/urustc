@@ -793,7 +793,7 @@ impl<'p, 'a, 'u> UnitLowering<'p, 'a, 'u> {
                 continue;
             }
             if variable.is_inline().get()
-                && variable.is_constexpr.get()
+                && (variable.is_constexpr.get() || variable.inline_member_definition().get())
                 && owner.kind == ScopeKind::Class
                 && init.initializer.is_null()
             {

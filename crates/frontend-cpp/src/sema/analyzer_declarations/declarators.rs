@@ -1523,6 +1523,7 @@ impl<'a> Analyzer<'a> {
             s.is_constexpr && self.cxx17_.get() && where_ref.kind == ScopeKind::Class;
         variable_ref.is_inline().set(
             variable_ref.is_inline().get()
+                || inline_member
                 || (self.hosted_.get() && (s.is_inline || constexpr_member)),
         );
         variable_ref
@@ -1726,7 +1727,9 @@ impl<'a> Analyzer<'a> {
             ));
         }
         let inline_member = self.hosted_.get()
-            && (s.is_inline || (self.cxx17_.get() && s.is_constexpr))
+            && (s.is_inline
+                || (self.cxx17_.get() && s.is_constexpr)
+                || (initializer.is_some() && self.microsoft_inline_constant(ty)))
             && s.is_static
             && where_ref.kind == ScopeKind::Class
             && !qualified;
@@ -1792,11 +1795,7 @@ impl<'a> Analyzer<'a> {
         let initialized_in_class = qualified
             && !specializes
             && where_ref.kind == ScopeKind::Class
-            && variable.is_some_and(|v| {
-                let v = v.as_ref();
-                v.is_static.get()
-                    && (v.constant.get() == ConstantState::Value || v.is_constexpr.get())
-            });
+            && variable.is_some_and(|v| self.initialized_member(v.as_ref()));
         if initialized_in_class && initializer.is_some() {
             return Err(Self::error(
                 self,
@@ -1828,6 +1827,34 @@ impl<'a> Analyzer<'a> {
             initialized_in_class,
             variable,
         })
+    }
+
+    /// Whether the class of the static data member `variable` gives it a
+    /// constant as its initializer.
+    fn initialized_member(&self, variable: &VariableEntity) -> bool {
+        // Microsoft's are definitions; a template's have no value yet.
+        let defined = || {
+            variable.inline_member_definition().get()
+                && variable
+                    .base
+                    .r#type
+                    .get()
+                    .is_some_and(|ty| self.microsoft_inline_constant(ty))
+        };
+        variable.is_static.get()
+            && (variable.constant.get() == ConstantState::Value
+                || variable.is_constexpr.get()
+                || defined())
+    }
+
+    /// Whether a static data member of the type `ty` is defined by the
+    /// initializer that its class gives it, in every object that uses it, as
+    /// Microsoft's compiler has it for constants of integral and enumeration
+    /// types.
+    fn microsoft_inline_constant(&self, ty: &Type) -> bool {
+        self.types_.microsoft_abi()
+            && ty.cv & kConst != 0
+            && (ty.kind == TypeKind::Enum || IsIntegralType(ty) || self.dependent_type(ty))
     }
 
     pub(super) fn c_variable_linkage(&self, name: Option<&Identifier>) -> Option<usize> {
