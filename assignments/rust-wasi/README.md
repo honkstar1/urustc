@@ -249,6 +249,9 @@ wasmtime run --invoke area shapes.wasm 2.5 3
   start of the frame and drop it: the stack begins at address 0, so without room the
   address wraps to one that no memory has, and the load
   [traps](../../validation/suite/rust-wasi/tests/no-system/spec/deep-stack/main.rs).
+  Some versions of the interpreter store eight bytes but don't load them. So an unoptimized
+  function must not read an `f64` or `u64` parameter back from its slot: use the
+  [value it came as](../../validation/suite/rust-wasi/tests/no-system/spec/described/lib.rs).
 - **Features.** The custom section `target_features` has the number of features and then
   each name, with a `+` in front, in order. `wasm-opt` and others read it. State the ones
   of the command line and those that the linked functions use. `-C strip=symbols` leaves the

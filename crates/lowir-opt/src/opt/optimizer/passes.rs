@@ -228,6 +228,37 @@ use crate::compat::nullable_owned::NullableOwned;
 use crate::compat::owned::Owned;
 use std::ffi::CStr;
 
+/// Makes values of the scalar slots of each function that has one of eight bytes,
+/// and optimizes nothing else.
+pub fn promote_wide_slots(program: &mut Program) -> Result<(), BadAlloc> {
+    let mut stats = OptimizerStats::default();
+    for at in 0..program.order.len() {
+        let symbol = program.order[at];
+        let declared = program.symbols[symbol as usize];
+        if declared.kind != SymbolKind::FunctionDefinition
+            || program.functions[declared.detail as usize]
+                .body
+                .get()
+                .is_none_or(|body| {
+                    !body.code_labels.is_empty()
+                        || !body
+                            .slots
+                            .iter()
+                            .any(|slot| matches!(slot.r#type.kind(), TypeKind::I64 | TypeKind::F64))
+                })
+        {
+            continue;
+        }
+        with_function_context(program, symbol, &mut stats, 0, |context| {
+            with_context_pool(|pool| {
+                let pooled = PooledContext::new(context, pool);
+                super::slot_promotion_cpp::promote_slots(pooled.context).map(|_| ())
+            })
+        })?;
+    }
+    Ok(())
+}
+
 pub fn legalize_i386_word_pairs(program: &mut Program, symbol: SymbolId) -> Result<(), BadAlloc> {
     let mut stats = OptimizerStats::default();
     with_function_context(program, symbol, &mut stats, 0, |context| {

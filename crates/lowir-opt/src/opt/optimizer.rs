@@ -162,5 +162,5 @@ impl Default for OptimizerStats {
 // Rust reexports supply the separate source declarations without duplicating bodies.
 pub use super::optimizer_cpp::{
     call_library_for_long_copies, describe_stats, legalize_i386_word_pairs, optimize_program,
-    parse_inline_limit,
+    parse_inline_limit, promote_wide_slots,
 };

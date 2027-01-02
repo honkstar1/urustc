@@ -256,6 +256,42 @@ const PROBE: [u8; 4] = [0x28, 2, 0, 0x1a];
 /// `i32.lt_s`, `if`, `unreachable`, `end`.
 const TEST: [u8; 5] = [0x48, 4, 0x40, 0, 0x0b];
 
+/// An unoptimized program loads each parameter from where it has put it.
+#[test]
+fn eight_bytes_are_stored_and_not_loaded() {
+    let source = r#"
+target wasm32 1
+import @cast "__wbindgen_placeholder__" "__wbindgen_describe_cast"
+declare function @cast(%p : ptr) -> i32 [unwind=no]
+function @description(%a : f64, %b : i64) -> i32 {
+  slot $a : f64
+  slot $b : i64
+  slot $both : obj<16x8>
+  block ^entry:
+    store f64 %a, $a
+    store i64 %b, $b
+    %x = load f64 $a
+    %y = load i64 $b
+    store f64 %x, $both
+    %first = addr $both
+    %second = index i8 %first, 8
+    store i64 %y, %second
+    %r = call i32 @cast(%first)
+    return i32 %r
+}
+"#;
+    for level in 0..4 {
+        let object = compile(parse(source), level, false, Threads::exactly(1)).unwrap();
+        // The operation, the alignment it counts on (none), and the offset.
+        let has = |code: u8| {
+            let mut parts = object.windows(3);
+            parts.any(|part| part[..2] == [code, 0] && part[2] <= 48 && part[2] % 8 == 0)
+        };
+        assert!(has(0x39) && has(0x37), "stores at level {level}");
+        assert!(!has(0x2b) && !has(0x29), "loads at level {level}");
+    }
+}
+
 #[test]
 fn a_small_frame_is_tested_without_a_branch() {
     let found = |source: &str, level| {

@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -185,6 +186,28 @@ def c_module(driver, target, source, folder):
         compile_program([*clang, source / 'main.c', 'liblib.a', '-o', 'main.wasm'], folder)
         result = execute([*target.runner, '--invoke', 'both', folder / 'main.wasm', '100'], folder, clean_environment())
         same(f'the C module at -O{level}', '190400\n', result.stdout.decode())
+
+
+INTERPRETED = {
+    'call', 'drop', 'end', 'return', 'global.get', 'global.set', 'local.get', 'local.set', 'local.tee',
+    'i32.const', 'i32.add', 'i32.sub', 'i32.and', 'i64.const', 'i64.add', 'i64.sub', 'i64.and',
+    'i32.load', 'i32.load8_u', 'i32.load8_s', 'i32.store', 'i32.store8', 'i64.store', 'f64.store'}
+
+
+def described(driver, target, source, folder):
+    """Functions that the interpreter of wasm-bindgen runs have only instructions that it knows."""
+    for level in '0123':
+        compile_program([driver, f'--target={target.name}', '--edition=2024', '--crate-type=lib', '--emit=obj',
+                         f'-Copt-level={level}', '-o', 'lib.o', source / 'lib.rs'], folder)
+        listing = execute([os.path.expandvars('$WASI_SDK_PATH/bin/llvm-objdump'), '-d', '--no-show-raw-insn',
+                           folder / 'lib.o'], folder, clean_environment()).stdout.decode()
+        for name in ('of_words', 'of_numbers'):
+            code = re.search(rf'<{name}>:\n(.*?)(?:\n\n|\Z)', listing, re.DOTALL)
+            found = set(re.findall(r'^ *[0-9a-f]+: *\t? *([a-z][a-z0-9_.]*)(?:\s|$)', code[1], re.MULTILINE)) if code else set()
+            if 'call' not in found:
+                raise Failure(f'the object at -O{level} has no code of {name}')
+            if found - INTERPRETED:
+                raise Failure(f"{name} at -O{level} has {', '.join(sorted(found - INTERPRETED))}")
 
 
 RECORDER = """#!{python}
@@ -371,6 +394,7 @@ def without_a_system(lesson, target):
     for name in ('pair', 'given-memory'):
         yield (f'tests/no-system/spec/{name}',
                lambda work, name=name: two_modules(driver, target, tests / 'spec' / name, work))
+    yield 'tests/no-system/spec/described', lambda work: described(driver, target, tests / 'spec/described', work)
     yield 'tests/no-system/spec/from-c', lambda work: c_module(driver, target, tests / 'spec/from-c', work)
     yield 'tests/no-system/workspace', lambda work: workspace(driver, target, tests / 'workspace', work)
 

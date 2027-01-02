@@ -5,7 +5,7 @@ pub use super::backend_options_h::WasmMemory;
 use super::{
     backend_options_h::Options,
     lowir_program_h::Program,
-    optimizer_h::OptimizerOptions,
+    optimizer_h::{OptimizerOptions, promote_wide_slots},
     target_model_h::Target,
     wasm_backend_h::build_object,
     wasm_bytes_h::Bytes,
@@ -46,6 +46,10 @@ pub fn compile(
         wasm_stack_probes: program.target == Target::Wasm32,
         ..Options::default()
     };
+    if level == 0 && options.wasm_stack_probes {
+        // And it stores eight bytes, but some versions of it do not load them.
+        promote_wide_slots(&mut program).map_err(|error| explained(error.into()))?;
+    }
     let mut object = Object::default();
     let (mut dump, mut error) = (ByteString::new(), ByteString::new());
     let mut stderr = StandardOutputBuffer::null();
