@@ -1784,6 +1784,13 @@ impl<'a> Analyzer<'a> {
         {
             composite = self.composite_pointer_views(left_view, right_view, true)?;
         }
+        if composite.is_none()
+            && equality
+            && !self.c_source_.get()
+            && self.soft_substitution_.get() == 0
+        {
+            composite = Self::void_beside_function(lt, rt).or(Self::void_beside_function(rt, lt));
+        }
         let Some(composite) = composite.filter(|composite| {
             (IsPointer(composite) || IsMemberPointer(composite) || IsNullptrType(composite))
                 && (equality
@@ -1820,6 +1827,17 @@ impl<'a> Analyzer<'a> {
             ))
             .as_ref(),
         ))
+    }
+    /// As an extension, `void*` and a pointer to a function compare as `void*`.
+    fn void_beside_function(void: &'a Type, function: &'a Type) -> Option<&'a Type> {
+        let pointee = match IsPointer(function) {
+            true => function.element_type(),
+            false => Some(function),
+        };
+        (IsPointer(void)
+            && void.element_type().is_some_and(IsVoid)
+            && pointee.is_some_and(|ty| ty.kind == TypeKind::Function))
+        .then_some(void)
     }
     #[inline(never)]
     pub(in super::super) fn assignment(

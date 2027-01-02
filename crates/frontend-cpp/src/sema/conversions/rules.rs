@@ -1917,9 +1917,12 @@ impl<'r, 'a, C: ClassCompleter<'a, E> + ?Sized, E: From<BadAlloc>> BoundConversi
             out.second = ValueConversion::PointerToVoid;
             return Ok(true);
         }
-        // Microsoft converts a function pointer to `void*` as well.
+        // Microsoft converts a function pointer to `void*` as well, and so does
+        // every comparison of the two.
         if IsVoid(goal_element)
-            && (pointee.kind != TypeKind::Function || rules.microsoft_.get())
+            && (pointee.kind != TypeKind::Function
+                || rules.microsoft_.get()
+                || rules.arithmetic_.get())
             && !IsVoid(pointee)
         {
             let Some(void) = rules.types_.fundamental_ref(FundamentalType::Void) else {

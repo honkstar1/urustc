@@ -1,0 +1,32 @@
+// `void*` and a pointer to a function compare with == and != as an extension,
+// which a constraint or a substitution does not find.
+template <class A, class B>
+concept equal = requires(A a, B b) { a == b; };
+static_assert(!equal<void *, void (*)()>);
+static_assert(equal<void *, int *>);
+
+template <class A, class B>
+constexpr auto pick(A a, B b, int) -> decltype(a == b, 1) {
+    return 1;
+}
+template <class A, class B>
+constexpr int pick(A, B, ...) {
+    return 2;
+}
+
+void f() {}
+int g(int x) { return x + 1; }
+
+int main() {
+    void *p = reinterpret_cast<void *>(&f);
+    const void *q = reinterpret_cast<const void *>(&g);
+    void (*function)() = f;
+    void *null = nullptr;
+    if (!(p == &f) || !(&f == p) || p != &f || p != f || f != p)
+        return 1;
+    if (q != &g || q == &f || &f == q || p != function || function != p)
+        return 2;
+    if (null == &g || !(function != null))
+        return 3;
+    return pick(p, function, 0) == 2 ? 0 : 4;
+}
