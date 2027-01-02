@@ -426,6 +426,9 @@ sequence and register assignments to meet those budgets.
   need not do it again (`700-internal-entry-and-threading`).
 - A call that ends a function is a jump, on each way through it, also where the ways
   meet in one return (`700-a-call-ends-one-way`).
+- A call of `cppgm_builtin_trap` is no call for the machine. `BRK` does its work,
+  needs no link register and changes no other
+  (`700-a-trap-takes-no-frame`).
 - An assembly statement gets its operands and its clobbers from the registers
   that calls change. Only what is live at the statement has to stay out of them
   (`700-values-around-assembly`). A loop that ends before it can use them all.

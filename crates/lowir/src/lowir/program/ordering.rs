@@ -530,6 +530,20 @@ impl Program {
         }
     }
 
+    /// Whether `inst` is a trap. It is written as a call, but the machine has
+    /// an instruction for it, which takes no frame and no registers.
+    pub fn trap_call(&self, inst: &Instruction) -> bool {
+        inst.op == Opcode::Call
+            && inst.ops[0].is(ValueKind::Symbol)
+            && self.trap_function(inst.ops[0].index)
+    }
+
+    /// Whether the code for the trap `inst` is that of the `unreachable`
+    /// after it, which traps as well.
+    pub fn trap_falls_through(&self, body: &FunctionBody, inst: &Instruction) -> bool {
+        (body.instructions.get(inst.next as usize)).is_some_and(|n| n.op == Opcode::Unreachable)
+    }
+
     pub fn memset_function(&self, symbol: SymbolId) -> bool {
         let callee = &self.symbols[symbol as usize];
         if !is_function_kind(callee.kind) {

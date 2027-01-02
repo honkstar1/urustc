@@ -970,6 +970,13 @@ impl Selector<'_> {
             {
                 continue;
             }
+            if self.program_.trap_call(inst) {
+                if !self.program_.trap_falls_through(self.body_, inst) {
+                    self.out_.emit(Op::Brk, 0, 0, 0, 0)?;
+                }
+                i = inst.next;
+                continue;
+            }
             if inst.op == Opcode::Call
                 && self
                     .call_indices_

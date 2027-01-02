@@ -642,7 +642,7 @@ impl<'a, EmptyEdge, EarlyMoves, SharedMove> Placement<'a, EmptyEdge, EarlyMoves,
                     let mut i = block.first;
                     while let Some(ii) = insts.next_link(i) {
                         let inst = &body_insts[ii];
-                        facts.calls |= inst.op == Opcode::Call;
+                        facts.calls |= inst.op == Opcode::Call && !self.program_.trap_call(inst);
                         facts.cold |= self.program_.rare_call(inst);
                         i = inst.next;
                     }

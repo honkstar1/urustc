@@ -795,7 +795,7 @@ pub fn live_ranges(
                             },
                         };
                     if keep {
-                        if inst.op == Opcode::Call {
+                        if inst.op == Opcode::Call && !program.trap_call(inst) {
                             crate::compat::cpp_try!(vector::push(calls, at));
                         } else if inst.op == Opcode::Asm {
                             crate::compat::cpp_try!(vector::push(&mut facts.assemblies, at));

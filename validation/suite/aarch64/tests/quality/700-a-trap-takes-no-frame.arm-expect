@@ -1,0 +1,29 @@
+{
+  "source": true,
+  "units": [
+    "700-a-trap-takes-no-frame.t.1"
+  ],
+  "llvm_interop": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [
+      2,
+      3
+    ],
+    "functions": {
+      "spend": {
+        "instructions": 8,
+        "stack_ops": 0
+      },
+      "note": {
+        "instructions": 6,
+        "stack_ops": 0
+      }
+    }
+  }
+}

@@ -403,7 +403,7 @@ impl<'a> Selector<'a> {
                         calls |= inst.op == Opcode::Resume;
                         has_phi |= inst.op == Opcode::Phi;
                         self.has_fused_multiply_add_ |= inst.op == Opcode::FusedMultiplyAdd;
-                        if inst.op == Opcode::Call {
+                        if inst.op == Opcode::Call && !self.program_.trap_call(inst) {
                             if self.call_indices_.is_empty() {
                                 vector::resize(&mut self.call_indices_, insts.len(), kNoId)?;
                             }
