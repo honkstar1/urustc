@@ -126,6 +126,7 @@
       "pa10/index-base-order",
       "pa16/calls-without-return",
       "pa17/boxes-written-in-part",
+      "pa22/open-boxes-of-unsized-structs",
       "pa26/boxed-callable-objects",
       "pa26/trivial-clone-derive",
       "pa31/destructuring-order",

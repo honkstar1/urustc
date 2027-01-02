@@ -25,6 +25,13 @@ Support the following storage tails and conversions.
   [`Item = u8`](../../validation/suite/rust-unsized-types/tests/spec/projections/field-size/determined.rs) and invalid
   for [`Item = [u8]`](../../validation/suite/rust-unsized-types/tests/spec/projections/field-size/slice.rs). The latter
   equality also lets an impl return a [shared reference to a slice](../../validation/suite/rust-unsized-types/tests/spec/projections/field-size/static-slice.rs).
+- A field can move out of a `Box<Row<Loud, [Loud]>>`, which
+  [takes the box apart](../../validation/suite/rust-unsized-types/tests/spec/hosted-open-boxes-of-unsized-structs/main.rs).
+  A write to one of its fields may do so, too, if the box moves on some ways
+  only. Destroy the fields that are left, then the tail, then free the
+  allocation. The layout of an unsized tail does not say whether it has anything
+  to destroy, so ask its elements, or its table, and take its place and length
+  from the box's metadata.
 - Infer sizedness from the instantiated storage tail. A nominal type cannot
   remain unconditionally `Sized` merely because its identity was reserved
   before its fields were completed. Keep declaration requirements, caller

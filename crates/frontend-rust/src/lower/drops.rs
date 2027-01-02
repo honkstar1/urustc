@@ -176,7 +176,9 @@ impl Lower<'_> {
                 let ptr = self.ptr(frame, at);
                 let data = self.load_ptr(Ty::Ptr, ptr);
                 let pointee = self.plan.recipes.list[recipe as usize].ty;
-                let align = match self.box_pointee(pointee) {
+                let content = self.box_pointee(pointee);
+                let content = content.map(|t| Recipes::erased(self.typed, t));
+                let align = match content {
                     Some(t) => self.typed.layouts.get(t).align.max(1),
                     None => 1,
                 };
@@ -184,18 +186,12 @@ impl Lower<'_> {
                     addr: super::aggr::Addr::Ptr(data),
                     align,
                 };
-                match self.plan.parts[first as usize].op {
-                    Op::Whole { recipe, flag }
-                        if let content = self.plan.recipes.list[recipe as usize].ty
-                            && !self.typed.layouts.get(content).is_sized() =>
-                    {
-                        let join = self.flag_test(flag);
-                        let meta = self.offset_ptr(ptr, self.word_size());
-                        let meta = self.load_ptr(self.meta_ty(content), meta);
-                        self.unsized_drop(recipe, data, meta);
-                        self.flag_join(join);
+                let op = self.plan.parts[first as usize].op;
+                match content {
+                    Some(t) if !self.typed.layouts.get(t).is_sized() => {
+                        self.unsized_op(frame, t, (data, ptr), op)?;
                     }
-                    op => self.lower_op(frame, Base::At(inner), 0, op)?,
+                    _ => self.lower_op(frame, Base::At(inner), 0, op)?,
                 }
                 let RecipeKind::Adt(adt) = self.plan.recipes.list[recipe as usize].kind else {
                     unreachable!("a box's aggregate recipe");
@@ -206,6 +202,85 @@ impl Lower<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Lowers `op`, which destroys what a box at `wide` holds or its tail,
+    /// an unsized value of type `ty` at `data`.
+    fn unsized_op(
+        &mut self,
+        frame: Frame,
+        ty: TyId,
+        (data, wide): (Operand, Operand),
+        op: Op,
+    ) -> LResult<()> {
+        match op {
+            Op::Nothing => {}
+            Op::Whole { recipe, flag } => {
+                let join = self.flag_test(flag);
+                let meta = self.wide_meta(ty, wide);
+                self.unsized_drop(recipe, data, meta);
+                self.flag_join(join);
+            }
+            Op::Fields { first, end } => {
+                let typed = self.typed;
+                let adt = typed.adts.of_ty(&typed.types, ty).expect("a struct");
+                let fields = typed
+                    .adts
+                    .variant_fields(typed.adts.adts[adt as usize].first);
+                let tail = fields.len() as u32 - 1;
+                let inner = At {
+                    addr: super::aggr::Addr::Ptr(data),
+                    align: typed.layouts.get(ty).align.max(1),
+                };
+                for at in first..end {
+                    let part = self.plan.parts[at as usize];
+                    if part.field != tail {
+                        self.lower_op(frame, Base::At(inner), part.offset, part.op)?;
+                    } else if part.op != Op::Nothing {
+                        let meta = self.wide_meta(ty, wide);
+                        let ptr = self.tail_place(ty, adt, data, meta);
+                        let tail = Recipes::erased(typed, fields[tail as usize].ty);
+                        self.unsized_op(frame, tail, (ptr, wide), part.op)?;
+                    }
+                }
+            }
+            Op::Variants { .. } | Op::Elements { .. } | Op::Interval { .. } | Op::Box { .. } => {
+                unreachable!("an unsized value's destruction")
+            }
+        }
+        Ok(())
+    }
+
+    /// The metadata of the unsized value of type `ty` that the pointer pair
+    /// at `wide` leads to.
+    fn wide_meta(&mut self, ty: TyId, wide: Operand) -> Operand {
+        let meta = self.offset_ptr(wide, self.word_size());
+        self.load_ptr(self.meta_ty(ty), meta)
+    }
+
+    /// The address of the tail of the unsized value at `base`, of struct type
+    /// `ty` and aggregate `adt`, with metadata `meta`.
+    fn tail_place(&mut self, ty: TyId, adt: u32, base: Operand, meta: Operand) -> Operand {
+        let typed = self.typed;
+        let fields = typed
+            .adts
+            .variant_fields(typed.adts.adts[adt as usize].first);
+        // (Laid out under their erased types, as the recipe found them.)
+        let erased = |t: TyId| Recipes::erased(typed, t);
+        let Some((tail, prefix)) = fields.split_last() else {
+            return base;
+        };
+        match prefix.len() {
+            0 => base,
+            _ if self.meta_ty(ty) == Ty::Ptr => {
+                let end = typed
+                    .layouts
+                    .prefix_end(ty, fields.iter().map(|f| erased(f.ty)));
+                let offset = self.object_tail_offset(meta, end, (ty, erased(tail.ty)));
+                self.tail_field(base, Some(offset), 0)
+            }
+            last => self.offset_ptr(base, typed.layouts.offset(ty, last as u32)),
+        }
     }
 
     /// Destroys the unsized value of `recipe` at `data` with metadata
@@ -1191,16 +1266,7 @@ impl Lower<'_> {
         if !object && !Recipes::destroys(typed, tail) {
             return Ok(());
         }
-        let ptr = match prefix.len().checked_sub(1) {
-            None => base,
-            Some(_) if self.meta_ty(ty) == Ty::Ptr => {
-                let fields = typed.adts.variant_fields(a.first).iter();
-                let end = typed.layouts.prefix_end(ty, fields.map(|f| erased(f.ty)));
-                let offset = self.object_tail_offset(meta, end, (ty, tail));
-                self.tail_field(base, Some(offset), 0)
-            }
-            Some(last) => self.offset_ptr(base, typed.layouts.offset(ty, last as u32 + 1)),
-        };
+        let ptr = self.tail_place(ty, adt, base, meta);
         if object {
             self.object_drop(ptr, meta);
         } else {

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "x86_64-unknown-linux-gnu",
+  "edition": "2024",
+  "panic_strategy": "unwind",
+  "also_test_installed_o3": true,
+  "source": "spec/hosted-open-boxes-of-unsized-structs/main.rs",
+  "source_sha256": "a15aa89475dc711d6ea243d27aa31c51488582e3b4ac8bcc4d9b57ec64f4a82c",
+  "stdout": "one field: [1, 2, 3, 4] [1, 2, 3, 4]\ntwo fields: [2, 1, 3, 4] [2, 1, 3, 4]\nof an object: [1, 23] [1, 23]\nquiet tail: [1] [1]\nwithin the tail: [3, 1, 2, 4, 5] [1, 2, 3, 4, 5]\nonly written: [2, 1, 7, 3, 8] [2, 1, 7, 3, 8]\nfilled again: [1, 9, 2, 3, 4] [1, 2, 3, 4]\nof any type: [1, 2, 3, 4, 1, 6] [1, 2, 3, 4, 1, 6]\nunlucky: [1, 2, 13, 4] unwound [1, 2, 13, 4] unwound\n"
+}

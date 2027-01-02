@@ -111,7 +111,9 @@ pub enum Op {
     /// The whole value through glue `recipe`, under `flag` when it is
     /// not [`NONE`].
     Whole { recipe: u32, flag: u32 },
-    /// Field by field: [`Plan::parts`] `first..end`, in order.
+    /// Field by field: [`Plan::parts`] `first..end`, in order. Behind a box
+    /// the last may be a struct's unsized tail, which is not at its part's
+    /// offset.
     Fields { first: u32, end: u32 },
     /// A field of an open destruction with nothing initialized: only
     /// its address is formed.
@@ -184,9 +186,19 @@ pub fn fields_of(typed: &Typed, ty: TyId, out: &mut Vec<(u32, TyId, u64)>) {
             let adts = &typed.adts;
             if let Some(adt) = adts.of_ty(types, ty) {
                 let a = &adts.adts[adt as usize];
+                // An unsized struct's are laid out under their erased types,
+                // and the last of them has no fixed offset.
+                let sized = typed.layouts.get(ty).is_sized();
                 for (i, f) in adts.variant_fields(a.first).iter().enumerate() {
-                    if needs(f.ty) {
-                        out.push((i as u32, f.ty, typed.layouts.offset(ty, i as u32)));
+                    let (t, needs) = match sized {
+                        true => (f.ty, needs(f.ty)),
+                        false => {
+                            let erased = Recipes::erased(typed, f.ty);
+                            (erased, Recipes::destroys(typed, erased))
+                        }
+                    };
+                    if needs {
+                        out.push((i as u32, t, typed.layouts.offset(ty, i as u32)));
                     }
                 }
             }

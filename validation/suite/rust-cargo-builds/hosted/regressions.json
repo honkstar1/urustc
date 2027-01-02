@@ -1885,6 +1885,7 @@
     "pa12/tests/hosted-repeated-bytes.json",
     "pa17/tests/hosted-boxes-written-in-part.json",
     "pa43/tests/hosted-one-part-left.json",
+    "pa22/tests/hosted-open-boxes-of-unsized-structs.json",
     "pa28/tests/hosted-atomics-through-pointers.json"
   ]
 }
