@@ -243,6 +243,8 @@ fn build(
         externs: options.externs.clone(),
         tells_externs: options.rendering.unused_externs.is_some(),
         renames: options.renames.clone(),
+        debug: options.codegen.debug,
+        collapse: options.codegen.collapse,
         search: options.crate_search.clone(),
         native: options.native.clone(),
         words: options.codegen.metadata.clone(),

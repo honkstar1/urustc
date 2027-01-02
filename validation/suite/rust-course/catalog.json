@@ -1152,6 +1152,28 @@
       "handout": "README.md"
     },
     {
+      "feature": "rust-debug-info",
+      "origin": "rust-debug-info",
+      "title": "Debug information",
+      "test_files": 12,
+      "cases": 0,
+      "suite": "debugger",
+      "inputs": {
+        "tests": null
+      },
+      "mode": "--emit-lowir",
+      "scope": "-C debuginfo: line tables, and the scopes, places and types of variables in DWARF, as GDB shows them in the program, without a change of the code that runs",
+      "test_families": [
+        "variables and their scopes",
+        "types of values",
+        "functions, closures and async bodies",
+        "macros and method chains",
+        "libraries and renamed folders",
+        "the same code with and without debug information"
+      ],
+      "handout": "README.md"
+    },
+    {
       "feature": "rust-aarch64",
       "origin": "rust-aarch64",
       "title": "Rust for Arm64 Linux",
@@ -1942,6 +1964,18 @@
       "scope": "Units that Cargo runs again and whose result cannot have changed: records of what a unit read, steady interfaces, and outputs put back.",
       "requirements": [],
       "exit": "After any series of edits every library and program is the one a build in a new folder makes, and a private change compiles its own crate alone.",
+      "manifest": "tests/suite.json"
+    },
+    {
+      "id": "debug-info",
+      "owner": "rust-debug-info",
+      "title": "Debug information",
+      "depends_on": [
+        "cargo-builds"
+      ],
+      "scope": "What a debugger needs to know of a program: where its code comes from, what its functions, variables and types are called, and where the values are.",
+      "requirements": [],
+      "exit": "GDB stops at the lines, and shows the functions, variables, values and types, that it has for the program of the pinned rustc, and an optimized program runs the same code without debug information.",
       "manifest": "tests/suite.json"
     },
     {

@@ -122,7 +122,8 @@ message now names another line. Whether that holds depends on your metadata:
   moves the number of everything after it. Count so that it doesn't.
 - **Places.** The lines of an ordinary function matter to nobody else. Those of a
   generic one do. A dependent compiles a copy of it, and a panic there names the
-  line.
+  line. With [debug information](../rust-debug-info/README.md), which Cargo's dev
+  profile asks for, every line of it counts, even if nothing there can panic.
 - **What is private.** `app` can't name `Needle`, but it holds one in each
   `Meter`. What a dependent can *reach* is not what it can name. The same goes
   for an `impl Meter<Unset>` whose `Unset` is private: `Meter::new()` infers it.

@@ -2628,6 +2628,7 @@ mod tests {
             promoted: Vec::new(),
             sites: Vec::new(),
             view_binds: Vec::new(),
+            told: None,
         }
     }
 
@@ -2639,6 +2640,7 @@ mod tests {
             parent: NONE,
             source: 0,
             mutable: false,
+            known: crate::bodies::Known::Defined,
         }
     }
 

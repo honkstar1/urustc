@@ -23,7 +23,7 @@ urustc is a fast, self-hosting compiler for Rust, C, and C++ written in Rust, wi
 - **Drivers.** `urustc` accepts `rustc` flags, `urc` is the unified GCC/Clang-style driver for Rust, C, and C++ (with `cppgm` shipped as a compatibility binary for C and C++), and `cargo urc` runs Cargo with interface-based incremental reuse.
 - **Rust 1.101.0.** Compiles Rust for Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64), and WebAssembly (WASI and `wasm32-unknown-unknown`), builds its own standard library from `rust-src`, and acts as a drop-in compiler for Cargo.
 - **C and C++.** Compiles C and C++ (`urc`) for Linux, macOS, and WebAssembly (WASI) through the same typed LowIR backend (x86-64, AArch64, and Wasm).
-- **Compliance & lessons.** Ships with [component lessons](assignments/), a 51-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
+- **Compliance & lessons.** Ships with [component lessons](assignments/), a 52-lesson [Rust course](assignments/rustgm.md), and the [compliance and benchmark suite](validation/).
 
 [urustc.com](https://urustc.com) · [Downloads & Rust guide](doc/releases.md#compile-rust) · [Incremental builds](doc/incremental-builds.md) · [Feature map](assignments/feature-map.md) · [Component lessons](assignments/) · [Tests & benchmarks](doc/validation.md)
 
@@ -113,7 +113,7 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 ## Caveats
 
 - Rust targets Linux and macOS (x86-64, Arm64), 64-bit Windows (MinGW-w64; Rust-only, no `urc` C/C++), WASI Preview 1, and `wasm32-unknown-unknown`, and requires the pinned Rust 1.101.0 `rust-src` component to build its standard library.
-- `-C debuginfo` is currently accepted as a no-op (no Rust debug info is emitted yet); see [Known limits](doc/rust-integration.md#known-limits) for flag, proc-macro, and per-platform threading caveats.
+- `-g` and `-C debuginfo` give Rust programs for x86-64 Linux debug information for GDB and LLDB. Other targets accept the options without effect; see [Known limits](doc/rust-integration.md#known-limits) for this and for flag, proc-macro, and per-platform threading caveats.
 - C and C++ support covers a documented profile (with partial C++20, [C++23](doc/cpp23.md), and C17 support) using the host's C++ standard library.
 - `urustc` is beta software: it can contain bugs, and generated code can be slower for program shapes outside the benchmark suites.
 
@@ -124,7 +124,7 @@ In compiler build rows, runtime measures the generated compiler rebuilding itsel
 | [doc/releases.md](doc/releases.md) | Prebuilt downloads, Rust/Cargo setup, cross-compilation, C/C++, and building from source |
 | [doc/incremental-builds.md](doc/incremental-builds.md) | Interface-based crate reuse with `cargo urc` and `--explain-reuse` |
 | [doc/wasm.md](doc/wasm.md) | Building and running `urustc.wasm` and `urc.wasm` under WASI and browsers |
-| [assignments/](assignments/) | Exporting standalone component lessons and the 51-lesson [Rust course](assignments/rustgm.md) |
+| [assignments/](assignments/) | Exporting standalone component lessons and the 52-lesson [Rust course](assignments/rustgm.md) |
 | [assignments/feature-map.md](assignments/feature-map.md) | Full C, C++, LowIR, backend, and Rust feature and test directory map |
 | [doc/validation.md](doc/validation.md) | Running compliance suites, reproducing benchmarks, and historical compatibility |
 | [doc/rust-integration.md](doc/rust-integration.md) | Rust frontend architecture, LowIR round-trip verification, and known limits |

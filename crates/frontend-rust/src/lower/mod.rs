@@ -53,6 +53,7 @@ mod constvalid;
 mod constvalue;
 mod ctor;
 mod data;
+mod debuginfo;
 pub(crate) mod declintrinsic;
 mod direct;
 mod drops;
@@ -107,7 +108,8 @@ mod views;
 mod wide;
 mod x86vector;
 
-pub use caller::{Sites, reified_tracked, settle_roles};
+pub use caller::{ImportedSite, Sites, reified_tracked, settle_roles};
+pub use debuginfo::{DebugInfo, capture_name};
 pub use declintrinsic::{caller_location, declared_intrinsic, intrinsic_decl};
 pub use evalselect::is_eval_select;
 pub use runtime::RUNTIME_PANICS;
@@ -122,6 +124,7 @@ use crate::bodies::{Bodies, BodyKind, Rvalue};
 use crate::configuration::Platform;
 use crate::isa::features::Features;
 use crate::lints::explicitlinkage::Definition;
+use crate::lowered::places;
 use crate::lowered::{
     Block, CallSite, Function, Inst, Operand, Program, SYM_ABORT, SYM_MAIN, SYM_REM_F32,
     SYM_REM_F64, Sym, Term, Ty,
@@ -342,6 +345,8 @@ pub(crate) struct Lower<'a> {
     hints: &'a FxMap<u32, u8>,
     expansion: Option<&'a crate::expand::State>,
     lines: crate::expand::location::Lines,
+    /// What the procedure being made is for, if a debugger is told.
+    trace: debuginfo::Trace,
     platform: Platform,
     /// The target features of all the unit's code.
     features: Features,
@@ -654,6 +659,7 @@ pub(super) fn begin<'a>(
         hints: &unit.linkage.hints,
         expansion: unit.sites.map(|sites| sites.expansion),
         lines: Default::default(),
+        trace: Default::default(),
         platform: unit.platform,
         features: unit.features,
         word: Ty::word(unit.platform),
@@ -723,6 +729,9 @@ pub fn lower_crate(
     lower.p.object_view = unit.object_view;
     lower.p.private = unit.private;
     lower.p.native = unit.native.then(Box::default);
+    lower.p.places = (unit.debug.as_ref())
+        .filter(|_| unit.native)
+        .map(|debug| Box::new(places::Log::new(debug.detail)));
     lower.check_exported_c(&unit.linkage.exported)?;
     lower.link_exports(&unit.linkage.exported, |def| {
         unit.linkage.symbol(k, def).to_owned()
@@ -832,6 +841,13 @@ pub fn lower_crate(
         None => {}
     }
     lower.p.finish_bodies();
+    if let Some(debug) = &unit.debug {
+        let main = unit.main.map(|entry| match mono.entry_main {
+            NONE => entry.def,
+            i => crate::lowered::SYM_INST + i,
+        });
+        lower.debug_tables(debug, main);
+    }
     Ok(lower.p)
 }
 
@@ -1389,6 +1405,7 @@ impl Lower<'_> {
         f.blocks = self.p.blocks.len() as u32;
         f.cur = 0;
         f.first = self.p.insts.len() as u32;
+        self.trace_begin();
     }
 
     /// Ends the current function with its slots and records it.
@@ -1470,6 +1487,7 @@ impl Lower<'_> {
 
     /// Ends the current block with `term`.
     fn terminate(&mut self, term: Term) {
+        self.trace_end();
         self.p.blocks.push(Block {
             label: self.f.cur,
             first: self.f.first,

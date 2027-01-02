@@ -63,6 +63,8 @@ pub struct Saves {
     /// The body's suspending blocks, ascending: the frame's state names
     /// one by its index.
     pub suspends: Vec<u32>,
+    /// For a debugger, the saved locals that each of them needs again.
+    pub held: Vec<Vec<u32>>,
 }
 
 /// The generated instances' frames, by body index.
@@ -75,13 +77,15 @@ pub struct Frames {
 
 /// Decides the frames of `mono`'s generated instances, states them in
 /// `typed`'s layouts and lays every type out over them. `plan`'s offsets
-/// and `mono`'s strides follow.
+/// and `mono`'s strides follow. With `told`, each [`Saves::held`] is for a
+/// debugger.
 pub fn build(
     k: &Crate,
     typed: &mut Typed,
     b: &Bodies,
     plan: &mut Plan,
     mono: &mut Mono,
+    told: bool,
 ) -> Result<Frames, LowerError> {
     let mut out = Frames::default();
     let mut work = 0;
@@ -99,7 +103,7 @@ pub fn build(
         }
         let template = templates[&b.bodies[instance.body as usize].closure];
         let (saves, frame) = Analysis::new(typed, b, plan, instance.body, template, &mut work)
-            .run()
+            .run(told)
             .ok_or(LowerError::new(0, 0, LIMIT))?;
         let saves = Saves {
             ty: instance.item,
@@ -592,11 +596,33 @@ impl<'a> Analysis<'a> {
         out
     }
 
-    fn run(mut self) -> Option<(Saves, Frame)> {
+    fn run(mut self, told: bool) -> Option<(Saves, Frame)> {
         let events = self.all_events()?;
-        let (saves, saved, live) = self.saved(&events)?;
+        let (mut saves, saved, live) = self.saved(&events)?;
+        if told {
+            saves.held = (saves.suspends.iter())
+                .map(|&block| self.held_at(block, &saved, &live))
+                .collect();
+        }
         let frame = self.frame(&events, &saved, &live)?;
         Some((saves, frame))
+    }
+
+    /// The locals among the `saved` cells that what follows the suspension
+    /// of `block` needs, as `live` says of each block.
+    fn held_at(&self, block: u32, saved: &[u32], live: &[Vec<u32>]) -> Vec<u32> {
+        let Term::Suspend { next, cancel, .. } = self.block(block).term else {
+            return Vec::new();
+        };
+        let needed = |at: u32| live.get(at as usize).into_iter().flatten();
+        let cells = needed(next).chain(needed(cancel));
+        let mut held: Vec<u32> = cells
+            .map(|&index| saved[index as usize])
+            .filter(|&cell| cell < self.counts[0])
+            .collect();
+        held.sort_unstable();
+        held.dedup();
+        held
     }
 
     /// The types of the cells the frame saves, by their first events.

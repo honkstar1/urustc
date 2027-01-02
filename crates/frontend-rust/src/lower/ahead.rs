@@ -19,6 +19,7 @@ use super::object::Objects;
 use super::{Demand, LResult, Lower, compact, func, helperids};
 use crate::bodies::{Bodies, BodyKind, Rvalue};
 use crate::lowered::convert::Piece;
+use crate::lowered::places::{Detail, Log};
 use crate::lowered::refs::Ref;
 use crate::lowered::{Program, SYM_VIRTUAL, Sym, is_virtual};
 use crate::names::{Crate, FxMap, NONE};
@@ -118,6 +119,7 @@ struct Base<'a, 'b> {
     data: &'b Data,
     objects: &'b Objects,
     named: &'b FxMap<Sym, String>,
+    detail: Option<Detail>,
 }
 
 /// One thread's lowering, whose targets go to `tables` in the end.
@@ -145,6 +147,7 @@ impl<'a> Base<'a, '_> {
             platform,
             object_view,
             native: Some(Box::default()),
+            places: self.detail.map(|detail| Box::new(Log::new(detail))),
             ..Program::default()
         };
         p.symbols.named.clone_from(self.named);
@@ -182,6 +185,7 @@ impl<'a> Base<'a, '_> {
             hints: self.hints,
             expansion: self.expansion,
             lines: Default::default(),
+            trace: Default::default(),
             platform,
             features: self.features,
             word: self.word,
@@ -297,6 +301,7 @@ impl<'a> Lower<'a> {
             data: &self.data,
             objects: &self.objects,
             named: &self.p.symbols.named,
+            detail: self.p.places.as_ref().map(|log| log.detail),
         };
         let first = self.data.targets.len();
         let tables = Mutex::new(Vec::new());
@@ -550,6 +555,7 @@ impl<'a> Lower<'a> {
             data: &self.data,
             objects: &self.objects,
             named: &self.p.symbols.named,
+            detail: self.p.places.as_ref().map(|log| log.detail),
         };
         let first_target = self.data.targets.len();
         let tables = Mutex::new(Vec::new());

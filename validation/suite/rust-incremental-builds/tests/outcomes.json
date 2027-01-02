@@ -34,6 +34,11 @@
         ["#[inline(never)]\npub fn check_all<", "\n\n\n#[inline(never)]\npub fn check_all<"]
       ]
     },
+    "moved-silent": {
+      "leaf/src/lib.rs": [
+        ["/// It cannot panic", "\n\n\n/// It cannot panic"]
+      ]
+    },
     "generic-body": {
       "leaf/src/lib.rs": [
         ["if each > found", "if each < found"]
@@ -143,6 +148,12 @@
     ]},
     {"name": "moved-generic", "steps": [
       {"edit": "moved-generic", "compiled": ["leaf"], "open": ["mid", "app"], "linked": ["app"]}
+    ]},
+    {"name": "moved-silent", "steps": [
+      {"edit": "moved-silent", "compiled": ["leaf"], "open": ["mid", "app"], "open_links": ["app"]}
+    ]},
+    {"name": "moved-silent-without-debug-information", "environment": {"CARGO_PROFILE_DEV_DEBUG": "0"}, "steps": [
+      {"edit": "moved-silent", "compiled": ["leaf"], "open_links": ["app"]}
     ]},
     {"name": "generic-body", "steps": [
       {"edit": "generic-body", "compiled": ["leaf"], "open": ["mid", "app"], "linked": ["app"]}

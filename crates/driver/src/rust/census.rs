@@ -23,7 +23,7 @@ pub const CODEGEN: &[(&str, Class)] = &[
     ("ar", Removed),
     ("code-model", Rejected),
     ("codegen-units", Accepted),
-    ("collapse-macro-debuginfo", Rejected),
+    ("collapse-macro-debuginfo", Accepted),
     ("control-flow-guard", Rejected),
     ("debug-assertions", Accepted),
     ("debuginfo", Accepted),

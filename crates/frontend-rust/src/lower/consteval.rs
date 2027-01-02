@@ -1883,6 +1883,7 @@ mod tests {
                 parent: NONE,
                 source: 0,
                 mutable: false,
+                known: crate::bodies::Known::Defined,
             });
         }
         b.values.push(Value {
@@ -1978,6 +1979,7 @@ mod tests {
                 parent: NONE,
                 source: 0,
                 mutable: false,
+                known: crate::bodies::Known::Defined,
             });
             b.values.push(Value {
                 ty: ty::U32,

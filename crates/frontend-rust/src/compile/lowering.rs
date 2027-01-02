@@ -11,6 +11,7 @@ use crate::lints::linkage::{self, Linkage};
 use crate::lints::{LResult, LintError, Linter, nativelibs};
 use crate::lower;
 use crate::lowered::Program;
+use crate::lowered::places::Detail;
 use crate::metadata::export;
 use crate::metadata::inlining;
 use crate::metadata::link::Link;
@@ -126,6 +127,7 @@ pub(super) fn lower_program(
         code: request.wants.program,
         native: request.wants.program && !request.wants.text,
         doubtful,
+        debug: request.debug.clone(),
     };
     let mut plan = plan.unwrap_or_default();
     // The templates typing decoded for its constant evaluator; the
@@ -208,7 +210,8 @@ pub(super) fn lower_program(
         Ok(mono)
     })
     .and_then(|mut mono| {
-        let frames = crate::frames::build(k, typed, &built, &mut plan, &mut mono)?;
+        let told = (request.debug.as_ref()).is_some_and(|debug| debug.detail > Detail::Lines);
+        let frames = crate::frames::build(k, typed, &built, &mut plan, &mut mono, told)?;
         Ok((mono, frames))
     });
     // The region facts have no consumer after the instances and their
@@ -304,6 +307,7 @@ pub(super) fn library_artifact(
         }),
         shared: kept.as_ref().map_or(&[], |kept| &kept.shared),
         expansion: &expanded.state,
+        debug: request.debug.as_ref(),
         deprecations,
     };
     export_artifact(

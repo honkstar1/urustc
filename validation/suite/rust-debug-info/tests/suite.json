@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "debugger",
+  "stage": "rust-debug-info",
+  "outcomes": "tests/outcomes.json",
+  "families": [
+    "sessions",
+    "sections"
+  ],
+  "requires_rust_src": true
+}

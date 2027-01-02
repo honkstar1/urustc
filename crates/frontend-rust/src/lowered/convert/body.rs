@@ -7,10 +7,12 @@
 use super::pending::{BodyWriter, Patch};
 use super::values::{self, Ctx, Encoded};
 use super::{Encoder, memory};
+use crate::lowered::places::Places;
 use crate::lowered::refs::Ref;
 use crate::lowered::{
     AsmUse, Assembly, AtomicKind, AtomicOp, Block, Function, Inst, Operand, TailFact, Term, Ty,
 };
+use std::ops::Range;
 use urc_lowir::lowir_builder_h::{BodyParts, OwnedBodyBuilder};
 use urc_lowir::lowir_instruction_h::{Instruction, Literal, Slot, Value, kNoId as NO_ID};
 use urc_lowir::lowir_local_kinds_h::SlotKind;
@@ -64,6 +66,8 @@ pub(super) struct Scratch {
     block: u32,
     /// The type of the function's C-ABI object result.
     result: Option<Type>,
+    /// The place of the instructions from a number on, if they have any.
+    lines: Vec<(u32, u32)>,
 }
 
 /// `ids[at]` if stamped with `epoch`, or no ID.
@@ -231,7 +235,7 @@ impl Scratch {
             layout: std::mem::take(&mut self.layout),
             facts: std::mem::take(&mut self.facts),
             temps,
-            lines: Vec::new(),
+            lines: std::mem::take(&mut self.lines),
             locations: Vec::new(),
         }
     }
@@ -274,7 +278,31 @@ impl BodyWriter<'_> {
         )
     }
 
-    pub(super) fn body(&mut self, f: &Function) -> (u32, BodyParts) {
+    /// What follows is at place `place`.
+    fn place(&mut self, place: u32) {
+        let lines = &mut self.body.lines;
+        if lines.last().is_none_or(|&(_, last)| last != place) {
+            lines.push((self.body.insts.len() as u32, place));
+        }
+    }
+
+    /// The instructions `insts` of a block with their places.
+    fn placed(&mut self, places: &Places, insts: Range<u32>) {
+        let runs = &places.runs;
+        let mut run = runs.partition_point(|&(first, _)| first <= insts.start);
+        if let Some(&(_, place)) = run.checked_sub(1).and_then(|before| runs.get(before)) {
+            self.place(place);
+        }
+        for at in insts {
+            while let Some(&(_, place)) = runs.get(run).filter(|&&(first, _)| first == at) {
+                self.place(place);
+                run += 1;
+            }
+            self.inst(&self.p.insts[at as usize]);
+        }
+    }
+
+    pub(super) fn body(&mut self, f: &Function, places: Option<&Places>) -> (u32, BodyParts) {
         let result = self
             .p
             .fn_abis
@@ -286,10 +314,19 @@ impl BodyWriter<'_> {
         let temps = self.body.number(p, blocks, f.param_count);
         self.body.result = result;
         let epoch = self.body.epoch;
-        for block in blocks {
+        let places = places.filter(|places| places.ends.len() == blocks.len());
+        for (at, block) in blocks.iter().enumerate() {
             self.body.block = held(&self.body.labels, epoch, block.label);
-            for inst in &p.insts[block.first as usize..block.end as usize] {
-                self.inst(inst);
+            match places {
+                None => {
+                    for inst in &p.insts[block.first as usize..block.end as usize] {
+                        self.inst(inst);
+                    }
+                }
+                Some(places) => {
+                    self.placed(places, block.first..block.end);
+                    self.place(places.ends[at]);
+                }
             }
             self.term(block.term);
         }

@@ -8,6 +8,7 @@
 
 pub mod convert;
 pub mod hostimport;
+pub mod places;
 pub mod refs;
 pub mod text;
 
@@ -1325,6 +1326,10 @@ pub struct Program {
     /// functions, whatever is linked with it: rustc's `compiler_builtins`.
     pub hidden: bool,
     pub(crate) native: Option<Box<convert::Bodies>>,
+    /// Where the code is in the source, if a debugger is told, and what that
+    /// names.
+    pub places: Option<Box<places::Log>>,
+    pub debug: Option<Box<places::Tables>>,
     pub symbols: Symbols,
     /// What the attributes of the unit's functions ask of the backend,
     /// by definition ([`crate::lints::linkage::HINT_INLINE`] and the

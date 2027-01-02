@@ -19,6 +19,8 @@ pub struct Renames {
     /// locations of calls), and to messages.
     pub code: bool,
     pub messages: bool,
+    /// Whether a debugger is told them.
+    pub debug: bool,
 }
 
 impl Default for Renames {
@@ -27,6 +29,7 @@ impl Default for Renames {
             prefixes: Vec::new(),
             code: true,
             messages: true,
+            debug: true,
         }
     }
 }
@@ -47,6 +50,14 @@ impl Renames {
             }
         }
         Cow::Borrowed(path)
+    }
+
+    /// Its name to a debugger.
+    pub fn in_debug<'p>(&self, path: &'p str) -> Cow<'p, str> {
+        match self.debug {
+            true => self.name(path),
+            false => Cow::Borrowed(path),
+        }
     }
 
     /// Its name in the crate's code.
@@ -81,6 +92,38 @@ pub struct Passed {
     pub renamed: Option<String>,
 }
 
+/// Whether a debugger shows a macro's code at the call of the macro, and not
+/// where the macro has it: `-C collapse-macro-debuginfo`, and
+/// `#[collapse_debuginfo]` on the macro.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Collapse {
+    No,
+    Yes,
+    /// If the macro is another crate's.
+    #[default]
+    External,
+}
+
+impl Collapse {
+    pub fn of(word: &str) -> Option<Collapse> {
+        match word {
+            "no" => Some(Collapse::No),
+            "yes" => Some(Collapse::Yes),
+            "external" => Some(Collapse::External),
+            _ => None,
+        }
+    }
+
+    /// What this option says of a macro of the crate with attribute `own`.
+    pub fn includes(self, own: Option<Collapse>) -> bool {
+        match self {
+            Collapse::No => false,
+            Collapse::Yes => true,
+            Collapse::External => own == Some(Collapse::Yes),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Session {
     /// The unit's crate in the checker's graph
@@ -103,6 +146,7 @@ pub struct Session {
     /// compiled once, for clients of every optimization level.
     pub installed: bool,
     pub renames: Renames,
+    pub collapse: Collapse,
     /// The crates that an `extern crate` names and the graph does not have,
     /// if there is a place to look for them. The crate is then expanded again
     /// with what is found.

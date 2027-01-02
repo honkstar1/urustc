@@ -86,7 +86,7 @@ fn evaluate(
         return Err(refused());
     }
     crate::drops::plan_bodies(k, typed, &built, &mut plan, Some(&mut retained))?;
-    let frames = crate::frames::build(k, typed, &built, &mut plan, &mut mono)?;
+    let frames = crate::frames::build(k, typed, &built, &mut plan, &mut mono, false)?;
     drop(retained);
     let templates = std::mem::take(&mut typed.imported_templates);
     for (n, t) in templates.iter().enumerate() {
@@ -115,6 +115,7 @@ fn evaluate(
         code: false,
         native: false,
         doubtful: &[],
+        debug: None,
     };
     plan.release_liveness();
     let (mut lower, _) = super::begin(k, typed, &built, &unit, &promoted, &plan, (&mono, &frames));

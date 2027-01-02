@@ -11,7 +11,7 @@
 | [cpp-preamble](cpp-preamble/) | Reusing parsed declarations and type facts across C++ units | `python3 tools/export_assignment.py cpp-preamble target/student-preamble` |
 | [foundations track](tracks/foundations.toml) | Ordered standalone track starting with `utf8-decode` | `python3 tools/export_assignment.py --track assignments/tracks/foundations.toml target/foundations` |
 | [rust track](tracks/rust.toml) | Ordered standalone track (`utf8-decode` + `rust-tokens`) | `python3 tools/export_assignment.py --track assignments/tracks/rust.toml target/rust-lessons` |
-| [rustgm course](rustgm.md) | Full 51-lesson Rust compiler course (bring your own compiler) | `python3 tools/export_assignment.py --course rustgm target/rust-course` |
+| [rustgm course](rustgm.md) | Full 52-lesson Rust compiler course (bring your own compiler) | `python3 tools/export_assignment.py --course rustgm target/rust-course` |
 
 See the [feature map](feature-map.md) for all C, C++, LowIR, backend, and Rust test suites, and [aarch64.md](aarch64.md) for the design of larger backend component exports.
 
@@ -75,7 +75,7 @@ title = "Lexer foundations"
 lessons = ["utf8-decode", "rust-tokens"]
 ```
 
-To export the complete 51-lesson Rust compiler specification and test suite (for building a full Rust compiler rather than editing a scaffold), see the [Rust course guide](rustgm.md):
+To export the complete 52-lesson Rust compiler specification and test suite (for building a full Rust compiler rather than editing a scaffold), see the [Rust course guide](rustgm.md):
 
 ```sh
 python3 tools/export_assignment.py --course rustgm --preview

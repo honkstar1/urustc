@@ -20,21 +20,25 @@ use super::ahead::Want;
 use super::data::{Permit, Target, Write};
 use super::func::Frame;
 use super::{LResult, Lower, UNSUPPORTED};
+use crate::bodies::{Site, Told};
 use crate::lowered::{Inst, Operand, SYM_VIRTUAL, Ty};
 use crate::names::NONE;
 use crate::types::traits::Lang;
 use crate::types::ty::{self, TyKind};
+use std::sync::Arc;
 
 /// What locates the call sites of a crate's bodies.
 pub struct Sites<'a> {
     /// The crate's own files.
     pub expansion: &'a crate::expand::State,
-    /// Per imported template file (`IMPORTED_FILE + n`): its provider's
-    /// graph crate and its sites by node.
+    /// Per imported template file (`IMPORTED_FILE + n`).
     pub imported: ImportedSites,
 }
 
-pub type ImportedSites = Vec<(u32, Vec<crate::bodies::Site>)>;
+/// An imported template's graph crate, its sites by node and what a debugger
+/// is told of it.
+pub type ImportedSite = (u32, Vec<Site>, Option<Arc<Told>>);
+pub type ImportedSites = Vec<ImportedSite>;
 
 impl<'a> Sites<'a> {
     /// The sites of the crate's files and of imported `templates`, in
@@ -45,7 +49,7 @@ impl<'a> Sites<'a> {
     ) -> Sites<'a> {
         let imported = templates
             .iter()
-            .map(|t| (t.origin.0, t.sites.clone()))
+            .map(|t| (t.origin.0, t.sites.clone(), t.told.clone()))
             .collect();
         Sites {
             expansion,
@@ -365,7 +369,7 @@ impl Lower<'_> {
         }
         let bound = if frame.file >= crate::bodies::IMPORTED_FILE {
             // Its provider places every other call that may track.
-            let (_, sites) =
+            let (_, sites, _) =
                 (self.sites?).get((frame.file - crate::bodies::IMPORTED_FILE) as usize)?;
             sites.binary_search_by_key(&node, |s| s.node).is_err()
         } else {
@@ -573,7 +577,7 @@ impl Lower<'_> {
             return None;
         }
         if file >= crate::bodies::IMPORTED_FILE {
-            let (krate, list) =
+            let (krate, list, _) =
                 (self.sites?).get((file - crate::bodies::IMPORTED_FILE) as usize)?;
             let site = list[list.binary_search_by_key(&node, |s| s.node).ok()?];
             let path = self

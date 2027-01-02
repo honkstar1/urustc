@@ -154,6 +154,7 @@ fn mapped_library_with(
         graph,
     };
     let request = Request {
+        debug: None,
         view: View::LowIr,
         platform: Default::default(),
         features: features.map(|f| (f, false)),

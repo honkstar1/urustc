@@ -516,6 +516,8 @@ pub struct State {
     /// transparency of a `macro` without `#[rustc_macro_transparency]`):
     /// the paths their tokens start resolve at the definition.
     pub opaque_macros: crate::names::FxSet<u32>,
+    /// The `#[collapse_debuginfo]` of the crate's macros that have one.
+    collapses: FxMap<u32, crate::session::Collapse>,
     /// The `rust_2021_incompatible_or_patterns` sites of the crate's own
     /// definitions, `(unit, offset)` in compile order: the lint is
     /// reported after expansion at the crate root's levels.
@@ -776,6 +778,7 @@ impl State {
             crate::sysroot::deprecation::of_attrs(self, (&source.ast, &source.text), file, &attrs);
         let allow = allowance(&source.ast, &source.text, &attrs, bound.as_deref());
         let features = library_allowance(&source.ast, &source.text, &attrs);
+        let collapse = location::collapse(&source.ast, &source.text, &attrs);
         let name = k.defs[def as usize].name;
         let ast = &source.ast;
         let pa7 = self
@@ -806,6 +809,8 @@ impl State {
             },
         });
         self.rec_of_def.insert(def, mac);
+        self.collapses
+            .extend(collapse.map(|collapse| (mac, collapse)));
         self.note_maker(mac, (file, span.lo));
         if let Some(name) = bound {
             self.declared
@@ -990,6 +995,7 @@ impl State {
         .map_err(|(offset, message)| NameError::new(file, offset, message))?;
         let allow = allowance(&source.ast, &source.text, &attrs, bound.as_deref());
         let features = library_allowance(&source.ast, &source.text, &attrs);
+        let collapse = location::collapse(&source.ast, &source.text, &attrs);
         let deprecation =
             crate::sysroot::deprecation::of_attrs(self, (&source.ast, &source.text), file, &attrs);
         let ast = &source.ast;
@@ -1032,6 +1038,8 @@ impl State {
             self.opaque_macros.insert(mac);
         }
         self.rec_of_def.insert(def, mac);
+        self.collapses
+            .extend(collapse.map(|collapse| (mac, collapse)));
         self.note_maker(mac, (file, span.lo));
         if let Some(name) = bound {
             self.declared
@@ -1925,6 +1933,7 @@ pub fn expand_crate_with_threads(
         has_single_import: Vec::new(),
         glob_imports: Vec::new(),
         opaque_macros: Default::default(),
+        collapses: FxMap::default(),
         or_patterns: Vec::new(),
         import_next: Vec::new(),
         def_epoch: FxMap::default(),

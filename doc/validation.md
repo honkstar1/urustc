@@ -14,7 +14,7 @@ python3 -m unittest discover -s tools   # Python tool and exporter tests
 
 ### Rust compliance suites
 
-Run individual Rust lessons or the full 51-lesson Rust course (requires the pinned Rust 1.101.0 `rust-src` component; see the [Rust course guide](../assignments/rustgm.md#running-tests) for hosted, bootstrap, and self-hosting suites):
+Run individual Rust lessons or the full 52-lesson Rust course (requires the pinned Rust 1.101.0 `rust-src` component; see the [Rust course guide](../assignments/rustgm.md#running-tests) for hosted, bootstrap, and self-hosting suites):
 
 ```sh
 make validation FEATURES="rust-tokens rust-incremental-builds"
@@ -53,7 +53,7 @@ The test-count badges at the top of [README.md](../README.md) break down each pu
 | Lane | Coverage |
 | --- | --- |
 | Workspace & audits | Formatting, Clippy, size/boundary/unsafe/dependency audits, Python tests, debug & release unit tests, standalone lesson exports |
-| Rust course | All 51 lessons over `rust-src` and locked crates, language rules, random programs against `rustc`, one thread against several |
+| Rust course | All 52 lessons over `rust-src` and locked crates, language rules, random programs against `rustc`, one thread against several |
 | Self-hosting | Two-stage self-hosting and every lesson again with the self-built compiler. Runs on `main`, weekly and on demand, not on pull requests: start it with `gh workflow run tests.yml --ref BRANCH` |
 | Host matrix | Ubuntu 24.04 & 26.04 with both GCC/libstdc++ and Clang/libc++ (strict C++ report, debug info, target features) |
 | Targets & C API | C frontend & interop (PA38), Arm64 (PA39), i386 (PA40), incremental reuse, preprocessing stage tools, static/shared LowIR C API |

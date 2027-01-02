@@ -5,7 +5,7 @@
   "panic_strategy": "abort",
   "also_test_installed_o3": true,
   "source": "spec/hosted-attribute-arguments/main.rs",
-  "source_sha256": "c42e3f7734677d7cf615e8eab26c38dad88101789c49b31119e5e7ef9420cb36",
+  "source_sha256": "b7a2e91dd1b7dbc9dc8212a6f05c146f5ac9be45a1bccf242f130cda4155e143",
   "opponents": [
     {
       "cfg": "word",
@@ -34,6 +34,18 @@
     {
       "cfg": "export",
       "oracle": "valid forms for the attribute are `#[macro_export]` and `#[macro_export(local_inner_macros)]`"
+    },
+    {
+      "cfg": "collapsed",
+      "oracle": "malformed `collapse_debuginfo` attribute input"
+    },
+    {
+      "cfg": "listed",
+      "oracle": "malformed `collapse_debuginfo` attribute input"
+    },
+    {
+      "cfg": "collapsed_twice",
+      "oracle": "multiple `collapse_debuginfo` attributes"
     },
     {
       "cfg": "module",

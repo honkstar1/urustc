@@ -809,6 +809,7 @@ impl Maker<'_, '_> {
             parent: id - 1,
             source: self.node,
             mutable: true,
+            known: crate::bodies::Known::Defined,
         });
         self.push(StmtKind::Live(id));
         id

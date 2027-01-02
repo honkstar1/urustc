@@ -54,6 +54,14 @@ Options:
     -v, --verbose           Use verbose output
 ";
 
+/// What the compiler is called in debug information. As it steps into a
+/// function, GDB takes its first statement from the line table only if the
+/// name begins like this (rustc's own does for the same reason).
+pub fn producer() -> String {
+    let own = env!("CARGO_PKG_VERSION");
+    format!("clang (urustc version {own}, rustc version {RELEASE})")
+}
+
 pub fn version(verbose: bool) -> String {
     let line = format!("rustc {RELEASE} ({} {DATE})\n", &COMMIT[..9]);
     let host = HOST.name();

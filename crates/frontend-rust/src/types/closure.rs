@@ -2054,14 +2054,27 @@ impl Body<'_, '_> {
 }
 
 /// How many closures hold each closure of `typed` in its body: what its
-/// path names between them (`f::{{closure}}::{{closure}}`). An async
-/// closure's futures are inside it, whose node they may have, and not in
-/// one another.
+/// path names between them (`f::{{closure}}::{{closure}}`).
 pub fn nesting(k: &crate::names::Crate, typed: &super::Typed) -> Vec<u32> {
+    let mut depths: Vec<u32> = typed.closures.recs.iter().map(|rec| rec.depth).collect();
+    let holders = holders(k, typed);
+    for id in in_source_order(k, typed) {
+        depths[id as usize] = match holders[id as usize] {
+            NONE => 0,
+            holder => depths[holder as usize] + 1,
+        };
+    }
+    depths
+}
+
+/// The closure that holds each own closure of `typed` in its body, or
+/// [`NONE`]. An async closure's futures are inside it, whose node they may
+/// have, and not in one another.
+pub fn holders(k: &crate::names::Crate, typed: &super::Typed) -> Vec<u32> {
     let recs = &typed.closures.recs;
     let maker = |id: u32| typed.types.closures[id as usize].maker;
     let span = |id: u32| span_of(k, &recs[id as usize]);
-    let mut depths: Vec<u32> = recs.iter().map(|rec| rec.depth).collect();
+    let mut of = vec![NONE; recs.len()];
     let mut holders: Vec<u32> = Vec::new();
     for id in in_source_order(k, typed) {
         let (rec, own) = (&recs[id as usize], span(id));
@@ -2074,10 +2087,10 @@ pub fn nesting(k: &crate::names::Crate, typed: &super::Typed) -> Vec<u32> {
         }
         let makes = maker(id);
         let holds = |&&at: &&u32| maker(at) == NONE || maker(at) != makes;
-        depths[id as usize] = holders.iter().filter(holds).count() as u32;
+        of[id as usize] = holders.iter().rev().find(holds).copied().unwrap_or(NONE);
         holders.push(id);
     }
-    depths
+    of
 }
 
 /// The source of own closure `rec`.

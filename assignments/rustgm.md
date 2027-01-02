@@ -1,6 +1,6 @@
 # Rust compiler course
 
-The Rust compliance course spans [51 ordered lessons](#course-order): 46 lessons adapted from RustGM covering Rust from lexing through self-hosting, plus 5 `urustc` extensions for incremental builds, Linux Arm64, WASI, macOS, and Windows.
+The Rust compliance course spans [52 ordered lessons](#course-order): 46 lessons adapted from RustGM covering Rust from lexing through self-hosting, plus 6 `urustc` extensions for incremental builds, debug information, Linux Arm64, WASI, macOS, and Windows.
 
 For isolated single-component workspaces with editable starter code (such as `utf8-decode` and `rust-tokens`), see [Component lessons](README.md). This guide covers exporting and running the full-compiler course.
 
@@ -12,11 +12,11 @@ python3 tools/export_assignment.py --course rustgm --preview        # inspect ex
 python3 tools/export_assignment.py --course rustgm target/rust-course
 ```
 
-The export writes `01-rust-tokens` through `51-rust-frontend-acceptance` alongside handouts, fixtures, expected outputs, the shared test runner, and an offline Rust Reference copy. Any candidate compiler implementing the documented CLI can be graded against it.
+The export writes `01-rust-tokens` through `52-rust-frontend-acceptance` alongside handouts, fixtures, expected outputs, the shared test runner, and an offline Rust Reference copy. Any candidate compiler implementing the documented CLI can be graded against it.
 
 ## Running tests
 
-Set `RUST_COMPILER` to the absolute path of the candidate compiler (default: `target/release/urustc`) and `BIN_DIR` to the directory holding `lowir`, `lowir2native`, and `urc` (default: `target/release`). Native execution tests also require a host C/C++ toolchain.
+Set `RUST_COMPILER` to the absolute path of the candidate compiler (default: `target/release/urustc`) and `BIN_DIR` to the directory holding `lowir`, `lowir2native`, and `urc` (default: `target/release`). Native execution tests also require a host C/C++ toolchain, and `rust-debug-info` GDB.
 
 ```sh
 # Run the full course driver
@@ -39,10 +39,10 @@ Inside an exported course directory, use the numbered folders (`make -C 02-rust-
 
 ### Test layers
 
-Across the 51 lessons (one lesson, `rust-frontend-acceptance`, includes both a case manifest and a suite descriptor):
+Across the 52 lessons (one lesson, `rust-frontend-acceptance`, includes both a case manifest and a suite descriptor):
 
 - **38 case manifests (~15,800 cases):** Verify exit status, diagnostics, canonical text/LowIR (with `--exact` for full LowIR text checks), pattern-coverage counters, and native execution.
-- **14 suite descriptors:** Exercise `core`/`alloc`/`std` bootstrap, build scripts, upstream crate graphs, proc-macro hosts, derives, Cargo workspaces, incremental builds, cross-targets (Arm64, WASI, macOS, Windows), and two-stage [reproducible self-hosting](rust-frontend-acceptance/README.md#reproducible-builds).
+- **15 suite descriptors:** Exercise `core`/`alloc`/`std` bootstrap, build scripts, upstream crate graphs, proc-macro hosts, derives, Cargo workspaces, incremental builds, debug information, cross-targets (Arm64, WASI, macOS, Windows), and two-stage [reproducible self-hosting](rust-frontend-acceptance/README.md#reproducible-builds).
 - **1,800+ hosted programs (`tests/hosted-*.json`):** Compile and execute against the candidate's own standard library across Linux x86-64, Arm64, WASI, macOS, and Windows.
 - **Maintainer checks (excluded from student exports):** [Backend probes & reduction records](../validation/suite/rust-course/maintainer/), [LowIR round-trip replay](../doc/rust-integration.md#rust-lowir-round-trip), and `tools/rust_placement.py --hosted`.
 
@@ -115,9 +115,10 @@ Each row names one test owner under `validation/suite/`. Rows marked `own` are `
 | PA44 | [rust-async-ownership](rust-async-ownership/README.md) | 330 | 12 | Pinning, cancellation and borrowing across suspension |
 | PA45 | [rust-cargo-builds](rust-cargo-builds/README.md) | 306 | — | Offline Cargo workspaces with the candidate as `RUSTC` |
 | own | [rust-incremental-builds](rust-incremental-builds/README.md) | 22 | — | Interface-based incremental crate reuse |
+| own | [rust-debug-info](rust-debug-info/README.md) | 12 | — | DWARF line tables, scopes, variables and types, checked with GDB |
 | own | [rust-aarch64](rust-aarch64/README.md) | 55 | — | Arm64 Linux calls, NEON, assembly and Cargo builds |
 | own | [rust-wasi](rust-wasi/README.md) | 73 | — | WASI and `wasm32-unknown-unknown`: 32-bit calls, imports, SIMD and Cargo builds |
 | own | [rust-macos](rust-macos/README.md) | 21 | — | macOS Mach-O objects, sections, assembly and Cargo builds |
 | own | [rust-windows](rust-windows/README.md) | 25 | — | 64-bit Windows COFF objects, unwind tables, import libraries and assembly |
 | PA46 | [rust-frontend-acceptance](rust-frontend-acceptance/README.md) | 52 | 10 | Cross-feature programs, hosted execution and full self-hosting |
-| **Total** | **51 groups** | **83,620** | **15,818** | 38 case manifests and 14 suite descriptors (1 lesson has both) |
+| **Total** | **52 groups** | **83,620** | **15,818** | 38 case manifests and 15 suite descriptors (1 lesson has both) |

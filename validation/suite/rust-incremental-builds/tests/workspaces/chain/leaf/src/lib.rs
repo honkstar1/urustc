@@ -68,6 +68,12 @@ impl Meter {
     }
 }
 
+/// It cannot panic, so its lines are for a debugger alone.
+pub fn first<T: Copy>(pair: (T, T)) -> T {
+    let (first, _) = pair;
+    first
+}
+
 #[inline(never)]
 pub fn check(n: u32) {
     if n > 100 {

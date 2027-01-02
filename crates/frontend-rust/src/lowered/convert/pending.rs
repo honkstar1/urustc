@@ -4,6 +4,7 @@
 use super::Encoder;
 use super::body::Scratch;
 use super::values::{self, Ctx};
+use crate::lowered::places::{Log, Places};
 use crate::lowered::refs::Ref;
 use crate::lowered::{CallAbi, CallSite, FnAbi, Function, ObjAbi, ParamFact, Program, Sym, Ty};
 use std::ops::Range;
@@ -64,6 +65,9 @@ struct Ready {
     blocks: u32,
     parts: BodyParts,
     patches: Range<usize>,
+    /// Where its code is in the source, with the instructions of the runs
+    /// counted in `parts`.
+    places: Option<Box<Places>>,
 }
 
 /// A procedure lowered apart from its unit: its header, the tables that
@@ -145,13 +149,19 @@ impl Bodies {
                 blocks: 0,
                 parts,
                 patches: first..writer.patches.len(),
+                places: None,
             });
         }
+        let made = p.places.as_ref().map(|log| &log.made);
         for index in self.first..p.functions.len() {
             let f = &p.functions[index];
             let first = writer.patches.len();
+            let places = made.and_then(|made| {
+                let at = made.binary_search_by_key(&(index as u32), |&(index, _)| index);
+                Some(&*made[at.ok()?].1)
+            });
             let (blocks, parts) = if !f.declare {
-                writer.body(f)
+                writer.body(f, places)
             } else if let Some(&u) = p.assembly_functions.get(&(index as u32)) {
                 (1, writer.assembly(u, Some(f.param_count)))
             } else {
@@ -162,9 +172,27 @@ impl Bodies {
                 blocks,
                 parts,
                 patches: first..writer.patches.len(),
+                places: None,
             });
         }
         self.first = p.functions.len();
+    }
+
+    /// Gives the finished functions the places noted for them.
+    fn place(&mut self, log: &mut Log) {
+        for (index, places) in log.made.drain(..) {
+            let found = (self.functions).binary_search_by_key(&(index as usize), |f| f.index);
+            if let Ok(at) = found {
+                self.functions[at].places = Some(places);
+            }
+        }
+    }
+
+    /// The number of each function that has a body, and what is known of its
+    /// places.
+    pub(crate) fn placed(&self) -> impl Iterator<Item = (usize, Option<&Places>)> {
+        let functions = self.functions.iter();
+        functions.map(|f| (f.index, f.places.as_deref()))
     }
 }
 
@@ -178,6 +206,9 @@ impl Program {
         };
         let start = native.first;
         native.collect(self);
+        if let Some(log) = &mut self.places {
+            native.place(log);
+        }
         // Slot types follow the parameters and any indirect signatures.
         // Reuse a trailing run without moving any signature indices.
         if let Some(f) = self.functions[start..].last()
@@ -288,6 +319,7 @@ impl Program {
             platform: self.platform,
             symbols: std::mem::take(&mut self.symbols),
             object_view: self.object_view,
+            places: (self.places.as_ref()).map(|log| Box::new(Log::new(log.detail))),
             native,
             ..Program::default()
         };
@@ -299,12 +331,12 @@ impl Encoder<'_, '_, '_> {
     /// in the same order as a reader encounters the surviving definitions.
     fn bind(
         &mut self,
-        mut ready: Ready,
+        ready: &mut Ready,
         patches: &[Patch],
         signatures: &[Signature],
     ) -> Result<BodyParts, String> {
         let parts = &mut ready.parts;
-        for patch in &patches[ready.patches] {
+        for patch in &patches[ready.patches.clone()] {
             match *patch {
                 Patch::Field(at, lane, name) => {
                     parts.instructions[at as usize].ops[lane as usize].index =
@@ -336,7 +368,7 @@ impl Encoder<'_, '_, '_> {
                 }
             }
         }
-        Ok(ready.parts)
+        Ok(std::mem::take(parts))
     }
 
     fn reference(&mut self, name: Ref) -> Result<u32, String> {
@@ -364,9 +396,11 @@ impl Encoder<'_, '_, '_> {
                     continue;
                 }
                 let symbol = self.function(function)?;
-                if let Some(ready) = body {
+                if let Some(mut ready) = body {
                     let blocks = ready.blocks;
-                    let parts = self.bind(ready, &patches, &signatures)?;
+                    let mut parts = self.bind(&mut ready, &patches, &signatures)?;
+                    let places = ready.places.as_deref();
+                    self.locate(symbol, function.sym, places, &mut parts)?;
                     self.commit(symbol, blocks, parts)?;
                     if function.declare {
                         retain_assembly_function(&mut self.program, symbol, FunctionUnwind::None)
@@ -383,9 +417,11 @@ impl Encoder<'_, '_, '_> {
                     continue;
                 }
                 let symbol = self.function(function)?;
-                if let Some(ready) = body {
+                if let Some(mut ready) = body {
                     let blocks = ready.blocks;
-                    let parts = self.bind(ready, &patches, &signatures)?;
+                    let mut parts = self.bind(&mut ready, &patches, &signatures)?;
+                    let places = ready.places.as_deref();
+                    self.locate(symbol, function.sym, places, &mut parts)?;
                     let detail = self.program.symbols[symbol as usize].detail as usize;
                     let signature = self.program.functions[detail].signature;
                     pending.push((symbol, detail, signature, blocks, function.declare));
@@ -471,9 +507,9 @@ impl Encoder<'_, '_, '_> {
                 }
             }
         }
-        for module in modules {
+        for mut module in modules {
             let definition = p.assembly_globals[module.index].asm;
-            let parts = self.bind(module, &patches, &signatures)?;
+            let parts = self.bind(&mut module, &patches, &signatures)?;
             let Some(assembly) = self.program.assembly.get_mut() else {
                 return Err(String::from("module assembly names no template"));
             };

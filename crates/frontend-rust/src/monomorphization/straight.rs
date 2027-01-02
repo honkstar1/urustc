@@ -78,6 +78,7 @@ impl<'b> Straight<'b> {
             parent: at.checked_sub(1).unwrap_or(NONE),
             source: self.record.source.1,
             mutable: false,
+            known: crate::bodies::Known::Defined,
         });
         self.push(StmtKind::Live(at));
     }

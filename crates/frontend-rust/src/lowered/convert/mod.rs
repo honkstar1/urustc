@@ -10,6 +10,7 @@
 
 mod asm;
 mod body;
+mod debug;
 mod pending;
 pub(crate) use pending::{Bodies, Piece};
 mod values;
@@ -92,6 +93,8 @@ struct Encoder<'e, 'p, 'o> {
     /// The headers by spelled name, made when a callee has no header
     /// under its own symbol.
     spelled: Option<FxMap<Box<[u8]>, u32>>,
+    /// What the files of places are called.
+    files: FxMap<super::places::File, u32>,
 }
 
 /// What a weak definition of the unit asks for: another may take its place,
@@ -120,6 +123,7 @@ impl<'e, 'p, 'o> Encoder<'e, 'p, 'o> {
             data: FxMap::with_capacity_and_hasher(live_globals, Default::default()),
             headers,
             spelled: None,
+            files: FxMap::default(),
         }
     }
 
@@ -134,6 +138,7 @@ impl<'e, 'p, 'o> Encoder<'e, 'p, 'o> {
             }
         }
         self.assemblies()?;
+        self.debug_tables()?;
         self.definitions(bodies, threads)?;
         Ok(self.program)
     }

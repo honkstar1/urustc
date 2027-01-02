@@ -41,6 +41,7 @@ macro_rules! three {
 
 mod macros {
     #[macro_export(local_inner_macros)]
+    #[collapse_debuginfo(external)]
     macro_rules! four {
         () => {
             three!() + 1
@@ -82,6 +83,25 @@ extern "C" fn repeated() {}
 #[cfg(export)]
 #[macro_export(everywhere)]
 macro_rules! export {
+    () => {};
+}
+
+#[cfg(collapsed)]
+#[collapse_debuginfo(maybe)]
+macro_rules! collapsed {
+    () => {};
+}
+
+#[cfg(listed)]
+#[collapse_debuginfo(yes, no)]
+macro_rules! listed {
+    () => {};
+}
+
+#[cfg(collapsed_twice)]
+#[collapse_debuginfo(yes)]
+#[collapse_debuginfo(no)]
+macro_rules! collapsed_twice {
     () => {};
 }
 

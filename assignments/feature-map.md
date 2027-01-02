@@ -139,6 +139,7 @@ A **feature** owns a test suite under `validation/suite/<feature>/`. A **lesson*
 | [rust-async-ownership](../validation/suite/rust-async-ownership/) | [RustGM PA44](rust-async-ownership/README.md) | Async ownership |
 | [rust-cargo-builds](../validation/suite/rust-cargo-builds/) | [RustGM PA45](rust-cargo-builds/README.md) | Cargo builds |
 | [rust-incremental-builds](../validation/suite/rust-incremental-builds/) | [urustc](rust-incremental-builds/README.md) | Incremental builds |
+| [rust-debug-info](../validation/suite/rust-debug-info/) | [urustc](rust-debug-info/README.md) | Debug information |
 | [rust-aarch64](../validation/suite/rust-aarch64/) | [urustc](rust-aarch64/README.md) | Rust for Arm64 Linux |
 | [rust-wasi](../validation/suite/rust-wasi/) | [urustc](rust-wasi/README.md) | Rust for WASI |
 | [rust-macos](../validation/suite/rust-macos/) | [urustc](rust-macos/README.md) | Rust for macOS |

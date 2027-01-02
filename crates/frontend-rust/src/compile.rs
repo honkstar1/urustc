@@ -15,7 +15,8 @@ mod typed;
 mod view;
 mod views;
 
-pub use crate::lower::symbol_prefix;
+pub use crate::lower::{DebugInfo, symbol_prefix};
+pub use crate::lowered::places::Detail;
 pub use view::View;
 
 use crate::configuration::{CfgOption, Platform};
@@ -97,6 +98,8 @@ pub struct Request {
     pub threads: Threads,
     /// The unit a rustc command line compiles.
     pub session: Option<Arc<Session>>,
+    /// What a debugger is told, if anything.
+    pub debug: Option<DebugInfo>,
 }
 
 impl Request {

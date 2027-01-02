@@ -345,10 +345,10 @@ rustc's errors for unstable and removed options stay errors.
 | `--diagnostic-width` | same | required | |
 | `--test` | same | required | The generated harness of the handout's **Tests** requirement |
 | `-O` | same | required | As `-C opt-level=3` |
-| `-g` | difference | required | As `-C debuginfo=2` |
+| `-g` | same | required | As `-C debuginfo=2` |
 | `-C`, `--codegen` | per setting | required | See [codegen settings](#codegen-settings) |
 | `--explain` | same | later | Explain each error code you report |
-| `--remap-path-prefix`, `--remap-path-scope` | same | required | Cargo passes both for the profile option `trim-paths`. `macro` and `object` cover `file!()` and panic locations, `diagnostics` covers messages; without debug information the other scopes have no effect |
+| `--remap-path-prefix`, `--remap-path-scope` | same | required | Cargo passes both for the profile option `trim-paths`. `macro` and `object` cover `file!()` and panic locations, `diagnostics` covers messages, and `debuginfo` and `object` cover debug information, if you write any. `documentation` has no effect |
 | `-Z` | rejected | — | Rejected by name, even with `RUSTC_BOOTSTRAP` |
 
 ### Crate types
@@ -400,11 +400,13 @@ rustc's errors for unstable and removed options stay errors.
 | `codegen-units`, `incremental` | same | required | No observable effect |
 | `rpath`, `strip`, `linker`, `link-arg`, `link-args` | same | required | The host link |
 | `prefer-dynamic` | same | required | Required for procedural-macro units; elsewhere stage B |
-| `debuginfo`, `split-debuginfo` | difference | required | The backend emits no debug information |
+| `debuginfo` | difference | required | Accept every value of rustc's. Nothing here looks at the debug information itself, which is for the [debug information](../../../../assignments/rust-debug-info/README.md) lesson |
+| `split-debuginfo` | difference | required | Accept the setting. The information may stay in the program |
 | `embed-bitcode`, `linker-plugin-lto` | difference | required | There is no bitcode; Cargo sends these for every unit and for an LTO build's dependencies |
 | `embed-metadata` | difference | required | A library file always has its whole metadata; accept the setting |
 | `lto` | difference | required | Accept the setting. Cross-object optimization is outside this assignment |
-| `collapse-macro-debuginfo`, `dwarf-version` | difference | later | No debug information |
+| `collapse-macro-debuginfo` | same | required | `no`, `external`, `yes` or a boolean. It matters to debug information alone |
+| `dwarf-version` | rejected | — | There is one version |
 | `jump-tables`, `no-prepopulate-passes`, `no-vectorize-loops`, `no-vectorize-slp`, `remark` | difference | later | LLVM pass controls with no effect |
 | `code-model` | same | later | `small`, the default; reject other models |
 | `relocation-model` | same | required | `pic`, or `static` for WebAssembly. Both are the default there, and `default` names it. Reject the other models |
