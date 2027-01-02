@@ -39,6 +39,7 @@ impl Selector<'_> {
             VectorOp::Punpcklbw | VectorOp::Punpcklwd => self.vector_extension(inst),
             VectorOp::Toi64 => self.vector_store(inst),
             VectorOp::Psadbw => self.byte_sum_accumulate(inst),
+            VectorOp::Pand => self.choose_bits(inst),
             VectorOp::Paddw | VectorOp::Paddd => self.halving_add(inst),
             VectorOp::Psrlwi
             | VectorOp::Psrldi
@@ -54,7 +55,7 @@ impl Selector<'_> {
                 if halves != kNoId {
                     return Ok(halves);
                 }
-                let sum = self.horizontal_word_sum(inst)?;
+                let sum = self.combine_all_lanes(inst)?;
                 if sum == kNoId {
                     self.packed_lane_multiply(inst)
                 } else {
@@ -98,56 +99,6 @@ impl Selector<'_> {
         self.out_.emit(Op::VFaddpD, dest, source, 0, 0)?;
         self.save_fp(dest, result.result)?;
         Ok(added.next)
-    }
-
-    // A shuffle/add tree extracting its low word is an all-lane sum.
-    fn horizontal_word_sum(&mut self, first: &Instruction) -> Result<InstId, Error> {
-        let body = self.body_;
-        let matches =
-            |inst: &Instruction, op: VectorOp| inst.op == Opcode::Vector && inst.sub == op.0;
-        let mask_is = |inst: &Instruction, mask| {
-            inst.ops[2].is(ValueKind::Integer)
-                && body.literals[inst.ops[2].index as usize].low == mask
-        };
-        let added = |inst: &Instruction, a, b| {
-            (inst.ops[0] == a && inst.ops[1] == b) || (inst.ops[0] == b && inst.ops[1] == a)
-        };
-        if !mask_is(first, 0x4e) || first.next == kNoId || self.uses_[first.result as usize] != 1 {
-            return Ok(kNoId);
-        }
-        let pair = &body.instructions[first.next as usize];
-        if !matches(pair, VectorOp::Paddd)
-            || !added(pair, first.ops[0], Value::temp(first.result))
-            || pair.next == kNoId
-            || self.uses_[pair.result as usize] != 2
-        {
-            return Ok(kNoId);
-        }
-        let swap = &body.instructions[pair.next as usize];
-        if !matches(swap, VectorOp::Pshufd)
-            || swap.ops[0] != Value::temp(pair.result)
-            || !mask_is(swap, 0xb1)
-            || swap.next == kNoId
-            || self.uses_[swap.result as usize] != 1
-        {
-            return Ok(kNoId);
-        }
-        let sum = &body.instructions[swap.next as usize];
-        if !matches(sum, VectorOp::Paddd)
-            || !added(sum, Value::temp(pair.result), Value::temp(swap.result))
-            || sum.next == kNoId
-            || self.uses_[sum.result as usize] != 1
-        {
-            return Ok(kNoId);
-        }
-        let word = &body.instructions[sum.next as usize];
-        if !matches(word, VectorOp::Toi32) || word.ops[0] != Value::temp(sum.result) {
-            return Ok(kNoId);
-        }
-        let source = self.vector_value(first.ops[0], 16)?;
-        self.out_.emit(Op::VAddvS, 16, source, 0, 0)?;
-        self.extract_integer(16, word.result, true)?;
-        Ok(sum.next)
     }
 
     // Find the accumulator of a single-use adjacent product's MLA or MLS.
@@ -596,6 +547,13 @@ impl Selector<'_> {
             }
             self.save_vector(dest, inst.result)?;
             return Ok(());
+        } else if let Some((op, field)) = whole_shuffle(mask) {
+            let dest = self.vectors_[inst.result as usize];
+            let dest = if dest == kNoId { 17 } else { dest };
+            let second = if op == Op::VRev64 { 0 } else { source };
+            self.out_.emit(op, dest, source, second, field)?;
+            self.save_vector(dest, inst.result)?;
+            return Ok(());
         } else {
             for i in 0..4 {
                 self.out_.emit(
@@ -609,6 +567,24 @@ impl Selector<'_> {
         }
         self.save_vector(17, inst.result)
     }
+}
+
+/// The instruction that moves all four words as `pshufd` with `mask` does.
+fn whole_shuffle(mask: u32) -> Option<(Op, u32)> {
+    const WORDS: u32 = 2 << 22;
+    let from = |byte: u32| (Op::VExt, byte << 11);
+    Some(match mask {
+        0x39 => from(4),
+        0x4e => from(8),
+        0x93 => from(12),
+        0xb1 => (Op::VRev64, WORDS),
+        0x50 => (Op::VZip1, WORDS),
+        0xfa => (Op::VZip2, WORDS),
+        0xa0 => (Op::VTrn1, WORDS),
+        0xf5 => (Op::VTrn2, WORDS),
+        0xdd => (Op::VUzp2, WORDS),
+        _ => return None,
+    })
 }
 
 struct Pattern {

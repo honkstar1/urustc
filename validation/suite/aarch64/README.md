@@ -455,6 +455,16 @@ sequence and register assignments to meet those budgets.
   way. `uabd` gives the distance of unsigned bytes, whose sum is the same
   operation. After the loop, one `addp` adds both halves
   (`700-counts-of-bytes`).
+- LowIR puts the lanes of a register together as SSE does: a shuffle brings the other
+  half down, one operation joins both, and so on until one lane is left. `ADDV`,
+  `SMAXV`, `SMINV`, `UMAXV` and `UMINV` read all lanes at once
+  (`700-all-lanes-at-once`). Recognize the whole chain, and look at who reads the
+  result: the other lanes of your register are zero, and those of the chain are not.
+  `EXT` and `REV64` are the shuffles where no such instruction exists. A few more
+  orders of four words take one instruction (`700-words-in-another-order`).
+- `BSL`, `BIT` and `BIF` take each bit from one of two registers, and do the work of
+  two `and`, an inversion and an `or`. They overwrite the mask, the second value or the
+  first one. Choose by the register that the result belongs in (`chosen`).
 - Which fields go together in a pair shows only when all accesses are known. Six
   loads are three pairs, whichever of them the source reads first: begin with the
   lowest one. Registers decide as well. If the first value has been read before the

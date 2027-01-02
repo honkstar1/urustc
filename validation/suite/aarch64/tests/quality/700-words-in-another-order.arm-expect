@@ -1,0 +1,52 @@
+{
+  "lowir": true,
+  "target": "aarch64-linux-gnu",
+  "units": [
+    "700-words-in-another-order.t.1"
+  ],
+  "hosted": true,
+  "commands": [
+    {
+      "exit": 37,
+      "stdout": ""
+    }
+  ],
+  "quality": {
+    "levels": [2, 3],
+    "own_functions": {
+      "one_down": {
+        "instructions": 4
+      },
+      "halves_swapped": {
+        "instructions": 4
+      },
+      "one_up": {
+        "instructions": 4
+      },
+      "neighbors_swapped": {
+        "instructions": 4
+      },
+      "low_half_twice": {
+        "instructions": 4
+      },
+      "high_half_twice": {
+        "instructions": 4
+      },
+      "even_twice": {
+        "instructions": 4
+      },
+      "odd_twice": {
+        "instructions": 4
+      },
+      "odd_ones": {
+        "instructions": 4
+      },
+      "chosen": {
+        "instructions": 6
+      },
+      "chosen_first": {
+        "instructions": 8
+      }
+    }
+  }
+}

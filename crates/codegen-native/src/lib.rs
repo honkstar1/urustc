@@ -14,6 +14,8 @@ pub use urc_machine::*;
 pub mod aarch64_abi_cpp;
 #[path = "aarch64/abi.rs"]
 pub mod aarch64_abi_h;
+#[path = "aarch64/across_lanes.rs"]
+pub mod aarch64_across_lanes;
 #[path = "aarch64/addressing.rs"]
 pub mod aarch64_addressing_cpp;
 #[path = "aarch64/allocation.rs"]
