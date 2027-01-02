@@ -880,6 +880,14 @@ bits `pcmpgtd` compares signed numbers, and its mask chooses each lane. The comp
 must have no reader but the choice: `place` keeps the index of the greatest number with
 it, and `running` stores the greatest number of each round. Leave both alone.
 
+A wide loop whose round is one load and one addition spends its time on the test and on
+waiting for the sum. In `859-new-values-before-the-sum` put two or four rounds behind
+one test, and add the new registers to each other before you add to the sum: additions,
+`and`, `or`, `xor` and the extremes give the same result in any order, those of `float`
+do not. Each turn then waits for the sum once. The limit of a wide loop is the last
+number with which a round may begin. So count the rounds up to the limit and one step
+more, which cannot be past the end of the array.
+
 In `672-constant-and-versioned-fills`, collapse repeated-byte constant
 wide-fill loops together with their scalar tail into a guarded `memset`
 in `const_fill_collapse` and `const_fill_cloned_literals`, version runtime

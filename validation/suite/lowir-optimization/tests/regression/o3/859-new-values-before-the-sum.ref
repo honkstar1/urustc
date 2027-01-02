@@ -1,0 +1,400 @@
+function @sum(%p : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 8
+    branch %t1, ^loop_preheader_2, ^loop_preheader_8
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -8
+    %t3 = vector fromi32 7
+    %t4 = binary and i64 %n, -32
+    branch %t4, ^unrolled_3, ^wide_tail_5
+
+  block ^unrolled_3:
+    %t5 = phi v128 [^unrolled_3: %t18, ^loop_preheader_2: %t3]
+    %t6 = phi i64 [^unrolled_3: %t19, ^loop_preheader_2: 0]
+    %t7 = index u16 %p, %t6
+    %t8 = load v128 %t7
+    %t9 = index u16 %t7, 8
+    %t10 = load v128 %t9
+    %t11 = vector paddw %t8, %t10
+    %t12 = index u16 %t7, 16
+    %t13 = load v128 %t12
+    %t14 = index u16 %t7, 24
+    %t15 = load v128 %t14
+    %t16 = vector paddw %t13, %t15
+    %t17 = vector paddw %t11, %t16
+    %t18 = vector paddw %t5, %t17
+    %t19 = binary add nowrap i64 %t6, 32
+    %t20 = cmp ne i64 %t4, %t19
+    branch %t20, ^unrolled_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t21 = cmp ule i64 %t19, %t2
+    branch %t21, ^wide_tail_5, ^loop_exit_7
+
+  block ^wide_tail_5:
+    %t22 = phi v128 [^loop_preheader_2: %t3, ^loop_exit_4: %t18]
+    %t23 = phi i64 [^loop_preheader_2: 0, ^loop_exit_4: %t19]
+    jump ^wide_loop_6
+
+  block ^wide_loop_6:
+    %t24 = phi v128 [^wide_tail_5: %t22, ^wide_loop_6: %t28]
+    %t25 = phi i64 [^wide_tail_5: %t23, ^wide_loop_6: %t29]
+    %t26 = index u16 %p, %t25
+    %t27 = load v128 %t26
+    %t28 = vector paddw %t24, %t27
+    %t29 = binary add nowrap i64 %t25, 8
+    %t30 = cmp ule i64 %t29, %t2
+    branch %t30, ^wide_loop_6, ^loop_exit_7
+
+  block ^loop_exit_7:
+    %t31 = phi v128 [^wide_loop_6: %t28, ^loop_exit_4: %t18]
+    %t32 = phi i64 [^wide_loop_6: %t29, ^loop_exit_4: %t19]
+    %t33 = vector pshufd %t31, 78
+    %t34 = vector paddw %t31, %t33
+    %t35 = vector pshufd %t34, 177
+    %t36 = vector paddw %t34, %t35
+    %t37 = vector psrldi %t36, 16
+    %t38 = vector paddw %t36, %t37
+    %t39 = vector toi32 %t38
+    %t40 = convert trunc u16 i32 %t39
+    %t41 = cmp ult i64 %t32, %n
+    branch %t41, ^loop_preheader_8, ^out
+
+  block ^loop_preheader_8:
+    %t42 = phi u16 [^loop_preheader_1: 7, ^loop_exit_7: %t40]
+    %t43 = phi i64 [^loop_preheader_1: 0, ^loop_exit_7: %t32]
+    jump ^next
+
+  block ^next:
+    %t44 = phi u16 [^next: %s1, ^loop_preheader_8: %t42]
+    %t45 = phi i64 [^next: %up, ^loop_preheader_8: %t43]
+    %at = index u16 %p, %t45
+    %x = load u16 %at
+    %s1 = binary add u16 %x, %t44
+    %up = binary add i64 %t45, 1
+    %t50 = cmp ult i64 %up, %n
+    branch %t50, ^next, ^out
+
+  block ^out:
+    %t51 = phi u16 [^entry: 7, ^next: %s1, ^loop_exit_7: %t40]
+    %wide = convert zext i64 u16 %t51
+    return i64 %wide
+}
+function @any(%p : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t1 = cmp uge i64 %n, 16
+    branch %t1, ^loop_preheader_2, ^loop_preheader_8
+
+  block ^loop_preheader_2:
+    %t2 = binary add i64 %n, -16
+    %t3 = vector pzero
+    %t4 = binary and i64 %n, -64
+    branch %t4, ^unrolled_3, ^wide_tail_5
+
+  block ^unrolled_3:
+    %t5 = phi v128 [^unrolled_3: %t18, ^loop_preheader_2: %t3]
+    %t6 = phi i64 [^unrolled_3: %t19, ^loop_preheader_2: 0]
+    %t7 = index u8 %p, %t6
+    %t8 = load v128 %t7
+    %t9 = index u8 %t7, 16
+    %t10 = load v128 %t9
+    %t11 = vector por %t8, %t10
+    %t12 = index u8 %t7, 32
+    %t13 = load v128 %t12
+    %t14 = index u8 %t7, 48
+    %t15 = load v128 %t14
+    %t16 = vector por %t13, %t15
+    %t17 = vector por %t11, %t16
+    %t18 = vector por %t5, %t17
+    %t19 = binary add nowrap i64 %t6, 64
+    %t20 = cmp ne i64 %t4, %t19
+    branch %t20, ^unrolled_3, ^loop_exit_4
+
+  block ^loop_exit_4:
+    %t21 = cmp ule i64 %t19, %t2
+    branch %t21, ^wide_tail_5, ^loop_exit_7
+
+  block ^wide_tail_5:
+    %t22 = phi v128 [^loop_preheader_2: %t3, ^loop_exit_4: %t18]
+    %t23 = phi i64 [^loop_preheader_2: 0, ^loop_exit_4: %t19]
+    jump ^wide_loop_6
+
+  block ^wide_loop_6:
+    %t24 = phi v128 [^wide_tail_5: %t22, ^wide_loop_6: %t28]
+    %t25 = phi i64 [^wide_tail_5: %t23, ^wide_loop_6: %t29]
+    %t26 = index u8 %p, %t25
+    %t27 = load v128 %t26
+    %t28 = vector por %t24, %t27
+    %t29 = binary add nowrap i64 %t25, 16
+    %t30 = cmp ule i64 %t29, %t2
+    branch %t30, ^wide_loop_6, ^loop_exit_7
+
+  block ^loop_exit_7:
+    %t31 = phi v128 [^wide_loop_6: %t28, ^loop_exit_4: %t18]
+    %t32 = phi i64 [^wide_loop_6: %t29, ^loop_exit_4: %t19]
+    %t33 = vector pshufd %t31, 78
+    %t34 = vector por %t31, %t33
+    %t35 = vector pshufd %t34, 177
+    %t36 = vector por %t34, %t35
+    %t37 = vector psrldi %t36, 16
+    %t38 = vector por %t36, %t37
+    %t39 = vector psrlwi %t38, 8
+    %t40 = vector por %t38, %t39
+    %t41 = vector toi32 %t40
+    %t42 = convert trunc u8 i32 %t41
+    %t43 = cmp ult i64 %t32, %n
+    branch %t43, ^loop_preheader_8, ^out
+
+  block ^loop_preheader_8:
+    %t44 = phi u8 [^loop_preheader_1: 0, ^loop_exit_7: %t42]
+    %t45 = phi i64 [^loop_preheader_1: 0, ^loop_exit_7: %t32]
+    jump ^next
+
+  block ^next:
+    %t46 = phi u8 [^next: %s1, ^loop_preheader_8: %t44]
+    %t47 = phi i64 [^next: %up, ^loop_preheader_8: %t45]
+    %at = index u8 %p, %t47
+    %x = load u8 %at
+    %s1 = binary or u8 %x, %t46
+    %up = binary add i64 %t47, 1
+    %t52 = cmp ult i64 %up, %n
+    branch %t52, ^next, ^out
+
+  block ^out:
+    %t53 = phi u8 [^entry: 0, ^next: %s1, ^loop_exit_7: %t42]
+    %wide = convert zext i64 u8 %t53
+    return i64 %wide
+}
+function @far(%p : ptr, %from : u32, %to : u32) -> i64 [no_inline=yes] {
+  block ^entry:
+    %more = cmp ult u32 %from, %to
+    branch %more, ^loop_preheader_1, ^out
+
+  block ^loop_preheader_1:
+    %t2 = binary sub u32 %to, %from
+    %t3 = cmp uge u32 %t2, 16
+    branch %t3, ^loop_preheader_2, ^loop_preheader_9
+
+  block ^loop_preheader_2:
+    %t4 = binary add u32 %to, 4294967280
+    %t5 = vector pzero
+    %t6 = binary and u32 %t2, 4294967232
+    branch %t6, ^loop_preheader_3, ^wide_tail_6
+
+  block ^loop_preheader_3:
+    %t7 = binary add u32 %from, %t6
+    jump ^unrolled_4
+
+  block ^unrolled_4:
+    %t8 = phi v128 [^loop_preheader_3: %t5, ^unrolled_4: %t21]
+    %t9 = phi u32 [^loop_preheader_3: %from, ^unrolled_4: %t23]
+    %t10 = phi ptr [^loop_preheader_3: %p, ^unrolled_4: %t22]
+    %t11 = load v128 %t10
+    %t12 = index i8 %t10, 16
+    %t13 = load v128 %t12
+    %t14 = vector pxor %t11, %t13
+    %t15 = index i8 %t10, 32
+    %t16 = load v128 %t15
+    %t17 = index i8 %t10, 48
+    %t18 = load v128 %t17
+    %t19 = vector pxor %t16, %t18
+    %t20 = vector pxor %t14, %t19
+    %t21 = vector pxor %t8, %t20
+    %t22 = index i8 %t10, 64
+    %t23 = binary add nowrap u32 %t9, 64
+    %t24 = cmp ne u32 %t7, %t23
+    branch %t24, ^unrolled_4, ^loop_exit_5
+
+  block ^loop_exit_5:
+    %t25 = cmp ule u32 %t23, %t4
+    branch %t25, ^wide_tail_6, ^loop_exit_8
+
+  block ^wide_tail_6:
+    %t26 = phi v128 [^loop_exit_5: %t21, ^loop_preheader_2: %t5]
+    %t27 = phi u32 [^loop_exit_5: %t23, ^loop_preheader_2: %from]
+    %t28 = phi ptr [^loop_exit_5: %t22, ^loop_preheader_2: %p]
+    jump ^wide_loop_7
+
+  block ^wide_loop_7:
+    %t29 = phi v128 [^wide_tail_6: %t26, ^wide_loop_7: %t33]
+    %t30 = phi u32 [^wide_tail_6: %t27, ^wide_loop_7: %t35]
+    %t31 = phi ptr [^wide_tail_6: %t28, ^wide_loop_7: %t34]
+    %t32 = load v128 %t31
+    %t33 = vector pxor %t29, %t32
+    %t34 = index i8 %t31, 16
+    %t35 = binary add u32 %t30, 16
+    %t36 = cmp ule u32 %t35, %t4
+    branch %t36, ^wide_loop_7, ^loop_exit_8
+
+  block ^loop_exit_8:
+    %t37 = phi v128 [^wide_loop_7: %t33, ^loop_exit_5: %t21]
+    %t38 = phi ptr [^wide_loop_7: %t34, ^loop_exit_5: %t22]
+    %t39 = phi u32 [^wide_loop_7: %t35, ^loop_exit_5: %t23]
+    %t40 = vector pshufd %t37, 78
+    %t41 = vector pxor %t37, %t40
+    %t42 = vector pshufd %t41, 177
+    %t43 = vector pxor %t41, %t42
+    %t44 = vector psrldi %t43, 16
+    %t45 = vector pxor %t43, %t44
+    %t46 = vector psrlwi %t45, 8
+    %t47 = vector pxor %t45, %t46
+    %t48 = vector toi32 %t47
+    %t49 = convert trunc u8 i32 %t48
+    %t50 = cmp ult u32 %t39, %to
+    branch %t50, ^loop_preheader_9, ^out
+
+  block ^loop_preheader_9:
+    %t51 = phi u8 [^loop_preheader_1: 0, ^loop_exit_8: %t49]
+    %t52 = phi u32 [^loop_preheader_1: %from, ^loop_exit_8: %t39]
+    %t53 = phi ptr [^loop_preheader_1: %p, ^loop_exit_8: %t38]
+    jump ^next
+
+  block ^next:
+    %t54 = phi u8 [^next: %s1, ^loop_preheader_9: %t51]
+    %t55 = phi ptr [^next: %q1, ^loop_preheader_9: %t53]
+    %t56 = phi u32 [^next: %up, ^loop_preheader_9: %t52]
+    %x = load u8 %t55
+    %s1 = binary xor u8 %x, %t54
+    %q1 = index u8 %t55, 1
+    %up = binary add u32 %t56, 1
+    %t61 = cmp ult u32 %up, %to
+    branch %t61, ^next, ^out
+
+  block ^out:
+    %t62 = phi u8 [^entry: 0, ^next: %s1, ^loop_exit_8: %t49]
+    %wide = convert zext i64 u8 %t62
+    return i64 %wide
+}
+function @right(%w : ptr, %b : ptr, %n : i64) -> i64 [no_inline=yes] {
+  block ^entry:
+    branch %n, ^loop_preheader_1, ^ask
+
+  block ^loop_preheader_1:
+    %t1 = binary and i64 %n, -2
+    branch %t1, ^unrolled_2, ^wide_tail_4
+
+  block ^unrolled_2:
+    %t2 = phi u8 [^unrolled_2: %t19, ^loop_preheader_1: 0]
+    %t3 = phi u8 [^unrolled_2: %t18, ^loop_preheader_1: 0]
+    %t4 = phi u16 [^unrolled_2: %t15, ^loop_preheader_1: 7]
+    %t5 = phi i64 [^unrolled_2: %t20, ^loop_preheader_1: 0]
+    %t6 = index u16 %w, %t5
+    %t7 = load volatile u16 %t6
+    %t8 = binary add u16 %t4, %t7
+    %t9 = index u8 %b, %t5
+    %t10 = load volatile u8 %t9
+    %t11 = binary or u8 %t3, %t10
+    %t12 = binary xor u8 %t2, %t10
+    %t13 = index u16 %t6, 1
+    %t14 = load volatile u16 %t13
+    %t15 = binary add u16 %t8, %t14
+    %t16 = index u8 %t9, 1
+    %t17 = load volatile u8 %t16
+    %t18 = binary or u8 %t11, %t17
+    %t19 = binary xor u8 %t12, %t17
+    %t20 = binary add i64 %t5, 2
+    %t21 = cmp ne i64 %t1, %t20
+    branch %t21, ^unrolled_2, ^loop_exit_3
+
+  block ^loop_exit_3:
+    %t22 = cmp ult i64 %t20, %n
+    branch %t22, ^wide_tail_4, ^ask
+
+  block ^wide_tail_4:
+    %t23 = phi u8 [^loop_preheader_1: 0, ^loop_exit_3: %t19]
+    %t24 = phi u8 [^loop_preheader_1: 0, ^loop_exit_3: %t18]
+    %t25 = phi u16 [^loop_preheader_1: 7, ^loop_exit_3: %t15]
+    %t26 = phi i64 [^loop_preheader_1: 0, ^loop_exit_3: %t20]
+    jump ^next
+
+  block ^next:
+    %t27 = phi u8 [^next: %d1, ^wide_tail_4: %t23]
+    %t28 = phi u8 [^next: %o1, ^wide_tail_4: %t24]
+    %t29 = phi u16 [^next: %s1, ^wide_tail_4: %t25]
+    %t30 = phi i64 [^next: %up, ^wide_tail_4: %t26]
+    %at = index u16 %w, %t30
+    %x = load volatile u16 %at
+    %s1 = binary add u16 %x, %t29
+    %to = index u8 %b, %t30
+    %y = load volatile u8 %to
+    %o1 = binary or u8 %y, %t28
+    %d1 = binary xor u8 %y, %t27
+    %up = binary add i64 %t30, 1
+    %t39 = cmp ult i64 %up, %n
+    branch %t39, ^next, ^ask
+
+  block ^ask:
+    %t40 = phi u8 [^entry: 0, ^next: %d1, ^loop_exit_3: %t19]
+    %t41 = phi u8 [^entry: 0, ^next: %o1, ^loop_exit_3: %t18]
+    %t42 = phi u16 [^entry: 7, ^next: %s1, ^loop_exit_3: %t15]
+    %s2 = convert zext i64 u16 %t42
+    %s3 = call i64 @sum(%w, %n)
+    %s4 = cmp eq i64 %s2, %s3
+    %o2 = convert zext i64 u8 %t41
+    %o3 = call i64 @any(%b, %n)
+    %o4 = cmp eq i64 %o2, %o3
+    %first = binary sub i64 4294967295, %n
+    %from = convert trunc u32 i64 %first
+    %d2 = convert zext i64 u8 %t40
+    %d3 = call i64 @far(%b, %from, 4294967295)
+    %d4 = cmp eq i64 %d2, %d3
+    %a = binary and i64 %s4, %o4
+    %all = binary and i64 %d4, %a
+    return i64 %all
+}
+function @main() -> i32 [role=entry] {
+  slot $w : obj<512x16>
+  slot $b : obj<256x16>
+
+  block ^entry:
+    %w = addr $w
+    %b = addr $b
+    jump ^unrolled_1
+
+  block ^unrolled_1:
+    %t3 = phi i64 [^unrolled_1: %t20, ^entry: 0]
+    %t4 = phi i64 [^unrolled_1: %t19, ^entry: 0]
+    %t5 = convert trunc u16 i64 %t3
+    %t6 = index u16 %w, %t4
+    store volatile u16 %t5, %t6
+    %t7 = binary ushr i64 %t4, 5
+    %t8 = binary shl i64 1, %t7
+    %t9 = convert trunc u8 i64 %t8
+    %t10 = index u8 %b, %t4
+    store volatile u8 %t9, %t10
+    %t11 = binary add i64 %t4, 1
+    %t12 = binary add i64 %t3, 40503
+    %t13 = convert trunc u16 i64 %t12
+    %t14 = index u16 %t6, 1
+    store volatile u16 %t13, %t14
+    %t15 = binary ushr i64 %t11, 5
+    %t16 = binary shl i64 1, %t15
+    %t17 = convert trunc u8 i64 %t16
+    %t18 = index u8 %t10, 1
+    store volatile u8 %t17, %t18
+    %t19 = binary add i64 %t4, 2
+    %t20 = binary add i64 %t3, 81006
+    %t21 = cmp ne i64 %t19, 256
+    branch %t21, ^unrolled_1, ^each
+
+  block ^each:
+    %n = phi i64 [^each: %n1, ^unrolled_1: 0]
+    %good = phi i64 [^each: %good1, ^unrolled_1: 1]
+    %one1 = call i64 @right(%w, %b, %n)
+    %good1 = binary and i64 %good, %one1
+    %n1 = binary add i64 %n, 1
+    %more = cmp ule i64 %n1, 256
+    branch %more, ^each, ^out
+
+  block ^out:
+    %ok = convert trunc i32 i64 %good1
+    %status = select i32 %ok, 42, 1
+    return i32 %status
+}

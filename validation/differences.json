@@ -297,15 +297,15 @@
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/o3/500-many-loops.ref",
     "before": "0211cac82b4ffeeeca630605f656abfd51054a74",
-    "after": "ee4f575213b0f7416159ed3eee0f661d9ba562a1",
-    "reason": "At O3 jump threading runs again after the loop passes. The first `n > 0` guard decides the same guard in front of each later loop: an empty range leaves for the end at once, each loop is entered from the one before it without the guard, and the per-loop setup is copied onto the two edges that reach it. 28 fewer conditional branches; the vector loops are unchanged. An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. The thirty-six sums over two copies gain a wide phi each and meet once after their loops. The last passes over a function now run at the level that was asked for. At O3 they remove a block before each loop that only jumps, so later blocks and values have other numbers."
+    "after": "972196dd3ba17a35531e15d62261728517bb91c1",
+    "reason": "At O3 jump threading runs again after the loop passes. The first `n > 0` guard decides the same guard in front of each later loop: an empty range leaves for the end at once, each loop is entered from the one before it without the guard, and the per-loop setup is copied onto the two edges that reach it. 28 fewer conditional branches; the vector loops are unchanged. An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. The thirty-six sums over two copies gain a wide phi each and meet once after their loops. The last passes over a function now run at the level that was asked for. At O3 they remove a block before each loop that only jumps, so later blocks and values have other numbers. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   },
   {
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/o3/500-narrow-outside.ref",
     "before": "442f1ef530cb25cad6a670a1bbbbb537669b4f5a",
-    "after": "b854de1c561b518021682c36047c0962dc0f1c60",
-    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The empty preheader in front of each unrolled copy is folded into that branch. The block in front of the unrolled loop holds only a jump to the next block, because no later pass has anything to clean up. The computations are the same."
+    "after": "8df6d1d9a5c3a08215c21cedac362d9e18410216",
+    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The empty preheader in front of each unrolled copy is folded into that branch. The block in front of the unrolled loop holds only a jump to the next block, because no later pass has anything to clean up. The computations are the same. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   },
   {
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
@@ -353,8 +353,8 @@
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/o3/500-vectorize-lane-cells.ref",
     "before": "24471edc7e7c45c430c82f7c2c1186a604a376b1",
-    "after": "87ae67da8a3d8ec9416b2fafcab45f9f91c6ada7",
-    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The remainders by eight and by two are masks."
+    "after": "866dd3fe8b8a6187e41d95a594e4ff27abfb41db",
+    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The remainders by eight and by two are masks. A wide loop with a short round does two or more rounds in one turn."
   },
   {
     "test": "lowir-optimization/tests/regression/o2/824-a-remainder-that-is-a-mask.t",
@@ -409,15 +409,15 @@
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/driver/o3/500-source-pair-sums.ref",
     "before": "ef034cff72bc745a22c963359e3784450f16d5ec",
-    "after": "d618e2ca934dfe7f3766ba7b23326e47dc8feae5",
-    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. A loop with few operations in lanes, such as `energy`, does two wide rounds in a turn."
+    "after": "ce15df8d232eb7b9dc4f0d5545a58369cd35cd9a",
+    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. A loop with few operations in lanes, such as `energy`, does two wide rounds in a turn. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   },
   {
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
     "path": "lowir-optimization/tests/regression/driver/o3/500-source-saturating-packs.ref",
     "before": "38605925d44281a581b3869f9725aa41d44fcbc1",
-    "after": "084e19feabf78a7e49867aedbcffd3b9706f35b8",
-    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The last passes thread the edges into the remaining loops: they start at the literals 0 and 44 and need no guard."
+    "after": "705dadbd399063c1aecdfb1f622abd7d8facd98b",
+    "reason": "At O3 jump threading runs again after the loop passes. The wide-loop entry test is reached only on the true edge of the rotated loop guard, so the guard is no longer anded into it and the entry branches on the width compare alone. The last passes thread the edges into the remaining loops: they start at the literals 0 and 44 and need no guard. A wide loop with a short round does two or more rounds in one turn."
   },
   {
     "test": "lowir-optimization/tests/o3/694-thread-tag-tests-past-chained-joins.t",
@@ -654,8 +654,8 @@
     "test": "lowir-optimization/tests/o3/712-paired-running-sums.t",
     "path": "lowir-optimization/tests/regression/o3/500-vectorize-live-outs.ref",
     "before": "99bce1a1eae799072d6ee40b627e9cb4b47d5cff",
-    "after": "9913df6d06f29182024eac6f36e446801d05095e",
-    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Three sums that later code reads gain a wide phi. Their lanes still give the value to the code after the loop."
+    "after": "343784d1222215f1f42b7fb362bfa5b15d1b3468",
+    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Three sums that later code reads gain a wide phi. Their lanes still give the value to the code after the loop. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   },
   {
     "test": "lowir-optimization/tests/o3/712-paired-running-sums.t",
@@ -668,8 +668,8 @@
     "test": "lowir-optimization/tests/o3/712-paired-running-sums.t",
     "path": "lowir-optimization/tests/regression/o3/500-vectorize-reductions.ref",
     "before": "322209c7c33ea3bad5ae04328b066ba9444a0b2e",
-    "after": "2adb702ad66bd052eb9f2d70d903c0846d80c0d3",
-    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Six of the additions gain a wide phi. The other reductions keep one."
+    "after": "5c94ac10a278c6e483d1387022832a5e7e590973",
+    "reason": "An x86-64 target keeps a second running sum when two copies of the lanes add to one integer sum, so one addition does not wait for the other. Six of the additions gain a wide phi. The other reductions keep one. A wide loop with a short round does two or more rounds in one turn. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   },
   {
     "test": "rust-borrow-checking/tests/spec/loans/cursor-reassigned-through-variant-fields.rs",
@@ -2849,10 +2849,31 @@
     "reason": "The splitting of 128-bit integers now leaves a multiplication of two words whole. Where one factor is signed and the other is not, it multiplies without signs and takes the other factor off the high half if the signed one is negative."
   },
   {
-    "test": "lowir-optimization/tests/regression/o3/858-the-greatest-of-all.t",
+    "test": "lowir-optimization/tests/regression/o3/859-new-values-before-the-sum.t",
+    "path": "lowir-optimization/tests/regression/driver/o3/700-handler-pointer-in-register.ref",
+    "before": "ea21d7e6638d3ec9ac52f7c53d12a7991787fff7",
+    "after": "d200a9ac57043d4f800c07b9c85fd97ae010d374",
+    "reason": "The copy of the cells at O3 is a wide loop whose round is one load and one store. It does four rounds in one turn, and the rest one register at a time. The handler and its registers are the same."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/859-new-values-before-the-sum.t",
+    "path": "lowir-optimization/tests/regression/o3/500-loop-rotation.ref",
+    "before": "0ff510a0f890452ffe1a7514af03c04c9488c7a5",
+    "after": "e151a26c193a171426d55bd293c99d701c55be77",
+    "reason": "The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/859-new-values-before-the-sum.t",
     "path": "lowir-optimization/tests/regression/o3/500-vectorize-integers.ref",
     "before": "f97f7175bf87fe344df7a400d2257b1e2d137353",
-    "after": "cc4553139c7608710c137ab9f9d44e07d4fe3f9a",
-    "reason": "A select that keeps the lesser or the greater of two signed numbers of 16 bits is one `pminsw` or `pmaxsw`. It was a comparison and three operations on its mask."
+    "after": "1f69bfa359e1a4b2955c34681ddd25e8dd662aa5",
+    "reason": "Wide loops over bytes and numbers of 16 bits at O3 take one register of each array in a round. Two or more such rounds share one test and one step of the counter, and the rest runs one register at a time. A select that keeps the lesser or the greater of two signed numbers of 16 bits is one `pminsw` or `pmaxsw`."
+  },
+  {
+    "test": "lowir-optimization/tests/regression/o3/859-new-values-before-the-sum.t",
+    "path": "lowir-optimization/tests/regression/o3/500-vectorize-narrow.ref",
+    "before": "38e8597f985462dcfdabf75e98db1cc5ff5c9a4c",
+    "after": "cf29c0b68f817e3168ca32079c1b78fdc193f53c",
+    "reason": "Wide loops over bytes and numbers of 16 bits at O3 do two or more rounds in one turn. The new registers of a turn of a wide loop are added to each other before the sum, which then waits for one addition."
   }
 ]

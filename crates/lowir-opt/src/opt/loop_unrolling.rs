@@ -43,6 +43,8 @@ macro_rules! w {
     };
 }
 const kGroupPasses: u32 = 8;
+/// The rounds that are left over run one register at a time.
+const kWidePasses: u32 = 4;
 const kGroupSize: u32 = 28;
 const kSearchPasses: usize = 4;
 const kGroupStep: i64 = 1 << 16;
@@ -65,6 +67,9 @@ struct Shape {
     bound: Value,
     next: Value,
     step: i64,
+    /// Whether the loop goes on at the bound too, as a wide loop does: its bound
+    /// is one step before the end, so that a step past it does not wrap.
+    through: bool,
     passes: u32,
     chain: Vec<BlockId>,
 }
@@ -89,6 +94,7 @@ impl Default for Shape {
             bound: Value::none(),
             next: Value::none(),
             step: 0,
+            through: false,
             passes: 0,
             chain: Vec::new(),
         }
@@ -380,6 +386,50 @@ impl ShortLoopUnrolling<'_, '_> {
             )
         }
     }
+    /// Whether more rounds in a turn of a wide loop pay. An addition of lanes
+    /// takes two cycles or more on Arm64, so that several should be on their
+    /// way. Elsewhere it takes one, and a turn that reads two registers of an
+    /// array is long enough. To add up the bytes of a register is most of the
+    /// work of its round.
+    fn gains_by_rounds(&self, s: &Shape) -> bool {
+        let (body, target) = (self.body(), self.c.program().target);
+        let arm = target_model_h::is_aarch64(target);
+        let root = |mut v: Value| {
+            for _ in 0..8 {
+                if !v.is(ValueKind::Temp) || v.index < body.parameter_count {
+                    break;
+                }
+                let def = r!(body, temps, v.index).def;
+                let inst = r!(body, instructions, def);
+                if self.block_of[def as usize] != s.header
+                    || !matches!(inst.op, Opcode::Index | Opcode::Copy)
+                {
+                    break;
+                }
+                v = inst.ops[0];
+            }
+            v
+        };
+        let mut read = [Value::none(); 4];
+        let mut count = 0;
+        let mut i = r!(body, blocks, s.header).first;
+        while i != kNoId {
+            let inst = r!(body, instructions, i);
+            if inst.op == Opcode::Vector && inst.sub == VectorOp::Psadbw.0 {
+                return false;
+            }
+            if !arm && inst.op == Opcode::Load && inst.r#type.is_vector() {
+                let from = root(inst.ops[0]);
+                if count == read.len() || read[..count].contains(&from) {
+                    return false;
+                }
+                read[count] = from;
+                count += 1;
+            }
+            i = inst.next;
+        }
+        arm || (count != 0 && !target_model_h::is_wasm(target))
+    }
     fn tested(&mut self, lp: u32, s: &mut Shape) -> Result<bool, BadAlloc> {
         // Instruction snapshots cross fallible literal insertion; no body
         // element reference survives growth or the nested limit demand.
@@ -491,6 +541,20 @@ impl ShortLoopUnrolling<'_, '_> {
                         stays = ComparePredicate::Ult;
                     }
                 }
+                s.through = by > 0
+                    && stepped
+                    && s.bottom
+                    && s.conditional == kNoId
+                    && phi.r#type.is_integer()
+                    && r!(self.body(), blocks, s.header).kind == BlockKind::WideLoop
+                    && matches!(stays, ComparePredicate::Le | ComparePredicate::Ule)
+                    && self.gains_by_rounds(s);
+                if s.through {
+                    stays = match stays {
+                        ComparePredicate::Le => ComparePredicate::Lt,
+                        _ => ComparePredicate::Ult,
+                    };
+                }
                 let before = if by > 0 {
                     stays == ComparePredicate::Lt || stays == ComparePredicate::Ult
                 } else {
@@ -512,6 +576,24 @@ impl ShortLoopUnrolling<'_, '_> {
             }
             Ok(false)
         }
+    }
+    /// Whether a wide loop gains by a turn of twice the usual size. Arm64
+    /// loads and stores registers in pairs, and a sum waits for its additions.
+    fn pays_to_repeat(&self, block: BlockId) -> bool {
+        let body = self.body();
+        let (mut moved, mut computed, mut keeps) = (0, 0, false);
+        let mut i = r!(body, blocks, block).first;
+        while i != kNoId {
+            let inst = r!(body, instructions, i);
+            match inst.op {
+                Opcode::Phi => keeps |= inst.r#type.is_vector(),
+                Opcode::Load | Opcode::Store => moved += 1,
+                Opcode::Vector => computed += 1,
+                _ => {}
+            }
+            i = inst.next;
+        }
+        target_model_h::is_aarch64(self.c.program().target) && (keeps || 2 * computed < moved)
     }
     pub(super) fn sized(&self, s: &mut Shape) -> bool {
         // Only shared reads of the body and context; Shape is separate.
@@ -711,10 +793,11 @@ impl ShortLoopUnrolling<'_, '_> {
             if size == 0 || floating_stores > 1 {
                 return false;
             }
-            s.passes = kGroupPasses;
+            let long = s.through && self.pays_to_repeat(s.header);
+            s.passes = if s.through { kWidePasses } else { kGroupPasses };
             while s.passes > 1
                 && size.wrapping_mul(s.passes).wrapping_add(2)
-                    > if s.conditional == kNoId {
+                    > if s.conditional == kNoId && !long {
                         kGroupSize
                     } else {
                         2 * kGroupSize
@@ -1479,6 +1562,11 @@ impl ShortLoopUnrolling<'_, '_> {
         } else {
             s.bound
         };
+        if s.through {
+            let step = literal(self.body_mut(), s.step)?;
+            let end = binary(BinaryOp::Add, to, step);
+            to = self.emit(s.pre, &mut at, end, word, false)?;
+        }
         if guarded {
             let runs = crate::compat::cpp_try!(self.emit(
                 s.pre,

@@ -348,6 +348,7 @@ use super::slot_promotion_cpp::{PROMOTE_LATE_FLOAT_FIELDS, PROMOTE_SLOTS, SPLIT_
 use super::store_motion_cpp::PROMOTE_LOOP_MEMORY;
 use super::strength_reduction_cpp::REDUCE_STRENGTH;
 use super::strength_reduction_cpp::SINK_COUNTER_STEPS;
+use super::sum_order::ADD_NEW_VALUES_FIRST;
 use super::switch_formation_cpp::FORM_SWITCHES;
 use super::tail_recursion_cpp::ELIMINATE_TAIL_RECURSION;
 use super::unsigned_ranges_cpp::MARK_UNSIGNED_RANGES;
@@ -1397,6 +1398,7 @@ fn finish_loops(
         context.split_integer_reductions =
             options.split_integer_reductions && !options.minimize_size;
         let mut reshaped = false;
+        let mut lanes = false;
         if level >= 3
             && copies
             && options.vectorize
@@ -1428,6 +1430,7 @@ fn finish_loops(
                 }
             }
             run_pass(context, &HOIST_LOOP_INVARIANTS, c"hoist_loop_invariants")?;
+            lanes = !is_wasm(context.program().target);
             reshaped = true;
             changed = true;
         }
@@ -1449,6 +1452,9 @@ fn finish_loops(
             crate::compat::cpp_try!(run_pass(context, &REMOVE_DEAD_CODE, c"remove_dead_code"));
             reshaped = level >= 3;
             changed = true;
+        }
+        if lanes {
+            run_pass(context, &ADD_NEW_VALUES_FIRST, c"add_new_values_first")?;
         }
         // O3: an inner loop over a small array is now straight code, and what a
         // round of the outer loop stores there the next one loads.

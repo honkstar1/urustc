@@ -1,0 +1,4 @@
+# explicit-outcomes
+count(/load v128/) >= 4 in @sum
+count(/load v128/) >= 4 in @any
+count(/load v128/) >= 4 in @far

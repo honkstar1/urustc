@@ -116,11 +116,11 @@ function @train(%t : ptr, %w : ptr, %err : i32) -> void [binding=internal, objec
 function @to_pixels(%x : ptr, %out : ptr, %n : i32) -> void [binding=internal, object=_ZL9to_pixelsPKsPhi, no_inline=yes] {
   block ^entry:
     %t1 = cmp gt i32 %n, 0
-    branch %t1, ^loop_preheader_1, ^for_end_8
+    branch %t1, ^loop_preheader_1, ^for_end_12
 
   block ^loop_preheader_1:
     %t2 = cmp uge i32 %n, 8
-    branch %t2, ^loop_preheader_2, ^loop_preheader_6
+    branch %t2, ^loop_preheader_2, ^loop_preheader_10
 
   block ^loop_preheader_2:
     %t3 = copy u32 %n
@@ -131,52 +131,86 @@ function @to_pixels(%x : ptr, %out : ptr, %n : i32) -> void [binding=internal, o
     %t8 = cmp ule ptr %t6, %out
     %t9 = cmp ule ptr %t7, %x
     %t10 = binary or i64 %t8, %t9
-    branch %t10, ^loop_preheader_3, ^loop_preheader_6
+    branch %t10, ^loop_preheader_3, ^loop_preheader_10
 
   block ^loop_preheader_3:
     %t11 = binary add i32 %n, -8
-    jump ^wide_loop_4
+    %t12 = binary and i32 %n, -16
+    %t13 = cmp gt i32 %t12, 0
+    branch %t13, ^loop_preheader_4, ^wide_tail_7
 
-  block ^wide_loop_4:
-    %t12 = phi i64 [^loop_preheader_3: 0, ^wide_loop_4: %t18]
-    %t13 = index inbounds i16 [projection=array_element] %x, %t12
-    %t14 = load v128 %t13
-    %t15 = vector packuswb %t14, %t14
-    %t16 = index inbounds u8 [projection=array_element] %out, %t12
-    %t17 = vector toi64 %t15
-    store i64 %t17, %t16
-    %t18 = binary add nowrap i64 %t12, 8
-    %t19 = convert trunc exact i32 i64 %t18
-    %t20 = cmp le i32 %t19, %t11
-    branch %t20, ^wide_loop_4, ^loop_exit_5
+  block ^loop_preheader_4:
+    jump ^unrolled_5
 
-  block ^loop_exit_5:
-    %t21 = cmp lt i32 %t19, %n
-    branch %t21, ^loop_preheader_6, ^for_end_8
+  block ^unrolled_5:
+    %t14 = phi i64 [^unrolled_5: %t25, ^loop_preheader_4: 0]
+    %t15 = index inbounds i16 [projection=array_element] %x, %t14
+    %t16 = load v128 %t15
+    %t17 = vector packuswb %t16, %t16
+    %t18 = index inbounds u8 [projection=array_element] %out, %t14
+    %t19 = vector toi64 %t17
+    store i64 %t19, %t18
+    %t20 = index inbounds i16 [projection=array_element] %t15, 8
+    %t21 = load v128 %t20
+    %t22 = vector packuswb %t21, %t21
+    %t23 = index inbounds u8 [projection=array_element] %t18, 8
+    %t24 = vector toi64 %t22
+    store i64 %t24, %t23
+    %t25 = binary add nowrap i64 %t14, 16
+    %t26 = convert trunc exact i32 i64 %t25
+    %t27 = cmp ne i32 %t12, %t26
+    branch %t27, ^unrolled_5, ^loop_exit_6
 
-  block ^loop_preheader_6:
-    %t22 = phi i32 [^loop_preheader_1: 0, ^loop_preheader_2: 0, ^loop_exit_5: %t19]
-    %t23 = convert sext i64 i32 %t22
-    jump ^for_body_7
+  block ^loop_exit_6:
+    %t28 = cmp le i32 %t26, %t11
+    branch %t28, ^wide_tail_7, ^loop_exit_9
 
-  block ^for_body_7:
-    %t24 = phi i64 [^for_body_7: %t34, ^loop_preheader_6: %t23]
-    %t25 = index inbounds i16 [projection=array_element] %x, %t24
-    %t26 = load typed i16 %t25
-    %t27 = convert sext i32 i16 %t26
-    %t28 = cmp gt i16 %t26, 255
-    %t29 = select i32 %t28, 255, %t27
-    %t30 = cmp lt i16 %t26, 0
-    %t31 = select i32 %t30, 0, %t29
-    %t32 = convert trunc u8 i32 %t31
-    %t33 = index inbounds u8 [projection=array_element] %out, %t24
-    store u8 %t32, %t33
-    %t34 = binary add nowrap i64 %t24, 1
-    %t35 = convert trunc exact i32 i64 %t34
-    %t36 = cmp lt i32 %t35, %n
-    branch %t36, ^for_body_7, ^for_end_8
+  block ^wide_tail_7:
+    %t29 = phi i32 [^loop_preheader_3: 0, ^loop_exit_6: %t26]
+    %t30 = convert sext i64 i32 %t29
+    jump ^wide_loop_8
 
-  block ^for_end_8:
+  block ^wide_loop_8:
+    %t31 = phi i64 [^wide_tail_7: %t30, ^wide_loop_8: %t37]
+    %t32 = index inbounds i16 [projection=array_element] %x, %t31
+    %t33 = load v128 %t32
+    %t34 = vector packuswb %t33, %t33
+    %t35 = index inbounds u8 [projection=array_element] %out, %t31
+    %t36 = vector toi64 %t34
+    store i64 %t36, %t35
+    %t37 = binary add nowrap i64 %t31, 8
+    %t38 = convert trunc exact i32 i64 %t37
+    %t39 = cmp le i32 %t38, %t11
+    branch %t39, ^wide_loop_8, ^loop_exit_9
+
+  block ^loop_exit_9:
+    %t40 = phi i32 [^wide_loop_8: %t38, ^loop_exit_6: %t26]
+    %t41 = cmp lt i32 %t40, %n
+    branch %t41, ^loop_preheader_10, ^for_end_12
+
+  block ^loop_preheader_10:
+    %t42 = phi i32 [^loop_preheader_1: 0, ^loop_preheader_2: 0, ^loop_exit_9: %t40]
+    %t43 = convert sext i64 i32 %t42
+    jump ^for_body_11
+
+  block ^for_body_11:
+    %t44 = phi i64 [^for_body_11: %t54, ^loop_preheader_10: %t43]
+    %t45 = index inbounds i16 [projection=array_element] %x, %t44
+    %t46 = load typed i16 %t45
+    %t47 = convert sext i32 i16 %t46
+    %t48 = cmp gt i16 %t46, 255
+    %t49 = select i32 %t48, 255, %t47
+    %t50 = cmp lt i16 %t46, 0
+    %t51 = select i32 %t50, 0, %t49
+    %t52 = convert trunc u8 i32 %t51
+    %t53 = index inbounds u8 [projection=array_element] %out, %t44
+    store u8 %t52, %t53
+    %t54 = binary add nowrap i64 %t44, 1
+    %t55 = convert trunc exact i32 i64 %t54
+    %t56 = cmp lt i32 %t55, %n
+    branch %t56, ^for_body_11, ^for_end_12
+
+  block ^for_end_12:
     return void
 }
 function @to_signed_bytes(%x : ptr, %out : ptr) -> void [binding=internal, object=_ZL15to_signed_bytesPKiPai, no_inline=yes] {
