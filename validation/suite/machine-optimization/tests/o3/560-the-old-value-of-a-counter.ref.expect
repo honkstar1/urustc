@@ -1,0 +1,12 @@
+# explicit-outcomes
+
+# The flags of the step decide the branch.
+none(/cmp|test|xadd/) in @share
+none(/cmp|test|load/) in @share_alone
+none(/cmp|test|load/) in @release_alone
+none(/cmp|test|xadd/) in @not_below
+none(/cmp|test|load/) in @at_most
+none(/cmp|test|load/) in @above
+none(/cmp|test|load/) in @half
+none(/cmp|test|load/) in @byte
+none(/cmp|test|load/) in @last_bit

@@ -418,31 +418,20 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
         if reader.raw() != t.user {
             return;
         }
-        let mut user = &self.body_insts[reader];
-        let mut own = Value::temp(res.raw());
+        let user = &self.body_insts[reader];
+        let own = Value::temp(res.raw());
         if user.op == Opcode::Branch {
             if self.resolve(user.ops[0]) == own {
                 temp_info[res].flags |= TF_FUSED;
             }
             return;
         }
-        // The sign of the number that one was added to: the flags tell whether
-        // the sum, had it room, is above zero.
-        let before = self.count_before(temp_info, inst, user);
-        if let Some((difference, compare)) = before {
-            own = Value::temp(difference.raw());
-            user = &self.body_insts[compare];
-        }
         let pred = ComparePredicate(user.sub);
-        let asked = match before {
-            Some(_) => [ComparePredicate::Lt, ComparePredicate::Ge],
-            None => [ComparePredicate::Eq, ComparePredicate::Ne],
-        };
         let Some(user_res) = self.temps.next_link(user.result) else {
             return;
         };
         if user.op != Opcode::Compare
-            || !asked.contains(&pred)
+            || (pred != ComparePredicate::Eq && pred != ComparePredicate::Ne)
             || self.resolve(user.ops[0]) != own
             || (inst.op == Opcode::AtomicAddFetch && user.r#type != inst.r#type)
         {
@@ -469,41 +458,7 @@ impl<'i, 't, 'a> FoldCtx<'i, 't, 'a> {
         }
         temp_info[res].flags |= TF_TESTED;
         temp_info[user_res].flags |= TF_FUSED;
-        if let Some((difference, _)) = before {
-            temp_info[difference].flags |= TF_FUSED;
-        }
     }
-
-    /// What `user` makes of the result of `inst`, an atomic addition of one,
-    /// and its reader, if that is the number before the addition and only the
-    /// next instruction reads it.
-    fn count_before(
-        &self,
-        temp_info: &DenseSliceMut<'t, '_, TempInfo>,
-        inst: &Instruction,
-        user: &Instruction,
-    ) -> Option<(ValidIdx<'t>, ValidIdx<'i>)> {
-        let one = |v: Value| {
-            let v = self.resolve(v);
-            v.kind == ValueKind::Integer && self.literal(v).low == 1 && self.literal(v).high == 0
-        };
-        if inst.op != Opcode::AtomicAddFetch
-            || user.op != Opcode::Binary
-            || BinaryOp(user.sub) != BinaryOp::Sub
-            || user.r#type != inst.r#type
-            || self.resolve(user.ops[0]) != Value::temp(inst.result)
-            || !one(inst.ops[1])
-            || !one(user.ops[1])
-        {
-            return None;
-        }
-        let difference = self.temps.next_link(user.result)?;
-        let d = temp_info[difference];
-        let reader = self.next_work_until(temp_info, user.next, None)?;
-        (d.flags & (TF_ALIAS | TF_GLOBAL) == 0 && d.uses == 1 && d.user == reader.raw())
-            .then_some((difference, reader))
-    }
-
     fn absorb_count(
         &self,
         temp_info: &mut DenseSliceMut<'t, '_, TempInfo>,
@@ -1138,6 +1093,7 @@ impl<'q> Selecting<'q> {
             },
             0u8,
         ));
+        self.state_.kept_condition_.clear();
         if self.state_.level_ < 1 {
             return Ok(());
         }
@@ -1151,7 +1107,7 @@ impl<'q> Selecting<'q> {
                 | TF_TESTED
                 | TF_ROTATED
                 | TF_RMW;
-            let single = |this: &Self, v: Value, b: u32, also: u16| -> u32 {
+            let counted = |this: &Self, v: Value, b: u32, also: u16, uses: u32| -> u32 {
                 if v.kind != ValueKind::Temp || v.index < body.parameter_count {
                     return kNoId;
                 }
@@ -1160,7 +1116,7 @@ impl<'q> Selecting<'q> {
                 if def == kNoId
                     || this.state_.marks_[def as usize] & IM_DEAD != 0
                     || this.state_.inst_block_[def as usize] != b
-                    || t.uses != 1
+                    || t.uses != uses
                     || t.flags & (taken | also) != 0
                     || t.cls != VClass::Gpr
                 {
@@ -1168,7 +1124,8 @@ impl<'q> Selecting<'q> {
                 }
                 def
             };
-            crate::compat::cpp_try!(self.find_memory_updates(body, insts, &body_insts, single));
+            let single = |this: &Self, v: Value, b: u32, also: u16| counted(this, v, b, also, 1);
+            crate::compat::cpp_try!(self.find_memory_updates(body, insts, &body_insts, counted));
             crate::compat::cpp_try!(self.find_variable_rotates(
                 body,
                 insts,
@@ -1494,7 +1451,7 @@ impl<'q> Selecting<'q> {
         body: &FunctionBody,
         insts: IndexSpace<'i>,
         body_insts: &DenseSlice<'i, '_, Instruction>,
-        single: impl Fn(&Self, Value, u32, u16) -> u32,
+        counted: impl Fn(&Self, Value, u32, u16, u32) -> u32,
     ) -> Result<(), Error> {
         let convert = |inst: &Instruction, a: ConvertOp, c: ConvertOp| {
             let op = ConvertOp(inst.sub);
@@ -1507,6 +1464,9 @@ impl<'q> Selecting<'q> {
         };
         crate::compat::cpp_try!(self.for_each_inst_idx(insts, |this, id, b| {
             let store = &body_insts[id];
+            if store.op == Opcode::AtomicAddFetch {
+                return this.find_fetched_test(id.raw());
+            }
             if store.op != Opcode::Store
                 || this.state_.marks_[id.usize()] & IM_DEAD != 0
                 || store.flags & IF_VOLATILE != 0
@@ -1529,6 +1489,14 @@ impl<'q> Selecting<'q> {
                         && crate::compat::cpp_try!(value_bytes(ty)) == bytes))
             };
             let v = this.resolve(store.ops[0]);
+            // A branch right behind may read the old or the new value too.
+            let compare = this
+                .compare_at_branch(id.raw())
+                .map(|compare| &body.instructions[compare as usize]);
+            let tested = compare.map_or(Value::none(), |compare| this.resolve(compare.ops[0]));
+            let single = |this: &Self, v: Value, b: u32, also: u16| {
+                counted(this, v, b, also, if v == tested { 2 } else { 1 })
+            };
             let mut op_id = single(this, v, b, TF_FOLDED);
             if op_id == kNoId {
                 return Ok(());
@@ -1670,6 +1638,40 @@ impl<'q> Selecting<'q> {
             if load_id == kNoId {
                 return Ok(());
             }
+            let old = Value::temp(body.instructions[load_id as usize].result);
+            let between = [trunc_id, ext_id].map(|id| {
+                body.instructions
+                    .get(id as usize)
+                    .map_or(Value::none(), |inst| Value::temp(inst.result))
+            });
+            let mut kept = None;
+            if let Some(compare) = compare
+                && (tested == old || tested == v || between.contains(&tested))
+            {
+                if narrow || op.op != Opcode::Binary || !same_width(compare.r#type)? {
+                    return Ok(());
+                }
+                let bop = BinaryOp(op.sub);
+                let cond = if tested == old {
+                    this.condition_after_step(bop, other, compare)?
+                } else if matches!(
+                    bop,
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor
+                ) && this.literal(this.resolve(compare.ops[1])).low == 0
+                {
+                    match ComparePredicate(compare.sub) {
+                        ComparePredicate::Eq => Some(CC_E),
+                        ComparePredicate::Ne => Some(CC_NE),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let Some(cond) = cond else {
+                    return Ok(());
+                };
+                kept = Some((compare, cond));
+            }
             let mut i = body.instructions[load_id as usize].next;
             while i != id.raw() && i != kNoId {
                 if this.state_.marks_[i as usize] & IM_DEAD != 0 {
@@ -1694,6 +1696,9 @@ impl<'q> Selecting<'q> {
             this.state_.temps_[body.instructions[load_id as usize].result as usize].flags |=
                 TF_FOLDED;
             this.state_.temps_[op.result as usize].flags |= TF_RMW;
+            if let Some((compare, cond)) = kept {
+                crate::compat::cpp_try!(this.keep_condition(compare, cond));
+            }
             if ext_id != kNoId {
                 this.state_.temps_[body.instructions[ext_id as usize].result as usize].flags |=
                     TF_RMW;

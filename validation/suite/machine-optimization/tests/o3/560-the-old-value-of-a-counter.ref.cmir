@@ -1,0 +1,2478 @@
+machine_ir x86_64 <host-target>
+
+startup
+    call @main [args=()]
+    mov rdi, rax
+    exit
+
+function @rare
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    mov rax, 1
+    ret rax
+
+function @share
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    lock_add.i64 [rdi], 1
+    jg ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @share_alone
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    add [rdi], 1
+    je ^yes
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @release_alone
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    sub [rdi], 1
+    je ^yes
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @not_below
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    lock_add.i64 [rdi], -3
+    jl ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @at_most
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    add [rdi], 4
+    jg ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @above
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    sub.i32 [rdi], 10
+    jl ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @half
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    add.i16 [rdi], 1
+    jg ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @byte
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    sub.i8 [rdi], 1
+    jge ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @least_step
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.u32 rax, [rdi]
+    lea.i32 rcx, [rax-2147483648]
+    store.i32 [rdi], rcx
+    cmp.i32 rax, -2147483648
+    jge ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @other_bound
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    lea rcx, [rax+1]
+    store.i64 [rdi], rcx
+    cmp.i64 rax, 5
+    je ^yes
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @unsigned_order
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    lea rcx, [rax-5]
+    store.i64 [rdi], rcx
+    cmp.i64 rax, 5
+    jae ^no
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+function @last_bit
+  abi
+    param %p -> rdi : ptr
+    param %keep -> rsi : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    and [rdi], rsi
+    je ^yes
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @old_is_needed
+  abi
+    param %p -> rdi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    lea rcx, [rax+1]
+    store.i64 [rdi], rcx
+    cmp.i64 rax, -1
+    je ^yes
+    ret rax
+
+  block ^no
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @two_counters
+  abi
+    param %p -> rdi : ptr
+    param %q -> rsi : ptr
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    load.i64 rax, [rdi]
+    lea rcx, [rax+1]
+    store.i64 [rdi], rcx
+    add [rsi], 1
+    cmp.i64 rax, -1
+    je ^yes
+
+  block ^no
+    mov rax, 2
+    ret rax
+
+  block ^yes
+    call @rare [args=()]
+    ret rax
+
+function @check
+  abi
+    param %bad -> rdi : i64
+    param %result -> rsi : i64
+    param %wanted -> rdx : i64
+    param %now -> rcx : i64
+    param %then -> r8 : i64
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+
+  block ^entry
+    xor rsi, rdx
+    xor rcx, r8
+    or rsi, rcx
+    mov rax, rdi
+    or rax, rsi
+    ret rax
+
+function @main
+  abi
+    return i64 -> rax
+  frame
+    stack_size N
+    scratch_bytes 0
+    frame_pointer keep
+    epilogues duplicated
+    preserve rbx
+    slot $counter -> [rbp-8] : i64
+    slot $other -> [rbp-16] : i64
+
+  block ^entry
+    store.i64 [rbp-16], -1
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, 0
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 11
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 12
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775808
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @share [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 11
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 12
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775808
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @share_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775805
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775808
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @release_alone [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 9223372036854775803
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 9223372036854775804
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775805
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @not_below [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 13
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 14
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 15
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775805
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -9223372036854775804
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -9223372036854775803
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @at_most [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2147483646
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 2147483636
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2147483647
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 2147483637
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2147483648
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483638
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2147483647
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483639
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -15
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -14
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -12
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @above [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -11
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 11
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 12
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 32766
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 32767
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], 32767
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -32768
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -32768
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -32767
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -32767
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -32766
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i16 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @half [args=(rdi)]
+    load.i16 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 8
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 126
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 125
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], 127
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 126
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -128
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 127
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -127
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -128
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i8 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @byte [args=(rdi)]
+    load.i8 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483648
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483647
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483646
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483645
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483644
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483643
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483642
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483639
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483638
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2147483637
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2147483646
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], 2147483647
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2147483648
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2147483647
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483643
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483644
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483646
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i32 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @least_step [args=(rdi)]
+    load.i32 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 2147483647
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, rdx
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 11
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 12
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775808
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775807
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9223372036854775806
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @other_bound [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 2
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -3
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 3
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 4
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, -1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 1
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 10
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 5
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 11
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775806
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775801
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775802
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775808
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775803
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -9223372036854775807
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 9223372036854775804
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -5
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -10
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -4
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -9
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -2
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -7
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @unsigned_order [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    mov rsi, 4
+    call @last_bit [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 4
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 6
+    lea rdi, [rbp-8]
+    mov rsi, 1
+    call @last_bit [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 0
+    lea rdi, [rbp-8]
+    mov rsi, 7
+    call @last_bit [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    mov rsi, -2
+    call @last_bit [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, -2
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 1
+    lea rdi, [rbp-8]
+    mov rsi, -2
+    call @last_bit [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    call @old_is_needed [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 5
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    call @old_is_needed [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 9223372036854775807
+    lea rdi, [rbp-8]
+    call @old_is_needed [args=(rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 9223372036854775807
+    mov r8, -9223372036854775808
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], 5
+    lea rdi, [rbp-8]
+    lea rsi, [rbp-16]
+    call @two_counters [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 2
+    mov r8, 6
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    mov rbx, rax
+    store.i64 [rbp-8], -1
+    lea rdi, [rbp-8]
+    lea rsi, [rbp-16]
+    call @two_counters [args=(rsi,rdi)]
+    load.i64 rcx, [rbp-8]
+    mov rdi, rbx
+    mov rsi, rax
+    mov rdx, 1
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    load.i64 rsi, [rbp-16]
+    mov rdi, rax
+    mov rdx, 1
+    mov rcx, 0
+    mov r8, 0
+    call @check [args=(rcx,rdx,rsi,rdi,r8)]
+    cmp.i64 rax, 0
+    setne rax
+    movzx rax, rax
+    ret rax

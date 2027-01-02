@@ -2367,3 +2367,5 @@ use addressing::is_pure;
 #[path = "analysis/instruction_folding.rs"]
 mod instruction_folding;
 use instruction_folding::mark_wide_use;
+#[path = "analysis/update_flags.rs"]
+mod update_flags;

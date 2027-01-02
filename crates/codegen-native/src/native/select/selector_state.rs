@@ -228,6 +228,9 @@ pub struct SelectorState {
     pub(super) shift_of_: Vec<i32>,
     pub(super) rotate_: Vec<u8>,
     pub(super) high_product_: Vec<u8>,
+    /// One more than the condition of a comparison whose flags an update in
+    /// memory sets, by the result. Empty while there is none.
+    pub(super) kept_condition_: Vec<u8>,
     pub(super) handler_first_: Vec<u32>,
     pub(super) handlers_: Vec<u32>,
     pub(super) global_temps_: Vec<u32>,
@@ -428,6 +431,7 @@ impl Default for SelectorState {
             shift_of_: Vec::new(),
             rotate_: Vec::new(),
             high_product_: Vec::new(),
+            kept_condition_: Vec::new(),
             handler_first_: Vec::new(),
             handlers_: Vec::new(),
             global_temps_: Vec::new(),
@@ -524,6 +528,7 @@ impl Drop for SelectorState {
         drop(std::mem::take(&mut self.global_temps_));
         drop(std::mem::take(&mut self.handlers_));
         drop(std::mem::take(&mut self.handler_first_));
+        drop(std::mem::take(&mut self.kept_condition_));
         drop(std::mem::take(&mut self.high_product_));
         drop(std::mem::take(&mut self.rotate_));
         drop(std::mem::take(&mut self.shift_of_));

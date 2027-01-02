@@ -392,7 +392,18 @@ number. In `400-the-number-before-an-atomic-increment` (`tests/regression/o1`), 
 register is needed for it: the number was negative exactly if the sum, had it room,
 is at most zero (`share`, `fresh`). That is the condition `le`, which reads the
 overflow flag as well, so the greatest number, whose sum wraps, gets the right
-answer. This holds for an addition of one only (`pair`).
+answer. An addition of two doesn't tell the sign (`pair`).
+
+The same holds for counters that are not shared, and for more than the sign: `old + k`
+sets the zero, sign and overflow flags as a comparison of `old` with `-k` does, and
+`old - k` as one with `k`. In `560-the-old-value-of-a-counter` (`tests/o3`), the step
+in memory decides the branch for both, and neither value needs a register. A bound
+that is one off gives the neighboring condition (`above`), and an unsigned order
+against the middle of the range is a test of the sign. Keep the comparison where the
+flags don't answer it: for another bound (`other_bound`), for an unsigned order, which
+reads the carry that `inc` leaves alone (`unsigned_order`), and for a step by the
+least value, which has no negative (`least_step`). Nothing that sets flags may stand
+in between (`two_counters`).
 
 Large objects are copied with vectors. In `546-a-large-object-in-the-frame`
 (`tests/o3`), start every object of 256 bytes or more at a multiple of sixteen,
