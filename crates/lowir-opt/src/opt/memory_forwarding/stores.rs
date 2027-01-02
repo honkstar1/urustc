@@ -804,8 +804,7 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
     }
     /// Whether `inst` may read the slot, or write it in another way than
     /// `may_write_slot` sees. `from` is the block with the store in question.
-    /// A call counts as a read, as it may arrive at a handler, and so does
-    /// assembly.
+    /// What may unwind counts as a read, as it may arrive at a handler.
     #[inline(never)]
     pub(super) fn may_read_slot(
         &mut self,
@@ -814,11 +813,10 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         bytes: u64,
         from: BlockId,
     ) -> Result<bool, BadAlloc> {
-        if inst.op == Opcode::Asm
-            || inst.op == Opcode::Call
-            || is_eh_instruction(inst.op)
+        if is_eh_instruction(inst.op)
             || inst.op == Opcode::Throw
             || inst.op == Opcode::Resume
+            || (matches!(inst.op, Opcode::Call | Opcode::Asm) && can_unwind(self.c, inst))
         {
             return Ok(true);
         }
@@ -859,12 +857,13 @@ impl<'a, 'ctx> MemoryForwarding<'a, 'ctx> {
         if self.names_slot(inst, slot) {
             return Ok(true);
         }
-        // What an atomic operation or a fence reaches is known only for a
-        // slot whose address is nowhere else yet.
-        let sees_memory = !matches!(
-            inst.op,
-            Opcode::Store | Opcode::CopyObject | Opcode::ZeroInit
-        ) && may_write_memory(self.c.program(), inst);
+        // What a call, an atomic operation, a fence or assembly reaches is
+        // known only for a slot whose address is nowhere else yet.
+        let sees_memory = match inst.op {
+            Opcode::Call => true,
+            Opcode::Store | Opcode::CopyObject | Opcode::ZeroInit => false,
+            _ => may_write_memory(self.c.program(), inst),
+        };
         Ok(sees_memory && self.given_away_before(slot, from)?)
     }
     pub(super) fn may_write_slot(

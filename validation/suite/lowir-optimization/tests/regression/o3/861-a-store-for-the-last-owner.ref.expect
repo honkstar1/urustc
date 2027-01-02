@@ -1,0 +1,5 @@
+# explicit-outcomes
+
+# Only the way that passes the address needs the owner in memory.
+none(store) in @owners ^round
+count(store) == 1 in @kept_owners ^round

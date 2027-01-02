@@ -1,3 +1,4 @@
+use super::eh_regions_cpp::can_unwind;
 use super::flat_map_h::{FlatMap, FlatMapHash};
 use super::function_ir_h::*;
 use super::ir_symbol_model_h::SBM_INTERNAL;
