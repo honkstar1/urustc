@@ -2,6 +2,7 @@ use super::super::array_tail_lowering_cpp::PlainZeroStorage;
 use super::super::vtable_records_h::NonVirtualAlignment;
 use super::*;
 use crate::compat::node::OptChildSlot;
+use crate::conversions_h::IsScalar;
 
 /// Aggregates up to this size that get no value are stored to member by member, as clang does.
 const kFieldStoreBytes: u64 = 16;
@@ -394,7 +395,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             *next = list_node.get().elements.len();
             return Ok(());
         }
-        let cleared = Self::cleared_first(entity, cv, list, *next);
+        let cleared =
+            crate::compat::cpp_try!(self.cleared_first(entity, cv, list, *next, location));
         if cleared != ClearedFirst::Nothing {
             let object = crate::compat::cpp_try!(self.path_address(path));
             crate::compat::cpp_try!(self.clear_class(entity, object));
@@ -535,29 +537,57 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
     /// initializing its members. Programs read a union's other members, or hash a whole object,
     /// through bytes that no initialized member covers, and clang clears those as well.
     fn cleared_first(
+        &self,
         entity: &'u ClassEntity,
         cv: u8,
         list: InitListSource<'u>,
         next: u32,
-    ) -> ClearedFirst {
+        location: u32,
+    ) -> Result<ClearedFirst, EmissionFailure> {
         let is_union = entity.key.get() == TokenKind::KW_UNION;
         if entity.empty.get()
             || cv & kVolatile != 0
             || !(is_union || entity.nvsize.get() > kFieldStoreBytes)
         {
-            return ClearedFirst::Nothing;
+            return Ok(ClearedFirst::Nothing);
         }
         let ty = entity.base.r#type.get().must();
         if list.get(next).is_none()
             && ProgramLowering::zero_value_initialized(ty, 0)
             && PlainZeroStorage(ty, 0)
         {
-            ClearedFirst::Whole
-        } else if is_union {
-            ClearedFirst::BeforeMembers
-        } else {
-            ClearedFirst::Nothing
+            return Ok(ClearedFirst::Whole);
         }
+        Ok(
+            if is_union
+                && !crate::compat::cpp_try!(self.member_fills_union(entity, list, next, location))
+            {
+                ClearedFirst::BeforeMembers
+            } else {
+                ClearedFirst::Nothing
+            },
+        )
+    }
+    /// Whether the member that an initializer list selects stores every byte of its union. A
+    /// larger scalar than a register may have padding of its own.
+    fn member_fills_union(
+        &self,
+        entity: &'u ClassEntity,
+        list: InitListSource<'u>,
+        next: u32,
+        location: u32,
+    ) -> Result<bool, EmissionFailure> {
+        let Some(member) = ListUnionMemberRef(entity, list.as_list(), next) else {
+            return Ok(false);
+        };
+        if member.bit_field.get()
+            || entity.nvsize.get() > 8
+            || !IsScalar(member.variable.get().must().r#type.get().must())
+        {
+            return Ok(false);
+        }
+        let end = crate::compat::cpp_try!(self.member_end_bits(member, location));
+        Ok(end == entity.nvsize.get() * 8)
     }
     fn clear_class(&self, entity: &'u ClassEntity, object: Value) -> Result<(), EmissionFailure> {
         let ty = entity.base.r#type.get().must();
@@ -1713,7 +1743,8 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             };
             return self.aggregate_class(entity, cv, &path, list, next, location);
         }
-        let cleared = Self::cleared_first(entity, cv, list, *next);
+        let cleared =
+            crate::compat::cpp_try!(self.cleared_first(entity, cv, list, *next, location));
         if cleared != ClearedFirst::Nothing {
             crate::compat::cpp_try!(self.clear_class(entity, object));
         }
