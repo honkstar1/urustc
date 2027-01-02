@@ -3970,6 +3970,53 @@
       ]
     },
     {
+      "name": "cdylib-keeps-its-allocator",
+      "files": [
+        "staticlib/store.rs",
+        "staticlib/stores.c"
+      ],
+      "steps": [
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "--crate-name=first",
+            "staticlib/store.rs"
+          ],
+          "status": 0
+        },
+        {
+          "args": [
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "--crate-name=second",
+            "--cfg=second",
+            "staticlib/store.rs"
+          ],
+          "status": 0
+        },
+        {
+          "tool": "cc",
+          "args": [
+            "staticlib/stores.c",
+            "-L.",
+            "-lfirst",
+            "-lsecond",
+            "-Wl,-rpath,$ORIGIN",
+            "-o",
+            "program"
+          ],
+          "status": 0
+        }
+      ],
+      "runs": [
+        {
+          "program": "program",
+          "status": 0
+        }
+      ]
+    },
+    {
       "name": "extern-library-wrapping",
       "files": [
         "counter.rs",

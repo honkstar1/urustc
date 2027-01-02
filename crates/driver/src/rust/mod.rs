@@ -456,12 +456,12 @@ fn link(
         .collect();
     // A shared library for others shows what any of its crates exports by
     // name, but for the sysroot's.
-    let mut exports = outcome.link.exports.clone();
+    let mut exports: Vec<String> = outcome.link.shown().cloned().collect();
     if kind == CrateType::Cdylib {
         let crates = plan.static_crates.iter().map(|&i| &plan.needed[i]);
         let crates = crates.filter(|krate| !krate.path.starts_with(&set.folder));
         let theirs: Vec<_> = crates
-            .flat_map(|krate| krate.link.exports.iter().cloned())
+            .flat_map(|krate| krate.link.shown().cloned())
             .collect();
         kept.extend_from_slice(&theirs);
         exports.extend(theirs);

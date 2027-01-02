@@ -158,10 +158,27 @@ pub fn read_dylib_deps(r: &mut Reader<'_>, expected_deps: usize) -> WResult<Opti
 /// `allocator`).
 const ALLOCATOR: &str = "__rust_alloc";
 
+/// What a crate exports for the other crates of a program alone: the
+/// functions of a `#[global_allocator]`, and the `#[panic_handler]`.
+const INTERNAL: [&str; 7] = [
+    ALLOCATOR,
+    "__rust_alloc_error_handler",
+    "__rust_alloc_zeroed",
+    "__rust_dealloc",
+    "__rust_no_alloc_shim_is_unstable_v2",
+    "__rust_realloc",
+    "panic_impl",
+];
+
 impl Link {
     /// Whether the crate has the program's `#[global_allocator]`.
     pub fn allocates(&self) -> bool {
         self.exports.iter().any(|name| name == ALLOCATOR)
+    }
+
+    /// The linker names that a shared library with the crate shows to others.
+    pub fn shown(&self) -> impl Iterator<Item = &String> {
+        (self.exports.iter()).filter(|name| !INTERNAL.contains(&name.as_str()))
     }
 
     pub fn write(&self, w: &mut Writer) {

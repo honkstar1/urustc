@@ -523,6 +523,11 @@ Work through these with the [static library cases](../../validation/suite/rust-c
   [again after another that calls it](../../validation/suite/rust-cargo-builds/tests/direct/staticlib/again.rs):
   leave out only a repetition that directly follows. `--print=KIND=FILE` writes the arguments
   to a file instead.
+- **Hidden names.** Crates call the allocator and the panic handler by fixed names, such as
+  `__rust_alloc`. If a shared library shows such a name, another library's function can
+  take its place. Leave them out of the exported symbols, so that each of
+  [two libraries](../../validation/suite/rust-cargo-builds/tests/direct/staticlib/store.rs)
+  in one program keeps its own allocator.
 - **Statics for C.** A `cdylib` shows the `#[no_mangle]` statics of all its crates. A C
   program that isn't position-independent has a [copy of such a static](../../validation/suite/rust-cargo-builds/tests/direct/staticlib/meter.rs)
   in its own data, and the library has to use that copy. So in the code of a library, reach
