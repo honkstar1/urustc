@@ -1105,6 +1105,15 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            GnuTrait::IsLayoutCompatible => {
+                value = cpp_try!(self.layout_compatible(types[0], types[1]))
+            }
+            GnuTrait::IsPointerInterconvertibleBaseOf => {
+                value = cpp_try!(self.interconvertible_base(types[0], types[1]))
+            }
+            GnuTrait::IsImplicitLifetime => {
+                value = cpp_try!(self.implicit_lifetime(ty, location, scope))
+            }
             GnuTrait::IsAssignable
             | GnuTrait::IsNothrowAssignable
             | GnuTrait::IsTriviallyAssignable => {

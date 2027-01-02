@@ -314,11 +314,23 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         Ok(true)
     }
 
-    fn allocator_element(&self, operation: TokenKind) -> Option<&'a Type> {
-        if !self.cxx20_ || self.frames_.len() == self.first_frame_ {
+    /// The element type of the nearest `std::allocator<T>::allocate`, or
+    /// `deallocate`, on the call stack, and that frame.
+    fn allocator_element(&self, operation: TokenKind) -> Option<(&'a Type, usize)> {
+        if !self.cxx20_ {
             return None;
         }
-        let caller = self.frames_.last()?.function?;
+        (self.first_frame_..self.frames_.len()).rev().find_map(|i| {
+            let caller = self.frames_.at(i).function?;
+            Some((self.allocator_member(caller, operation)?, i))
+        })
+    }
+
+    fn allocator_member(
+        &self,
+        caller: &'a FunctionEntity,
+        operation: TokenKind,
+    ) -> Option<&'a Type> {
         let name = caller.base.name.borrow()?;
         let owner_scope = caller.base.owner.get().must();
         if owner_scope.kind != ScopeKind::Class {
@@ -372,7 +384,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         let count = arguments.len() as u32;
         let element = self.allocator_element(function.operator_token.get());
         let signature = function.base.r#type.get().must().canonical_type();
-        let Some(element) = element else {
+        let Some((element, frame)) = element else {
             return Ok(self.fail(
                 location,
                 Message::new(c"a call of a function that is not constexpr"),
@@ -475,7 +487,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
                 Message::new(c"constant allocator deallocation through an unrelated element type"),
             ));
         }
-        let local = self.frames_.last().must().first_local + 1;
+        let local = self.frames_.at(frame).first_local + 1;
         let count_place = self.locals_.at(local).place;
         let mut size = ConstValueDraft::zero();
         if !cpp_try!(self.read(&count_place, &mut size, location)) {
@@ -502,7 +514,7 @@ impl<'e, 'a> ConstantInterpreter<'e, 'a> {
         target: &'a Type,
         location: u32,
     ) -> bool {
-        let Some(element) = self.allocator_element(TokenKind::KW_NEW) else {
+        let Some((element, _)) = self.allocator_element(TokenKind::KW_NEW) else {
             return false;
         };
         if !ptr::eq(

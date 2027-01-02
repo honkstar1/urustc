@@ -100,6 +100,8 @@ pub mod analyzer_initializer_lists_cpp;
 pub mod analyzer_keys_h;
 #[path = "sema/analyzer_lambdas.rs"]
 pub mod analyzer_lambdas_cpp;
+#[path = "sema/analyzer_layout_traits.rs"]
+mod analyzer_layout_traits_cpp;
 #[path = "sema/analyzer_literals.rs"]
 pub mod analyzer_literals_cpp;
 #[path = "sema/analyzer_member_pointers.rs"]

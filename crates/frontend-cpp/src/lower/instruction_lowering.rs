@@ -25,11 +25,12 @@ fn string_failure(_: crate::compat::byte_string::StringError) -> crate::compat::
 }
 
 /// The intrinsics that are not a table row.
-const SPECIAL: [&str; 6] = [
+const SPECIAL: [&str; 7] = [
     "_AddressOfReturnAddress",
     "_ReturnAddress",
     "__assume",
     "__noop",
+    "__va_start",
     "_alloca",
     "_mm_prefetch",
 ];
@@ -128,6 +129,15 @@ impl<'p, 'a, 'u> FunctionLowering<'p, 'a, 'u> {
             // Neither evaluates its arguments.
             "__assume" => Ok(none),
             "__noop" => Ok(cpp_try!(self.integer(Type::scalar(TypeKind::I32), 0))),
+            // The first argument is the list's address. The second only names
+            // the last parameter.
+            "__va_start" => {
+                let list = cpp_try!(self.operand(args[0].must(), ConversionContext::Argument));
+                let mut inst = make_instruction(Opcode::VaStart, Type::scalar(TypeKind::Void));
+                inst.ops[0] = list.value;
+                cpp_try!(self.emit(&inst));
+                Ok(none)
+            }
             "_alloca" => {
                 let bytes = cpp_try!(self.operand(args[0].must(), ConversionContext::Argument));
                 self.dynamic_stack_allocate(bytes, 16)
