@@ -317,8 +317,8 @@ It checks that
   imports, exports and features. Two modules work together, C uses a static library, and
   Cargo builds a [workspace](../../validation/suite/rust-wasi/tests/no-system/workspace/)
 
-[`suite.json`](../../validation/suite/rust-wasi/tests/suite.json) lists the 168 programs that
-are left out: 111 use x86's own instructions, 33 unwind a panic, and the others need
+[`suite.json`](../../validation/suite/rust-wasi/tests/suite.json) lists the 179 programs that
+are left out: 115 use x86's own instructions, 38 unwind a panic, and the others need
 threads, 64-bit words, `cfg(unix)`, ELF or functions that the C library lacks. Three programs print sizes and have their own output.
 
 ## Milestones

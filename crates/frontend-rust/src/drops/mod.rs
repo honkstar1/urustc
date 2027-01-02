@@ -1906,7 +1906,13 @@ impl Planner<'_, '_> {
         } else {
             NONE
         };
-        let op = self.elaborate(child, state)?.unwrap_or(Op::Nothing);
+        // A pointee may have a path for a part that was only written
+        // (`b[0] = true`), and no destruction.
+        let op = match Recipes::destroys(self.typed, self.s.paths[child as usize].ty) {
+            true => self.elaborate(child, state)?,
+            false => None,
+        };
+        let op = op.unwrap_or(Op::Nothing);
         let first = self.s.parts.len() as u32;
         self.s.parts.push(Part { offset: 0, op });
         self.check_storage()?;
